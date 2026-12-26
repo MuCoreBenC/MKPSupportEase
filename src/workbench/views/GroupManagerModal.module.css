@@ -3,9 +3,9 @@
 
 .wrap {
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 260px 1fr;
   gap: 12px;
-  min-height: 360px;
+  min-height: 420px;
 }
 
 .left {
@@ -62,11 +62,11 @@
 
 /* 加成员那一格：自己一块高度、超出自己滚 */
 .addBox {
-  max-height: 160px;
+  max-height: 340px;
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   padding: 4px;
   border: 1px solid var(--w-line);
   border-radius: var(--w-r-input);
@@ -85,19 +85,227 @@
   border-radius: var(--w-r-input);
 }
 
-.memRow {
-  display: grid;
-  grid-template-columns: 1fr 110px auto;
-  gap: 6px;
+/*
+ * 成员 / 候选那一行（2026-12-07 作者：「图片也不用这么大，就小一点就可以列表的样子，
+ * 可以点击展开查看预览大图」）：**小列表 + 缩略图当放大入口**。
+ *
+ * 行高按 44 走，缩略图 64×44 —— 认得出是哪张，又不占版面；点它弹大图。
+ */
+/* 表头：与行同一套宽度，让人知道那两格下拉分别是什么 */
+.listHead {
+  display: flex;
+  gap: 8px;
   align-items: center;
+  padding: 2px 4px 4px;
+  border-bottom: 1px solid var(--w-line);
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
 }
 
-.role {
+.headShot {
+  flex: none;
+  width: 64px;
+}
+
+.headNo {
+  flex: none;
+  width: 16px;
+  text-align: right;
+}
+
+.headCell {
+  flex: none;
+  width: 260px;
+}
+
+.headOps {
+  flex: none;
+  width: 118px;
+}
+
+.listRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  padding: 2px 4px;
+  border-radius: var(--r-sm);
+}
+
+.listRow:hover {
+  background: var(--w-hover-1);
+}
+
+.rowShot {
+  flex: none;
+  width: 64px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--w-line);
+  border-radius: 4px;
+  background: var(--w-card-inner);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.rowShot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.rowNo {
+  flex: none;
+  width: 16px;
+  text-align: right;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+.rowName {
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t1);
+}
+
+/* 平台块（macOS / Windows / 通用）；块里再按深浅分格 */
+.plat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plat + .plat {
+  margin-top: 10px;
+}
+
+.platHead {
+  font-size: var(--w-fs-md);
+  font-weight: 600;
+  color: var(--w-t1);
+}
+
+/* 一档一块：深色 / 浅色 / 其他，块头写档名与张数 */
+.bucket {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bucket + .bucket {
+  margin-top: 6px;
+}
+
+.bucketHead {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--w-line);
+}
+
+.bucketName {
+  font-size: var(--w-fs-sm);
+  font-weight: 600;
+  color: var(--w-t2);
+}
+
+/* 行里的属性段（深浅 / 平台 / 更多）：可输入下拉，宽度固定、段数不限、多了自己换行 */
+.attrs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 118px;
+}
+
+.roleCell {
+  flex: none;
+  width: 118px;
 }
 
 .ops {
   display: flex;
   gap: 6px;
   align-items: center;
+}
+
+/*
+ * 左列那一行（2026-12-06）：序号 / 首张缩略图 / 可点的名字区 / ↑↓。
+ * ★ 这些规则上一轮换图墙时被整段替换掉了 —— 结果组列表整列只剩一张原尺寸的大图，
+ *   行被顶出可视区（作者截图里左列"空"了）。列表化之后又把它们补回来。
+ */
+.grpRow {
+  gap: 4px;
+  padding-left: 4px;
+}
+
+.grpIdx {
+  flex: none;
+  width: 14px;
+  text-align: right;
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+.grpThumb {
+  flex: none;
+  width: 30px;
+  height: 22px;
+  object-fit: contain;
+  border: 1px solid var(--w-line);
+  border-radius: 4px;
+  background: var(--w-card-inner);
+}
+
+/* 名字区自己是一颗按钮（行里还有 ↑↓，不能再套一层 button） */
+.grpPick {
+  flex: 1 1 auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.grpMove {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--w-line);
+  border-radius: var(--w-r-input);
+  background: var(--w-card);
+  color: var(--w-t2);
+  font-size: var(--w-fs-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.grpMove:hover:not(:disabled) {
+  background: var(--w-hover-1);
+}
+
+.grpMove:disabled {
+  color: var(--w-t3);
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 保存后的行内回执：框开着时 toast 在遮罩下面，就近说一句才看得见 */
+.flash {
+  font-size: var(--w-fs-sm);
+  color: var(--w-primary);
 }

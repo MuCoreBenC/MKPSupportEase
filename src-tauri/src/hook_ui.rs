@@ -110,10 +110,14 @@ pub struct PrintTimeDto {
 /// 开发台的一条**界面指令**（[`DEV_PREVIEW_EVENT`]）：把哪一格界面显示出来。
 ///
 /// `scene` 是稳定串（`import-collision` / `rename` / … —— 前端 `DevScene` 那套 id 的下半截）。
+/// `error` 给要连一条真错一起摆出来的那一格（如 `open-model-sha-mismatch`）——
+/// 由客户端进程按真值代码造，于是标题与真机一字不差。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevPreviewDto {
     pub scene: String,
+    #[serde(default)]
+    pub error: Option<AppError>,
 }
 
 /// 一条**故障注入**指令（[`DEV_FAULT_EVENT`]）：把 `error` 装到 `method` 上。
@@ -660,10 +664,16 @@ impl HookView {
         };
         let Some(mode) = mode else {
             tracing::info!(scene = %scene, "开发台：把这一格界面推给客户端");
+            /* 「打开模型 · 校验码对不上」那一格连真错一起带 —— 走 `devfault` 的真值代码，
+            于是摆出来的标题、错误码、琥珀块与真机一字不差（不另抄一份文案） */
+            let error = (scene == "open-model-sha-mismatch")
+                .then(|| crate::devfault::fault_error("open-model-stale"))
+                .flatten();
             let _ = app.emit(
                 DEV_PREVIEW_EVENT,
                 DevPreviewDto {
                     scene: scene.to_owned(),
+                    error,
                 },
             );
             return;
@@ -712,6 +722,7 @@ impl HookView {
                 DEV_PREVIEW_EVENT,
                 DevPreviewDto {
                     scene: scene.to_owned(),
+                    error: None,
                 },
             );
         }
@@ -1013,6 +1024,9 @@ impl HookView {
                 calib_choice: None,
                 /* 重置收场：没有挪塔这回事，也没有越界几何 */
                 relocation: None,
+                no_sparse_tower: None,
+                tower_txn: None,
+                calib_table_notice: None,
                 geo: None,
                 boundary: None,
             },
@@ -1149,6 +1163,7 @@ impl crate::devsim::Sink for PreviewSink {
                     .collect(),
                 geo: None, /* 开发台这两问没有画布几何（挪塔那一问才有） */
                 fields: Vec::new(),
+                compact: None,
             },
         )));
         let until = self.ask_wait.map(|w| std::time::Instant::now() + w);
@@ -1201,6 +1216,7 @@ impl crate::devsim::Sink for PreviewSink {
                 ],
                 geo: Some(geo),
                 fields: Vec::new(),
+                compact: None,
             },
         )));
         let until = self.ask_wait.map(|w| std::time::Instant::now() + w);
@@ -1235,6 +1251,7 @@ impl crate::devsim::Sink for PreviewSink {
                 choices: Vec::new(),
                 geo: None,
                 fields: Vec::new(),
+                compact: None,
             },
         )));
         let until = self.ask_wait.map(|w| std::time::Instant::now() + w);
@@ -1411,6 +1428,7 @@ mod tests {
                     choices: Vec::new(),
                     geo: None,
                     fields: Vec::new(),
+                    compact: None,
                 }),
                 finished: None,
                 preview: false,
@@ -1441,6 +1459,9 @@ mod tests {
             result: None,
             calib_choice: None,
             relocation: None,
+            no_sparse_tower: None,
+            tower_txn: None,
+            calib_table_notice: None,
             geo: None,
             /* 这一条只验结论存进快照；越界几何另有一条过线判据 */
             boundary: None,
@@ -1511,6 +1532,7 @@ mod tests {
                     gcode_machine: "A1".to_owned(),
                     preset_machine: "A1".to_owned(),
                     filament_type: "PLA".to_owned(),
+                    material_facts: Default::default(),
                     file_size_bytes: 1024,
                     nozzle_diameter: 0.4,
                     layer_height: 0.2,
@@ -1518,6 +1540,7 @@ mod tests {
                     slicer: None,
                     slicer_print_time_seconds: None,
                     debug: None,
+                    preset_path: None,
                 }),
                 progress: Some(ProgressPayload {
                     step: "pass1".to_owned(),
@@ -1531,6 +1554,7 @@ mod tests {
                     choices: Vec::new(),
                     geo: None,
                     fields: Vec::new(),
+                    compact: None,
                 }),
                 ..Shared::default()
             };
@@ -1558,6 +1582,7 @@ mod tests {
             choices: Vec::new(),
             geo: None,
             fields: Vec::new(),
+            compact: None,
         };
 
         let first = q("machine-mismatch", 1_763_000_000_000);

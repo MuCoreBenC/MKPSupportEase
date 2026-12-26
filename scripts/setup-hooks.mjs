@@ -149,7 +149,7 @@ if (gitDir && existsSync(join(gitDir, 'RELEASE_IN_PROGRESS'))) {
 }
 
 console.log(`
-现在生效的闸门（判据写在 ${HOOKS_DIR}/ 里）：
+现在生效的闸门（判据写在 ${HOOKS_DIR}/ 里，变更触发规则在 scripts/lib/check-policy.mjs）：
 
   ①  pre-commit        main 上直接提交              ALLOW_COMMIT_ON_MAIN=1
   ①b pre-merge-commit  合并进 main                  ALLOW_COMMIT_ON_MAIN=1
@@ -159,9 +159,15 @@ console.log(`
   ⑤  pre-push          tag 名与 package.json 不符   ALLOW_TAG_MISMATCH=1
   ⑥  pre-commit        分支名没有合法前缀           ALLOW_ANY_BRANCH=1
   ⑦  pre-commit        密钥文件 / >2MB 非 public/   ALLOW_BIG_OR_SECRET=1
+  ⑧  pre-commit/push   本次变更触发的快速检查       ALLOW_PRESET_ARTIFACTS=1 / ALLOW_RUST_CHECK=1
+                        （hook-gate 只按本次暂存区 / 本次推送范围选检查；
+                         不跑 cargo test，不进正式发布事务）
 
 main 只能由 PR 推进（squash 合并），本地永远不 push main。
-发版走一条命令：npm run ship
+普通预设同步：npm run preset:sync（生成未发布快照，不写 publish-tag）
+正式预设发布：npm run preset:publish -- --confirm
+软件发版走一条命令：npm run ship
+完整测试只在显式 npm run check:full 与 CI 运行。
 逃生开关一律留痕到 .git/bypass.log，下次发版时会当着你的面复述。
 细节见 docs/GIT-WORKFLOW.md
 `)

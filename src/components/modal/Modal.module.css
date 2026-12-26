@@ -13,7 +13,7 @@
 .scrim {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  z-index: var(--z-modal-scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -34,7 +34,45 @@
    * 现在：浅色 = 墨色淡灰（--scrim），深色 = 中性黑（--scrim）。两套各自定值，
    * 判据只有一个 —— **它得让背后的界面"更暗"，不许改变它的色相**。
    */
+  /* 背景拆到 .scrimBg：morph 期间只淡那一层，scrim 本身要一直撑着外壳 */
+  background: transparent;
+}
+
+/* 从后处理框里再打开的那一层：只抬这一扇，不动通用 40 与后处理 92 */
+.scrim[data-nested='true'] {
+  z-index: var(--z-modal-nested);
+}
+
+/* 整窗遮罩：portal 在 body 下，脱离 .window 的 transform 后用 fixed 盖住标题栏。
+   背景沿用同一个 --scrim，颜色与其它模态框完全一致。 */
+.scrim[data-full-window='true'] {
+  position: fixed;
+  inset: 0;
+}
+
+.scrimBg {
+  position: absolute;
+  inset: 0;
+  z-index: -1; /* 垫在框下面：不 morph 的模态框也不能被灰罩盖一层 */
+  pointer-events: none;
   background: var(--scrim);
+  will-change: opacity;
+}
+/* owner 页切走时整棵框树还在，只是隐藏；回来时原样恢复（草稿 / 步骤不丢） */
+.scrim[data-modal-active='false'],
+.morphFrame[data-modal-active='false'] {
+  display: none;
+}
+/* 遮罩只归最上面那一扇；后处理收起起手就让位给下面的页面框 */
+.scrimBg[data-active='false'] {
+  visibility: hidden;
+}
+.scrim[data-scrim-owner='false'] {
+  pointer-events: none;
+}
+.scrim[data-scrim-owner='false'] > .box,
+.scrim[data-scrim-owner='false'] > .overlayLayer {
+  pointer-events: auto;
 }
 
 /*
@@ -52,14 +90,108 @@
   z-index: 1;
 }
 
+/*
+ * morph 外壳：body portal 里的 fixed 层。
+ * 起手前 `visibility:hidden` + `width:max-content`，让 layout 阶段量得到框的自然尺寸；
+ * 量完由控制器写 left/top/width/height 并置 visible。
+ *
+ * ★ 必须 `pointer-events: none` —— 它盖在整扇窗之上，不关掉的话点空白命中的是它，
+ *   `onMouseDown` 里 `e.target === e.currentTarget` 永远不成立，点背景就收不起来。
+ *   框自己把指针事件收回来（按钮 / 文本选择照旧）。
+ */
+.morphFrame {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: var(--z-morph-frame);
+  visibility: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  height: max-content;
+  pointer-events: none;
+  /* 过场里只让合成器跟这几个属性，别每次都重算整棵内容树 */
+  will-change: left, top, width, height, border-radius, box-shadow;
+}
+/* 展开落位后降回后处理层，框内点开的图片放大层（95）才盖得住它 */
+.morphFrame[data-morph-phase='settled'] {
+  z-index: var(--z-postprocess);
+  /*
+   * 落位后撤掉合成层提示：常驻会把框里的字一直画在独立合成层里（Chromium/WebView2
+   * 失去次像素抗锯齿 → Windows 1× 屏发虚；macOS Retina 2× 看不出，与 PresetTable
+   * `.dFoldIn` 同一条口径）。收起起手 `runMorph` 会把 phase 改回 `flying`，提示自动回来。
+   */
+  will-change: auto;
+}
+.morphFrame[data-morph-phase='settled'] > .box {
+  will-change: auto;
+}
+.morphFrame > .box {
+  pointer-events: auto;
+  will-change: opacity, transform;
+}
+
+/* 唯一的卡片底色：和 box 分开，末段能淡到 0，只剩胶囊字 */
+.morphCardBg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--surface-solid);
+  pointer-events: none;
+  will-change: opacity;
+}
+
+/* 收起末段浮出来的胶囊替身，铺满外壳并居中 */
+.morphCap {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+/*
+ * 末段「挤压感」的载体：外壳宽度过冲时这个 flex 条目被压窄，图标跟着缩，
+ * 回到终态又恢复。替身沿用真胶囊的 16px 图标，交棒那一刻不跳尺寸。
+ */
+.morphCapInner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+}
+.morphCapInner > button {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+/* 尺寸不在这里另写：和真胶囊走同一份 .icon svg，收起交棒时图标不会突然放大。 */
+.morphCapInner svg {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .box {
   display: flex;
-  max-width: 100%; /* 窄窗口里框不许比可用区宽，三档一律让位给容器 */
+  /*
+   * 宽窗上限（2026-12-26）：`min(100%, --modal-max-width=1280px)` ——
+   * 窄窗口照旧不许比可用区宽；宽窗口（尤其 `full` 那一档原来是 `width:100%` 无上限）
+   * 收在 1280 并居中，不再一路拉满整扇窗（理由见 tokens.css 那条 `--modal-max-width`）。
+   * `sm`/`md`/`lg`/`xl` 的定宽都小于这个数，不受影响。
+   */
+  max-width: min(100%, var(--modal-max-width, 1280px));
   max-height: 100%;
   flex-direction: column;
   /* 圆角 + 裁住里面那层深色（不裁的话深色会从圆角处漏出去） */
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: var(--modal-radius);
   background: var(--surface-solid);
   /* 框的影也走主题 token：深色下原来那支蓝黑影子压在灰底上发脏（见 tokens.css） */
   box-shadow: var(--modal-shadow);
@@ -169,8 +301,9 @@
  * 有副标题的（标题 + 文件名/说明两行）保持原样 —— 两行本来就该占那么高。
  */
 .head[data-solo] {
-  padding-top: 10px;
-  padding-bottom: 9px;
+  height: var(--pp-head-h, 46px);
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .headText {
@@ -200,7 +333,7 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .titleRow > .title {
@@ -233,6 +366,22 @@
 }
 
 .sub {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * 与标题同一行的副标题：回执槽（`flex: 1 1 auto`）吃掉中间空白 ⇒ 文件名落到最右。
+ * 文件名长的时候允许它往左多占一段（标题右边那块空位本来就没别人用），
+ * 真到放不下才收省略号 —— 标题栏始终只占一行。
+ */
+.subInline {
+  flex: 0 1 auto;
+  max-width: 70%;
   min-width: 0;
   overflow: hidden;
   font-size: var(--fs-label);

@@ -14,7 +14,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
 import { useDeckLayer } from '../home/DeckLayerContext'
-import Skeleton from '../home/Skeleton'
+import Skeleton from '../shared/Skeleton'
 import { GLIDE_MS } from '../home/devDefaults'
 import type { AxisLimits } from '../../api/contract'
 import { AXIS_ROWS, type Axes, type Axis, type AxisView } from './calibAxes'

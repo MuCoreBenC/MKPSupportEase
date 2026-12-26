@@ -4,15 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SupportEase</title>
-    <!--
-      引导窗口（`?guide=1`，Rust 侧 `ipc::guide::guide_show` 现开的那一扇）用的是**同一个
-      index.html**。它只有一张 354×180 的小卡，不该看见主窗口那具骨架 —— 这里在样式表
-      之前先把判据挂到 `html` 上（`main.tsx` 里那一句是模块加载之后才跑的，太晚）。
-    -->
     <script>
-      if (new URLSearchParams(location.search).get('guide') === '1') {
-        document.documentElement.dataset.guide = '1'
-      }
+      /*
+       * 骨架在屏上这段时间，**真标题栏也让位**（2026-12-06 作者：「我希望它标题栏和
+       * 内容是同时的，要不然就一起慢，要不然就一起快」）。
+       *
+       * 真标题栏比首页内容先挂上来；不藏的话，骨架还没收，顶栏已经换成真的了 ——
+       * 看起来就是"上面快、下面慢"。判据放在这里（先于样式表），
+       * 收起骨架的同一刻由 `src/app/bootSkeleton.ts` 摘掉：两边同进同退。
+       * 样式在 `TopTabs.module.css` 的 `html[data-booting] .bar`（那里有为什么不写 display）。
+       */
+      document.documentElement.dataset.booting = '1'
       /*
        * 目标平台：这具骨架要按平台决定「右边画不画窗口键」（见下面样式里那段）。
        * 必须在样式之前挂到 `html` 上 —— 这段 HTML 比任何 JS 都先到，晚一步就会先闪一帧
@@ -51,22 +53,6 @@
       html,
       body {
         background: linear-gradient(135deg, #f7f9fa 0%, #eceff1 100%);
-      }
-
-      /*
-       * ★★★ 引导窗口（`?guide=1`）**整扇窗必须透明** —— 上面那条把 `html` 也铺满了，
-       * 而 `html` 的底色是画在**整块画布**上的：只把 `body` 那条收掉（`global.css` 里
-       * 原来只写了 `html[data-guide] body`）照样看得见一片灰。
-       *
-       * 症状（2026-10-20 作者截图）：卡片旁边那圈"灰底"其实就是这层渐变
-       * （#f7f9fa → #eceff1），箭头是白的，压在上面等于没有。
-       *
-       * 判据在 head 里那段脚本已经挂好了（先于这行样式），所以这里直接按它收口；
-       * 选择器比下面的 `@media (prefers-color-scheme: dark)` 那条更具体，深色也一起管住。
-       */
-      html[data-guide],
-      html[data-guide] body {
-        background: none;
       }
 
       body {
@@ -118,7 +104,7 @@
         --boot-line-strong: rgba(16, 24, 32, 0.17);
         --boot-divider: rgba(16, 24, 32, 0.06);
         --boot-text: #1a2128;
-        --boot-icon: rgba(16, 24, 32, 0.55);
+        --boot-icon: #56626e;
         /* 与 `tokens.css` 的 `--accent`（浅色档）同一个值 —— 页签下划线换场不变色 */
         --boot-accent: #20b25a;
 
@@ -169,6 +155,12 @@
         flex: none;
         display: flex;
         align-items: center;
+        /*
+         * 与真标题栏（`TopTabs.module.css` 的 `.bar`）同一套排布：
+         *   · Windows：`gap: 18px`、左内衬 16、右边贴着窗口键（内衬 0）；
+         *   · macOS：`gap: 16px`、左内衬留给系统红绿灯（见下面 mac 规则）、右内衬 16。
+         */
+        gap: 18px;
         /* 右边不留白：窗口键要贴到窗沿（与 TopTabs 的 `.controls` 一样） */
         padding: 0 0 0 16px;
         box-sizing: border-box;
@@ -220,67 +212,84 @@
         color: var(--boot-text);
         flex: none;
         padding: 0 7px;
-        opacity: 0.75;
       }
 
+      /*
+       * 页签条：**与 `TopTabs.module.css` 的 `.tabs` 同一套** —— `flex: 1` 吃满字标与
+       * 窗口键之间的空档、内容**右对齐**（`justify-content: flex-end`）、格间 2px。
+       * 之前是 `margin-left: 28px` 靠左排，Windows 上会落在字标旁边（真界面靠右），
+       * 切换那一帧整排页签横跳；这里照真布局重排。
+       */
       #boot .boot-tabs {
+        flex: 1;
         display: flex;
         align-items: center;
-        gap: 17px;
-        margin-left: 28px;
+        justify-content: flex-end;
+        gap: 2px;
+        min-width: 0;
+        overflow: hidden;
         height: 100%;
       }
 
+      /*
+       * 一格页签 = 真 `.tab` 的盒子：宽 50（文字 26 + 左右内衬 12×2）、撑满标题栏高度、
+       * 内容居中。里面那根 26×10 的条只是文字位置的占位（灰条就是灰条，不预先填字）。
+       */
       #boot .boot-tab {
         position: relative;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+        width: 50px;
+      }
+
+      #boot .boot-tab-label {
         display: block;
-        width: 28px;
+        width: 26px;
         height: 10px;
         border-radius: 3px;
         background: var(--boot-line);
-        flex: none;
       }
 
       /* 当前页那一枚（首页）：条子实一点 + 栏底一条品牌色短线 */
-      #boot .boot-tab.is-on {
-        width: 32px;
+      #boot .boot-tab.is-on .boot-tab-label {
         background: var(--boot-line-strong);
       }
 
       /*
-       * 选中那条下划线：**几何照真界面量**（2026-10-29，与上面"上下像素"那条一起收）。
-       *
-       * 真界面（`TopTabs.module.css` 的 `.indicator`）：`bottom: -1px; height: 2px`，
-       * 而 `.tabs` 是 `overflow: hidden` ⇒ 实际看得见的是 **y = 37..38 那一像素**。
-       * 骨架原来是 36..38 两像素 —— 又高又厚，换场时那条绿线会"跳一下"。
-       * 这里直接画看得见的那一像素：tab 顶 14（(38−10)/2）+ 23 = 37。
+       * 选中那条下划线：**几何照真界面量**（`TopTabs.tsx` 的 `syncIndicator`）：
+       * 真下划线只盖「图标 + 标签」的内容宽（这里标签宽 26、左右各让 12 内衬），
+       * 贴标题栏底边 1px（y = 37..38 那一像素），而不是整颗按钮 50 宽。
        * 颜色跟 `--accent` 同一档（见 `--boot-accent` 两套值），不然换场还会变色。
        */
       #boot .boot-tab.is-on::after {
         content: '';
         position: absolute;
-        left: 0;
-        right: 0;
-        top: 23px;
+        left: 12px;
+        bottom: 0;
+        width: 26px;
         height: 1px;
         background: var(--boot-accent);
       }
 
       /*
-       * 右侧窗口按钮：**照 TopTabs 的 `.controls` 画**（46 宽、撑满标题栏、按钮之间
-       * 无缝、负 margin 盖住底线），图标照 `components/Icon.tsx` 里那三条 path 与
-       * 11px / stroke 1.5 的参数 —— 这样骨架上的三个键与真实窗口按键位置一样、
-       * 形状一样（横线 / 方框 / 叉），不会在切换时"跳一下"。
+       * 右侧窗口按钮：**照 TopTabs 的 `.controls` 画**（每颗 40 宽 ——
+       * `App.module.css` 的 `--winctrl-w: 40px`、撑满标题栏、按钮之间无缝、负 margin
+       * 盖住底线），图标照 `components/Icon.tsx` 那三条 path 与 15px / stroke 1.5 的
+       * 参数。位置与真窗口三键逐像素对齐，切换时不会"跳一下"。
        */
       #boot .boot-wins {
-        margin-left: auto;
+        flex: none;
         align-self: stretch;
         display: flex;
+        margin-left: 0;
         margin-bottom: -1px;
       }
 
       #boot .boot-win {
-        width: 46px;
+        width: 40px;
         height: 100%;
         display: grid;
         place-items: center;
@@ -314,6 +323,8 @@
        * 判据 `html[data-platform]` 由 head 里那段脚本挂（先于这里，不会闪）。
        */
       html[data-platform='macos'] #boot .boot-bar {
+        gap: 16px;
+        /* 14（左内衬）+ 66（系统红绿灯占位）+ 16（gap）= 96；字标本身再让 7px 内衬 */
         padding: 0 16px 0 96px;
       }
 
@@ -321,8 +332,9 @@
         display: none;
       }
 
+      /* macOS 没有右侧窗口键 ⇒ 页签条右缘直接停在右内衬 16 上（与真 `.bar[data-platform='macos']` 相同） */
       html[data-platform='macos'] #boot .boot-tabs {
-        margin-left: auto;
+        margin-left: 0;
       }
 
       /* ---- 正文：左信息 / 中产品图 / 右抽屉 ---- */
@@ -721,8 +733,8 @@
         50% { opacity: 0.45; }
       }
 
-      /* 产品图那块面积太大、窗口按钮又不该动 —— 只让条子和胶囊呼吸 */
-      #boot .boot-tab,
+      /* 产品图那块面积太大、窗口按钮又不该动 —— 只让占位条子和胶囊呼吸 */
+      #boot .boot-tab-label,
       #boot .boot-line,
       #boot .boot-pill,
       #boot .boot-param i,
@@ -732,7 +744,7 @@
       }
 
       @media (prefers-reduced-motion: reduce) {
-        #boot .boot-tab,
+        #boot .boot-tab-label,
         #boot .boot-line,
         #boot .boot-pill,
         #boot .boot-param i,
@@ -748,11 +760,6 @@
        * 但是我发现它没有了」）。真首页那道抽屉是「下一张卡」露出来的一角，窄窗一样在；
        * 骨架跟着藏掉，两边就对不上了。
        */
-
-      /* 引导窗口不显示这具骨架（见 head 里那段脚本） */
-      html[data-guide] #boot {
-        display: none;
-      }
 
       @media (prefers-color-scheme: dark) {
         html,
@@ -774,8 +781,8 @@
           --boot-line: rgba(255, 255, 255, 0.09);
           --boot-line-strong: rgba(255, 255, 255, 0.16);
           --boot-divider: rgba(255, 255, 255, 0.06);
-          --boot-text: #e8eaec;
-          --boot-icon: rgba(255, 255, 255, 0.62);
+          --boot-text: #d6d8db;
+          --boot-icon: #b4b8bf;
           /* 同 `tokens.css` 的深色 `--accent`（压暗一档的那组） */
           --boot-accent: #2f9e5b;
           /* 与 `global.css` 的深色底同一对色（收掉骨架时零跳色） */
@@ -806,7 +813,7 @@
         --boot-line-strong: rgba(16, 24, 32, 0.17);
         --boot-divider: rgba(16, 24, 32, 0.06);
         --boot-text: #1a2128;
-        --boot-icon: rgba(16, 24, 32, 0.55);
+        --boot-icon: #56626e;
         --boot-accent: #20b25a;
         background: linear-gradient(135deg, #f7f9fa 0%, #eceff1 100%);
       }
@@ -822,8 +829,8 @@
         --boot-line: rgba(255, 255, 255, 0.09);
         --boot-line-strong: rgba(255, 255, 255, 0.16);
         --boot-divider: rgba(255, 255, 255, 0.06);
-        --boot-text: #e8eaec;
-        --boot-icon: rgba(255, 255, 255, 0.62);
+        --boot-text: #d6d8db;
+        --boot-icon: #b4b8bf;
         --boot-accent: #2f9e5b;
         background: linear-gradient(135deg, #1c1c1c 0%, #151515 100%);
       }
@@ -873,12 +880,12 @@
         <div class="boot-bar">
           <span class="boot-logo">MKP</span>
           <span class="boot-tabs" aria-hidden="true">
-            <i class="boot-tab is-on"></i>
-            <i class="boot-tab"></i>
-            <i class="boot-tab"></i>
-            <i class="boot-tab"></i>
-            <i class="boot-tab"></i>
-            <i class="boot-tab"></i>
+            <span class="boot-tab is-on"><i class="boot-tab-label"></i></span>
+            <span class="boot-tab"><i class="boot-tab-label"></i></span>
+            <span class="boot-tab"><i class="boot-tab-label"></i></span>
+            <span class="boot-tab"><i class="boot-tab-label"></i></span>
+            <span class="boot-tab"><i class="boot-tab-label"></i></span>
+            <span class="boot-tab"><i class="boot-tab-label"></i></span>
           </span>
           <span class="boot-wins" aria-hidden="true">
             <span class="boot-win">

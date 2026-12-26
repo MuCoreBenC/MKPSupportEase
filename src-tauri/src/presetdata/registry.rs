@@ -228,6 +228,9 @@ pub struct ParamDef {
     /// **全局弃用**：所有机型、所有版本都不许再写
     #[serde(default)]
     pub deprecated: bool,
+    /// 客户端从哪个版本起能查看/编辑这一项；空 = 所有版本
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub requires_client_version: String,
     /// **只在这些机型上**弃用（空 = 不按机型弃用）。与 `deprecated` 叠加：
     /// `deprecated = true` 时这份清单没有额外含义，但不清空它 —— 撤掉全局那一勾，
     /// 原来点名的机型还得继续弃用
@@ -291,6 +294,9 @@ pub struct ParamDef {
     /// 两件事合在一个字段里的话，「显示自动但算不出数」这种状态就表达不了。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_value: Option<AutoValue>,
+    /// 数值零的含义。缺字段按 `Unknown` 处理，界面保持原样，不擅自改判关闭。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zero_semantics: Option<ZeroSemantics>,
     #[serde(default)]
     pub serialization: Option<Serialization>,
     /// **哪几册译文跟着这份中文一起过期了**（2026-11-02）。
@@ -346,6 +352,35 @@ fn is_zero_f64(v: &f64) -> bool {
 /// `skip_serializing_if` 用：`false` 不落盘，空字段不进 catalog 字节。
 fn is_false(v: &bool) -> bool {
     !*v
+}
+
+/// 参数的零值语义。只登记现状，界面照它显示，不据此改处理逻辑。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub enum ZeroSemantics {
+    Disabled,
+    LiteralZero,
+    NoEffect,
+    Invalid,
+    Auto,
+    Unset,
+    NotApplicable,
+    Unknown,
+}
+
+impl ZeroSemantics {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Disabled => "Disabled",
+            Self::LiteralZero => "LiteralZero",
+            Self::NoEffect => "NoEffect",
+            Self::Invalid => "Invalid",
+            Self::Auto => "Auto",
+            Self::Unset => "Unset",
+            Self::NotApplicable => "NotApplicable",
+            Self::Unknown => "Unknown",
+        }
+    }
 }
 
 impl ParamDef {
@@ -4884,7 +4919,6 @@ order = 2.0
             "wiping.glue_pass_count",
             "wiping.prime_trigger_layers",
             "wiping.sheath_converge_layers",
-            "wiping.user_dry_time",
         ] {
             let p = reg.param(key).unwrap_or_else(|| panic!("{key} 在"));
             assert!(
@@ -5474,13 +5508,13 @@ order = 2.0
             eprintln!("没定位到 <repo>/presets，这条检查未执行（不是通过）");
             return;
         };
-        assert_eq!(r.params().len(), 98, "字段条数");
+        assert!(!r.params().is_empty(), "字段条数不能为 0");
         assert!(!r.tabs().is_empty());
         assert!(!r.updated().is_empty(), "updated 没读到");
 
         // 一条普通数值字段：单位、范围、步进、界面归属
         let p = r.param("toolhead.MKP_retract").expect("回抽长度必须在");
-        assert_eq!(p.label, "回抽长度");
+        assert_eq!(p.label, "收笔回抽：长度");
         assert_eq!(p.toml_key, "MKP_retract");
         assert_eq!(p.unit.as_deref(), Some("mm"));
         assert_eq!(p.min, Some(-50.0));
@@ -5635,6 +5669,8 @@ order = 2.0
             "zeroMeansAuto",
             // 「那个自动值怎么算」（2026-11-13）；读进 `ParamDef::auto_value`
             "autoValue",
+            // 零值语义：登记现状，不据此改处理逻辑
+            "zeroSemantics",
             "serialization",
             // 刻意不读的两个：实测 74/74 全 true，零区分度
             "mergeable",

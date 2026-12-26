@@ -40,13 +40,13 @@
 调试动作那组（`debug_*`）同样不在这里：它有自己那颗「恢复默认」，住
 `src/app/settings/DebugPrefsModal.tsx`。
 
-## 4. 前端那两格怎么拿到出厂值
+## 4. 前端那几格怎么拿到出厂值
 
-切片器（`mkp.A40.slicer`）与「保存后的重新切片提示」（`mkp.A40.guide.show`）住在 webview 的
-localStorage，壳读不到。所以 `main.tsx` 挂 React **之前**问一次 `get_client_defaults`
-（命令在 `src-tauri/src/ipc/prefs.rs`），把 `[Client]` 段那两格放进
-`src/app/state/clientDefaults.ts`；`useSlicerPref` / `useGuidesPref` 在"没设过"时用它。
-前端不另写一份默认值。
+切片器（`mkp.A40.slicer`）、「保存后的重新切片提示」（`mkp.A40.guide.show`）与「操作引导」
+（`mkp.A40.onboard.show`）住在 webview 的 localStorage，壳读不到。所以 `main.tsx` 挂 React
+**之前**问一次 `get_client_defaults`（命令在 `src-tauri/src/ipc/prefs.rs`），把 `[Client]`
+段那三格放进 `src/app/state/clientDefaults.ts`；`useSlicerPref` / `useGuidesPref` /
+`useOnboardPref` 在"没设过"时用它。前端不另写一份默认值。
 
 ## 5. 与「出厂值只属于工作台」（AGENTS §1.6）的边界
 

@@ -3,7 +3,7 @@
  * 外壳（遮罩 + 白框 + 页头页脚）用的是 `../../components/modal` 那一套 ——
  * 与首页、校准页那些确认框是同一个外壳，这里再管：
  *
- *   `.layer` / `.dragShield`  —— **跑着的那一态**接管内容区与标题栏（标题栏仍能拖窗）；
+ *   `.layer`  —— **跑着的那一态**接管内容区（标题栏 99999，不归它管）；
  *   其余（hero / facts / 结果）是这一屏独有的排版。
  *
  * # 这一份的来历（2026-10-12）
@@ -18,74 +18,29 @@
  * 所以这一屏的深浅**跟着应用主题走**，不另开开关。
  */
 
-/* ---- 跑着的那一态：整块内容区都归它（但标题栏仍然能拖） ---- */
+/* ---- 跑着的那一态：整块内容区都归它，标题栏不归它管 ---- */
 
 /*
  * 外面这一层：铺满**内容区**（`App.module.css` 的 `.stage`），自己不吃点击 ——
- * 遮罩在里面的行为与通用模态框一字不差；标题栏那一条由下面的 `.dragShield` 单独接管。
+ * 遮罩在里面的行为与通用模态框一字不差。
  *
- * ★ 2026-11-18：铺内容区而不是整扇窗 ⇒ 里面的通用模态框居中在"标题栏以下"那块
- *   （作者要的中线），与主题 / 平台都无关。
- * ★ 这一层抬到 92：要压过普通模态框（40）与参数弹窗（70）—— 后处理那一屏是
- *   头等事；但**低于窗控键（94）**，于是开着框也顺手关得掉窗 / 改得了大小。
+ * 铺内容区而不是整扇窗 ⇒ 里面的通用模态框居中在"标题栏以下"那块中线，
+ * 与主题 / 平台都无关。
+ *
+ * 层高 97：内容区最高，压过通用模态框（40）、页面里点开的放大层（91）、
+ * 模态框里的放大层（95）与通知（96）；只有标题栏（99999）在它上面。
+ * 从后处理内部再打开的嵌套教程是 98（属于这一屏内部）。跑着 / 结果两态同一档。
  */
 .layer {
   position: absolute;
   inset: 0;
-  /*
-   * ★ 2026-10-18 作者：「后处理的应该最高的优先显示」。
-   *
-   * 这一层原来只在**跑着那一态**抬到 92（`[data-full='true']`）；结果态退回 0，
-   * 而参数弹窗的宿主层是 70（`PagePresets.module.css .paramsLayer`）⇒ 参数弹窗
-   * 一开就把后处理结果框压在下面，用户看到的是"改参数比后处理还高"。
-   *
-   * 现在两态同一层高：结果框永远压过普通模态框（40）与参数弹窗（70），
-   * 仍低于窗控键（94）、通知（96）与 resize 手柄（93）—— 那些还得点得着。
-   */
-  z-index: 92;
+  z-index: var(--z-postprocess);
   pointer-events: none;
 }
 
 /* 这一层铺满内容区又不吃点击，所以里面的东西得自己把命中重新打开（遮罩就是那一个） */
 .layer > * {
   pointer-events: auto;
-}
-
-/*
- * 跑着的时候顶上那一条**拖窗带**：透明、铺在所有东西之上，只认拖窗与双击缩放。
- *
- * 它**不在 `.layer` 里面**（是兄弟）：层里面的话 z-index 会被层自己的层高罩住，
- * 压不过那三颗窗控键。标题栏那一条它接管 —— 拖窗是窗口的基本动作，不该被一个
- * 正跑着的框锁死。
- *
- * ★ 2026-11-18：它挂在**内容区**（`.stage`）里，而它要盖的却是**标题栏** ——
- *   所以上沿要顶出内容区：内容区的顶边再往上正好一个标题栏。
- *   这不是平台分支：两个 token 各自就是那一边标题栏的真实高度（值相同、语义不同，
- *   见 `tokens.css`），哪边改高度这里都自动跟上。
- *
- * ★★ Windows 的窗控键**让出来**（见下面那条规则）：作者 2026-11-18
- *   「后处理的时候这三个按钮还是能按的好吧，因为我在 macOS 上都可以按」——
- *   macOS 那三颗是系统画在窗口图层上的，DOM 盖不着；Windows 这三颗是标题栏里的
- *   按钮，拖窗带压上去就点不着了。
- */
-.dragShield {
-  position: absolute;
-  top: calc(-1 * var(--titlebar-h));
-  right: 0;
-  left: 0;
-  height: var(--titlebar-h);
-  /* 压过窗控键（94）与窗口内侧那圈 resize 命中条（93）：标题栏归它 */
-  z-index: 95;
-  cursor: default;
-}
-
-/* Windows 的标题栏矮一档（38px），与 `TopTabs` 读的是同一对 token */
-.dragShield[data-platform='windows'] {
-  top: calc(-1 * var(--titlebar-h-win));
-  height: var(--titlebar-h-win);
-  /* 右边空出三颗窗控键那一格（宽度与 `TopTabs` 共用 `--winctrl-w`，mini 档 40）：
-     拖窗带照旧接管标题栏其余部分，那三颗键照旧能按 —— 与 macOS 同一档观感 */
-  right: calc(3 * var(--winctrl-w));
 }
 
 /* ---- 整屏的竖向节奏（一条尺子：gap 12px 通到底 —— 原型第 34 轮压实的那一档） ---- */
@@ -106,10 +61,79 @@
  * 上下文：`.body` 里那几块（hero / 事实表 / 警告行）都不带自己的高度，
  * 高度由内容决定；真正给框定时的是 `.box` 那一层的 `auto`。
  */
+/*
+ * 正文内容这一层（hero + 事实表）：它才是 gap 的直接父元素。
+ * `.scrollBody` 挂在共用件那一层，只管框高分配与滚动。
+ */
 .body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--pp-body-gap, 26px);
+  padding-top: var(--pp-body-pad-top, 0);
+}
+
+/* 上面那张 hero / 俯视图的位置先占住；空着也不让下面的事实表往上顶 */
+.leadSlot {
+  min-height: var(--pp-lead-h, 104px);
+  /* Hero 下边距独立可调（叠加在 .body 的块间距之上，默认 0） */
+  margin-bottom: var(--pp-lead-gap, 0);
+}
+
+/* 越界失败那一屏：红卡与俯视图之间的间距单独调，不动别的场景 */
+.body[data-boundary='true'] {
+  gap: var(--pp-boundary-gap, 12px);
+}
+
+/*
+ * 失败 / 警告页里说明板 + 长句会超过 md 框的可用高度。
+ * 通用 Modal 为了"短框不冒滚动条"默认 `.body { overflow: visible }`，
+ * 内容超高时就从页脚下面漏出去（作者截图：按钮压住「1 号模型…」那几行）。
+ * 这里只让后处理这一屏的框身内部滚动，页脚仍钉在下面；滚动条是全站那条零宽幽灵条。
+ */
+.scrollBody.scrollBody {
+  /* 框高固定：顶栏 + 底栏之外的高度全归正文，超高才在框内滚 */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* 顶部内衬交给内层 `.body` 的 `--pp-body-pad-top`（默认 18px），这里清零避免叠成 36px */
+  padding-top: 0;
+  /* 正文底部与左右内衬同宽，不再多留一档 */
+  padding-bottom: var(--pp-body-pad-bottom, 0);
+}
+
+/*
+ * 后处理 15 屏统一高度：**固定**，不随内容长 —— 想调高只改 tokens.css 的
+ * `--postproc-modal-height`。内容超出时只在 `.scrollBody` 里滚，页脚钉住。
+ */
+.fixedBox.fixedBox {
+  height: var(--postproc-modal-height);
+}
+
+/*
+ * 比共用的 md 档窄一档（2026-12-08 作者：「这个膜太宽」）。
+ * 三写类名才压得过 `.box[data-size='md']` 的同权重宽度。
+ */
+.fixedBox.fixedBox.fixedBox {
+  width: var(--postproc-modal-width);
+}
+
+/* 底栏定高：按钮离底与离右同一档，左边信息钮与右边按钮落在同一条水平中线上 */
+.fixedBox.fixedBox > footer {
+  align-items: center;
+  box-sizing: border-box;
+  gap: var(--pp-foot-gap, 12px);
+  height: var(--pp-foot-h, 54px);
+  /* 通用 .foot 有 min-height: 60px，这里定高必须把它盖掉 */
+  min-height: 0;
+  padding: 0 var(--pp-foot-x, 12px);
+}
+
+/* 只管右侧动作按钮；左下角翻页钮在 .footLead 里，保持它自己的小尺寸 */
+.fixedBox.fixedBox > footer > button {
+  height: 32px;
+  min-height: 32px;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 /*
@@ -342,43 +366,9 @@
 }
 
 /*
- * **第二页（说明）不参与撑高**：槽高只由第一页（信息 / 红卡那两栏）决定。
- *
- * 按 grid 叠两页时槽高 = **较高**的那一页 —— 两页内容只要差几个像素（字体 / 缩放下
- * 的亚像素舍入），切页那一刻框就跟着长一点。作者：「不要改变我的高度」。
- * 绝对定位之后这句话是数学上成立的：翻到说明页，框高一个像素都不动；
- * 说明比信息高的话在这一格里自己滚（幽灵滚动条，不占宽）。
+ * 翻页槽只挂当前页。模态框本身定高，内容超高由外层的 `.scrollBody` 滚；
+ * 不再把几页绝对叠在同一格 —— 三页以上时隐藏页会被内部样式翻出来，和当前页叠字。
  */
-.relocatePage:nth-child(2) {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-}
-
-/*
- * **说明页排第一**（越界那一屏，2026-11-19 作者：「优先去显示这一个板子」）：
- * 让它回到流里撑槽高，信息页退成绝对定位那一页（内容多就自己滚）。
- * 两条页在 DOM 里的顺序不变（信息先），只把"谁定高"换过来 —— 用 `order` 顺手把
- * 绘制顺序也对上（说明在上层时不会被下面那页的底色盖住）。
- */
-.relocateSlot[data-note-first] > .relocatePage:nth-child(2) {
-  position: static;
-  overflow: visible;
-  order: 1;
-}
-
-.relocateSlot[data-note-first] > .relocatePage:nth-child(1) {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  order: 2;
-}
-
-/* 藏起来的那一页仍然占格（高度不被抽走），只是看不见也点不到 */
-.relocatePageOff {
-  visibility: hidden;
-  pointer-events: none;
-}
 
 /*
  * **碰撞失败那一页的说明**（2026-11-04）—— 陈述句，不是问句。
@@ -424,6 +414,113 @@
   gap: 4px 10px;
   font-size: var(--fs-label);
   line-height: 1.75;
+}
+
+/* ---- 已自动挪塔说明页：组头 + 居中的「位置 / 移动距离」+ 设置那一句 ---- */
+.relocateDoneNote {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.relocateDoneRows {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.relocateDoneRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.relocateDoneLabel {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+/* 位置行按成败着色：成功绿、失败红（与复检结论同一口径） */
+.relocateDonePosRow {
+  color: var(--accent-deep);
+}
+
+.relocateDonePosRow[data-fail='true'] {
+  color: var(--danger);
+}
+
+[data-theme='dark'] .relocateDonePosRow {
+  color: var(--accent);
+}
+
+[data-theme='dark'] .relocateDonePosRow[data-fail='true'] {
+  color: var(--danger);
+}
+
+.relocateDonePosRow .relocateDoneLabel,
+.relocateDonePosRow .relocateDonePos {
+  color: inherit;
+}
+
+.relocateDonePos {
+  font-size: calc(var(--fs-body) + 3px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+
+.relocateDoneMoved {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+
+/* 同一行里「移动距离 | 塔高」之间的细分隔线 */
+.relocateDoneSep {
+  align-self: stretch;
+  width: 1px;
+  margin: 0 4px;
+  background: var(--line-strong);
+}
+
+/* 复检结论：绿勾 + 冲突点数前后对比（居中，与位置那一组同轴） */
+.relocateDoneRecheck {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  color: var(--accent-deep);
+  text-align: center;
+}
+
+.relocateDoneRecheck svg {
+  flex: none;
+}
+
+[data-theme='dark'] .relocateDoneRecheck:not(.noteFail) {
+  color: var(--accent);
+}
+
+.relocateDoneTip {
+  margin: 0;
+  padding-top: 8px;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--text-2);
+  text-align: center;
 }
 
 /*
@@ -729,6 +826,40 @@
 /* 读数抬到内窗那一层之上 */
 .stripFinal > * {
   position: relative;
+}
+
+/*
+ * 长按结果四格（2026-12-26，原型 04「压深 + 底边进度线」）：
+ * `--lp` 由 PostProcessModal 的 `usePressFlash` 在按住满阈值后逐帧直写（0..1）——
+ *   · `.stripShade`：内窗压深一档（内阴影叠层）；`opacity: --lp`
+ *   · `.stripLine` ：内窗底边一条绿线从左往右填满（scaleX）；`opacity` 早期就给一点
+ * 两个都是绝对定位、不吃点击、不占高度，读数一个字节不动。
+ * ★ 放在 `.stripFinal > *` 之后：同权重下压过那条 `position: relative`。
+ */
+.stripShade {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 3px 8px rgb(16 24 32 / 20%),
+    inset 0 1px 0 rgb(16 24 32 / 20%);
+  opacity: var(--lp, 0);
+  pointer-events: none;
+}
+
+.stripLine {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 8px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent-soft);
+  transform-origin: left center;
+  transform: scaleX(var(--lp, 0));
+  opacity: calc(var(--lp, 0) * 8);
+  pointer-events: none;
 }
 
 .stripCell {
@@ -1192,6 +1323,13 @@
     inset 0 -1px 0 rgb(255 255 255 / 7%);
 }
 
+/* 长按压深（深色）：黑底上淡影看不见 ⇒ 压深一档（与原型深色 token 同口径） */
+[data-theme='dark'] .stripShade {
+  box-shadow:
+    inset 0 3px 8px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(0 0 0 / 42%);
+}
+
 /* ④ 已停止（sm4 深色）：浅色那道内影在深底上几乎看不见 ⇒ 更黑更大才读得出"凹" */
 [data-theme='dark'] .smSunk {
   background: rgb(255 255 255 / 4%);
@@ -1232,4 +1370,50 @@
 
 /* （深色里也不给这一屏的按钮另换一副面：按钮皮肤是全站那一套，深浅由 token 管 ——
    见文件上半段那条"不再有自己的按钮皮肤"。） */
+
+
+/*
+ * 无稀疏层碰撞图示带（2026-12-23）：与 hero 同一口 `--pp-lead-h`（默认 104），
+ * 不再自作主张加高 —— 加高会把「已自动挪塔」的结果屏挤出上下滚动条。
+ */
+.compactMapsLead {
+  height: var(--pp-lead-h, 104px);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  width: 100%;
+}
+
+/* 「已自动挪塔」左右两张压缩塔俯视图：无外框、整体居中、点击放大 */
+.compactMapBtn {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: zoom-in;
+}
+
+.compactMapBtn:focus {
+  outline: none;
+}
+
+.compactMapBtn:focus-visible,
+.compactMapBtn:hover {
+  background: var(--hover-1);
+}
+
+.compactMapBox {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+
+.compactMapBox > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 

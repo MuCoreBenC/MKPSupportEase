@@ -85,9 +85,11 @@
 
 import type {
   ActivePreset,
+  AssetResolution,
   BasedOn,
   BasedOnFacts,
   FileKind,
+  LocalSituation,
   UnverifiedReason,
   FileRef,
   FilesState,
@@ -97,12 +99,16 @@ import type {
   LocalState,
   CloudVersion,
   PresetFileInfo,
+  PresetAssetRelease,
   LocalPresetFile,
   LocalPresetIdentity,
+  PresetStateView,
   VersionFiles,
 } from '../../api'
-import type { StringKey, Tr } from '../../i18n'
+import type { Locale, StringKey, Tr } from '../../i18n'
 import type { RelativePart } from '../store/package'
+import { multiLang } from '../shared/dataLabel'
+import { compareReleaseVersions } from './versionRangeText'
 
 /**
  * 用户自己的一份文件（本地文件，`presets-local/`）。
@@ -246,6 +252,13 @@ export interface LocateTarget {
   fileName: string
 }
 
+/** 文件记录里点「定位」时的一次双行关联：原行 + 被定位行（箭头指向目标行） */
+export interface LocateLink {
+  fromKey: string
+  toKey: string
+  nonce: number
+}
+
 export interface OriginCell {
   /** 主值：`云端 · main` / `本地 · 母本名` / `导入` / `未知` */
   text: string
@@ -278,6 +291,26 @@ export function originCellOf(tr: Tr, row: PresetTableRow): OriginCell {
      * 摆在了最显眼的位置，而用户此刻要读的是"这份是不是我要用的"。
      */
     if (kind === 'copy') {
+      if (row.originDetached === true) {
+        if (row.originName) {
+          return {
+            text: tr('presets.tree.origin.backup'),
+            ref: null,
+            title: tr('presets.tree.origin.localCopyDetachedTitle', {
+              name: row.originName,
+            }),
+            full,
+            why: null,
+          }
+        }
+        return {
+          text: tr(ORIGIN_TEXT.local),
+          ref: null,
+          title: tr('presets.tree.origin.localCopyGone'),
+          full,
+          why: tr('presets.tree.origin.localCopyGone'),
+        }
+      }
       if (row.originName) {
         return {
           text: tr('presets.tree.origin.backup'),
@@ -313,11 +346,11 @@ export function originCellOf(tr: Tr, row: PresetTableRow): OriginCell {
       }
     }
 
-    /* 云端下载：来源就是那个源 + 分支；完整身份留给「更多」 */
+    /* 云端下载：正文只说“怎么来的”；地址与分支在详情另起两行 */
     if (kind === 'download') {
       const branch = identityRefOf(full)
       return {
-        text: cloudOriginText(tr, full),
+        text: tr('presets.tree.origin.downloaded'),
         ref,
         title:
           branch === null
@@ -332,7 +365,7 @@ export function originCellOf(tr: Tr, row: PresetTableRow): OriginCell {
             }
           : undefined,
         full,
-        why: branch === null ? tr('presets.tree.origin.cloudNoRefTitle') : null,
+        why: null,
       }
     }
 
@@ -527,6 +560,7 @@ export function cloudClaimBadge(row: {
   basedOn?: BasedOn
   localState?: CloudLocalState
   basedOnFacts?: BasedOnFacts
+  currentReleaseVersion?: string | null
 }): { text: StringKey; params?: Record<string, string>; state: string } | null {
   /*
    * 徽章只搬 [`updateStatusOf`] 的结论（2026-10-29 收口）——
@@ -587,6 +621,7 @@ export const CLOUD_LOCAL_TEXT: Record<CloudLocalState, StringKey> = {
  * [`updateStatusOf`] 决定（那边带"为什么"），两处各司其职。
  */
 export const BASED_ON_TEXT: Record<BasedOn, StringKey> = {
+  own_attribution: 'presets.table.verdict.ownAttribution',
   current: 'presets.table.verdict.current',
   outdated: 'presets.table.verdict.outdated',
   unchanged: 'presets.table.verdict.unchanged',
@@ -649,6 +684,8 @@ export interface CloudRowState {
   warn: boolean
   /** 动作按钮的悬停说明 */
   hint: StringKey | null
+  /** 没有动作时补一句为什么（如更高版本不兼容），详情状态行显示 */
+  why?: { text: StringKey; params?: Record<string, string> }
 }
 
 /** `github#owner/repo@main` → `main`；没有 ref（自建源）⇒ `null` */
@@ -661,14 +698,13 @@ export function identityRefOf(key: string | null | undefined): string | null {
 }
 
 /**
- * 这份用户文件**属于哪个来源分支**（ref）。`null` = 没有来源记录（导入 / 手拖）。
- *
- * 只用它分组与筛选：版本新旧仍然由 Rust 侧 `based_on` 回答，这里不重算任何判定。
+ * 详情里分支的短显：分支名后面跟着交付路径时只留分支部分。
+ * `feat/x/preset-data/production/delivery` → `feat/x`；完整值仍由调用方保留供悬停。
  */
-export function branchOf(
-  facts: { sourceRef?: string | null } | null | undefined,
-): string | null {
-  return identityRefOf(facts?.sourceRef ?? null)
+export function shortBranchOf(ref: string | null | undefined): string | null {
+  if (!ref) return null
+  const cut = ref.indexOf('/preset-data/')
+  return cut > 0 ? ref.slice(0, cut) : ref
 }
 
 /**
@@ -678,40 +714,108 @@ export function branchOf(
  * 更新按钮，但不该把云端行拖成「有新版本」。没账的老文件（`null`）当主份 ——
  * 把它们排除掉会让云端行显示「未下载」。
  */
-export function isMainCopy(f: { provenanceKind?: string | null }): boolean {
+export function isMainCopy(f: {
+  provenanceKind?: string | null
+  ownAttribution?: boolean
+}): boolean {
+  /* 改过归属的那一份不再认领云端行，哪怕它当初是 download 建的主份 */
+  if (f.ownAttribution === true) return false
   const kind = f.provenanceKind
   return kind === undefined || kind === null || kind === 'download'
 }
 
 /**
- * 这一份（属于 `mine` 支）算不算"当前这一支的"。
- *
- * - 当前源没有 ref（自建源）⇒ 一律算（不隔离）
- * - 这一份没有来源记录 ⇒ 算（导入 / 老副本，不属于任何分支）
- * - 两边都有且不同 ⇒ **不算**（它在盘上照旧存在，只是不参与当前这一支的认领）
+ * 一份本地文件的**完整来源身份**，与当前源身份同形（`platform#repo@ref`）。
+ * 没有来源记录（导入 / 手拖）⇒ `null`。它只用于本地表分组与筛选。
  */
+export function sourceKeyOf(
+  facts: { sourceRef?: string | null } | null | undefined,
+): string | null {
+  return facts?.sourceRef ?? null
+}
+
+/** 本地表的来源筛选档：当前来源 / 全部 / 没有来源 / 指定完整来源身份 */
+export type SourceFilter = 'current' | 'all' | 'unfiled' | `source:${string}`
+
+/** 把完整来源身份包成筛选值，避开三个保留档名 */
+export function sourceValueOf(key: string): `source:${string}` {
+  return `source:${key}`
+}
+
+/** 从筛选值里取回完整来源身份；三个保留档给 `null` */
+export function keyOfSourceFilter(filter: SourceFilter): string | null {
+  return filter.startsWith('source:') ? filter.slice('source:'.length) : null
+}
+
+/**
+ * 完整来源身份的可读短名：`GitHub · owner/repo · main`、
+ * `127.0.0.1:8787/delivery`。自建源念完整地址与路径，不露内部名 `custom`。
+ */
+export function sourceLabelOf(key: string | null | undefined): string | null {
+  if (!key) return null
+  const hash = key.indexOf('#')
+  if (hash < 0) return key
+  const platform = key.slice(0, hash)
+  const rest = key.slice(hash + 1)
+  const at = rest.lastIndexOf('@')
+  const repo = at >= 0 ? rest.slice(0, at) : rest
+  const ref = at >= 0 ? rest.slice(at + 1) : null
+  const suffix = shortBranchOf(ref !== null && ref !== '-' ? ref : null)
+  if (platform === 'github' || platform === 'gitee') {
+    return [identityLineOf(key), repo, suffix].filter(Boolean).join(' · ')
+  }
+  if (platform === 'custom') return [repo, suffix].filter(Boolean).join(' · ')
+  return key
+}
+
+/**
+ * 这一份算不算"当前来源的"。
+ *
+ * - 没配当前源 ⇒ 一律算（无从隔离）
+ * - 这一份没有来源记录 ⇒ 算（导入 / 老副本）
+ * - 两边都有：**忽略镜像平台**（`github#repo@ref` 与 `gitee#repo@ref` 是同一更新线的
+ *   不同镜像，切换镜像不该改变列表里有哪些预设）；仓库或分支不同才不算。
+ */
+export function sourceMatches(mine: string | null, current: string | null): boolean {
+  if (current === null || mine === null) return true
+  if (mine === current) return true
+  const trackOf = (key: string): string => {
+    const hash = key.indexOf('#')
+    return hash >= 0 ? key.slice(hash + 1) : key
+  }
+  return trackOf(mine) === trackOf(current)
+}
+
+/**
+ * 云端行的认领仍按 ref 隔离；这一对只给那一处用，不参与本地表筛选。
+ */
+export function branchOf(facts: { sourceRef?: string | null } | null | undefined): string | null {
+  return identityRefOf(facts?.sourceRef ?? null)
+}
+
+/** 与 `sourceMatches` 同一条隔离口径，参数这里按 ref 传。 */
 export function branchMatches(mine: string | null, current: string | null): boolean {
-  return current === null || mine === null || mine === current
+  return sourceMatches(mine, current)
 }
 
 /**
  * 本地表筛选：这一行在 `filter` 档下留不留。
  *
- * `hasSource` = 这份文件尾部**有没有来源记录**（`basedOnFacts.sourceRef` 非空）。
- * 它和"分支名"是两件事：自建源（`http://127.0.0.1:8787` 那种）记着来源、但**没有
- * 分支概念**（ref 是 `-`）—— 那种文件属于"当前源"，不是「没有来源」。
+ * `hasSource` = 文件尾部有没有来源记录。自建源记着来源、ref 是 `-`，属于具体来源；
  * 只有导入 / 手拖进来、压根没有来源记录的，才进「没有来源」那一档。
  */
-export function branchKept(
+export function sourceKept(
   mine: string | null | undefined,
   hasSource: boolean,
-  filter: BranchFilter,
+  filter: SourceFilter,
   current: string | null,
 ): boolean {
   if (filter === 'all') return true
   if (filter === 'unfiled') return !hasSource
-  /* 当前分支：没有来源记录的也留着 —— 在哪个分支下藏掉它都等于说"你那份不见了" */
-  return !hasSource || branchMatches(mine ?? null, current)
+  const wanted = keyOfSourceFilter(filter)
+  if (wanted !== null) return mine === wanted
+  /* 当前来源：没有来源记录的也留着 —— 藏了等于说用户那份文件不见了 */
+  return !hasSource || sourceMatches(mine ?? null, current)
 }
 
 /**
@@ -779,7 +883,9 @@ export function relativeLabel(tr: Tr, part: RelativePart): string {
 /** 说不清的原因 → 人话（后端给稳定词，界面只翻词） */
 export const UNVERIFIED_WHY: Record<UnverifiedReason, StringKey> = {
   no_source_record: 'presets.tree.unverified.noSourceRecord',
-  no_release_line: 'presets.tree.unverified.noReleaseLine',
+  no_dev_identity: 'presets.tree.unverified.missing',
+  no_catalog_in_record: 'presets.tree.unverified.missing',
+  no_release_tag: 'presets.tree.unverified.missing',
   catalog_without_identity: 'presets.tree.unverified.catalogWithoutIdentity',
   not_in_catalog: 'presets.tree.unverified.notInCatalog',
   no_sha: 'presets.tree.unverified.noSha',
@@ -795,12 +901,81 @@ export const UNVERIFIED_WHY: Record<UnverifiedReason, StringKey> = {
  * 它**不看时间**：谁新谁旧由 `basedOn`（Rust 侧 `catalogId + serial + SHA + ref`）回答。
  * 「云端当前」那一行**永久显示**（不跟有没有新版走）；这里只回答动作给不给。
  */
-export function updateStatusOf(row: {
+/**
+ * 后端统一状态机 → 行的状态文案与动作。
+ * 前端不再自行组合 basedOn / updateDecision / legacy。
+ */
+function backendRowState(state: PresetStateView): CloudRowState {
+  const none = {
+    text: null,
+    action: 'none',
+    warn: false,
+    hint: null,
+  } as const
+  const act = state.primaryAction === 'update' || state.primaryAction === 'rebuild' ? 'update' : 'none'
+  switch (state.status) {
+    case 'notDownloaded':
+      return { ...none, text: 'presets.tree.cloudLocal.none', action: 'download' }
+    case 'current':
+      return { ...none, text: 'presets.tree.cloudLocal.has' }
+    case 'outdated':
+      return { ...none, text: 'presets.tree.cloudLocal.stale', action: act }
+    case 'unchanged':
+      return { ...none, text: 'presets.tree.cloudLocal.unchanged', action: act }
+    case 'cloudOlder':
+      return { ...none, text: 'presets.tree.cloudLocal.newer' }
+    case 'elsewhere':
+      return { ...none, text: 'presets.tree.cloudLocal.elsewhere' }
+    case 'ownAttribution':
+      return { ...none, text: 'presets.tree.cloudLocal.ownAttribution' }
+    case 'paused':
+      return { ...none, text: 'presets.tree.cloudLocal.paused' }
+    case 'detached':
+      return { ...none, text: 'presets.tree.cloudLocal.detached' }
+    case 'replaceLegacy':
+      return { ...none, text: 'presets.tree.cloudLocal.rebuild', action: 'update' }
+    case 'cannotLocate': {
+      const reason = state.unverifiedReason as UnverifiedReason | null
+      return {
+        ...none,
+        text: (reason !== null ? UNVERIFIED_WHY[reason] : undefined) ?? 'presets.tree.unverified.noReason',
+        action: 'update',
+      }
+    }
+    case 'inconsistent':
+      return { ...none, text: 'presets.tree.cloudLocal.inconsistent', warn: true }
+    case 'unverified': {
+      const reason = state.unverifiedReason as UnverifiedReason | null
+      return {
+        ...none,
+        text: (reason !== null ? UNVERIFIED_WHY[reason] : undefined) ?? 'presets.tree.unverified.noReason',
+        warn: reason === 'catalog_without_identity',
+        action: act,
+      }
+    }
+    default:
+      return { ...none }
+  }
+}
+
+function updateStatusCore(row: {
+  /** 后端统一状态机结果；有它时只读它 */
+  derivedState?: PresetStateView
   basedOn?: BasedOn
   localState?: CloudLocalState
   basedOnFacts?: BasedOnFacts
+  /** 来源资产键对应的当前发布版本；只用于区分「同字节但发布前进了」 */
+  currentReleaseVersion?: string | null
   /** 用户自己拷贝出来的独立一份（设置页开关关着）—— 与云端没有更新关系 */
   detached?: boolean
+  /** 暂停跟随（绑定状态 paused；文案区分“已暂停更新”） */
+  paused?: boolean
+  /** 用户改过机型 / 版本 ⇒ 永久脱离，压过一切 basedOn 档 */
+  ownAttribution?: boolean
+  /** 这一份的溯源视图：文件事实，不参与更新状态与动作判定 */
+  localSituation?: LocalSituation
+  /** 后端机械决策：版本没变但来源需要重建时，按钮仍要有说得通的状态 */
+  updateDecision?: import('../../api/contract').UpdateDecision
 }): CloudRowState {
   const none = {
     text: null,
@@ -809,6 +984,9 @@ export function updateStatusOf(row: {
     hint: null,
   } as const
   if (row.localState === undefined) return { ...none }
+
+  /* 后端统一状态机优先：状态 / 动作来自同一份派生结果。 */
+  if (row.derivedState) return backendRowState(row.derivedState)
 
   /* 我这儿一份都没有 ⇒ 「下载」。与 basedOn 无关：没有那份文件就谈不上基于哪一版。 */
   if (row.localState === 'none') {
@@ -819,15 +997,37 @@ export function updateStatusOf(row: {
     }
   }
 
-  /* 用户自己拷贝出来的那一份：跟云端没有更新关系（开关关着），照实说，不给动作 */
+  /*
+   * 用户改过归属的那一份：永久脱离，连"已是最新"都不说。
+   * 放在 `localState === 'none'` 之后 —— 云端行没被认领时照旧给「下载」。
+   */
+  if (row.ownAttribution) {
+    return { ...none, text: 'presets.tree.cloudLocal.ownAttribution' }
+  }
+
+  /* 暂停跟随：保留身份与来源，只是不参与更新检查；仍可恢复跟随 */
+  if (row.paused) {
+    return { ...none, text: 'presets.tree.cloudLocal.paused' }
+  }
+
+  /* 完全分离 / 独立预设：跟云端没有更新关系，照实说，不给动作 */
   if (row.detached) {
     return { ...none, text: 'presets.tree.cloudLocal.detached' }
   }
 
   const facts = row.basedOnFacts
   switch (row.basedOn) {
-    case 'current':
+    case 'current': {
+      /*
+       * 正文被改过只是本地文件事实（`localSituation.contentModified`），不参与更新判定。
+       * 但版本一致不等于无事可做：后端判定来源需要重建时，唯一那颗「更新」按钮仍然有效，
+       * 状态就得说「需要重建来源」，不能同时写「已是最新」。
+       */
+      if (row.updateDecision === 'replaceLegacy') {
+        return { ...none, text: 'presets.tree.cloudLocal.rebuild', action: 'update' }
+      }
       return { ...none, text: 'presets.tree.cloudLocal.has' }
+    }
     case 'outdated':
       return {
         ...none,
@@ -857,6 +1057,9 @@ export function updateStatusOf(row: {
      * 建立在猜测上的更新会把用户往错误的方向带。出路是右键重新从云端下载。
      */
     case 'unverified': {
+      if (row.updateDecision === 'replaceLegacy') {
+        return { ...none, text: 'presets.tree.cloudLocal.rebuild', action: 'update' }
+      }
       /*
        * **原因必须来自后端那一格**（2026-10-29 修）：以前这里 `?? 'no_release_line'`，
        * 于是所有说不清的都念「下载时没有记录发布线」—— 而云端行的事实被写死成 null，
@@ -900,7 +1103,199 @@ export function updateStatusOf(row: {
   }
 }
 
+/* ---------- 三层更新模型：版本发现 / 兼容性判断 / 执行能力 ---------- */
 
+export type UpdateBlockReason =
+  | 'version-range'
+  | 'schema'
+  | 'capability'
+  | 'field'
+  | 'declaration'
+  | 'invalid-content'
+  | 'unknown'
+
+export interface UpdateRequirement {
+  minClient: string | null
+  maxClientExclusive: string | null
+  targets: string[]
+}
+
+export type UpdateState =
+  | { kind: 'none' }
+  | { kind: 'available'; latestVersion: string }
+  | {
+      kind: 'blocked'
+      latestVersion: string
+      reason: UpdateBlockReason
+      requirement: UpdateRequirement
+      currentClientVersion?: string
+      lastCompatibleVersion?: string
+    }
+
+export type UpdateAction =
+  | { kind: 'none' }
+  | { kind: 'update'; version: string }
+  | { kind: 'download-compatible'; version: string }
+  | { kind: 'disabled'; reason: UpdateBlockReason }
+
+export interface UpdateModel {
+  state: UpdateState
+  action: UpdateAction
+}
+
+export interface UpdateModelInput {
+  derivedState?: PresetStateView
+  basedOn?: BasedOn
+  localState?: CloudLocalState
+  basedOnFacts?: BasedOnFacts
+  currentReleaseVersion?: string | null
+  detached?: boolean
+  paused?: boolean
+  ownAttribution?: boolean
+  fallbackBlockedBy?: string | null
+  downloadableVersion?: string | null
+  localSituation?: LocalSituation
+  latestVersion?: string | null
+  lastCompatibleVersion?: string | null
+  latestCompat?: string | null
+  blockedMinClient?: string | null
+  blockedMaxClientExclusive?: string | null
+  blockedTargets?: string[]
+  updateDecision?: import('../../api/contract').UpdateDecision
+}
+
+function blockReasonOf(compat: string | null | undefined): UpdateBlockReason {
+  switch (compat) {
+    case 'OutOfClientRange':
+      return 'version-range'
+    case 'UnsupportedSchema':
+      return 'schema'
+    case 'MissingCapability':
+      return 'capability'
+    case 'InvalidDeclaration':
+      return 'declaration'
+    case 'InvalidContent':
+      return 'invalid-content'
+    case 'field':
+    case 'Incompatible':
+      return 'field'
+    default:
+      return 'unknown'
+  }
+}
+
+/**
+ * 状态是真相，操作是状态的派生结果：
+ *   none      → 无操作
+ *   available → 更新（最新版兼容）
+ *   blocked   → 暂不可更新；若后端验证过最后兼容版本，再派生「下载兼容版本」
+ *
+ * 这里不重新比较版本或兼容性：版本关系来自 `basedOn`，兼容结果/范围/最后兼容版本来自后端解析结果。
+ */
+export function deriveUpdateModelOf(
+  row: UpdateModelInput,
+  clientVersion = '',
+): UpdateModel {
+  const base = updateStatusCore(row)
+  if (base.action !== 'update') {
+    return { state: { kind: 'none' }, action: { kind: 'none' } }
+  }
+  const latest =
+    row.latestVersion ?? row.fallbackBlockedBy ?? row.currentReleaseVersion ?? null
+  const lastCompat = row.lastCompatibleVersion ?? row.downloadableVersion ?? null
+  const latestCompat = row.latestCompat ?? null
+  const compatBlocked =
+    latestCompat !== null &&
+    latestCompat !== '' &&
+    latestCompat !== 'Compatible' &&
+    latestCompat !== 'CompatibleWithMigration'
+  const blocked = row.fallbackBlockedBy != null || compatBlocked
+  if (!blocked) {
+    const version = latest ?? lastCompat ?? ''
+    return {
+      state: { kind: 'available', latestVersion: version },
+      action: { kind: 'update', version },
+    }
+  }
+  const latestVersion = latest ?? row.fallbackBlockedBy ?? lastCompat ?? ''
+  const lastCompatibleVersion =
+    lastCompat !== null && lastCompat !== '' && lastCompat !== latestVersion
+      ? lastCompat
+      : undefined
+  const reason = blockReasonOf(latestCompat)
+  const requirement: UpdateRequirement = {
+    minClient: row.blockedMinClient ?? null,
+    maxClientExclusive: row.blockedMaxClientExclusive ?? null,
+    targets: row.blockedTargets ?? [],
+  }
+  const localVersion = row.localSituation?.presetVersion ?? row.basedOnFacts?.sourceReleaseVersion ?? null
+  const canUpdateToCompatible =
+    lastCompatibleVersion !== undefined &&
+    localVersion !== null &&
+    localVersion !== '' &&
+    compareReleaseVersions(localVersion, lastCompatibleVersion) < 0
+  return {
+    state: {
+      kind: 'blocked',
+      latestVersion,
+      reason,
+      requirement,
+      currentClientVersion: clientVersion,
+      lastCompatibleVersion,
+    },
+    action: canUpdateToCompatible
+      ? { kind: 'download-compatible', version: lastCompatibleVersion! }
+      : { kind: 'disabled', reason },
+  }
+}
+
+/**
+ * 状态出口：**更新状态由版本关系决定，兼容只决定「这次更新能不能执行」**。
+ *
+ * `fallbackBlockedBy` 来自当前统一解析结果的 `fallbackFromVersion`：只回答「按现在这个
+ * 客户端，更高哪一版仍装不上」⇒ 操作置 none 并在 `why` 里说明阻塞；
+ * **不改写更新状态本身的说法**（有新版仍有新版），也不拿兼容结论反推更新关系。
+ */
+export function updateStatusOf(row: {
+  derivedState?: PresetStateView
+  basedOn?: BasedOn
+  localState?: CloudLocalState
+  basedOnFacts?: BasedOnFacts
+  currentReleaseVersion?: string | null
+  detached?: boolean
+  paused?: boolean
+  ownAttribution?: boolean
+  /** provenance 表明这是从更高不兼容版本回落到最后兼容版本 */
+  fallbackBlockedBy?: string | null
+  /** 当前客户端实际会拿到的发布版本；阻塞原因里要拿它，不能拿本地已下载版本 */
+  downloadableVersion?: string | null
+  /** 本地文件事实（正文改过没）；不参与更新状态与动作判定 */
+  localSituation?: LocalSituation
+  /** 版本发现 / 兼容性 / 执行能力元数据（后端解析结果） */
+  latestVersion?: string | null
+  lastCompatibleVersion?: string | null
+  latestCompat?: string | null
+  blockedMinClient?: string | null
+  blockedMaxClientExclusive?: string | null
+  blockedTargets?: string[]
+  updateDecision?: import('../../api/contract').UpdateDecision
+}): CloudRowState {
+  const st = updateStatusCore(row)
+  const model = deriveUpdateModelOf(row)
+  if (model.state.kind !== 'blocked') return st
+  return {
+    ...st,
+    action: 'none',
+    text: 'presets.tree.cloudLocal.blocked',
+    why: {
+      text: 'presets.table.detail.lastCompatibleWhy',
+      params: {
+        blocked: model.state.latestVersion,
+        version: model.state.lastCompatibleVersion ?? '',
+      },
+    },
+  }
+}
 
 /** 内容存疑那两档共有的那条边界（右键菜单禁用 / 详情里那句话都用它） */
 export const PRESET_SUSPECT_WHY: StringKey = 'presets.tree.suspectWhy'
@@ -1073,7 +1468,15 @@ export const PARAMS_TEXT = {
  * 不许各写一遍 —— 写两遍就会漂成"徽章不挂、菜单还让点"那种样子。
  */
 export function isDetachedCopy(row: PresetTableRow, copiesFollow: boolean): boolean {
-  if (copiesFollow || row.scope !== 'local') return false
+  if (row.scope !== 'local') return false
+  /* 母本已删除：副本永久独立（只读历史保留），不受每实例绑定与旧全局开关影响 */
+  if (row.originDetached === true) return true
+  /* 后端每实例更新绑定是唯一真源：Following 才跟随；Paused / Detached 都不跟随 */
+  if (row.updateBinding === 'paused' || row.updateBinding === 'detached') return true
+  if (row.updateBinding === 'following') return false
+  /* 旧数据未迁移绑定：永久脱离不受全局开关影响；复制 / 导入按旧全局开关降级 */
+  if (row.ownAttribution === true) return true
+  if (copiesFollow) return false
   return row.provenanceKind === 'copy' || row.provenanceKind === 'import'
 }
 
@@ -1752,8 +2155,68 @@ export function versionsText(tr: Tr, versions: string[]): { text: string; why: s
 
 /** 两张表的行共有的部分。表格那 7 列全靠它 —— 组件不再回头查树 */
 export interface PresetRowBase {
+  /** 当前本地内容身份；只有本地文件行有。用于隔离历史/草稿，不拿 path 冒充 */
+  contentId?: string | null
+  /** 稳定身份 ID（不随内容哈希变化）：行键 / 置顶 / 备注 / 用量 / 正在使用都认它 */
+  identityId?: string | null
+  /** 旧键别名（旧 contentId / 旧路径）：读旧置顶 / 备注 / 用量时回退 */
+  legacyKeys?: string[]
+  /** 自己的逻辑预设键（下载原件 = asset_key；复制 / 导入 = local:<pid>） */
+  logicalKey?: string | null
+  /** 复制 / 导入的来源谱系 */
+  basedOnRef?: import('../../api/contract').PresetBasedOnRef | null
+  /** 上游引用（恢复绑定 / 上游改名定位） */
+  upstream?: import('../../api/contract').PresetUpstreamRef | null
+  /** 每实例后端更新绑定：`following` 跟随；`paused` 暂停；`detached` 独立 */
+  updateBinding?: import('../../api/contract').PresetUpdateBinding | null
+  /** 所属更新线（ignoring mirror） */
+  track?: import('../../api/contract').PresetTrackKey | null
+  /** 后端统一状态机派生的唯一状态视图（与切片器档的 `presetState` 分开） */
+  derivedState?: PresetStateView
+  /** 旧版目录 / 不完整来源（不自动迁移；更新走替换流程） */
+  legacy?: boolean
+  legacyReason?: string | null
+  legacyModified?: boolean
+  /** 机械更新决策（后端唯一出口；前端只按它路由，不重判结构兼容） */
+  updateDecision?: import('../../api/contract').UpdateDecision
+  updateReasons?: import('../../api/contract').UpdateReason[]
+  contentCompat?: string
+  metadataRepairs?: import('../../api/contract').MetadataRepair[]
+  /** 云端行认领者在本机相对用户根的路径（下载/更新记录用它查历史） */
+  localPath?: string | null
+  /** 备注覆盖账里有没有这一份的覆盖（含旧键别名命中） */
+  hasRemarkOverride?: boolean
+  /** 这份本地文件 provenance 指向的发布版本；用于选发布字段清单 */
+  releaseVersion?: string | null
+  /** 该发布的字段清单路径；null = 没有 provenance manifest，保持旧行为 */
+  fieldManifestPaths?: string[] | null
+  /** 来源资产键（机型 ID / 资产版本 ID）。当前发布按它查，不拿用户改过的归属拼 */
+  sourceAssetKey?: string | null
+  /** 发布索引里这一资产的最新版本，可与来源 release 版本并列显示 */
+  currentReleaseVersion?: string | null
+  /** 这一版云端发布的时刻；详情和版本一起摆 */
+  currentReleasePublishedAt?: string | null
+  /** 更高的哪一版不兼容，把这一份留在最后兼容版；不是已下载版本 */
+  fallbackBlockedBy?: string | null
+  /** 后端解析器为当前客户端选出的可下载版本；解析不出就是 null，不拿当前发布冒充 */
+  downloadableVersion?: string | null
+  /** 版本发现层：候选里最新发布版本（不管兼容与否） */
+  latestVersion?: string | null
+  /** 兼容性层：当前客户端最后可用的兼容版本 */
+  lastCompatibleVersion?: string | null
+  /** 最新版的兼容结果（Compatible / OutOfRange / ...） */
+  latestCompat?: string | null
+  /** 最新版被阻塞时声明的版本范围与目标客户端 */
+  blockedMinClient?: string | null
+  blockedMaxClientExclusive?: string | null
+  blockedTargets?: string[]
   /** 「版本来源」那几格（云端行只有后两格：源身份 + 目录发布时间） */
   basedOnFacts?: BasedOnFacts
+  /** 用户改过机型 / 版本 ⇒ 永久脱离云端，改回原值也不恢复比较 */
+  ownAttribution?: boolean
+  /** 原始云端归属（首次认领时定格）；当前归属读 `ownMachineId` / `ownVersionId` */
+  sourceMachineId?: string | null
+  sourceVersionId?: string | null
 
   /** 这张表里唯一。带上机型：**一个文件在一台机型下只有一行**（版本收进了 `versions`） */
   rowKey: string
@@ -1772,6 +2235,10 @@ export interface PresetRowBase {
   fileName: string
   /** 相对预设仓库根。表格第二行的小字与「在文件夹中显示」都用它 */
   path: string
+  /** 这张表在哪一侧：时间列两档读不同字段（云端=发布时间，本地=修改时间） */
+  scope?: 'local' | 'cloud'
+  /** 本地表里同名的另一份也在（旧平铺 + 新来源目录）：行上挂一枚「同名」 */
+  duplicateName?: boolean
   /**
    * 本机学习账里这一份的钥匙（`local:<相对用户根>` / `cloud:<相对内部根>`，见
    * `runtime::usage`）—— 详情面板那一格「后处理 N 次」读它。
@@ -1848,6 +2315,11 @@ export interface PresetRowBase {
   localModifiedText?: string
   /** **盘上这份的指纹**（前 8 位用于「下载」那一格）—— 没有就是本机还没有这一份 */
   localSha256?: string | null
+  /**
+   * 这一份的溯源视图（版本 / 下载客户端 / 下载时间 / 正文改过没）。
+   * 云端行读**认领它的那份本地文件**；本地行读自己。没有就是 `undefined`（记录缺失）。
+   */
+  localSituation?: LocalSituation
   /** 上面那两格是哪来的。`undefined` = 这个来源没有这两格（自己的文件、preset 行走别的口径） */
   statFrom?: 'file' | 'demo'
   /** 唯一底账（使用中指针）说正在使用的就是这一份。**全页最多一行** */
@@ -1887,6 +2359,16 @@ export interface PresetRowBase {
    * null = 目录没盖戳（随包 / 旧版发布），照实「未知」。
    */
   publishedAt?: string | null
+  /**
+   * 列表的「发布时间」：这一份**对应的那一代目录**发布的时刻（ISO）。
+   * 云端行取目录 `publishedAt`；本地行取来源账里那一代的时刻。缺 ⇒ `undefined`。
+   */
+  publishedText?: string
+  /**
+   * 列表的「生成时间」：文件头 `# generated_at:` 记的这份字节写出来的时刻（ISO）。
+   * 只有本地预设文件有；缺 ⇒ `undefined`，不拿 mtime / 发布时间顶。
+   */
+  generatedText?: string
   /**
    * 这份字节是怎么**到位**的（2026-10-06 事件时间模型）：`downloaded` = 下载进来
    * （`DeliveryDownloaded`）、`replaced` = 替换上去（`DeliveryReplaced`）、null = 没有事件
@@ -1948,12 +2430,11 @@ export interface PresetLocalRow extends PresetRowBase {
   basedOnFacts?: BasedOnFacts
   basedOn?: BasedOn
   /**
-   * 这份文件属于哪个来源分支（ref）；`null` = 没有来源记录（导入 / 手拖）。
+   * 这份文件的**完整来源身份**（`platform#repo@ref`）；`null` = 没有来源记录。
    *
-   * 分支之间靠**磁盘目录**隔离（各落各的文件夹），这一格只供筛选与"我这儿有没有
-   * 这一支的"使用 —— 不参与版本判定。
+   * 只供本地表分组与筛选；版本判定仍由 Rust 侧 `based_on` 回答。
    */
-  branch?: string | null
+  sourceKey?: string | null
   /**
    * 来源记录里记的来源原文（`delivery/mkp/presets/A1-standard.toml`）。没有来源记录是 `null`。
    * **老文件里可能记着旧形状（`mkp/presets/…`）** —— 那种认不出就是 `unknown`，
@@ -1979,6 +2460,8 @@ export interface PresetLocalRow extends PresetRowBase {
   provenanceKind?: 'download' | 'copy' | 'import' | 'unknown' | null
   /** 拷贝的母本路径（相对用户根）。没有是 `null` */
   originPath?: string | null
+  /** 母本已删除：副本永久独立（`originPath` / `originName` 只作只读历史） */
+  originDetached?: boolean
   /** 拷贝的母本**文件名**（界面直接显示）。没有是 `null` */
   originName?: string | null
   /** 这份对应的云端目录文件名（认亲用；目录换路径也还认得出） */
@@ -2002,7 +2485,13 @@ export interface PresetLocalRow extends PresetRowBase {
 export interface PresetCloudRow extends PresetRowBase {
   /** 认领它的那份本地文件的判据（与本地行同一个 BasedOn；没认领 ⇒ undefined） */
   basedOn?: BasedOn
-
+  /**
+   * **认领它的那份本地文件的名字**（可能带 `-2` 另存后缀）—— 云端展开卡要说清
+   * 「我这边那一份到底叫什么」，不能只念云端原名。没有认领者就是 `null`。
+   */
+  localFileName?: string | null
+  /** 点文件名跳到本地表那一行并高亮；没有认领者就是 `null` */
+  localLocate?: LocateTarget | null
 
   scope: 'cloud'
   /**
@@ -2053,11 +2542,18 @@ export interface PresetTableData<R> {
  * 这种写法，读的人得数到第五个才知道那个字符串是什么。
  */
 export interface PresetRowsInput {
+  /** 当前界面语言：版本名四语显示，缺翻译回落原名 */
+  locale: Locale
   /**
    * 要汇总哪几台机型（`machinesInScope()` 的结果）：选了一台就一台，
    * 「全部机型」就是全部。**按机型汇总，不按版本** —— 版本是行上的一列。
    */
   machines: PresetMachineNode[]
+  /**
+   * **全量机型 id**（不是 `machines` 那一档）—— 只用来分辨"这机型是目录里没有的用户自定义机型"，
+   * 好让它在每一档下都可见。必须给全量：拿当前档的列表去分辨，别的正规机型会被当成自定义机型留下来。
+   */
+  allMachineIds: string[]
   /** 当前机型 id。空串 = 全部机型（用户自己的文件那一半按它筛，空串就不筛） */
   machineId: string
   /**
@@ -2106,6 +2602,11 @@ export interface PresetRowsInput {
    * （图标 / 模型不进这个数组）；空数组 = 目录里没有登记预设页的文件。
    */
   deliveryPresets: DeliveryPresetSource[]
+  assetReleases: PresetAssetRelease[]
+  /** 后端统一解析结果：`资产类型:资产键` → 解析出的可下载版本 */
+  assetResolutions?: Record<string, AssetResolution>
+  /** 目录 `generatedAtByFile`：文件名 → 这一份产物写出来的时刻；老目录没有 ⇒ 空表 */
+  generatedAtByFile: Record<string, string>
   /**
    * **云端版本账**（`api.getCloudVersions()`，2026-10-08）：交付预设登记过哪几版、
    * 哪几版这一机已经下过。云端表 MKP 档按它把每个预设摊成**多行版本**。
@@ -2126,14 +2627,13 @@ export interface PresetRowsInput {
   /** 目录指纹前 16 位（来源列那枚 chip 用）。null = 没读到目录 */
   presetVersion: string | null
   /**
-   * **当前目录的发布身份**（`catalog.catalogId` + `catalog.publishSerial`）——
+   * **当前目录的发布身份**（`catalog.catalogId` + `catalog.publishTag`）——
    * 详情面板「发布线」那一行显示"云端是第几号"。
    *
    * **两格一组**：后端保证同生同死（只有一格的目录过不了解析），所以要么都有、
    * 要么都是 `null`（老目录 / 随包旧版 ⇒ 那一行不渲染，不摆"未知"）。
    */
   catalogLine: string | null
-  catalogSerial: number | null
   /**
    * **备注覆盖账**（`api.getPresetRemarks()`）：用户改过的副标题。**只有本地表读它** ——
    * 云端表只读工作台写的那句（2026-10-07 作者定：本地的改动不许影响云端显示）。
@@ -2142,11 +2642,15 @@ export interface PresetRowsInput {
    */
   remarks: Record<string, string>
   /**
-   * **这次发布的时刻**（catalog 的 `publishedAt`，RFC3339 / UTC）—— 云端表 preset 行
-   * 「时间」列的来源，显示时前端转本机时区。null = 目录没带（随包 / 旧版发布），
-   * 那一列照实「未知」。
+   * **这份 Tag 发布的时刻**（有效 assetRelease.publishedAt，RFC3339 / UTC）—— 云端表
+   * 「时间」列的来源，显示时前端转本机时区。null = 没有 Tag 记录，那一列照实「未知」。
    */
   releaseAt: string | null
+  /**
+   * **来源更新时间**：交付快照最近一次实际数据变更的提交时间（生成阶段烘焙）。
+   * 与 `releaseAt`（资产 Tag 发布时间）是两件事：无 Tag 的 development 快照靠它显示时间。
+   */
+  sourceUpdatedAt?: string | null
   /**
    * **当前数据源**（设置页那一个的 mode：`gitee` / `github` / `custom`）——
    * preset 行「来源」列显示 GitHub / Gitee / 自定义源 的依据。null = 没配源
@@ -2159,16 +2663,15 @@ export interface PresetRowsInput {
    */
   sourceIdentity: string | null
   /**
-   * 本地表按**来源分支**筛：`current` = 当前分支 + 没有来源（默认）；
-   * `all` = 全都列；`unfiled` = 只列没有来源的。
+   * 本地表按**完整来源身份**筛：`current` = 当前来源 + 没有来源（默认）；
+   * `all` = 全都列；`unfiled` = 只列没有来源的；`source:…` = 指定一条来源。
    *
-   * 只有本机存在多个分支时才在界面上给这一档（见 `PagePresets` 的筛选排）。
+   * 只有本机出现其他来源时才在台账上给入口（见 `PagePresets` 的计数行）。
    */
-  branchFilter?: BranchFilter
+  sourceFilter?: SourceFilter
 }
 
-/** 本地表的分支筛选档（见 `PresetRowsInput.branchFilter`） */
-export type BranchFilter = 'current' | 'all' | 'unfiled'
+/** 本地表的来源筛选档定义见 `SourceFilter`。 */
 
 /**
  * 目录里登记的一份交付预设，摊平成行要用的形状。
@@ -2178,7 +2681,7 @@ export type BranchFilter = 'current' | 'all' | 'unfiled'
  * 各归各的表（2026-10-06 起，此前"目录没有可信时间源"整列都是「未知」）：
  *
  *   事件时间         **这份字节怎么到的**（下载 / 替换，事件账）—— 本地表用
- *   `releaseAt`     **这次发布的时刻**（catalog.publishedAt，发布侧盖的戳）—— 云端表用
+ *   `releaseAt`     **这份 Tag 发布的时刻**（有效 assetRelease.publishedAt）—— 云端表用
  *
  * 都没有（随包目录没盖戳 / 认不出出身的字节）就照实「未知」，**不编**。
  */
@@ -2382,6 +2885,80 @@ export function localCountOfAxis(local: LocalPresetFile[], axis: PresetKindAxis)
   return local.filter((f) => f.kind === null || matchesKind(axis, f.kind)).length
 }
 
+/**
+ * 筛选菜单右侧的数字：选了这一档，眼前这张表会有几行。
+ *
+ * 机型那一列维持当前来源档，来源那一列维持当前机型档；两列都与本地表
+ * `localRows` 同一套判据（类型档 / 机型归属 / 来源 / 搜索词）。不拿云端目录树
+ * 或全盘文件充数 —— 那些数会把当前没显示的来源算进来。
+ */
+export interface PresetFilterCounts {
+  /** 按机型 id 记的行数；没标机型的文件在每一档下都算（与本地表一致） */
+  machine: Record<string, number>
+  source: {
+    /** 「当前来源」档（含没有来源记录的文件） */
+    current: number
+    /** 「全部来源」档 */
+    all: number
+    /** 「没有来源」档 */
+    unfiled: number
+    /** 各条具体来源的行数 */
+    byKey: Record<string, number>
+  }
+}
+
+export function filterCountsOf(
+  files: LocalPresetFile[],
+  opts: {
+    machineIds: string[]
+    machineId: string
+    sourceFilter: SourceFilter
+    currentSource: string | null
+    kind: PresetKindAxis
+    query: string
+  },
+): PresetFilterCounts {
+  const { machineIds, machineId, sourceFilter, currentSource, kind, query } = opts
+  const inScope = files
+    .filter((f) => f.kind === null || matchesKind(kind, f.kind))
+    .filter((f) => fileMatchesQuery(f, query))
+  const knownMachines = new Set(machineIds)
+  const ownMachine = (f: LocalPresetFile): string | null => f.machineId ?? f.basedOnMachineId
+  const inMachine = (f: LocalPresetFile, id: string): boolean => {
+    const own = ownMachine(f)
+    return id === '' || own === null || !knownMachines.has(own) || own === id
+  }
+  const keptBySource = (f: LocalPresetFile, filter: SourceFilter): boolean =>
+    sourceKept(
+      sourceKeyOf(f.basedOnFacts),
+      f.basedOnFacts.sourceRef != null,
+      filter,
+      currentSource,
+    )
+
+  const forMachine = inScope.filter((f) => keptBySource(f, sourceFilter))
+  const machine: Record<string, number> = {}
+  for (const id of machineIds) {
+    machine[id] = forMachine.filter((f) => inMachine(f, id)).length
+  }
+
+  const forSource = inScope.filter((f) => inMachine(f, machineId))
+  const byKey: Record<string, number> = {}
+  for (const f of forSource) {
+    const key = sourceKeyOf(f.basedOnFacts)
+    if (key !== null) byKey[key] = (byKey[key] ?? 0) + 1
+  }
+  return {
+    machine,
+    source: {
+      current: forSource.filter((f) => keptBySource(f, 'current')).length,
+      all: forSource.length,
+      unfiled: forSource.filter((f) => sourceKeyOf(f.basedOnFacts) === null).length,
+      byKey,
+    },
+  }
+}
+
 /*
  * # 表头排序（2026-10-16 作者：「表头加上排序吧……名称排序，机型排序，所有的都排序，时间也排序」）
  *
@@ -2399,7 +2976,13 @@ export function localCountOfAxis(local: LocalPresetFile[], axis: PresetKindAxis)
  */
 
 /** 能拿來排的列。★ 与表头那几格一一对应，加一列要同时改两处 */
-export type PresetSortKey = 'name' | 'machine' | 'version' | 'nozzle' | 'layer' | 'time'
+export type PresetSortKey =
+  | 'name'
+  | 'machine'
+  | 'version'
+  | 'nozzle'
+  | 'layer'
+  | 'displayTime'
 
 /**
  * 名称列那三档；别的列只在 `asc` / `desc` 之间换 —— 它们拿到 `family` 时按 `asc` 处理
@@ -2416,12 +2999,10 @@ export interface PresetSort {
  * 取某一列的排序值。`null` = 这一行没有这一格（切片器档没有版本、MKP 档没有喷嘴层高、
  * 时间认不出来）—— **空值恒排最后**，不该因为点了降序就跳到最前面。
  *
- * ★ `time` 就用**这一列显示的那串**（`modifiedText`）：
- *   本地行 / 交付行是 `toISOString()`、云端行是 RFC3339 —— ISO 串的字典序**就是**时间序，
- *   不用再解析一遍。★ 切片器档那格的 `modifiedText` 直接来自契约，契约允许
- *   「`09-14` / ISO」两种（那一档本来就是演示值，`statFrom:'demo'`）⇒ 那一档退化为
- *   **按文本排**（同一年内是对的，跨年不行）。要它准，得让契约把真值给出来 ——
- *   那是改契约，本轮不做。
+ * ★ `displayTime` 按行所在的一侧读不同的格子：云端 = 发布时间（`publishedText`），
+ *   本地 = 修改时间（`localModifiedText`，没有就退回 `modifiedText`）。
+ *   ISO 串的字典序**就是**时间序，不用再解析一遍。切片器档的 `modifiedText` 来自契约，
+ *   契约允许「`09-14` / ISO」两种 ⇒ 那一档退化为**按文本排**（同一年内是对的，跨年不行）。
  */
 function sortValueOf(row: PresetRowBase, key: PresetSortKey): string | null {
   switch (key) {
@@ -2438,8 +3019,10 @@ function sortValueOf(row: PresetRowBase, key: PresetSortKey): string | null {
       return row.nozzle ?? null
     case 'layer':
       return row.layerHeight ?? null
-    case 'time':
-      return row.modifiedText ?? null
+    case 'displayTime':
+      return row.scope === 'cloud'
+        ? (row.publishedText ?? null)
+        : (row.localModifiedText ?? row.modifiedText ?? null)
   }
 }
 
@@ -2460,7 +3043,7 @@ function byNumber(key: PresetSortKey): boolean {
  *
  * ★ 同一族（`A1-fast.toml` 与它的 `copy` / `copy 2`）**原件在最前**，见 `copyRankOf`。
  */
-function sortRows<R extends PresetRowBase>(rows: R[], sort: PresetSort): R[] {
+export function sortRows<R extends PresetRowBase>(rows: R[], sort: PresetSort): R[] {
   /*
    * 名称列三档（2026-10-20）：`family` 与 `asc` 都当升序，只有 `desc` 翻面 ——
    * `family` 若落到别的列（它们只有两态）上，也是升序，不用分叉。
@@ -2573,6 +3156,9 @@ export interface FamilyInputRow {
   pinned: boolean
   originPath?: string | null
   originName?: string | null
+  originDetached?: boolean
+  /** 已独立（detached）的副本不缩进在母本下：它看着就是一份独立预设（2026-12-21 作者） */
+  updateBinding?: 'following' | 'paused' | 'detached' | null
 }
 
 const stemOfFileName = (fileName: string): string => {
@@ -2588,7 +3174,13 @@ export function familyLayoutOf<T extends FamilyInputRow>(
   const byPath = new Map<string, T>()
   for (const row of rows) byPath.set(row.path, row)
 
+  /** 这一行是不是「独立的」：母本已删（originDetached）或已设为独立（updateBinding=detached）。
+      独立的那行不缩进在母本下，也不挂母本签 —— 看着就是一份独立预设。 */
+  const independentOf = (row: T): boolean =>
+    row.originDetached === true || row.updateBinding === 'detached'
+
   const motherOf = (row: T): T | null => {
+    if (independentOf(row)) return null
     const origin = row.originPath
     if (origin === null || origin === undefined || origin === '') return null
     return byPath.get(origin) ?? null
@@ -2658,8 +3250,10 @@ export function familyLayoutOf<T extends FamilyInputRow>(
       const mother = motherOf(item.row)
       let tagName: string | null = null
       if (isLead) {
-        /* 块首还带着母本（被钉走 / 母本不在这一档）⇒ 必须说清是谁的副本 */
-        const motherName = mother?.fileName ?? item.row.originName ?? null
+        /* 块首还带着母本（被钉走 / 母本不在这一档）⇒ 必须说清是谁的副本；已脱离/独立的行不挂签 */
+        const motherName =
+          mother?.fileName ??
+          (independentOf(item.row) ? null : (item.row.originName ?? null))
         if (motherName !== null && motherName !== '') tagName = stemOfFileName(motherName)
       } else if (item.depth >= 2 && mother !== null) {
         const motherStem = stemOfFileName(mother.fileName)
@@ -2710,12 +3304,20 @@ function machineNames(machines: PresetMachineNode[]): Map<string, string> {
  */
 function versionNameLookup(
   machines: PresetMachineNode[],
+  locale: Locale,
 ): (machineId: string, versionId: string) => string {
   const byMachine = new Map<string, Map<string, string>>()
   for (const m of machines) {
     byMachine.set(
       m.machine.id,
-      new Map(m.versions.map((v) => [v.version.id, v.version.name])),
+      new Map(m.versions.map((v) => [
+        v.version.id,
+        multiLang(
+          v.version.name,
+          { En: v.version.nameEn, Tw: v.version.nameTw, Ja: v.version.nameJa },
+          locale,
+        ),
+      ])),
     )
   }
   return (machineId, versionId) => byMachine.get(machineId)?.get(versionId) ?? versionId
@@ -2787,9 +3389,67 @@ export function localByCombo(local: LocalPresetFile[]): Map<string, LocalPresetF
  * 那句话在「改归属」落地那天就过期了，而**没人跟着改筛**，于是筛 A1 mini 时 A1 / XC
  * 的文件照旧满屏（作者 2026-10-08 实测）。现在按归属筛（见最后那个 `.filter`）。
  */
+/** 本地行「在用」判定的一行输入。 */
+export interface LocalInUseCandidate {
+  path: string
+  canApply: boolean
+  identityId: string | null
+  contentId: string | null
+  legacyKeys: string[]
+}
+
+/**
+ * 本地表里**哪一份在用** —— 返回值最多只有一个路径（全局唯一「在用」）。
+ *
+ * 规则：
+ *   · 行与指针都有稳定身份时只认 `identityId` 相等，不再拿 `contentId` / 路径兜底；
+ *   · 旧数据缺身份时先按 `path` 精确匹配（同一张本地表里路径唯一）；
+ *   · 指针既无身份也无路径时才用旧 `contentId` 匹配，候选不唯一就不点亮（宁可不标，也不双亮）。
+ */
+export function localInUsePathsOf(
+  rows: readonly LocalInUseCandidate[],
+  active: ActivePreset | null,
+): Set<string> {
+  if (active === null) return new Set()
+  const eligible = rows.filter((r) => r.canApply)
+  const pickOne = (hits: readonly LocalInUseCandidate[]): Set<string> =>
+    hits.length > 0 ? new Set([hits[0].path]) : new Set()
+  const activeIdentity = active.identityId ?? null
+  if (activeIdentity !== null && activeIdentity !== '') {
+    const byIdentity = eligible.filter(
+      (r) => r.identityId !== null && r.identityId === activeIdentity,
+    )
+    if (byIdentity.length > 0) return pickOne(byIdentity)
+    /* 旧指针 / 别名回退：同路径精确匹配一次（路径唯一，不会双亮） */
+    if (active.path !== null && active.path !== '') {
+      const byPath = eligible.filter((r) => r.path === active.path)
+      if (byPath.length > 0) return pickOne(byPath)
+    }
+    /* 旧指针把文件尾锚点身份存在 contentId 槽里：只认 identityId 精确相等，不拿内容哈希比对 */
+    const anchor = active.contentId ?? null
+    if (anchor !== null && anchor !== '') {
+      return pickOne(eligible.filter((r) => r.identityId === anchor))
+    }
+    return new Set()
+  }
+  if (active.path !== null && active.path !== '') {
+    return pickOne(eligible.filter((r) => r.path === active.path))
+  }
+  const contentId = active.contentId ?? null
+  if (contentId !== null && contentId !== '') {
+    const byContent = eligible.filter(
+      (r) => r.contentId === contentId || r.legacyKeys.includes(contentId),
+    )
+    return byContent.length === 1 ? new Set([byContent[0].path]) : new Set()
+  }
+  return new Set()
+}
+
 function localHalf(input: PresetRowsInput): PresetLocalRow[] {
   const {
     machines,
+    locale,
+    allMachineIds,
     machineId,
     local: localPresetFiles,
     draftPath,
@@ -2797,27 +3457,50 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
     active,
     pinned,
     remarks,
+    generatedAtByFile,
   } = input
   const names = machineNames(machines)
-  const versionName = versionNameLookup(machines)
+  /* 自定义机型的判定必须认**全量**：当前档只含一台时，别的正规机型会被误当成自定义 */
+  const knownMachines = new Set(allMachineIds)
+  const versionName = versionNameLookup(machines, locale)
   const versionRemark = versionRemarkLookup(machines)
-  /*
-   * 副标题：**账上有覆盖（包括空串）就用用户的**（2026-10-07 作者改口：
-   * 「可以空着，不要回退」—— 用户写空副标题就空）；没有覆盖才走
-   * 「工作台写的 → 空着」回落。「恢复默认」= 删掉覆盖。
-   */
-  const remarkOr = (key: string | null, fallback: string): string =>
-    key !== null && remarks[key] !== undefined ? remarks[key] : fallback
-  return localPresetFiles
-    .filter((f) => f.kind === null || matchesKind(kind, f.kind))
+  /* 同名两份（旧平铺 + 新来源目录）各自要能看出“还有一份同名的” */
+  const nameCounts = new Map<string, number>()
+  for (const f of localPresetFiles) {
+    nameCounts.set(f.fileName, (nameCounts.get(f.fileName) ?? 0) + 1)
+  }
+  const filtered = localPresetFiles.filter(
+    (f) => f.kind === null || matchesKind(kind, f.kind),
+  )
+  const legacyKeysOf = (f: LocalPresetFile): string[] => {
+    const keys: string[] = []
+    for (const k of [f.contentId ?? null, f.path, ...(f.legacyKeys ?? [])]) {
+      if (k !== null && k !== '' && !keys.includes(k)) keys.push(k)
+    }
+    return keys
+  }
+  const inUsePaths = localInUsePathsOf(
+    filtered.map((f) => ({
+      path: f.path,
+      canApply: f.kind === 'mkp_preset',
+      identityId: f.identityId ?? null,
+      contentId: f.contentId ?? null,
+      legacyKeys: legacyKeysOf(f),
+    })),
+    active,
+  )
+  return filtered
     .map((f): PresetLocalRow => {
       /*
        * 本地文件**也能被使用**（第七层）：只有认得出是 MKP 预设（`.toml`）的才行 ——
        * `.json` 那几份（bbs / orca 分不出）不是预设，使用它们无从谈起。
-       * 「在用」认的是**唯一底账**里的那一条：路径就是这一份（底账只指向本地文件）。
+       * 「在用」认的是**唯一底账**里的那一条，按 [`localInUsePathsOf`] 的唯一判定。
        */
       const canApply = f.kind === 'mkp_preset'
-      const live = canApply && active?.path === f.path
+      const identityId = f.identityId ?? null
+      const stableKey = identityId ?? f.contentId ?? f.path
+      const legacyKeys = legacyKeysOf(f)
+      const live = inUsePaths.has(f.path)
       /* 来源记录里的来源，现在对应哪台机型的哪一版（人话）。认不出就不写 */
       const source =
         f.basedOnMachineId === null || f.basedOnVersionId === null
@@ -2833,38 +3516,94 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
        */
       const ownMachine = f.machineId ?? f.basedOnMachineId
       const ownVersion = f.versionId ?? f.basedOnVersionId
+      const assetKey = sourceAssetKeyOf(f, input.deliveryPresets ?? [])
+      const currentRelease = currentReleaseOf(assetKey, input.assetReleases ?? [])
+      const stablePreset = (input.deliveryPresets ?? []).find((p) => p.fileName === f.fileName)
+      const resolutionMeta = resolutionMetaOf(input.assetResolutions, 'mkp', assetKey)
       return {
-        /* rowKey 带上当前那一档机型：换机型时这一行要当成新的一行重画（焦点与菜单都跟着行走） */
-        rowKey: `local:${machineId}:${f.path}`,
-        /* 没有 asset id，也没有别的身份 —— **路径就是它的身份**（用户随时可能改名，认路径最稳） */
-        pinKey: f.path,
+        ...resolutionMeta,
+        /* rowKey 带上当前那一档机型与物理路径：换机型要重画，同名旧副本共用同一身份时行键也不能撞 */
+        rowKey: `local:${machineId}:${stableKey}:${f.path}`,
+        contentId: f.contentId ?? null,
+        identityId,
+        logicalKey: f.logicalKey ?? null,
+        basedOnRef: f.basedOnRef ?? null,
+        upstream: f.upstream ?? null,
+        updateBinding: f.updateBinding ?? null,
+        track: f.track ?? null,
+        derivedState: f.presetState,
+        legacy: f.legacy === true,
+        legacyReason: f.legacyReason ?? null,
+        legacyModified: f.legacyModified === true,
+        updateDecision: f.updateDecision,
+        updateReasons: f.updateReasons ?? [],
+        contentCompat: f.contentCompat,
+        metadataRepairs: f.metadataRepairs ?? [],
+        legacyKeys,
+        releaseVersion: f.basedOnFacts?.sourceReleaseVersion ?? null,
+        sourceAssetKey: assetKey,
+        currentReleaseVersion: currentRelease?.version ?? null,
+        currentReleasePublishedAt: currentRelease?.publishedAt ?? null,
+        downloadableVersion: downloadableVersionOf(input.assetResolutions, 'mkp', assetKey),
+        fieldManifestPaths: (() => {
+          const rv = f.basedOnFacts?.sourceReleaseVersion
+          const key = assetKey
+          const rel = rv == null ? undefined : (input.assetReleases ?? []).find(
+            (r) => r.assetKind === 'mkp' && r.assetKey === key && r.version === rv,
+          )
+          return rel?.fieldManifest?.fields?.map((x: { path: string }) => x.path) ?? null
+        })(),
+        fallbackBlockedBy: fallbackBlockedByOf(input.assetResolutions, 'mkp', assetKey),
+        /* 稳定身份优先；老文件没有身份时退回 contentId / 路径，升级后旧置顶不丢 */
+        pinKey: stableKey,
         fileName: f.fileName,
         path: f.path,
+        duplicateName: (nameCounts.get(f.fileName) ?? 1) > 1,
         /* 我自己的文件落在用户根里 ⇒ `local:`（认不出是哪一类的 `.json` 不进这本账） */
-        usageKey: canApply ? `local:${f.path}` : undefined,
+        usageKey: canApply ? `local:${stableKey}` : undefined,
         /* 副标题 = 备注覆盖账里的 → 归属那一版的备注 → 空着（路径在 title 里，不丢） */
-        subtitle: remarkOr(
-          f.path,
-          ownMachine !== null && ownVersion !== null
+        subtitle: (() => {
+          for (const key of [stableKey, ...legacyKeys]) {
+            if (remarks[key] !== undefined) return remarks[key]
+          }
+          return ownMachine !== null && ownVersion !== null
             ? (versionRemark(ownMachine, ownVersion) ?? '')
-            : '',
-        ),
-        remarkKey: f.path,
+            : ''
+        })(),
+        hasRemarkOverride: [stableKey, ...legacyKeys].some((k) => remarks[k] !== undefined),
+        remarkKey: stableKey,
         /* 认不出是哪一类就照实留 `null`：展开详情里写"认不出"，不替他认成 MKP */
         kind: f.kind,
         machineId,
         /* **归属**说它属于哪台 —— 不再是「—」；归属都没有（导入的裸文件）才写「—」 */
         machineText: ownMachine === null ? DASH_ : (names.get(ownMachine) ?? ownMachine),
         /* 归属那一版的显示名。都没有就不写，不替他猜一个 */
-        versions: ownMachine !== null && ownVersion !== null ? [versionName(ownMachine, ownVersion)] : [],
+        versions:
+          stablePreset?.versionId !== undefined && stablePreset.versionId !== ''
+            ? [versionName(stablePreset.machineId, stablePreset.versionId)]
+            : ownMachine !== null && ownVersion !== null
+              ? [versionName(ownMachine, ownVersion)]
+              : [],
         /* **真值**：盘上那份的大小与改动时刻（本地文件也盘当底账）—— 与切片器那一档同一档来源 */
         sizeText: sizeTextOf(f.size),
         modifiedText:
           f.modifiedUnix === null ? undefined : new Date(f.modifiedUnix * 1000).toISOString(),
+        /* 两列时间各有各的真值：发布来自来源账，生成先读文件头，再按来源文件名查目录 */
+        publishedText: f.versionPublishedAt ?? undefined,
+        /*
+         * 目录按文件名记的是**当前版**的生成时刻：只有这份还跟得上当前版时才借它。
+         * 旧版 / 历史发布没有那一刻，就照实不给 —— 不拿当前版的时刻冒充。
+         */
+        generatedText:
+          f.generatedAt ??
+          (f.basedOn === 'current' || f.basedOn === 'unchanged'
+            ? generatedAtByFile[f.cloudFile ?? f.basedOnLabel?.split('/').at(-1) ?? '']
+            : undefined) ??
+          undefined,
         statFrom: 'file',
         applied: live,
-        pinned: pinned.includes(f.path),
-        pinOrder: pinned.indexOf(f.path),
+        pinned:[stableKey, ...legacyKeys].some((k) => pinned.includes(k)),
+        pinOrder: Math.max(...[stableKey, ...legacyKeys].map((k) => pinned.indexOf(k))),
         /* 参数页改了值还没点保存的那一份 —— 行上那枚「未保存」小圆点 */
         unsaved: f.path === draftPath,
         scope: 'local',
@@ -2875,9 +3614,14 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         /* 来源记录：它当初基于云端哪一版、那一版现在还在不在（第七层） */
         basedOn: f.basedOn,
         basedOnFacts: f.basedOnFacts,
+        /* 用户改过归属 ⇒ 永久脱离；两格追溯只记原始云端归属 */
+        ownAttribution: f.ownAttribution,
+        sourceMachineId: f.sourceMachineId,
+        sourceVersionId: f.sourceVersionId,
         /* 这一份自己的字节摘要（「本机 SHA」那格；与「来源版本 SHA」是两个数） */
         localSha256: f.sha256,
-        branch: branchOf(f.basedOnFacts),
+        localSituation: f.situation,
+        sourceKey: sourceKeyOf(f.basedOnFacts),
         basedOnSource: f.basedOnLabel,
         basedOnCloud: source,
 
@@ -2894,6 +3638,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
         /* 来路账：「来源」与「云端发布时刻」两格的数据（见 `originCellOf`） */
         provenanceKind: f.provenanceKind,
         originPath: f.originPath,
+        originDetached: f.originDetached === true,
         originName: f.originName,
         cloudFile: f.cloudFile,
         versionPublishedAt: f.versionPublishedAt,
@@ -2904,12 +3649,16 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
     })
     /*
      * 机型这一档**真的筛**（2026-10-08 修）：归属说得出属于哪台机的，就只在那一档下出现；
-     * 归属认不出的（`ownMachineId === null`，导入的裸文件）在任何机型档下列 ——
-     * 藏起来等于说他没这份文件。`machineId === ''` 是「全部机型」那一档。
+     * 归属认不出的（`ownMachineId === null`，导入的裸文件）和用户自己写的机型（目录里没有）
+     * 在任何机型档下列 —— 藏起来等于说他没这份文件。`machineId === ''` 是「全部机型」那一档。
      */
     .filter(
       (row) =>
-        row.ownMachineId === null || machineId === '' || row.ownMachineId === machineId,
+        row.ownMachineId === null ||
+        row.ownMachineId === undefined ||
+        !knownMachines.has(row.ownMachineId) ||
+        machineId === '' ||
+        row.ownMachineId === machineId,
     )
 }
 
@@ -2927,9 +3676,160 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
  * 「生效」两种类型两套判据（见 `PresetLocalRow.live`）：MKP 看唯一底账
  * （使用中指针）里那一条，切片器看已复制到切片器目录的那个集合。
  */
+/**
+ * 历史弹窗的下载台账：云端文件名 → 本机实际下载过的发布版本。
+ *
+ * 拿身份账本里的 `cloudSource` 认云端那一份，再读那份本地文件的 provenance 版本。
+ * 同一版本被一份文件下过，不等于整批同Version文件都下过。
+ */
+export function downloadedReleasesByFileOf(
+  local: LocalPresetFile[],
+  localIndex: LocalPresetIdentity[],
+): Record<string, string[]> {
+  const byPath = new Map(local.map((f) => [f.path, f]))
+  const out: Record<string, string[]> = {}
+  for (const entry of localIndex) {
+    const version = byPath.get(entry.path)?.basedOnFacts?.sourceReleaseVersion
+    if (version === null || version === undefined || version === '') continue
+    const versions = out[entry.cloudSource] ?? []
+    if (!versions.includes(version)) versions.push(version)
+    out[entry.cloudSource] = versions
+  }
+  return out
+}
+
+/*
+ * 版本关系只认当前这一次统一解析结果（解析器已按运行中客户端版本选版）：
+ *   · downloadableVersion  = 当前客户端实际会拿到的版本；
+ *   · fallbackBlockedBy    = 当前客户端确实被更高版本挡住时才非空。
+ *
+ * 下载时留下的 `history/v7` 只解释来源，不再永久决定状态 —— 客户端从 P7 升到 P8 后，
+ * 同一次解析不再回落，旧的 V7 就必须恢复成「有新版 / 更新」。
+ */
+function resolutionOf(
+  resolutions: Record<string, AssetResolution> | undefined,
+  assetKind: 'mkp' | 'slicer',
+  assetKey: string | null | undefined,
+): AssetResolution | null {
+  if (
+    resolutions === undefined ||
+    assetKey === null ||
+    assetKey === undefined ||
+    assetKey === ''
+  ) return null
+  return resolutions[`${assetKind}:${assetKey}`] ?? null
+}
+
+function downloadableVersionOf(
+  resolutions: Record<string, AssetResolution> | undefined,
+  assetKind: 'mkp' | 'slicer',
+  assetKey: string | null | undefined,
+): string | null {
+  return resolutionOf(resolutions, assetKind, assetKey)?.version ?? null
+}
+
+function fallbackBlockedByOf(
+  resolutions: Record<string, AssetResolution> | undefined,
+  assetKind: 'mkp' | 'slicer',
+  assetKey: string | null | undefined,
+): string | null {
+  return resolutionOf(resolutions, assetKind, assetKey)?.fallbackFromVersion ?? null
+}
+
+/** 解析结果里给三层更新模型用的元数据（版本发现 / 兼容性 / 阻塞要求范围）。 */
+function resolutionMetaOf(
+  resolutions: Record<string, AssetResolution> | undefined,
+  assetKind: 'mkp' | 'slicer',
+  assetKey: string | null | undefined,
+): {
+  latestVersion: string | null
+  lastCompatibleVersion: string | null
+  latestCompat: string | null
+  blockedMinClient: string | null
+  blockedMaxClientExclusive: string | null
+  blockedTargets: string[]
+} {
+  const r = resolutionOf(resolutions, assetKind, assetKey)
+  if (r === null) {
+    return {
+      latestVersion: null,
+      lastCompatibleVersion: null,
+      latestCompat: null,
+      blockedMinClient: null,
+      blockedMaxClientExclusive: null,
+      blockedTargets: [],
+    }
+  }
+  return {
+    latestVersion: r.latestVersion ?? r.version ?? null,
+    lastCompatibleVersion: r.lastCompatibleVersion ?? r.version ?? null,
+    latestCompat: r.latestCompat ?? null,
+    blockedMinClient: r.latestMinClient ?? null,
+    blockedMaxClientExclusive: r.latestMaxClientExclusive ?? null,
+    blockedTargets: r.latestTargets ?? [],
+  }
+}
+
+/** 本地文件真正来自哪一条资产：来源身份优先，文件自己的归属只是最后兜底。 *//** 本地文件真正来自哪一条资产：来源身份优先，文件自己的归属只是最后兜底。 */
+function sourceAssetKeyOf(
+  f: Pick<
+    LocalPresetFile,
+    | 'sourceMachineId'
+    | 'sourceVersionId'
+    | 'basedOnMachineId'
+    | 'basedOnVersionId'
+    | 'machineId'
+    | 'versionId'
+    | 'cloudFile'
+    | 'fileName'
+    | 'basedOnLabel'
+  >,
+  deliveryPresets: DeliveryPresetSource[],
+): string {
+  /* 来源文件名最稳：history/v7/A1_MINI-compat-delbc.toml 的尾巴就是 catalog 那一份。 */
+  const sourceFile = f.basedOnLabel?.split('/').pop() ?? null
+  const stable =
+    deliveryPresets.find((p) => p.fileName === sourceFile) ??
+    deliveryPresets.find((p) => p.fileName === f.cloudFile) ??
+    deliveryPresets.find((p) => p.fileName === f.fileName)
+  if (stable !== undefined) return `${stable.machineId}/${stable.versionId}`
+  const machine = f.sourceMachineId ?? f.basedOnMachineId ?? f.machineId
+  const version = f.sourceVersionId ?? f.basedOnVersionId ?? f.versionId
+  return `${machine ?? ''}/${version ?? ''}`
+}
+
+/** 这一资产当前有效发布的最新版本；按 SemVer 比，不用字符串排序 */
+function currentReleaseOf(
+  assetKey: string | null | undefined,
+  releases: PresetAssetRelease[],
+): { version: string; publishedAt: string | null } | null {
+  if (assetKey === null || assetKey === undefined || assetKey === '') return null
+  const active = releases.filter(
+    (r) =>
+      r.assetKey === assetKey &&
+      r.assetKind === 'mkp' &&
+      (r.status == null || r.status === 'active') &&
+      typeof r.version === 'string' &&
+      r.version !== '',
+  )
+  const newest = active.reduce<PresetAssetRelease | null>(
+    (best, r) =>
+      best === null || compareReleaseVersions(r.version as string, best.version as string) > 0
+        ? r
+        : best,
+    null,
+  )
+  if (newest === null) return null
+  return {
+    version: newest.version as string,
+    publishedAt: typeof newest.publishedAt === 'string' ? newest.publishedAt : null,
+  }
+}
+
 export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<PresetLocalRow> {
   const {
     machines,
+    locale,
     machineId,
     localIds,
     slicerCopiedIds,
@@ -2945,7 +3845,7 @@ export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
     remarks,
   } = input
   const names = machineNames(machines)
-  const versionName = versionNameLookup(machines)
+  const versionName = versionNameLookup(machines, locale)
   const versionRemark = versionRemarkLookup(machines)
   /*
    * 副标题：**账上有覆盖（包括空串）就用用户的**（2026-10-07 作者改口：
@@ -3095,6 +3995,8 @@ export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
               ? ('replaced' as const)
               : null,
         ownPublishedAt: p.deliveryPublishedAt,
+        /* 这一代目录的发布时刻；交付行的原文头没有生成时间可读 ⇒ 未知 */
+        publishedText: p.deliveryPublishedAt ?? undefined,
         applied: live,
         pinned: pinned.includes(`preset:${p.fileName}`),
         pinOrder: pinned.indexOf(`preset:${p.fileName}`),
@@ -3127,10 +4029,15 @@ export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
                 cloudPublishedAt: p.deliveryPublishedAt,
                 cloudSha256: p.sha256,
                 sourceCatalog: null,
-                sourceSerial: null,
+                sourceTag: null,
+                sourceReleaseVersion: null,
                 /* 「云端当前版」那格要念"第 N 版"，序号跟着目录走 */
                 cloudCatalog: input.catalogLine ?? null,
-                cloudSerial: input.catalogSerial ?? null,
+                cloudTag: null,
+                identityKind: null,
+                devRev: null,
+                publishedAt: null,
+                needsDevIdentityRebind: false,
                 unverifiedReason: null,
               },
         live,
@@ -3139,23 +4046,23 @@ export function localRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
 
   const all = [...assetRows, ...local, ...presetRows]
   /*
-   * 本地表按**来源分支**筛（云端表不筛：它永远只有当前分支的目录）。
+   * 本地表按**完整来源身份**筛（云端表不筛：它永远只有当前来源的目录）。
    *
-   * `current` 把"没有来源"的那批一起留着 —— 导入 / 手拖进来的文件不属于任何分支，
-   * 在哪个分支下藏掉它都等于说"你那份不见了"。
+   * `current` 把"没有来源"的那批一起留着 —— 导入 / 手拖进来的文件不属于任何来源，
+   * 在哪个来源下藏掉它都等于说"你那份不见了"。
    */
-  const currentRef = identityRefOf(input.sourceIdentity)
-  const branchFilter = input.branchFilter ?? 'current'
-  const keepsBranch = (row: PresetLocalRow): boolean =>
-    /* 切片器那一档与来源分支无关 */
+  const currentSource = input.sourceIdentity ?? null
+  const sourceFilter = input.sourceFilter ?? 'current'
+  const keepsSource = (row: PresetLocalRow): boolean =>
+    /* 切片器那一档与来源无关 */
     row.origin !== 'local' ||
-    branchKept(
-      row.branch,
+    sourceKept(
+      row.sourceKey ?? null,
       row.basedOnFacts?.sourceRef != null,
-      branchFilter,
-      currentRef,
+      sourceFilter,
+      currentSource,
     )
-  const kept = all.filter(keepsBranch)
+  const kept = all.filter(keepsSource)
   return {
     rows: sortRows(kept.filter((r) => fileMatchesQuery(r, query)), sort),
     total: kept.length,
@@ -3215,6 +4122,7 @@ export const ASSET_STATE_TEXT = {
 export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<PresetCloudRow> {
   const {
     machines,
+    locale,
     machineId,
     localIds,
     active,
@@ -3223,15 +4131,16 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
     pinned,
     sort,
     deliveryPresets,
+    generatedAtByFile,
     cloudVersions,
     presetVersion,
     releaseAt,
+    sourceUpdatedAt,
     catalogLine,
-    catalogSerial,
     sourceIdentity,
   } = input
   const names = machineNames(machines)
-  const versionName = versionNameLookup(machines)
+  const versionName = versionNameLookup(machines, locale)
   const versionRemark = versionRemarkLookup(machines)
 
   /*
@@ -3269,7 +4178,25 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
    * 而那份本地文件的来源记录头里明明写着 `catalog` / `serial`）。
    * 结论与它的事实必须**同源同份**，否则详情会自相矛盾。
    */
-  const claims = new Map<string, { basedOn: BasedOn; facts: BasedOnFacts }>()
+  const claims = new Map<
+    string,
+    {
+      basedOn: BasedOn
+      facts: BasedOnFacts
+      fileName: string
+      path: string
+      /** 本地行键认它；老文件没有才用 path */
+      contentId: string | null
+      /** 认领者自己的时间 / 指纹 —— 云端卡「本地修改时间」跟着它，不是云端那份 */
+      modifiedUnix: number | null
+      obtainedUnix: number | null
+      sha256: string | null
+      /** 认领者的溯源视图（版本 / 下载客户端 / 改过没） */
+      situation: LocalSituation | undefined
+      /** 认领者的统一状态机结果（云端行与本地行同源） */
+      derivedState: PresetStateView | undefined
+    }
+  >()
   if (kind === 'mkp') {
     const indexByPath = new Map(input.localIndex.map((e) => [e.path, e]))
     /* 当前这一支的 ref；没有 ref（自建源）时不做隔离 */
@@ -3301,7 +4228,19 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
        */
       const prev = claims.get(entry.cloudSource)
       if (f.basedOn === 'current' && prev !== undefined) continue
-      claims.set(entry.cloudSource, { basedOn: f.basedOn, facts: f.basedOnFacts })
+      claims.set(entry.cloudSource, {
+        basedOn: f.basedOn,
+        facts: f.basedOnFacts,
+        /* 云端行要知道认领者实际叫什么、落在哪 —— 另存 `-2` 时名字与云端原名不同 */
+        fileName: f.fileName,
+        path: f.path,
+        contentId: f.contentId ?? null,
+        modifiedUnix: f.modifiedUnix,
+        obtainedUnix: f.obtainedUnix,
+        sha256: f.sha256,
+        situation: f.situation,
+        derivedState: f.presetState,
+      })
     }
   }
   /**
@@ -3417,11 +4356,37 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
             ).length
       /* 认领它的那份本地文件（结论 + 事实同源，见上面 `claims` 的注释）；没有 = 我这儿没这份 */
       const claim = claims.get(p.fileName)
+      const sourceAssetKey = `${p.machineId}/${p.versionId}`
+      const currentRelease = currentReleaseOf(sourceAssetKey, input.assetReleases ?? [])
+      const resolutionMeta = resolutionMetaOf(input.assetResolutions, 'mkp', sourceAssetKey)
       const row = {
+        ...resolutionMeta,
         /* 行键 / 置顶键都认 fileName —— 理由见 `localRows` 里那一段（别拿 uid 当键） */
         rowKey: `preset-cloud:${p.fileName}`,
         pinKey: `preset:${p.fileName}`,
         fileName: p.fileName,
+        /* 这一版在本机那一份实际叫什么（撞名另存后带 `-2`）；没有认领者就是 null */
+        localFileName: claim?.fileName ?? null,
+        localPath: claim?.path ?? null,
+        sourceAssetKey,
+        currentReleaseVersion: currentRelease?.version ?? null,
+        currentReleasePublishedAt: currentRelease?.publishedAt ?? null,
+        downloadableVersion: downloadableVersionOf(
+          input.assetResolutions,
+          'mkp',
+          sourceAssetKey,
+        ),
+        fallbackBlockedBy: fallbackBlockedByOf(input.assetResolutions, 'mkp', sourceAssetKey),
+        localLocate:
+          claim === undefined
+            ? null
+            : {
+                scope: 'local',
+                kind: 'mkp',
+                /* 定位会先切到「全部机型」，行键按那一档算 */
+                rowKey: `local::${claim.contentId ?? claim.path}`,
+                fileName: claim.fileName,
+              },
         /* 这一行的 `path` 是展示文案（下面那行）—— 真正的落点在 `p.path`，钥匙从它来 */
         usageKey: p.kind === 'mkp_preset' ? `cloud:${p.path}` : undefined,
         path: tr('presets.tree.path.cloud', { machine: p.machineId, version: p.versionId }),
@@ -3447,14 +4412,22 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
          * （「未知」+ `PRESET_TIME_WHY.cloudMissing` 那句话）。
          */
         modifiedText: releaseAt ?? undefined,
-        /* 本机那份自己的 mtime 与 SHA（没下载过就是「未知」，界面照实说） */
+        /* 发布时间有 Tag 就用 Tag 时刻；dev 快照没有 Tag 时退到来源更新时间（数据变更提交时刻），
+           不是文件生成时间，也不冒充精确推送时间。 */
+        publishedText: releaseAt ?? sourceUpdatedAt ?? undefined,
+        generatedText: generatedAtByFile[p.fileName] ?? undefined,
+        /*
+         * 「本地修改时间 / 下载时间 / 指纹」都跟着**实际认领的那份**（撞名另存的 `-2`），
+         * 不跟着目录按云端文件名查出来的那一份 —— 否则云端卡上的时间说的是旧文件。
+         * 没有认领者就照实没有（界面写「未知」）。
+         */
         localModifiedText:
-          p.localModifiedUnix === null
+          claim?.modifiedUnix == null
             ? undefined
-            : new Date(p.localModifiedUnix * 1000).toISOString(),
-        localSha256: p.localSha256,
-        /* 「下载时间」：本机这一份是哪次下载 / 替换进来的（没下过就是未知） */
-        obtainedUnix: p.downloadedUnix ?? p.replacedUnix,
+            : new Date(claim.modifiedUnix * 1000).toISOString(),
+        localSha256: claim?.sha256 ?? null,
+        localSituation: claim?.situation,
+        obtainedUnix: claim?.obtainedUnix ?? null,
         applied: live,
         pinned: pinned.includes(`preset:${p.fileName}`),
         pinOrder: pinned.indexOf(`preset:${p.fileName}`),
@@ -3505,19 +4478,25 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
           /* 目录登记值就摆在这儿 —— 不再因为"前端没搬"而写未知 */
           cloudSha256: p.sha256,
           sourceCatalog: claim?.facts.sourceCatalog ?? null,
-          sourceSerial: claim?.facts.sourceSerial ?? null,
+          sourceTag: claim?.facts.sourceTag ?? null,
+          sourceReleaseVersion: claim?.facts.sourceReleaseVersion ?? null,
           /*
            * **这一份目录的发布身份**（2026-10-28）：详情里「发布线 · 第几号」那一行。
            * 两格同生同死；老目录 / 随包旧版都是 null ⇒ 那一行不渲染。
            */
           cloudCatalog: catalogLine,
-          cloudSerial: catalogSerial,
+          cloudTag: null,
+          identityKind: claim?.facts.identityKind ?? null,
+          devRev: claim?.facts.devRev ?? null,
+          publishedAt: claim?.facts.publishedAt ?? null,
+          needsDevIdentityRebind: claim?.facts.needsDevIdentityRebind ?? false,
           unverifiedReason: claim?.facts.unverifiedReason ?? null,
           },
         olderVersions,
         /* MKP 档的那一问（切片器档是 `undefined`，它照旧读 `presetState`） */
         /* 同一个判据：云端行也用后端那一格 BasedOn（与本地行同一条规则） */
         basedOn: claim?.basedOn,
+        derivedState: claim?.derivedState,
         localState: localStateOf(p.fileName),
       } satisfies PresetCloudRow
       return [row]

@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url'
  */
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const DICT = join(ROOT, 'src/i18n/zh-CN.ts')
+const MESSAGES = join(ROOT, 'crates/postprocess/messages.toml')
 const BASELINE = join(ROOT, 'scripts/copy-baseline.json')
 
 /** 描述位：控件名旁边、分组标题下面那一句小字 */
@@ -68,6 +69,17 @@ const RULES = [
   },
 ]
 
+/**
+ * 不分描述位：所有用户可见中文都不许把云端数据问题说成客户端不兼容。
+ * 真正的目录代次不兼容有专门文案「云端这一代目录当前客户端读不了」，不落这条。
+ */
+const BLAME_CLIENT = {
+  id: 'blame-client',
+  test: (v) =>
+    /不支持当前客户端|不兼容当前客户端|需要新版客户端|请到设置页检查更新升级|要下载新预设需更新客户端|请更新客户端/.test(v),
+  message: '云端数据问题被写成客户端不兼容/升级：说真实原因与下一步（见 COPY-STYLE §9）',
+}
+
 function readZh() {
   const lines = readFileSync(DICT, 'utf8').split('\n')
   const out = new Map()
@@ -87,12 +99,33 @@ function readZh() {
   return out
 }
 
+function readMessagesZh() {
+  const out = new Map()
+  let key = null
+  for (const line of readFileSync(MESSAGES, 'utf8').split('\n')) {
+    const head = line.match(/^\["([^"]+)"\]/)
+    if (head) {
+      key = head[1]
+      continue
+    }
+    if (key === null) continue
+    const text = line.match(/^text\s*=\s*"(.*)"\s*$/)
+    if (text) out.set(`messages:${key}`, text[1])
+  }
+  return out
+}
+
 const zh = readZh()
+const messages = readMessagesZh()
+const all = new Map([...zh, ...messages])
 const descKeys = [...zh.keys()].filter((k) => DESC_KEY.test(k))
 const found = new Map() // key -> [{id, message, value}]
-for (const [key, value] of zh) {
-  if (!DESC_KEY.test(key)) continue
-  const hits = RULES.filter((r) => r.test(value)).map((r) => ({ id: r.id, message: r.message }))
+for (const [key, value] of all) {
+  const hits = []
+  if (DESC_KEY.test(key)) {
+    for (const r of RULES) if (r.test(value)) hits.push({ id: r.id, message: r.message })
+  }
+  if (BLAME_CLIENT.test(value)) hits.push({ id: BLAME_CLIENT.id, message: BLAME_CLIENT.message })
   if (hits.length > 0) found.set(key, { value, hits })
 }
 
@@ -115,7 +148,7 @@ const fresh = [...found.entries()].filter(([key]) => !baseline.has(key))
 const gone = [...baseline].filter((key) => !found.has(key))
 
 if (fresh.length === 0) {
-  console.log(`✓ 文案闸通过：描述位 ${descKeys.length} 条里，新增 0 条` + (gone.length ? `（有 ${gone.length} 条旧账已修好，可跑 --update 清掉）` : ''))
+  console.log(`✓ 文案闸通过：描述位 ${descKeys.length} 条 + 后端文案 ${messages.size} 条里，新增 0 条` + (gone.length ? `（有 ${gone.length} 条旧账已修好，可跑 --update 清掉）` : ''))
   process.exit(0)
 }
 

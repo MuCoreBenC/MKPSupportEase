@@ -71,7 +71,7 @@ use super::catalog::kind::PRESET;
 use super::catalog::{Catalog, CatalogFile};
 use super::provenance as source_record;
 use super::source_identity::SourceIdentity;
-use super::source_ledger::{LocalProvenance, OriginKind};
+use super::source_ledger::OriginKind;
 use preset::model::{SourceProvenance, SourceRef};
 
 /// 读来源记录时最多看文件头这么多字节。
@@ -115,6 +115,9 @@ pub struct LocalFile {
     /// 这个是**我手上这份**的 —— 用户下载后改过、另存过，它就与云端那个不同。
     /// 读不出来（不是 UTF-8）⇒ `None`，界面照实不给。
     pub sha256: Option<String>,
+    /// 文件头 `# generated_at:` 记的**这份字节被写出来**的时刻（原样字符串）。
+    /// 不是发布时刻、不是 mtime；缺失 / 非预设候选 ⇒ `None`，界面写「未知」。
+    pub generated_at: Option<String>,
 }
 
 /// 这份用户文件**基于的云端版本**现在怎么样了。
@@ -131,13 +134,18 @@ pub struct LocalFile {
 /// | 问题 | 用什么回答 | 在哪 |
 /// |---|---|---|
 /// | ① 是不是同一条发布线 | `catalogId` | 来源记录 `catalog` vs 目录 `catalogId` |
-/// | ② 发布有没有往前走 | `publishSerial`（单调） | 来源记录 `serial` vs 目录 `publishSerial` |
+/// | ② 发布有没有往前走 | 正式 Tag（单调） | 来源记录 Tag vs 目录 Tag |
 /// | ③ 这一份内容一不一样 | 文件 SHA-256 | 来源记录 `sha256` vs 目录 `files[].sha256` |
 ///
 /// 于是 `publishedAt` 与 `release_time` 退回**只做展示**，不再决定更新方向。
 /// 不回答"这份用户文件好不好"（它是用户自己的文件，从来不是"坏文件"）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BasedOn {
+    /// 用户自己改过机型 / 版本的那份：**永久脱离云端，不再比较**。
+    ///
+    /// 改回原值也不清除 —— 改过的身份一直在文件尾部 `[mkp_source]` 里。
+    /// 不给「更新」，也不再被云端行认领。
+    OwnAttribution,
     /// 基于目录里**当前**那一版（同一发布线、同一序号、内容也一样）
     Current,
     /// 基于**同一条线的旧版**：云端那份已经换了。**这份用户文件照常能用、能改** ——
@@ -173,6 +181,7 @@ impl BasedOn {
     /// 跨 IPC 的稳定词（与 `LocalState` 同一规矩）。**只有这一处**拼字符串。
     pub fn as_str(self) -> &'static str {
         match self {
+            BasedOn::OwnAttribution => "own_attribution",
             BasedOn::Current => "current",
             BasedOn::Outdated => "outdated",
             BasedOn::Newer => "newer",
@@ -198,6 +207,11 @@ impl BasedOn {
 /// 是两件事，界面各说各的）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VerdictFacts {
+    /// 用户改过机型 / 版本 ⇒ 永久脱离，不与云端比较。
+    pub own_attribution: bool,
+    /// 原始云端归属（首次认领时定格）。当前归属不在这里，读文件头。
+    pub source_machine: Option<String>,
+    pub source_variant: Option<String>,
     /// 这份本地文件**怎么来的**（下载 / 用户复制 / 内部拷贝 / 导入）。没有记录 ⇒ `None`
     pub source_kind: Option<OriginKind>,
     /// 这份副本**建的时候**哪个源在生效（[`SourceIdentity::key`]）。
@@ -222,18 +236,16 @@ pub struct VerdictFacts {
     pub download_sha256: Option<String>,
     /// 当前生效的源身份
     pub cloud_source: Option<String>,
-    /// 当前这份目录的发布时刻（随包 bootstrap 目录没有）
+    /// 当前云端有效资产 Tag 的发布时刻；没有 Tag 记录就是 `None`
     pub cloud_published_at: Option<String>,
     /// 当前云端这一份的原文摘要（目录里登记的 sha256）—— 「更多」里对照用
     pub cloud_sha256: Option<String>,
     /// 来源认定自己属于哪条发布线。没有记录 ⇒ `None`
     pub source_catalog: Option<String>,
-    /// 来源认定自己基于那一条线的第几号。没有记录 ⇒ `None`
-    pub source_serial: Option<u64>,
+    /// 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它
+    pub source_release_version: Option<String>,
     /// 当前目录的发布线（`catalog.catalogId`）。老目录 / 随包旧版 ⇒ `None`
     pub cloud_catalog: Option<String>,
-    /// 当前目录是那一条线的第几号（`catalog.publishSerial`）
-    pub cloud_serial: Option<u64>,
     /// `Unverified` 时**为什么**说不清（跨 IPC 的稳定词，界面翻成人话）。
     /// 其余档位一律 `None`。
     pub unverified_reason: Option<&'static str>,
@@ -251,6 +263,9 @@ pub struct Judge<'a> {
     pub catalog: &'a Catalog,
     /// 当前生效的源身份（没配置源 ⇒ `None` ⇒ 一律说不清"是不是同一个源"）
     pub cloud: Option<&'a SourceIdentity>,
+    /// 当前数据空间。身份判定的分流只在 `judge_against` 内消费，
+    /// 空间本身不参与资产身份内容，也不参与兼容规则。
+    pub space: &'static str,
 }
 
 /// 第九层：这份用户文件**文件级**上能不能被安全使用。
@@ -320,37 +335,26 @@ fn read_head(path: &Path, limit: u64) -> Option<Vec<u8>> {
 ///
 /// 只看来源记录里记的那一份，**不看用户文件自己的字节**：用户改过的东西必然与云端不同，
 /// 拿它去比只会得出"永远不一样"这种废话。
-pub fn based_on(
-    judge: &Judge<'_>,
-    source: Option<&SourceProvenance>,
-    ledger: Option<&LocalProvenance>,
-) -> Verdict {
-    judge_against(judge, source, ledger)
+pub fn based_on(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdict {
+    judge_against(judge, source)
 }
 
 /// 判定本体（[`based_on`] 是它唯一的公开出口）。
 ///
-/// `source` = 文件尾部 `[mkp_source]` 记录（**判定与展示都只认它**）；
-/// `ledger` = `run/provenance.json` 的运行索引，**只用来补"我怎么来的"这一格**，
-/// 不再参与"来源版本时间 / 发布线 / 序号"（2026-11-04 作者裁定：展示链只认文件）。
-fn judge_against(
-    judge: &Judge<'_>,
-    source: Option<&SourceProvenance>,
-    ledger: Option<&LocalProvenance>,
-) -> Verdict {
+/// `source` = 文件尾部 `[mkp_source]` 记录（**判定与展示都只认它**）。
+/// 不再读会被覆盖的 `run/provenance.json`：旧覆盖式来源账不参与判定，
+/// 下载客户端 / 版本 / 时间都来自不可变流水与文件尾。
+fn judge_against(judge: &Judge<'_>, source: Option<&SourceProvenance>) -> Verdict {
     /* 「来源版本」= 履历最后一条（接受/下载的那一版）；没有履历才退到 origin */
     let version = source.and_then(|p| p.latest_version());
     let origin = source.and_then(|p| p.origin.as_ref());
     let mut facts = VerdictFacts {
-        source_kind: ledger
-            .map(|p| p.kind)
-            .or_else(|| origin.and_then(|o| origin_kind_of(o.kind.as_deref()))),
-        /* 源身份：优先文件里记的（换电脑也说得清），账只能补空缺 */
-        source_ref: address_of(origin).or_else(|| {
-            ledger
-                .and_then(|p| p.identity.as_ref())
-                .map(SourceIdentity::key)
-        }),
+        own_attribution: source.is_some_and(|p| p.own_attribution),
+        source_machine: source.and_then(|p| p.source_machine.clone()),
+        source_variant: source.and_then(|p| p.source_variant.clone()),
+        source_kind: origin.and_then(|o| origin_kind_of(o.kind.as_deref())),
+        /* 源身份：只认文件里记的那份（换电脑也说得清） */
+        source_ref: address_of(origin),
         source_release: version.and_then(|v| v.at.clone()).or_else(|| {
             source
                 .and_then(|p| p.origin.as_ref())
@@ -358,15 +362,18 @@ fn judge_against(
         }),
         /* ★ 「来源版本时间」只认履历里那一格；没有就是未知（不拿写盘记录顶） */
         source_version_at: version.and_then(|v| v.at.clone()),
-        source_sha256: version.and_then(|v| v.sha256.clone()),
+        source_sha256: version
+            .and_then(|v| v.sha256.clone())
+            .or_else(|| origin.and_then(|o| o.sha256.clone())),
         download_sha256: origin.and_then(|o| o.sha256.clone()),
         cloud_source: judge.cloud.map(SourceIdentity::key),
-        cloud_published_at: judge.catalog.published_at.clone(),
+        cloud_published_at: judge.catalog.latest_release_published_at(),
         cloud_sha256: None,
-        source_catalog: version.and_then(|v| v.catalog.clone()),
-        source_serial: version.and_then(|v| v.serial),
+        source_catalog: version
+            .and_then(|v| v.catalog.clone())
+            .or_else(|| origin.and_then(|o| o.catalog.clone())),
+        source_release_version: version.and_then(|v| v.release_version.clone()),
         cloud_catalog: judge.catalog.catalog_id.clone(),
-        cloud_serial: judge.catalog.publish_serial,
         unverified_reason: None,
     };
     /*
@@ -391,6 +398,14 @@ fn judge_against(
     }
 
     /*
+     * ⓪ **用户改过归属 ⇒ 永久脱离**（2026-12-09）：压过下面所有档位，包括
+     *    `current` / `newer`。标记在文件里，改回原值也不会清掉。
+     */
+    if facts.own_attribution {
+        return verdict!(BasedOn::OwnAttribution, None);
+    }
+
+    /*
      * ★ **判定顺序**（2026-10-28 三问题模型）：
      *
      *   ① 来源记录有没有发布线身份      —— 没有 ⇒ `Unverified`（不知道，不猜）
@@ -409,32 +424,156 @@ fn judge_against(
     else {
         return unknown!("no_source_record");
     };
-    let known = judge
-        .catalog
-        .files
-        .iter()
-        .find(|f| f.path == source_file)
-        .or_else(|| {
-            judge
-                .catalog
-                .files
-                .iter()
-                .find(|f| f.file_name == source_file)
-        });
-    let Some(file) = known else {
-        /* 来源指的那一份根本不在当前目录里（换源 / 下线 / 改过名）—— 说不清 */
-        return unknown!("not_in_catalog");
+    let known = resolve_cloud_file(
+        judge.catalog,
+        source_file,
+        version.and_then(|v| v.asset_key.as_deref()),
+    );
+    if known.is_err() {
+        return unknown!("ambiguous_catalog_file");
+    }
+    let file = match known.ok().flatten() {
+        Some(f) => f,
+        None => {
+            /*
+             * 历史预设版本强制下载：来源记的是发布索引里的**历史字节路径**，它本来就不在
+             * 当前目录的 files 里。只要发布索引里同一条 Tag + SHA + 路径都在，就是**已知旧版**
+             * —— 拿它在当前目录里对应的那一份继续比 Tag 和字节，不能被当成"云端已没有这一份"。
+             * 反查不到（换源 / 下线 / 改过名 / 摘要对不上）照旧说不清，不许猜。
+             */
+            let historical = version.and_then(|v| {
+                let tag = v.release_tag.as_deref()?;
+                let sha = v.sha256.as_deref()?;
+                judge.catalog.asset_releases.iter().find(|r| {
+                    r.tag == tag && r.sha256 == sha && r.source_path.as_deref() == Some(source_file)
+                })?;
+                let base = Path::new(source_file).file_name()?.to_str()?;
+                let hits: Vec<_> = judge
+                    .catalog
+                    .files
+                    .iter()
+                    .filter(|f| f.file_name == base)
+                    .collect();
+                if hits.len() == 1 {
+                    Some(hits[0])
+                } else {
+                    None
+                }
+            });
+            let Some(f) = historical else {
+                return unknown!("not_in_catalog");
+            };
+            f
+        }
     };
     /* 目录里登记的云端原文摘要：给「更多」对照用 */
     facts.cloud_sha256 = file.expected_sha().map(str::to_owned);
 
-    /* ① 来源有没有发布线 / 序号：老副本没有，老目录也没有 */
-    let (Some(source_line), Some(source_serial)) = (&facts.source_catalog, facts.source_serial)
-    else {
-        return unknown!("no_release_line");
+    /*
+     * ⓪½ **development 空间：开发快照身份**（2026-12-12）。
+     *
+     * 开发目录不创建正式 `preset-v*` Tag，`assetReleases` 为空是**设计如此**。
+     * 身份由文件尾部 `[mkp_source]` 的 `dev-rev-*` + 目录 `developmentRevision` 确认，
+     * 缺快照记录 / 摘要不自洽 / 来源空间不符仍拒绝，绝不靠缺 Tag 就猜成正式发布。
+     * 空间本身不进身份内容，只决定走哪条判定路径。
+     */
+    let source_is_dev = version.is_some_and(|v| v.has_dev_rev_baseline());
+    let catalog_is_dev = judge
+        .catalog
+        .development_revision
+        .as_deref()
+        .is_some_and(|r| {
+            super::asset_release::is_full_sha(r.strip_prefix("dev-rev-").unwrap_or(r))
+        });
+    if source_is_dev || catalog_is_dev || judge.space == "development" {
+        let snap = version.filter(|v| v.has_dev_rev_baseline());
+        let Some(snap) = snap else {
+            /* 记录里没有开发快照身份：这是"缺身份"，不是"没有发布线" */
+            return unknown!("no_dev_identity");
+        };
+        let dev_rev = snap.dev_rev.as_deref().unwrap_or_default();
+        let cloud_rev = judge
+            .catalog
+            .development_revision
+            .as_deref()
+            .unwrap_or_default();
+        /* 身份串与目录快照都必须是完整 SHA；摘要前缀不冒充新架构身份。 */
+        if !super::asset_release::is_full_sha(dev_rev.strip_prefix("dev-rev-").unwrap_or(dev_rev))
+            || !super::asset_release::is_full_sha(
+                cloud_rev.strip_prefix("dev-rev-").unwrap_or(cloud_rev),
+            )
+        {
+            /* 身份串本身不是完整 SHA：说不清是哪一次快照 */
+            return unknown!("no_dev_identity");
+        }
+        /*
+         * 同源才比快照：ref / catalogId 不同是"不同分支，不比较"，
+         * 不是"没有记录发布线"。
+         */
+        if let (Some(a), Some(b)) = (
+            facts.source_catalog.as_deref(),
+            facts.cloud_catalog.as_deref(),
+        ) {
+            if a != b {
+                return verdict!(BasedOn::Elsewhere, None);
+            }
+        }
+        if let (Some(a), Some(b)) = (
+            facts.source_ref.as_deref().and_then(address_ref),
+            facts.cloud_source.as_deref().and_then(address_ref),
+        ) {
+            if a != b {
+                return verdict!(BasedOn::Elsewhere, None);
+            }
+        }
+        /*
+         * 快照前进 = 同一个开发源出了新快照 ⇒ 有新版本。
+         * 开发空间只有一个滚动指针，没有历史序列可排先后，所以"不等"就是"变了"。
+         */
+        if dev_rev != cloud_rev {
+            return verdict!(BasedOn::Outdated, None);
+        }
+        let same_content = match (facts.source_sha256.as_deref(), file.expected_sha()) {
+            (Some(a), Some(b)) => a == b,
+            _ => return unknown!("no_sha"),
+        };
+        return verdict!(
+            if same_content {
+                BasedOn::Current
+            } else {
+                BasedOn::Outdated
+            },
+            None,
+        );
+    }
+
+    /* ① 来源有没有发布线 / Tag：老副本没有，老目录也没有 */
+    let Some(source_line) = facts.source_catalog.as_deref() else {
+        return unknown!("no_catalog_in_record");
     };
-    let (Some(cloud_line), Some(cloud_serial)) = (&facts.cloud_catalog, facts.cloud_serial) else {
+    let Some(cloud_line) = facts.cloud_catalog.as_deref() else {
         return unknown!("catalog_without_identity");
+    };
+    /* 身份 = 来源记录的 release_tag；缺就说不清，不拿序号/时间顶 */
+    let source_tag = version
+        .and_then(|v| v.release_tag.as_deref())
+        .or_else(|| origin.and_then(|o| o.release_tag.as_deref()));
+    /*
+     * 只比较**当前资产自己**的 Tag 集合：目录里其他机型 / 版本资产发布了更高版本，
+     * 不代表这一份有新版本。来源记录里没有 asset_key 的老文件回落到当前目录文件对应资产。
+     */
+    let asset_key = version
+        .and_then(|v| v.asset_key.clone())
+        .or_else(|| origin.and_then(|o| o.asset_key.clone()))
+        .unwrap_or_else(|| file.asset_key());
+    let asset_kind =
+        super::catalog::release_kind(&file.kind).unwrap_or(super::catalog::AssetKind::Mkp);
+    let cloud_tags = if asset_kind == super::catalog::AssetKind::Slicer {
+        judge
+            .catalog
+            .slicer_asset_tags_for(file, facts.source_sha256.as_deref())
+    } else {
+        judge.catalog.asset_tags_for(asset_kind, &asset_key)
     };
 
     /*
@@ -472,19 +611,21 @@ fn judge_against(
         }
     }
 
-    /* ② 同不同一条线 —— 不同线时序号毫无可比性（两条线各自数各自的号） */
+    /* ② 同不同一条线 —— 不同线时 Tag 毫无可比性（两条线各发各的） */
     if source_line != cloud_line {
         return verdict!(BasedOn::Elsewhere, None);
     }
 
-    /* ③ 发布顺序 */
-    if cloud_serial < source_serial {
-        return verdict!(BasedOn::Newer, None);
-    }
-
     /*
-     * ④ 内容：来源记的是**它当时基于的那一版**的摘要，不是这份文件现在的字节
-     *   （用户改过的东西必然与云端不同，拿它比只会得出"永远不一样"这种废话）。
+     * ③/④ **云端为权威（2026-12-20 收口）**：同一条发布线、同一个源下，只比较
+     * “来源那一版的云端原文 SHA”与“当前云端文件的 SHA”。
+     *
+     * - 内容相同 ⇒ `Current`（若云端 Tag 确实前进，则为 `Unchanged`，仅影响文案）；
+     * - 内容不同 ⇒ 一律 `Outdated`（允许更新到云端最新）。
+     *
+     * 不再用来源 Tag 是否在云端集合、同 Tag 异内容、版本号回退、云端历史条目缺失
+     * 等历史异常去判 `Newer` / `Inconsistent` 挡住更新 —— 之前云端误标 `.2` 后
+     * 本地留下 `.2` 来源，目录修复为 `.3/.4` 就被误判成“云端比本机旧”，根因就是这条。
      */
     let same_content = match (facts.source_sha256.as_deref(), file.expected_sha()) {
         (Some(a), Some(b)) => a == b,
@@ -494,28 +635,54 @@ fn judge_against(
          */
         _ => return unknown!("no_sha"),
     };
-
-    if cloud_serial == source_serial {
-        return verdict!(
-            if same_content {
-                BasedOn::Current
-            } else {
-                /*
-                 * 同一发布线的同一序号，字节却变了 —— 那一代发布目录不再唯一。
-                 * 不是"有新版"，是**数据坏了**：界面出异常码，不进更新流程。
-                 */
-                BasedOn::Inconsistent
-            },
-            None,
-        );
+    if !same_content {
+        return verdict!(BasedOn::Outdated, None);
     }
 
-    /* 云端序号更大：发布确实往前走了。但对**这一份**来说，还可能什么都没变 */
+    /* 内容相同：只在来源与云端 Tag 都可读且云端确实前进时，文案区分成 Unchanged */
+    let forward = source_tag.is_some_and(|src_tag| {
+        if cloud_tags.is_empty() {
+            return false;
+        }
+        let tag_version = |t: &str| super::asset_release::parse_identity(t).map(|id| id.version());
+        let src_version = tag_version(src_tag);
+        let tail_num = |t: &str| t.rsplit('.').next().and_then(|s| s.parse::<u64>().ok());
+        cloud_tags
+            .iter()
+            .any(|t| match (tag_version(t), src_version.as_deref()) {
+                (Some(v), Some(src)) => {
+                    if asset_kind == super::catalog::AssetKind::Slicer {
+                        super::asset_release::compare_version(
+                            super::catalog::AssetKind::Slicer,
+                            &v,
+                            src,
+                        ) == std::cmp::Ordering::Greater
+                    } else if super::asset_release::parse_mkp_version(&v).is_some()
+                        && super::asset_release::parse_mkp_version(src).is_some()
+                    {
+                        super::asset_release::compare_version(
+                            super::catalog::AssetKind::Mkp,
+                            &v,
+                            src,
+                        ) == std::cmp::Ordering::Greater
+                    } else {
+                        match (tail_num(t), tail_num(src_tag)) {
+                            (Some(a), Some(b)) => a > b,
+                            _ => t != src_tag,
+                        }
+                    }
+                }
+                _ => match (tail_num(t), tail_num(src_tag)) {
+                    (Some(a), Some(b)) => a > b,
+                    _ => t != src_tag,
+                },
+            })
+    });
     verdict!(
-        if same_content {
+        if forward {
             BasedOn::Unchanged
         } else {
-            BasedOn::Outdated
+            BasedOn::Current
         },
         None,
     )
@@ -528,7 +695,7 @@ fn judge_against(
 ///
 /// 曾经 `cloud_direction` 拿它比对来源记录的 `# release_time` 与目录的 `publishedAt`
 /// —— 那是两个不同性质的数（配方写作日期 vs 发布时刻），比出来的"云端永远更新"
-/// 正是这次要根治的误报。现在"谁新"由 `publishSerial` 回答（见 [`based_on`]），
+/// 正是这次要根治的误报。现在"谁新"由 正式 Tag 回答（见 [`based_on`]），
 /// 时间只做展示。
 ///
 /// 留着它是因为界面仍要按时间排序 / 显示，而把时间字符串直接丢给前端会让排序也失真。
@@ -608,6 +775,79 @@ pub fn source_file_in<'a>(
         .or_else(|| catalog.files.iter().find(|f| f.file_name == file))
 }
 
+/// 一份用户文件的**归属**：哪台机型 / 哪个版本。
+///
+/// 文件头 `# machine:` / `# variant:` 两行优先。两行都写了就按写下来的认：
+/// 目录里找得到同一对（大小写无关）才换成目录的规范写法（`fast` → `FAST`），
+/// 找不到就原样保留 —— 用户自己写的机型 / 版本同样算归属。
+/// 只有某一行没写时才回落到**来源记录指向的那份云端**的归属（不猜、也不编）。
+///
+/// 预设表、首页底账、本地副本寻址共用这一处口径。
+pub fn owner_of(catalog: &Catalog, f: &LocalFile) -> (Option<String>, Option<String>) {
+    owner_or_source(
+        catalog,
+        f.source.as_ref(),
+        canonical_owner(catalog, f.machine.as_deref(), f.variant.as_deref()),
+    )
+}
+
+/// 按相对路径读一份用户文件的归属（给「当前生效」那条用，不必扫整个目录）。
+pub fn owner_of_path(
+    catalog: &Catalog,
+    user_root: &std::path::Path,
+    rel: &str,
+) -> (Option<String>, Option<String>) {
+    let path = match crate::fsx::paths::resolve_in(user_root, rel) {
+        Ok(p) => p,
+        Err(_) => return (None, None),
+    };
+    let head = head_text(&path);
+    let machine = head
+        .as_deref()
+        .and_then(source_record::parse_machine_from_content);
+    let variant = head
+        .as_deref()
+        .and_then(source_record::parse_variant_from_content);
+    let source = source_of_file(&path);
+    owner_or_source(
+        catalog,
+        source.as_ref(),
+        canonical_owner(catalog, machine.as_deref(), variant.as_deref()),
+    )
+}
+
+fn owner_or_source(
+    catalog: &Catalog,
+    source: Option<&SourceProvenance>,
+    own: Option<(String, String)>,
+) -> (Option<String>, Option<String>) {
+    if let Some((machine, version)) = own {
+        return (Some(machine), Some(version));
+    }
+    let source = source_file_in(catalog, source);
+    (
+        source.map(|f| f.machine_id.clone()),
+        source.map(|f| f.version_id.clone()),
+    )
+}
+
+/// 头注释里的两行 → 归属。目录里有对应项就取规范写法，没有就照原文。
+fn canonical_owner(
+    catalog: &Catalog,
+    machine: Option<&str>,
+    variant: Option<&str>,
+) -> Option<(String, String)> {
+    let machine = machine?;
+    let variant = variant?;
+    let hit = catalog.files.iter().find(|c| {
+        c.machine_id.eq_ignore_ascii_case(machine) && c.version_id.eq_ignore_ascii_case(variant)
+    });
+    Some(match hit {
+        Some(c) => (c.machine_id.clone(), c.version_id.clone()),
+        None => (machine.to_owned(), variant.to_owned()),
+    })
+}
+
 /// 按扩展名认类别。**只认 `.toml`（MKP 预设）**。
 ///
 /// 切片器那两类（`bbs_profile` / `orca_profile`）都是 `.json` ——
@@ -618,6 +858,61 @@ pub fn kind_of(file_name: &str) -> Option<&'static str> {
         .to_ascii_lowercase()
         .ends_with(".toml")
         .then_some("mkp_preset")
+}
+
+/// 系统 / Finder 自己写出来的文件：**不进用户预设列表**。
+///
+/// 只认这四个具体名字，用户自己放的非 toml 文件照旧可见（见 [`kind_of`]）。
+pub fn is_system_noise(file_name: &str) -> bool {
+    file_name.eq_ignore_ascii_case(".DS_Store")
+        || file_name.eq_ignore_ascii_case("Thumbs.db")
+        || file_name.eq_ignore_ascii_case("desktop.ini")
+        || file_name.starts_with("._")
+}
+
+/// 在云端目录里唯一确定一份文件：
+/// ① 精确 path 优先；
+/// ② 否则按 fileName 找，**必须唯一命中**（多于一个 ⇒ `Err`，不猜）；
+/// ③ 再按 `assetKey = machineId/versionId` 在同目录内找，同样必须唯一；
+/// ④ 都找不到 ⇒ `Ok(None)`。
+/// `resolve_cloud_file` 的唯一失败原因：同名/同键命中多份，无法唯一确定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AmbiguousCatalogFile;
+
+pub fn resolve_cloud_file<'a>(
+    catalog: &'a Catalog,
+    source_file: &str,
+    asset_key: Option<&str>,
+) -> Result<Option<&'a CatalogFile>, AmbiguousCatalogFile> {
+    if let Some(f) = catalog.files.iter().find(|f| f.path == source_file) {
+        return Ok(Some(f));
+    }
+    let by_name: Vec<&CatalogFile> = catalog
+        .files
+        .iter()
+        .filter(|f| f.file_name == source_file)
+        .collect();
+    if by_name.len() == 1 {
+        return Ok(Some(by_name[0]));
+    }
+    if by_name.len() > 1 {
+        return Err(AmbiguousCatalogFile);
+    }
+    let Some((machine, version)) = asset_key.and_then(|k| k.split_once('/')) else {
+        return Ok(None);
+    };
+    let by_key: Vec<&CatalogFile> = catalog
+        .files
+        .iter()
+        .filter(|f| {
+            f.machine_id.eq_ignore_ascii_case(machine) && f.version_id.eq_ignore_ascii_case(version)
+        })
+        .collect();
+    match by_key.len() {
+        1 => Ok(Some(by_key[0])),
+        0 => Ok(None),
+        _ => Err(AmbiguousCatalogFile),
+    }
 }
 
 /// 从源身份串（`平台#仓库@ref`，见 [`SourceIdentity::key`]）里取出 **ref**。
@@ -711,6 +1006,9 @@ pub fn local_files(user_root: &Path) -> Vec<LocalFile> {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            if is_system_noise(&file_name) {
+                continue;
+            }
             let rel = path
                 .strip_prefix(user_root)
                 .unwrap_or(&path)
@@ -752,12 +1050,19 @@ pub fn local_files(user_root: &Path) -> Vec<LocalFile> {
             let variant = head
                 .as_deref()
                 .and_then(source_record::parse_variant_from_content);
+            let generated_at = if kind == Some(PRESET) {
+                head.as_deref()
+                    .and_then(preset::read::parse_generated_at_from_content)
+            } else {
+                None
+            };
             out.push(LocalFile {
                 path: rel,
                 kind,
                 source,
                 machine,
                 variant,
+                generated_at,
                 state,
                 state_detail,
                 file_name,
@@ -896,13 +1201,12 @@ pub fn save_back(user_root: &Path, rel: &str, text: &str) -> Result<Committed, A
     })
 }
 
-/// **改一份用户预设的归属**（2026-10-07 作者要的）：把文件头的 `# machine:` /
-/// `# variant:` 两行换成新值 —— 复制出来的那份从此自己说得出它属于哪台机型哪一版。
+/// **改一份用户预设的归属**（2026-12-16 第二轮）：只把文件头的 `# machine:` /
+/// `# variant:` 两行换成新值，**不再写新的永久脱离标记**。
 ///
-/// 与来源记录同一族文本手术：**只动那两行注释，正文一个字节不动**
-/// （[`super::provenance::rewrite_machine_variant`]），写盘走
-/// [`crate::fsx::atomic::atomic_write`]。
-/// 归属是**文件自己的属性** —— 它随文件走，不记在程序账上。
+/// 自身逻辑身份、`based_on`、`upstream`、`update_binding`、`track` 都不变。
+/// 旧文件里已有的 `own_attribution` 标记只读保留（编辑 / 保存不丢），对账时折算为
+/// `Detached`；新写入归属不再让文件脱离云端比较。
 pub fn set_machine_variant(
     user_root: &Path,
     rel: &str,
@@ -1411,22 +1715,114 @@ pub fn save_cloud_as_new(
     file: &CatalogFile,
     cloud_text: &str,
     new_name: &str,
+    identity: Option<&SourceIdentity>,
     line: Option<&CatalogLine>,
+    release: Option<&crate::runtime::catalog::AssetRelease>,
 ) -> Result<FileIdentity, AppError> {
-    save_cloud_as_new_in(user_root, None, file, cloud_text, new_name, line)
+    save_cloud_as_new_in(
+        user_root, None, file, cloud_text, new_name, identity, line, release,
+    )
+}
+
+/// 事务引擎用：生成"云端原文 + 尾部 [mkp_source]"的完整字节，**不写盘**。
+/// 与 save_cloud_as_new_in 共用同一套来源字段，避免两处渲染漂移。
+pub fn render_cloud_as_new(
+    cloud_text: &str,
+    identity: Option<&SourceIdentity>,
+    line: Option<&CatalogLine>,
+    release: Option<&crate::runtime::catalog::AssetRelease>,
+    file: &CatalogFile,
+    download: Option<preset::model::DownloadStamp>,
+) -> String {
+    let catalog = Catalog::default();
+    let ctx = super::release_context::ReleaseContext::resolve(
+        &catalog, line, release, file, identity, download, cloud_text,
+    );
+    ctx.render(cloud_text, &file.path)
+}
+
+/// 与 [`render_cloud_as_new`] 同一实现，额外给出目录用于校验发布上下文。
+pub fn render_cloud_with_context(
+    catalog: &Catalog,
+    cloud_text: &str,
+    identity: Option<&SourceIdentity>,
+    line: Option<&CatalogLine>,
+    release: Option<&crate::runtime::catalog::AssetRelease>,
+    file: &CatalogFile,
+    download: Option<preset::model::DownloadStamp>,
+) -> (super::release_context::ReleaseContext, String) {
+    let ctx = super::release_context::ReleaseContext::resolve(
+        catalog, line, release, file, identity, download, cloud_text,
+    );
+    let body = ctx.render(cloud_text, &file.path);
+    (ctx, body)
+}
+
+/// 把旧摘要身份的本地副本重绑到当前开发快照。
+///
+/// 只在三件事同时成立时追加一条新履历：目录 `developmentRevision` 是完整 SHA；
+/// 本地正文 SHA 与当前云端那一份一致；来源记录是 development 身份但仍是旧摘要。
+/// 旧条目一个字不改，正文一个字节不改；用户改过归属则拒绝。
+pub fn rebind_dev_snapshot_text(
+    text: &str,
+    catalog_dev_rev: Option<&str>,
+    expected_sha: Option<&str>,
+) -> Option<String> {
+    let dev_rev = catalog_dev_rev?;
+    let sha = dev_rev
+        .strip_prefix(super::asset_release::DEV_REV_PREFIX)
+        .filter(|s| super::asset_release::is_full_sha(s))?;
+    let expected = expected_sha?;
+    let parsed = source_record::parse(text);
+    let prov = parsed.as_ref()?;
+    if prov.own_attribution {
+        return None;
+    }
+    let version = prov.latest_version()?;
+    let old_rev = version.dev_rev.as_deref()?;
+    if !old_rev.starts_with(super::asset_release::DEV_REV_PREFIX)
+        || super::asset_release::is_full_sha(
+            old_rev.trim_start_matches(super::asset_release::DEV_REV_PREFIX),
+        )
+    {
+        return None;
+    }
+    /* 正文（剥掉来源记录后）的 SHA 必须与当前云端文件一致，避免把任意用户文件冒充快照。 */
+    let body = super::provenance::strip_for_compare(text);
+    if source_record::sha256_hex(&body) != expected {
+        return None;
+    }
+    let rebound = SourceRef {
+        file: version.file.clone(),
+        platform: version.platform.clone(),
+        repo: version.repo.clone(),
+        branch: version.branch.clone(),
+        at: None,
+        generated_at: version.generated_at.clone(),
+        sha256: Some(expected.to_owned()),
+        catalog: version.catalog.clone(),
+        identity_kind: Some("mkp-dev".to_owned()),
+        dev_rev: Some(dev_rev.to_owned()),
+        snapshot_sha: Some(sha.to_owned()),
+        ..SourceRef::default()
+    };
+    Some(super::provenance::record_version(text, rebound))
 }
 
 /// 同 [`save_cloud_as_new`]，但可以落到**分支文件夹**里（`presets-local/<subdir>/`）。
 ///
 /// 分支隔离靠目录：不同分支的同名文件各占一格，谁也不会把对方顶成"已经有一份"。
 /// `None` = 这个源没有分支概念（或这是导入的无来源文件），仍落平铺。
+#[allow(clippy::too_many_arguments)]
 pub fn save_cloud_as_new_in(
     user_root: &Path,
     subdir: Option<&str>,
     file: &CatalogFile,
     cloud_text: &str,
     new_name: &str,
+    identity: Option<&SourceIdentity>,
     line: Option<&CatalogLine>,
+    release: Option<&crate::runtime::catalog::AssetRelease>,
 ) -> Result<FileIdentity, AppError> {
     if file.kind != PRESET {
         return Err(AppError::invalid_argument(messages::text(
@@ -1447,27 +1843,8 @@ pub fn save_cloud_as_new_in(
             &[("name", &name.to_string())],
         )));
     }
-    /* 来源身份（平台 / 仓库 / 分支）从当前生效的源取；没配置源就不写 —— 不编 */
-    let identity = identity_here(user_root);
-    let source_ref = SourceRef {
-        file: Some(file.path.clone()),
-        platform: identity.as_ref().map(|i| i.platform.clone()),
-        repo: identity.as_ref().map(|i| i.repo.clone()),
-        branch: identity.as_ref().map(|i| i.git_ref.clone()),
-        at: line.and_then(|l| l.published_at.clone()),
-        sha256: Some(source_record::sha256_hex(cloud_text)),
-        catalog: line.map(|l| l.catalog_id.clone()),
-        serial: line.and_then(|l| l.serial),
-        ..SourceRef::default()
-    };
-    let body = source_record::copy_from_cloud(
-        cloud_text,
-        SourceRef {
-            kind: Some("download".to_owned()),
-            ..source_ref.clone()
-        },
-        source_ref,
-    );
+    /* 另存一份不是下载事务：尾部不写客户端身份，留给真正走流水的那条路。 */
+    let body = render_cloud_as_new(cloud_text, identity, line, release, file, None);
     crate::fsx::atomic::atomic_write(&target, body.as_bytes())?;
     Ok(FileIdentity {
         path: rel,
@@ -1505,16 +1882,7 @@ fn origin_kind_of(raw: Option<&str>) -> Option<OriginKind> {
     })
 }
 
-/// 当前生效的源身份（`平台#仓库@分支` 那个结构的原身）。没配置源 / 内置地址未注入
-/// ⇒ `None`：来源记录里那几格就**不写**，不编一个"大概是官方"。
-fn identity_here(root: &Path) -> Option<SourceIdentity> {
-    crate::runtime::app_state::preset_source(root)
-        .ok()
-        .flatten()
-        .and_then(|s| crate::runtime::source_identity::identity_of(&s))
-}
-
-/// **一份目录自报的发布身份**（`catalogId` + `publishSerial` + 发布时刻），
+/// **一份目录自报的发布身份**（`catalogId` + 正式 Tag + 发布时刻），
 /// 下载时抄进来源记录。
 ///
 /// 单独一个结构是为了让"目录有没有身份"这件事在类型上就看得见：老目录 / 随包旧版
@@ -1522,19 +1890,31 @@ fn identity_here(root: &Path) -> Option<SourceIdentity> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogLine {
     pub catalog_id: String,
-    pub serial: Option<u64>,
-    /// 这一代目录的**发布时刻**（来源版本时间的唯一合法来源之一：下载那一刻定格）。
+    /// 这一份资产 Tag 的**发布时刻**（下载那一刻定格进来源记录）。
     pub published_at: Option<String>,
+    /// 这一份产物**写出来**的时刻（目录按文件名下发，不是发布时刻）。
+    pub generated_at: Option<String>,
+    /// 数据源通道：`official` / `development`。身份分流用，不进入身份内容。
+    pub source_channel: Option<String>,
+    /// 开发快照身份 `dev-rev-<摘要或完整 SHA>`；正式目录不带。
+    pub dev_rev: Option<String>,
 }
 
 impl CatalogLine {
-    /// 从目录取（两格都在才算数；缺一格 = 不知道是哪一代）。
+    /// 从目录取（发布线必填；发布时间/开发身份缺就照实留空，不互相顶替）。
     pub fn of(catalog: &Catalog) -> Option<Self> {
         Some(Self {
             catalog_id: catalog.catalog_id.clone()?,
-            serial: catalog.publish_serial,
-            published_at: catalog.published_at.clone(),
+            published_at: catalog.latest_release_published_at(),
+            generated_at: None,
+            source_channel: catalog.source_channel.clone(),
+            dev_rev: catalog.development_revision.clone(),
         })
+    }
+
+    /// 当前目录是不是开发空间（快照身份分流用）。
+    pub fn is_development(&self) -> bool {
+        self.source_channel.as_deref() == Some("development")
     }
 }
 
@@ -1606,6 +1986,7 @@ mod tests {
             version_id: "STANDARD".to_owned(),
             sha256: Some(source_record::sha256_hex(content)),
             size: Some(content.len() as u64),
+            ..Default::default()
         }
     }
 
@@ -1769,6 +2150,46 @@ mod tests {
         assert_eq!(got[0].state_detail, None);
         assert_eq!(got[1].kind, None, ".json 认不出是哪一类");
         assert_eq!(got[1].state, None, "认不出的没有\"能不能当预设用\"这一档");
+    }
+
+    /// 系统自己写的文件不进列表；用户放的非 toml 文件照旧在
+    #[test]
+    fn local_files_skips_only_system_noise() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "presets-local/A1.toml", VALID_TOML);
+        write(root.path(), "presets-local/我的备注.json", "{}");
+        for noise in [".DS_Store", "._A1.toml", "Thumbs.db", "desktop.ini"] {
+            write(root.path(), &format!("presets-local/{noise}"), "noise");
+        }
+
+        let got = local_files(root.path());
+        let names: Vec<&str> = got.iter().map(|f| f.file_name.as_str()).collect();
+        assert_eq!(names, vec!["A1.toml", "我的备注.json"]);
+    }
+
+    /// 生成时间只从预设候选的文件头读；缺行 / 非预设候选都是 `None`
+    #[test]
+    fn local_files_reads_generated_at_from_header() {
+        let root = tempfile::tempdir().unwrap();
+        write(
+            root.path(),
+            "presets-local/a-with.toml",
+            "# generated_at: 2026-12-06T10:00:00+08:00\n[toolhead]\noffset_x = 1.0\n",
+        );
+        write(root.path(), "presets-local/b-without.toml", VALID_TOML);
+        write(
+            root.path(),
+            "presets-local/c-other.json",
+            "# generated_at: 2026-12-06T10:00:00+08:00\n{}",
+        );
+
+        let got = local_files(root.path());
+        assert_eq!(
+            got[0].generated_at.as_deref(),
+            Some("2026-12-06T10:00:00+08:00")
+        );
+        assert_eq!(got[1].generated_at, None);
+        assert_eq!(got[2].generated_at, None, "非预设候选不冒充预设时间");
     }
 
     /// **认不出就不认**：`.json` 可能是 bbs 也可能是 orca，光看扩展名分不出
@@ -2028,19 +2449,144 @@ mod tests {
         );
     }
 
-    /// **给目录盖上发布身份**（`catalogId` + 第 N 号）—— 三问题模型判定的前提。
-    fn stamp(catalog: &mut Catalog, serial: u64) {
-        catalog.catalog_id = Some("support-ease".to_owned());
-        catalog.publish_serial = Some(serial);
+    /// development 没有正式 Tag 也要确认身份：靠文件尾 `dev-rev` + 目录快照 ID。
+    /// 缺记录 / SHA 不符 / 来源空间不符仍然说不清。
+    #[test]
+    fn dev_snapshot_is_confirmed_without_formal_tag() {
+        let text = "云端开发快照";
+        let entry = entry_bytes("A1-standard.toml", text);
+        let sha = source_record::sha256_hex(text);
+        let full_sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+        let rev = format!("dev-rev-{full_sha}");
+        let dev_source = SourceRef {
+            file: Some("delivery/mkp/presets/A1-standard.toml".to_owned()),
+            sha256: Some(sha.clone()),
+            catalog: Some("support-ease".to_owned()),
+            dev_rev: Some(rev.clone()),
+            snapshot_sha: Some(full_sha.to_owned()),
+            identity_kind: Some("mkp-dev".to_owned()),
+            ..SourceRef::default()
+        };
+        let mut c = catalog_with(vec![entry.clone()]);
+        c.catalog_id = Some("support-ease".to_owned());
+        c.source_channel = Some("development".to_owned());
+        c.development_revision = Some(rev.to_owned());
+        let gh = github();
+
+        assert_eq!(
+            source_verdict(
+                &dev_judge(&c, Some(&gh)),
+                Some(&record_of(&dev_source)),
+                Some(&gh)
+            )
+            .based_on,
+            BasedOn::Current,
+            "开发快照身份确认，不因为没有正式 Tag 就误判"
+        );
+
+        /* 快照记录缺失 ⇒ 仍然说不清 */
+        let no_dev = SourceRef {
+            dev_rev: None,
+            identity_kind: None,
+            ..dev_source.clone()
+        };
+        assert_eq!(
+            source_verdict(
+                &dev_judge(&c, Some(&gh)),
+                Some(&record_of(&no_dev)),
+                Some(&gh)
+            )
+            .based_on,
+            BasedOn::Unverified
+        );
+
+        /*
+         * 快照 ID 与目录不一致 = 同一开发源出了新快照 ⇒ **有新版本**。
+         * 开发空间只有一个滚动指针，没有历史序列可比；"不等"就是"变了"。
+         * （旧行为判 Unverified，导致每次目录刷新后所有旧文件都挂"无法确认"。）
+         */
+        let mut stale = c.clone();
+        stale.development_revision =
+            Some("dev-rev-0000000000000000000000000000000000000000".to_owned());
+        assert_eq!(
+            source_verdict(
+                &dev_judge(&stale, Some(&gh)),
+                Some(&record_of(&dev_source)),
+                Some(&gh)
+            )
+            .based_on,
+            BasedOn::Outdated,
+            "同一个开发源的快照前进了，就该给更新按钮"
+        );
+
+        /* 12 位内容摘要不是新架构的合法身份，即使目录与文件都写它也要拒绝 */
+        let short = SourceRef {
+            dev_rev: Some("dev-rev-3875878dc706".to_owned()),
+            snapshot_sha: None,
+            ..dev_source.clone()
+        };
+        let mut short_c = c.clone();
+        short_c.development_revision = short.dev_rev.clone();
+        assert_eq!(
+            source_verdict(
+                &dev_judge(&short_c, Some(&gh)),
+                Some(&record_of(&short)),
+                Some(&gh)
+            )
+            .based_on,
+            BasedOn::Unverified,
+            "摘要前缀不得冒充完整 commit SHA 身份"
+        );
     }
 
-    /// 一份"基于第 serial 号发布的 `text` 那一版"的来源记录。
+    /// **给目录盖上发布身份**（`catalogId` + 一个 Tag）—— 三问题模型判定的前提。
+    /// 参数仍是代次号（测试沿用旧调用形状），内部映射到 `preset-v0.0.<n>`。
+    fn stamp(catalog: &mut Catalog, serial: u64) {
+        catalog.catalog_id = Some("support-ease".to_owned());
+        /* 模拟发布历史：目录持有 1..=serial 的所有 Tag。
+        来源 source_at(n) 的 Tag 落在其中 ⇒ 同代或前进，与旧序号语义一致。 */
+        for n in 1..=serial {
+            let tag = format!("preset-v0.0.{n}");
+            catalog
+                .asset_releases
+                .push(crate::runtime::catalog::AssetRelease {
+                    asset_kind: crate::runtime::catalog::AssetKind::Mkp,
+                    asset_key: catalog
+                        .files
+                        .first()
+                        .map(|f| f.asset_key())
+                        .unwrap_or_else(|| "A1/STANDARD".to_owned()),
+                    field_manifest: None,
+                    source_path: None,
+                    size: None,
+                    target_client_versions: Vec::new(),
+                    content_kind: String::new(),
+                    required_fields: Vec::new(),
+                    tag: tag.clone(),
+                    commit_sha: "c".to_owned(),
+                    version: tag.trim_start_matches("preset-v").to_owned(),
+                    base_client_version: None,
+                    compatibility: None,
+                    sha256: catalog
+                        .files
+                        .first()
+                        .and_then(|f| f.sha256.clone())
+                        .unwrap_or_default(),
+                    client_version_range: None,
+                    required_structure_signature: None,
+                    status: crate::runtime::catalog::ReleaseStatus::Active,
+                    published_at: "2026-01-01T00:00:00Z".to_owned(),
+                });
+        }
+    }
+
+    /// 一份"基于第 serial 代发布的 `text` 那一版"的来源记录（Tag 身份）。
     fn source_at(serial: u64, text: &str) -> SourceRef {
         SourceRef {
             file: Some("delivery/mkp/presets/A1-standard.toml".to_owned()),
             sha256: Some(source_record::sha256_hex(text)),
             catalog: Some("support-ease".to_owned()),
-            serial: Some(serial),
+            release_tag: Some(format!("preset-v0.0.{serial}")),
             ..SourceRef::default()
         }
     }
@@ -2092,6 +2638,42 @@ mod tests {
         );
     }
 
+    /// 历史预设版本下载：来源字节不在当前目录，但发布索引里同 Tag + SHA + 路径都在 ⇒ 已知旧版。
+    #[test]
+    fn historical_release_is_known_old_version() {
+        let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第二版")]);
+        stamp(&mut catalog, 2);
+        let old_bytes = "云端第一版";
+        let old_sha = source_record::sha256_hex(old_bytes);
+        let old_path = "delivery/mkp/presets/history/v0.0.1/A1-standard.toml".to_owned();
+        let release = catalog
+            .asset_releases
+            .iter_mut()
+            .find(|r| r.version == "0.0.1")
+            .expect("历史发布索引");
+        release.source_path = Some(old_path.clone());
+        release.sha256 = old_sha.clone();
+
+        let gh = github();
+        let verdict = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&SourceRef {
+                file: Some(old_path),
+                sha256: Some(old_sha),
+                release_version: Some("0.0.1".to_owned()),
+                ..source_at(1, old_bytes)
+            })),
+            Some(&gh),
+        );
+        assert_eq!(verdict.based_on, BasedOn::Outdated, "旧版可以给更新");
+        assert_eq!(verdict.facts.unverified_reason, None);
+        assert_eq!(
+            verdict.facts.cloud_sha256,
+            catalog.files[0].sha256.clone(),
+            "继续按当前目录那一份比字节"
+        );
+    }
+
     /// **换平台 / 换镜像：判定只看发布线与序号，不看它是从哪个 host 取的。**
     ///
     /// GitHub 与 Gitee 是同一条线的两个镜像（同一仓库同一笔提交 ⇒ 同一个 `catalogId`），
@@ -2101,7 +2683,7 @@ mod tests {
         let gh = github();
         let gt = gitee();
 
-        /* 镜像落后一版：云端 39 号、我基于 42 号 ⇒ 云端较旧，不给更新 */
+        /* 镜像落后一版：云端 39 号、我基于 42 号 ⇒ 仍以云端为准，可更新（内容不同） */
         let mut behind = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第二版")]);
         stamp(&mut behind, 39);
         let v = source_verdict(
@@ -2111,13 +2693,10 @@ mod tests {
         );
         assert_eq!(
             v.based_on,
-            BasedOn::Newer,
-            "Gitee 落后 ⇒ 云端较旧（不能被它的 publishedAt 骗成新版）"
+            BasedOn::Outdated,
+            "云端历史版本号落后但内容不同 ⇒ 云端为权威，给更新"
         );
-        assert!(
-            !v.based_on.allows_update(),
-            "云端较旧就不给「更新」—— 那是把用户往回带"
-        );
+        assert!(v.based_on.allows_update(), "不再因历史版本号异常挡住更新");
         assert_eq!(
             v.facts.cloud_source.as_deref(),
             Some("gitee#o/r@main"),
@@ -2146,7 +2725,6 @@ mod tests {
         let gh = github();
         let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第二版")]);
         catalog.catalog_id = Some("someone-else".to_owned());
-        catalog.publish_serial = Some(99);
         let v = source_verdict(
             &judge(&catalog, Some(&gh)),
             Some(&record_of(&source_at(42, "云端第一版"))),
@@ -2189,8 +2767,7 @@ mod tests {
         );
 
         /*
-         * 同一序号、字节却不同 —— 正常不可能。出现了就是有人手工改过发布目录，
-         * 或者两个不同目录共用了身份：报异常，**不进更新流程**。
+         * 同一序号、字节却不同 —— 历史发布目录出错时也以云端为准：给更新。
          */
         let mut same_serial = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第一版")]);
         stamp(&mut same_serial, 43);
@@ -2201,10 +2778,29 @@ mod tests {
         );
         assert_eq!(
             conflict.based_on,
-            BasedOn::Inconsistent,
-            "同一条线同一个序号，内容却变了 —— 发布目录不唯一"
+            BasedOn::Outdated,
+            "同号异内容不再挡住更新，云端为权威"
         );
-        assert!(!conflict.based_on.allows_update(), "自相矛盾时不许更新");
+        assert!(
+            conflict.based_on.allows_update(),
+            "历史异常时也必须允许更新到云端"
+        );
+
+        /* 同样的同号异字节，但数据源显式声明 development ⇒ 正常更新，不报异常。 */
+        let mut dev = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第一版")]);
+        stamp(&mut dev, 43);
+        dev.source_channel = Some("development".to_owned());
+        let dev_same_serial = source_verdict(
+            &judge(&dev, Some(&gh)),
+            Some(&record_of(&source_at(43, "另一个字节"))),
+            Some(&gh),
+        );
+        assert_eq!(
+            dev_same_serial.based_on,
+            BasedOn::Outdated,
+            "开发快照同修订换内容 ⇒ 正常 Outdated，不是云端数据异常"
+        );
+        assert!(dev_same_serial.based_on.allows_update());
     }
 
     /// **老副本 / 老目录缺发布身份** ⇒ `Unverified`：不声称有新版、不给更新。
@@ -2243,15 +2839,69 @@ mod tests {
             "目录没说是哪条线 —— 比不了"
         );
 
-        /* 序号认不出（被手工改成非数字）时，来源记录里那一格是 None ⇒ 同样 Unverified */
-        let half = record_of(&SourceRef {
-            serial: None,
+        /* 来源记录没写 release_tag：不再因缺 Tag 判 Unverified/Newer，按内容比较 */
+        let half_same = record_of(&SourceRef {
+            release_tag: None,
             ..source_at(43, "云端第一版")
         });
         assert_eq!(
-            source_verdict(&judge(&identified, Some(&gh)), Some(&half), Some(&gh)).based_on,
-            BasedOn::Unverified
+            source_verdict(&judge(&identified, Some(&gh)), Some(&half_same), Some(&gh)).based_on,
+            BasedOn::Current,
+            "缺来源 Tag 但内容与云端一致 ⇒ 当前版，不是异常"
         );
+        let half_diff = record_of(&SourceRef {
+            release_tag: None,
+            ..source_at(43, "旧内容")
+        });
+        let v_diff = source_verdict(&judge(&identified, Some(&gh)), Some(&half_diff), Some(&gh));
+        assert_eq!(
+            v_diff.based_on,
+            BasedOn::Outdated,
+            "缺来源 Tag 且内容不同 ⇒ 仍可更新到云端"
+        );
+        assert!(v_diff.based_on.allows_update());
+    }
+
+    /// 复现 2026-12-20 云端误标 `.2` 后本地留下 `.2` 来源、云端只有 `.3/.4` 的场景：
+    /// 来源 Tag 不在云端资产条目集合（甚至资产条目全缺失）也绝不能判 Newer/Unverified 挡更新。
+    #[test]
+    fn missing_source_tag_or_asset_entries_never_block_cloud_update() {
+        let gh = github();
+        let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", "云端新版")]);
+        stamp(&mut catalog, 4);
+        /* 模拟云端历史里丢失 .2 条目：只剩 .1/.3/.4 */
+        catalog.asset_releases.retain(|r| r.tag != "preset-v0.0.2");
+        let src = source_at(2, "云端旧版"); /* 本地来源 Tag 不在云端集合，内容也不同 */
+        let v = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&src)),
+            Some(&gh),
+        );
+        assert_eq!(v.based_on, BasedOn::Outdated, "来源 Tag 缺失不能判云端旧");
+        assert!(v.based_on.allows_update(), "必须允许更新到云端");
+
+        /* 来源 Tag 缺失但内容已经与云端一致 ⇒ 不报更新也不报云端旧 */
+        let same = source_at(2, "云端新版");
+        let v_same = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&same)),
+            Some(&gh),
+        );
+        assert!(
+            matches!(v_same.based_on, BasedOn::Current | BasedOn::Unchanged),
+            "内容相同应为当前/无变化，实际 {:?}",
+            v_same.based_on
+        );
+
+        /* 云端资产条目被全部删掉/历史缺失，但当前目录文件仍在且内容不同 ⇒ 可更新 */
+        catalog.asset_releases.clear();
+        let v_empty = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&src)),
+            Some(&gh),
+        );
+        assert_eq!(v_empty.based_on, BasedOn::Outdated);
+        assert!(v_empty.based_on.allows_update());
     }
 
     /// **用户改过的派生文件仍按来源记录判**（不按文件自己的字节）。
@@ -2419,32 +3069,18 @@ mod tests {
         let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第一版")]);
         stamp(&mut catalog, 42);
         let gh = github();
-        let provenance = LocalProvenance {
-            path: "presets-local/A1-standard.toml".to_owned(),
-            kind: OriginKind::Download,
-            identity: Some(gh.clone()),
-            origin_path: None,
-            cloud_file: Some("A1-standard.toml".to_owned()),
-            catalog_id: Some("support-ease".to_owned()),
-            serial: Some(42),
-            revision: Some("rev-42".to_owned()),
-            published_at: Some("2026-10-27T07:25:50Z".to_owned()),
-            source_sha256: Some(source_record::sha256_hex("云端第一版")),
-            at: 1,
-        };
         /*
-         * 记录里那一刻来自**下载/接受时写进文件**的目录发布时刻 ——
-         * 注意它与 `run/` 账上的 `published_at` 刻意不同：展示只认文件那份。
+         * 记录里那一刻来自**下载/接受时写进文件**的目录发布时刻；旧覆盖式
+         * `run/provenance.json` 已经不再读，缺了就是 `None`（界面写「未知」）。
          */
         let version = SourceRef {
             at: Some("2026-10-27T07:25:50Z".to_owned()),
+            kind: Some("download".to_owned()),
             ..source_at(42, "云端第一版")
         };
-        let v = based_on(
-            &judge(&catalog, Some(&gh)),
-            Some(&record_of(&version)),
-            Some(&provenance),
-        );
+        let mut source = record_of(&version);
+        source.origin = Some(version.clone());
+        let v = based_on(&judge(&catalog, Some(&gh)), Some(&source));
         assert_eq!(
             v.facts.source_version_at.as_deref(),
             Some("2026-10-27T07:25:50Z"),
@@ -2452,21 +3088,15 @@ mod tests {
         );
         assert_eq!(v.facts.source_kind, Some(OriginKind::Download));
 
-        /* 记录里那一格空 ⇒ 未知：账上有下载时刻也不拿来顶 */
+        /* 记录里那一格空 ⇒ 未知：没有别处可拿来顶 */
         let no_time = SourceRef {
             at: None,
             ..source_at(42, "云端第一版")
         };
-        let v = based_on(
-            &judge(&catalog, Some(&gh)),
-            Some(&record_of(&no_time)),
-            Some(&provenance),
-        );
-        assert_eq!(
-            v.facts.source_version_at, None,
-            "文件记录没有那一刻 ⇒ 未知，账上的时刻不许顶上来"
-        );
-        assert_eq!(v.facts.source_kind, Some(OriginKind::Download));
+        let mut source = record_of(&no_time);
+        source.origin = Some(no_time.clone());
+        let v = based_on(&judge(&catalog, Some(&gh)), Some(&source));
+        assert_eq!(v.facts.source_version_at, None, "文件记录没有那一刻 ⇒ 未知");
     }
 
     fn github() -> SourceIdentity {
@@ -2478,7 +3108,19 @@ mod tests {
     }
 
     fn judge<'a>(catalog: &'a Catalog, cloud: Option<&'a SourceIdentity>) -> Judge<'a> {
-        Judge { catalog, cloud }
+        Judge {
+            catalog,
+            cloud,
+            space: "unconfigured",
+        }
+    }
+
+    fn dev_judge<'a>(catalog: &'a Catalog, cloud: Option<&'a SourceIdentity>) -> Judge<'a> {
+        Judge {
+            catalog,
+            cloud,
+            space: "development",
+        }
     }
 
     /// 老测试只关心"这一份当初从哪个源来"：包一条等价于下载件的来路账，
@@ -2488,28 +3130,140 @@ mod tests {
             schema: 1,
             origin: None,
             history: vec![r.clone()],
+            ..SourceProvenance::default()
         }
     }
 
+    #[test]
+    fn dev_snapshot_rebind_requires_matching_body_and_old_digest() {
+        let body = "[toolhead]\noffset_x = 1.0\n";
+        let body_sha = source_record::sha256_hex(body);
+        let full = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+        let dev_rev = format!("dev-rev-{full}");
+        let old = SourceRef {
+            file: Some("delivery/mkp/presets/A1-standard.toml".to_owned()),
+            sha256: Some(body_sha.clone()),
+            catalog: Some("support-ease".to_owned()),
+            identity_kind: Some("mkp-dev".to_owned()),
+            dev_rev: Some("dev-rev-3875878dc706".to_owned()),
+            ..SourceRef::default()
+        };
+        let text = preset::provenance::write(body, &record_of(&old));
+
+        let rebound = super::rebind_dev_snapshot_text(&text, Some(&dev_rev), Some(&body_sha))
+            .expect("摘要身份 + 正文一致 ⇒ 可重绑");
+        let prov = source_record::parse(&rebound).expect("重绑后仍可解析");
+        assert_eq!(prov.history.len(), 2, "旧履历保留，追加一条");
+        assert_eq!(prov.history[0].dev_rev, old.dev_rev, "旧条目不改");
+        let newest = prov.latest_version().unwrap();
+        assert_eq!(newest.dev_rev.as_deref(), Some(dev_rev.as_str()));
+        assert_eq!(newest.snapshot_sha.as_deref(), Some(full));
+        assert_eq!(
+            crate::runtime::provenance::strip_for_compare(&rebound),
+            body,
+            "正文逐字节不变"
+        );
+
+        assert!(
+            super::rebind_dev_snapshot_text(&text, Some("dev-rev-3875878dc706"), Some(&body_sha))
+                .is_none(),
+            "目录不是完整 SHA ⇒ 拒绝"
+        );
+        assert!(
+            super::rebind_dev_snapshot_text(&text, Some(&dev_rev), Some("wrong")).is_none(),
+            "正文不匹配 ⇒ 拒绝"
+        );
+    }
+
+    #[test]
+    fn own_attribution_short_circuits_even_a_current_version() {
+        let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", "云端第一版")]);
+        stamp(&mut catalog, 42);
+        let gh = github();
+        let mut source = record_of(&source_at(42, "云端第一版"));
+        assert_eq!(
+            source_verdict(&judge(&catalog, Some(&gh)), Some(&source), Some(&gh)).based_on,
+            BasedOn::Current,
+            "起始状态：这一份就是当前版"
+        );
+
+        source.own_attribution = true;
+        source.source_machine = Some("A1_MINI".to_owned());
+        source.source_variant = Some("FAST260326".to_owned());
+        let v = source_verdict(&judge(&catalog, Some(&gh)), Some(&source), Some(&gh));
+        assert_eq!(v.based_on, BasedOn::OwnAttribution);
+        assert_eq!(v.based_on.as_str(), "own_attribution");
+        assert!(!v.based_on.allows_update(), "改过归属不给更新");
+        assert_eq!(v.facts.source_machine.as_deref(), Some("A1_MINI"));
+        assert_eq!(v.facts.source_variant.as_deref(), Some("FAST260326"));
+    }
+
+    #[test]
+    fn setting_attribution_only_rewrites_header_and_keeps_legacy_marker() {
+        let user = tempfile::tempdir().unwrap();
+        let rel = "presets-local/A1.toml";
+        let body = "# machine: A1_MINI\n# variant: FAST260326\n[toolhead]\noffset_x = -1\n";
+        let with_source = source_record::commit_text(body, "mkp/presets/A1.toml");
+        write(user.path(), rel, &with_source);
+
+        set_machine_variant(user.path(), rel, "P1S", "FAST").unwrap();
+        let text = read_text(user.path(), rel).unwrap();
+        assert!(text.contains("# machine: P1S"));
+        assert!(text.contains("# variant: FAST"));
+        let prov = source_record::parse(&text).unwrap();
+        assert!(!prov.own_attribution, "新改归属不再写永久脱离标记");
+        assert_eq!(
+            prov.origin.and_then(|o| o.file).as_deref(),
+            Some("mkp/presets/A1.toml")
+        );
+        assert!(
+            source_record::strip_for_compare(&text).contains("offset_x = -1"),
+            "正文一个字节不动"
+        );
+
+        /* 旧文件已有脱离标记：只读保留，编辑/保存不能把它抹掉 */
+        let legacy =
+            source_record::mark_own_attribution(&with_source, Some("A1_MINI"), Some("FAST260326"));
+        write(user.path(), rel, &legacy);
+        set_machine_variant(user.path(), rel, "A1_MINI", "FAST260326").unwrap();
+        let again = source_record::parse(&read_text(user.path(), rel).unwrap()).unwrap();
+        assert!(again.own_attribution, "旧脱离标记只读兼容、不清除");
+        assert_eq!(again.source_machine.as_deref(), Some("A1_MINI"));
+        assert_eq!(again.source_variant.as_deref(), Some("FAST260326"));
+
+        save_back(
+            user.path(),
+            rel,
+            "# machine: A1_MINI\n# variant: FAST260326\n[toolhead]\noffset_x = -2\n",
+        )
+        .unwrap();
+        let after_save = source_record::parse(&read_text(user.path(), rel).unwrap()).unwrap();
+        assert!(after_save.own_attribution, "保存正文不能丢旧脱离标记");
+    }
+
+    /// 判定只认文件尾：测试把身份补进 `[mkp_source]` 的 origin（真实文件就是这么写的），
+    /// 不再拿旧覆盖式 `run/provenance.json` 账本兜底。
     fn source_verdict(
         judge: &Judge<'_>,
         source: Option<&SourceProvenance>,
         id: Option<&SourceIdentity>,
     ) -> Verdict {
-        let p = id.map(|id| LocalProvenance {
-            path: String::new(),
-            kind: OriginKind::Download,
-            identity: Some(id.clone()),
-            origin_path: None,
-            cloud_file: None,
-            catalog_id: None,
-            serial: None,
-            revision: None,
-            published_at: None,
-            source_sha256: None,
-            at: 0,
+        let owned = source.map(|p| {
+            let mut p = p.clone();
+            if p.origin.is_none() {
+                if let Some(id) = id {
+                    p.origin = Some(SourceRef {
+                        kind: Some("download".to_owned()),
+                        platform: Some(id.platform.clone()),
+                        repo: Some(id.repo.clone()),
+                        branch: Some(id.git_ref.clone()),
+                        ..SourceRef::default()
+                    });
+                }
+            }
+            p
         });
-        judge_against(judge, source, p.as_ref())
+        based_on(judge, owned.as_ref())
     }
 
     /// ★ **老形状的 `based_on` 认不出就是认不出**（2026-10-04 作者裁决：**不引兼容层**）。
@@ -2873,8 +3627,13 @@ mod tests {
     fn deleting_works_even_while_it_is_the_active_one() {
         let root = tempfile::tempdir().unwrap();
         write(root.path(), "presets-local/A1.toml", VALID_TOML);
-        crate::runtime::app_state::set_active_local(root.path(), "presets-local/A1.toml", "sha")
-            .unwrap();
+        crate::runtime::app_state::set_active_local(
+            root.path(),
+            "presets-local/A1.toml",
+            "sha",
+            None,
+        )
+        .unwrap();
 
         delete_file(root.path(), "presets-local/A1.toml").unwrap();
         assert!(!root.path().join("presets-local/A1.toml").exists());
@@ -3016,6 +3775,7 @@ mod tests {
             root.path(),
             "presets-local/A1.toml",
             "sha",
+            None,
         )
         .unwrap();
         let subject =
@@ -3091,6 +3851,8 @@ mod tests {
             "涂胶宽度 = 1.0\n",
             "本地 A1 标准版.toml",
             None,
+            None,
+            None,
         )
         .unwrap();
         assert_eq!(done.path, "presets-local/本地 A1 标准版.toml");
@@ -3126,6 +3888,8 @@ mod tests {
             "涂胶宽度 = 1.0\n",
             "已经在了.toml",
             None,
+            None,
+            None,
         )
         .unwrap_err();
         assert!(e.message.contains("换个名字"), "{}", e.message);
@@ -3147,14 +3911,40 @@ mod tests {
     fn saving_official_as_new_checks_the_new_name() {
         let user = tempfile::tempdir().unwrap();
         let file = entry_bytes("A1-standard.toml", "涂胶宽度 = 1.0\n");
-        assert!(save_cloud_as_new(user.path(), &file, "涂胶宽度 = 1.0\n", "  ", None).is_err());
+        assert!(save_cloud_as_new(
+            user.path(),
+            &file,
+            "涂胶宽度 = 1.0\n",
+            "  ",
+            None,
+            None,
+            None
+        )
+        .is_err());
         assert!(
-            save_cloud_as_new(user.path(), &file, "涂胶宽度 = 1.0\n", "别的.txt", None).is_err(),
+            save_cloud_as_new(
+                user.path(),
+                &file,
+                "涂胶宽度 = 1.0\n",
+                "别的.txt",
+                None,
+                None,
+                None
+            )
+            .is_err(),
             "后缀不许换"
         );
         /* 路径分隔符剔掉照落 —— 落点仍在 presets-local/ 里（那些字符不是目录） */
-        let done = save_cloud_as_new(user.path(), &file, "涂胶宽度 = 1.0\n", "../外面.toml", None)
-            .unwrap();
+        let done = save_cloud_as_new(
+            user.path(),
+            &file,
+            "涂胶宽度 = 1.0\n",
+            "../外面.toml",
+            None,
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(done.file_name, "..外面.toml", "剔掉那两个分隔符");
         assert!(done.adjusted);
     }
@@ -3173,6 +3963,8 @@ mod tests {
             "涂胶宽度 = 1.0\n",
             "A1-standard.toml",
             None,
+            None,
+            None,
         )
         .unwrap();
         assert_eq!(main.path, "presets-local/main/A1-standard.toml");
@@ -3185,6 +3977,8 @@ mod tests {
             &file,
             "涂胶宽度 = 1.0\n",
             "A1-standard.toml",
+            None,
+            None,
             None,
         )
         .unwrap();
@@ -3199,8 +3993,62 @@ mod tests {
             "涂胶宽度 = 1.0\n",
             "A1-standard.toml",
             None,
+            None,
+            None,
         )
         .is_err());
+    }
+
+    /// **身份由调用方给，写入侧不再自己读一次状态**。
+    ///
+    /// 这条钉的就是当年那个坏法：拿用户根去读 `<root>/run/app-state.json`，
+    /// 永远读不到 ⇒ 记录里永远缺分支。现在同一个用户根、同一份字节：
+    /// 传 `Some` 三格都在，传 `None` 一格都不写，与数据根里有没有配置无关。
+    #[test]
+    fn the_source_identity_is_given_by_the_caller() {
+        let user = tempfile::tempdir().unwrap();
+        let file = entry_bytes("A1-standard.toml", "涂胶宽度 = 1.0\n");
+        let id = crate::runtime::source_identity::parse_identity(
+            "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery/source.json",
+        )
+        .unwrap();
+
+        let with = save_cloud_as_new_in(
+            user.path(),
+            Some("main"),
+            &file,
+            "涂胶宽度 = 1.0\n",
+            "有身份.toml",
+            Some(&id),
+            None,
+            None,
+        )
+        .unwrap();
+        let text = String::from_utf8(std::fs::read(user.path().join(&with.path)).unwrap()).unwrap();
+        let origin = source_record::parse(&text).unwrap().origin.unwrap();
+        assert_eq!(origin.platform.as_deref(), Some("gitee"));
+        assert_eq!(origin.repo.as_deref(), Some("mucorebenc/mkpsupportease"));
+        assert_eq!(origin.branch.as_deref(), Some("main"));
+
+        let without = save_cloud_as_new_in(
+            user.path(),
+            None,
+            &file,
+            "涂胶宽度 = 1.0\n",
+            "无身份.toml",
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let text =
+            String::from_utf8(std::fs::read(user.path().join(&without.path)).unwrap()).unwrap();
+        let origin = source_record::parse(&text).unwrap().origin.unwrap();
+        assert_eq!(
+            (origin.platform, origin.repo, origin.branch),
+            (None, None, None),
+            "没有身份就一格都不许编"
+        );
     }
 
     /// 只有 MKP 预设能另存成本地这份：切片器 profile（json）那类拒
@@ -3211,7 +4059,8 @@ mod tests {
             kind: "bbs_profile".to_owned(),
             ..entry_bytes("MKPProcess.json", "{}")
         };
-        let e = save_cloud_as_new(user.path(), &file, "{}", "本地.json", None).unwrap_err();
+        let e =
+            save_cloud_as_new(user.path(), &file, "{}", "本地.json", None, None, None).unwrap_err();
         assert!(e.message.contains("不是 MKP 预设"), "{}", e.message);
     }
 
@@ -3220,8 +4069,13 @@ mod tests {
     fn saving_official_as_new_touches_no_state_at_all() {
         let user = tempfile::tempdir().unwrap();
         write(user.path(), "presets-local/A1.toml", VALID_TOML);
-        crate::runtime::app_state::set_active_local(user.path(), "presets-local/A1.toml", "sha")
-            .unwrap();
+        crate::runtime::app_state::set_active_local(
+            user.path(),
+            "presets-local/A1.toml",
+            "sha",
+            None,
+        )
+        .unwrap();
         let subject =
             crate::runtime::state::DraftSubject::local("A1.toml", "presets-local/A1.toml");
         crate::runtime::app_state::set_draft(user.path(), &subject, "sha", "改到一半").unwrap();
@@ -3232,6 +4086,8 @@ mod tests {
             &file,
             "涂胶宽度 = 1.0\n",
             "新的一份.toml",
+            None,
+            None,
             None,
         )
         .unwrap();
@@ -3329,5 +4185,204 @@ mod tests {
         let e = reveal_target(root.path(), "presets-local/不存在.toml").unwrap_err();
         assert_eq!(e.code, crate::error::ErrorCode::NotFound);
         assert!(e.message.contains("找不到"), "{}", e.message);
+    }
+
+    /* ---------- 归属派生：首页底账 / 预设表 / 本地副本共用一个口径 ---------- */
+
+    #[test]
+    fn custom_attribution_is_kept_as_written() {
+        let catalog = catalog_with(vec![entry_bytes("A1-fast.toml", VALID_TOML)]);
+        assert_eq!(
+            canonical_owner(&catalog, Some("A1"), Some("test")),
+            Some(("A1".to_owned(), "test".to_owned()))
+        );
+        assert_eq!(
+            canonical_owner(&catalog, Some("my-machine"), Some("my-version")),
+            Some(("my-machine".to_owned(), "my-version".to_owned()))
+        );
+    }
+
+    #[test]
+    fn known_attribution_uses_catalog_spelling() {
+        let catalog = catalog_with(vec![entry_bytes("A1-fast.toml", VALID_TOML)]);
+        assert_eq!(
+            canonical_owner(&catalog, Some("a1"), Some("standard")),
+            Some(("A1".to_owned(), "STANDARD".to_owned()))
+        );
+    }
+
+    #[test]
+    fn owner_of_path_reads_the_header() {
+        let catalog = catalog_with(vec![entry_bytes("A1-fast.toml", VALID_TOML)]);
+        let root = tempfile::tempdir().unwrap();
+        write(
+            root.path(),
+            "presets-local/mine.toml",
+            "# machine: my-machine\n# variant: test\n[toolhead]\noffset_x = 1.0\n",
+        );
+        assert_eq!(
+            owner_of_path(&catalog, root.path(), "presets-local/mine.toml"),
+            (Some("my-machine".to_owned()), Some("test".to_owned()))
+        );
+        assert_eq!(
+            owner_of_path(&catalog, root.path(), "presets-local/missing.toml"),
+            (None, None)
+        );
+    }
+
+    /// 别的资产发布更高版本，不得把当前资产判成「云端有新版本」。
+    #[test]
+    fn other_assets_newer_release_does_not_affect_this_asset() {
+        let text = "云端当前版";
+        let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", text)]);
+        stamp(&mut catalog, 5);
+        let mut other = catalog
+            .asset_releases
+            .first()
+            .expect("至少一条发布")
+            .clone();
+        other.asset_key = "P1S/LITE".to_owned();
+        other.tag = "preset-v0.0.6.6".to_owned();
+        other.version = "0.0.6.6".to_owned();
+        catalog.asset_releases.push(other);
+
+        let gh = github();
+        let unchanged = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&source_at(5, text))),
+            Some(&gh),
+        );
+        assert_eq!(
+            unchanged.based_on,
+            BasedOn::Current,
+            "当前资产云端版本与本地一致、内容 SHA 一致 => Current"
+        );
+
+        /* 当前资产自己更高且字节不同 => Outdated（可更新） */
+        let mut newer_bytes = catalog_with(vec![entry_bytes("A1-standard.toml", "云端新版")]);
+        stamp(&mut newer_bytes, 6);
+        let outdated = source_verdict(
+            &judge(&newer_bytes, Some(&gh)),
+            Some(&record_of(&source_at(5, text))),
+            Some(&gh),
+        );
+        assert_eq!(outdated.based_on, BasedOn::Outdated);
+    }
+
+    #[test]
+    fn slicer_date_versions_drive_update_by_date_not_semantic_priority() {
+        use crate::runtime::asset_release::make_release;
+        use crate::runtime::catalog::{kind, AssetKind, CatalogFile};
+
+        let old_body = "旧切片器配置";
+        let new_body = "新切片器配置";
+        let old_sha = source_record::sha256_hex(old_body);
+        let new_sha = source_record::sha256_hex(new_body);
+        let file = CatalogFile {
+            kind: kind::BBS_CONFIG.to_owned(),
+            file_name: "SupportEASE A1 0.2.json".to_owned(),
+            path: "assets/bbs/SupportEASE A1 0.2.json".to_owned(),
+            machine_id: "A1".to_owned(),
+            version_id: String::new(),
+            sha256: Some(new_sha.clone()),
+            size: Some(new_body.len() as u64),
+            ..Default::default()
+        };
+        let old_release = make_release(
+            AssetKind::Slicer,
+            "A1",
+            "20261218",
+            "slicer-20261218",
+            "old",
+            old_sha.clone(),
+            "2026-12-18T00:00:00Z",
+            None,
+            None,
+        );
+        let new_release = make_release(
+            AssetKind::Slicer,
+            "SupportEASE A1 0.2.json",
+            "20261219",
+            "slicer-20261219",
+            "new",
+            new_sha,
+            "2026-12-19T00:00:00Z",
+            None,
+            None,
+        );
+        let mut catalog = Catalog {
+            catalog_schema: crate::runtime::catalog::CATALOG_SCHEMA,
+            revision: "test".to_owned(),
+            catalog_id: Some("support-ease".to_owned()),
+            files: vec![file],
+            asset_releases: vec![old_release, new_release],
+            ..Default::default()
+        };
+        let source = SourceRef {
+            file: Some("assets/bbs/SupportEASE A1 0.2.json".to_owned()),
+            sha256: Some(old_sha),
+            catalog: Some("support-ease".to_owned()),
+            release_tag: Some("slicer-20261218".to_owned()),
+            release_version: Some("20261218".to_owned()),
+            ..SourceRef::default()
+        };
+        let gh = github();
+        let verdict = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&source)),
+            Some(&gh),
+        );
+        assert_eq!(
+            verdict.based_on,
+            BasedOn::Outdated,
+            "切片器日期版本按日期前进，不能被语义版本优先规则压住"
+        );
+
+        /* 云端还没有新日期版本时，旧来源仍是 Current */
+        catalog.asset_releases.pop();
+        catalog.files[0].sha256 = Some(source_record::sha256_hex(old_body));
+        let current = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&source)),
+            Some(&gh),
+        );
+        assert_eq!(current.based_on, BasedOn::Current);
+    }
+
+    #[test]
+    fn old_006_source_sees_new_0020_series_as_outdated_not_newer() {
+        let old = "旧 0.0.6.5 正文";
+        let new = "新 0.0.20.0 正文";
+        let mut catalog = catalog_with(vec![entry_bytes("A1-standard.toml", new)]);
+        stamp(&mut catalog, 5);
+        let mut old_release = catalog.asset_releases.last().unwrap().clone();
+        old_release.version = "0.0.6.5".to_owned();
+        old_release.tag = "preset-v0.0.6.5".to_owned();
+        old_release.sha256 = source_record::sha256_hex(old);
+        catalog.asset_releases.push(old_release);
+        let mut new_release = catalog.asset_releases.last().unwrap().clone();
+        new_release.version = "0.0.20.0".to_owned();
+        new_release.tag = "preset-v0.0.20.0".to_owned();
+        new_release.sha256 = source_record::sha256_hex(new);
+        catalog.asset_releases.push(new_release);
+
+        let gh = github();
+        let source = SourceRef {
+            file: Some("delivery/mkp/presets/A1-standard.toml".to_owned()),
+            sha256: Some(source_record::sha256_hex(old)),
+            catalog: Some("support-ease".to_owned()),
+            release_tag: Some("preset-v0.0.6.5".to_owned()),
+            ..SourceRef::default()
+        };
+        let verdict = source_verdict(
+            &judge(&catalog, Some(&gh)),
+            Some(&record_of(&source)),
+            Some(&gh),
+        );
+        assert_eq!(
+            verdict.based_on,
+            BasedOn::Outdated,
+            "旧 0.0.6.x 来源在云端新增 0.0.20.x 后仍应判可更新，不能判云端比本机旧"
+        );
     }
 }

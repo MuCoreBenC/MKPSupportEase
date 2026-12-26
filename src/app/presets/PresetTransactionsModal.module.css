@@ -1,0 +1,605 @@
+/* 文件记录弹窗：来源摘要、按日分组的可点击列表、展开详情。 */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 220px;
+  padding: 2px 2px 4px;
+}
+
+.loading,
+.empty {
+  margin: 0;
+  padding: 28px 12px;
+  color: var(--text-3);
+  font-size: var(--fs-label);
+  text-align: center;
+}
+
+/* ---------- 顶部来源摘要 ---------- */
+
+.summaryBox {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+}
+
+.summaryGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 16px;
+}
+
+.sumCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.inlineCell {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.locateBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card-face);
+  color: var(--accent);
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.locateBtn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.locateBtn:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* ---------- 按日分组时间线 ---------- */
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dayGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dayHead {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dayList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--card-face);
+  transition: border-color 120ms ease;
+}
+
+.item[data-open='true'] {
+  border-color: var(--accent);
+}
+
+.entryButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: calc(var(--r-sm) - 1px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.item[data-open='true'] .entryButton {
+  border-radius: calc(var(--r-sm) - 1px) calc(var(--r-sm) - 1px) 0 0;
+}
+
+.entryButton:hover,
+.entryButton:focus-visible {
+  outline: none;
+  background: var(--hover-1);
+}
+
+.kind {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--hover-1);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.kind[data-kind='update'],
+.kind[data-kind='copy'],
+.kind[data-kind='resume'],
+.kind[data-kind='rebind'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.kind[data-kind='pause'],
+.kind[data-kind='detach'],
+.kind[data-kind='auto_detach'] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.time {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.entrySummary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: var(--fs-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 140ms ease;
+}
+
+.item[data-open='true'] .chevron {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+
+.entryDetail {
+  padding: 0 11px 11px;
+  border-top: 1px solid var(--line);
+  margin-top: -1px;
+}
+
+/* ---------- 展开详情 ---------- */
+
+.detailBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 10px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+
+.grid:empty {
+  display: none;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.key {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.val {
+  overflow-wrap: anywhere;
+  color: var(--text-1);
+  font-size: var(--fs-label);
+  line-height: 1.45;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.sourceTransition {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.goneNote {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.sectionTitle {
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+
+.summaryCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.summaryCard {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.summaryCard:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.summaryCard:not(:disabled):hover,
+.summaryCard:not(:disabled):focus-visible {
+  outline: none;
+  border-color: var(--line-strong);
+  background: var(--hover-1);
+}
+
+.summaryCard[data-open='true'] {
+  border-color: var(--accent);
+}
+
+.summaryCardText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.summaryCardLabel {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.summaryChevron {
+  flex: none;
+  align-self: center;
+  color: var(--text-3);
+  transition: transform 140ms ease;
+}
+
+.summaryCard[data-open='true'] .summaryChevron {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+
+.summaryCardValue {
+  color: var(--text-1);
+  font-size: var(--fs-label);
+  font-weight: 500;
+}
+
+.selectionSummary {
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.partialNote,
+.degradedNote {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.partialNote {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.degradedNote {
+  background: var(--hover-1);
+  color: var(--text-2);
+}
+
+/* ---------- 参数明细 ---------- */
+
+.group {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+
+.groupLabel {
+  padding: 8px 2px 3px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.groupLabel[data-group='conflict'] {
+  color: var(--warn);
+}
+
+.paramRows {
+  display: flex;
+  flex-direction: column;
+}
+
+.paramRow {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: baseline;
+  padding: 7px 8px;
+  margin: 0 -8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.paramRow:last-child {
+  border-bottom: none;
+}
+
+.paramAdopt {
+  background: var(--accent-soft);
+}
+
+.paramHold {
+  background: transparent;
+}
+
+.paramUnsettled {
+  opacity: 0.72;
+}
+
+.paramMark {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+
+.paramAdopt .paramMark {
+  color: var(--accent);
+}
+
+.paramDot {
+  line-height: 1;
+}
+
+.paramMain {
+  min-width: 0;
+}
+
+.paramName {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  color: var(--text-1);
+  font-size: var(--fs-label);
+}
+
+.paramUnit {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.decisionTag {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--hover-1);
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.decisionTag[data-decision='adopt'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.paramVals {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.valsTag {
+  color: var(--text-3);
+  font-size: 10px;
+}
+
+.paramLocal {
+  color: var(--text-2);
+}
+
+.paramOld {
+  color: var(--text-3);
+}
+
+.paramNew {
+  color: var(--text-1);
+}
+
+.paramAdopt .paramNew {
+  color: var(--accent);
+}
+
+.paramDotSep {
+  color: var(--text-3);
+}
+
+.paramArrow {
+  color: var(--text-3);
+  font-style: normal;
+}
+
+.paramFinal {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  min-width: 76px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paramFinalLabel {
+  color: var(--text-3);
+  font-size: 10px;
+}
+
+.paramFinalVal {
+  color: var(--text-1);
+  font-size: var(--fs-label);
+}
+
+.paramFinal[data-decision='adopt'] .paramFinalVal {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+/* ---------- 说明与字段 ---------- */
+
+.notesBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+
+.noteRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.noteTag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--hover-1);
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.noteName {
+  color: var(--text-1);
+}
+
+.noteVals {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 状态变化 ---------- */
+
+.bindingPair {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bindingChip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--hover-1);
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+.bindingChip[data-binding='following'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.bindingChip[data-binding='paused'] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+@media (width <= 620px) {
+  .summaryGrid,
+  .grid,
+  .summaryCards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

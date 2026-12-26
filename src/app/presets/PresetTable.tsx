@@ -79,27 +79,21 @@
  * （用户自己那份的大小与时间**是真值**：后端扫盘拿的，`statFrom: 'file'` 那一档。）
  * 时间显示两种形态：行上只写 `MM-DD`、展开面板带年份 —— 见 `shortStatText` / `longStatText`。
  *
- * # 展开详情（2026-10-10 第八轮「两条独立」→ 2026-10-29 第十五轮「分组两列」）
+ * # 展开详情
  *
  * ```
  * ┌ [icon] 本地 A1 mini 涂胶…toml  在用 · 2.0 KB · 修改于 …   [收起] ┐  ← 卡头
- * ├ ① 基本信息（两列）                                                 │
- * │   版本 / 更新状态   来源 / 来源预设   云端发布时刻 / 配方版本时间   │
- * ├ ② 版本判定（两列；本地与云端一致就合并）                           │
- * ├ ③ 文件信息（两列）                                                 │
- * ├ ④ 来源记录记录 · 共 N 项（默认收起，点开看 `[mkp_source]` 原文）          │
- * │ 备注 空着 = 副标题留空                              [编辑]     │
- * │ 归属 机型 A1_MINI · 预设类型 FAST                   [编辑]     │
+ * ├ 左：版本 / 来源 / 来源地址 / 来源预设 / 后处理次数                │
+ * ├ 右：更新信息 / 文件时间                                         │
+ * ├ 文件位置（整行贯穿左右）                     [在访达中显示 ↗]    │
+ * ├ 备注 / 归属                                         [编辑]      │
  * ├──────────────────────────────────────────────────────────────┤  ← 操作带 / 编辑带
  * │                          [归档…] [看正文] [修改参数]           │
  * │ 备注 […………………………]        [恢复默认] [取消] [保存]             │
  * └──────────────────────────────────────────────────────────────┘
  * ```
  *
- * ★ 第十五轮改的是**排列**，不是信息：作者的原话是「不是单纯的『行距太大』，而是所有
- *   信息都按同一种纵向表单排列了……基本信息、版本判定、文件路径、来源记录记录本来重要程度
- *   不同」。所以四组各占一段、组内两列；技术细节一项没删，只是把低频的原始证据
- *   （`# mkp_source` 五行）折进来源记录记录。
+ * 来源证据与 SHA 不在卡片里重复；完整路径在 title 里。
  *
  * 第五轮压高度、第六轮「文件详情」卡头、第七轮「名字回卡上」——都过了。第八轮照作者
  * 在 `lab/preset-edit-gallery.html` 第 11 条挑定的方案（原话：「现在你这个换的结构
@@ -122,18 +116,13 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ContextMenuApi } from '../../components/menu'
-/* a03：归属控件用 FieldPopover 做可输入 + 可选的自定义组合框（替代原生 select/datalist） */
-import { FieldPopover } from '../../components/field'
+/* 可输入 + 可选的组合框（机型 / 预设类型与「关联云端预设」同一件） */
+import ComboField, { type ComboOption } from './ComboField'
 /* 展开详情卡头那一枚文件图标（2026-10-10，参考稿的绿色文档图标 —— 本项目走描边风格） */
 import Icon from '../../components/Icon'
-/* 组合框那颗下拉箭头走**共享那一颗**（`ui.selectCaret`）：本页别处的图标在
-   `components/Icon`，但箭头要和报告页 / 参数卡 / 历史抽屉是同一颗形状 —— 两个图标集
-   并存是既有的债（见 `app/shell/icons` 头注释），箭头这一处先统一 */
-import Chevron from '../shell/icons'
 /* 多选那一列的两颗框（表头全选 / 行勾选）走共用件 —— 全站勾与框的唯一出口 */
 import Check from '../../components/check/Check'
-import ui from '../ui/ui.module.css'
-import { useT } from '../../i18n'
+import { useT, type StringKey } from '../../i18n'
 /* 「在文件夹中打开」那颗的文案键（mac 说访达、Windows 说文件夹）与右键菜单同一条 */
 import { REVEAL_LABEL_KEY } from '../../hooks/usePlatform'
 import type { Machine } from '../../api'
@@ -143,16 +132,28 @@ import type { Machine } from '../../api'
  * （CSS 里没有 `[data-machine]` 选择器、探针也没读它），整条链（导入 + 变量 + 属性 +
  * `ui/machineTone.ts` 整个模块）一起删了。
  */
-import { instantText, longStatText, shortStatText } from '../store/package'
+import { longStatText, shortStatText } from '../store/package'
 /* 详情卡双列的中线自适应（量出来的，见那个文件的头注释） */
 import { fitSplitWhenResized } from './splitFit'
+import {
+  hasLocalCompatSituation,
+  localVersionLabelOf,
+  rangeText,
+  requirementTextOf,
+} from './presetDetailModel'
+import { useClientIdentity } from '../shared/clientVersion'
+import { clientBuildLabelOf, isPreviewClient } from '../shared/clientBuildLabel'
+import {
+  cloudBadgeOf,
+  derivePresetStateOf,
+  type PresetDerivedState,
+} from './presetDerivedState'
 /* a03：所有 WHY（悬停用）导入已随「去悬停提示」移除 */
 import {
   ACTION_TEXT,
   archiveOpenText,
   ASSET_STATE_TEXT,
   ASSET_USE_TEXT,
-  cloudClaimBadge,
   CLOUD_STATE_TEXT,
   DASH_,
   familyLayoutOf,
@@ -168,15 +169,16 @@ import {
   USAGE_HINT,
   USAGE_KEY,
   usageCellText,
-  isDetachedCopy,
+  identityRefOf,
+  shortBranchOf,
   originCellOf,
-  updateStateOf,
-  updateStatusOf,
+  sourceLabelOf,
   UNKNOWN,
   versionsText,
 } from './presetTree'
 import type {
   FamilyMeta,
+  LocateLink,
   LocateTarget,
   PresetCloudRow,
   PresetKindAxis,
@@ -188,15 +190,17 @@ import type {
 } from './presetTree'
 import s from './PresetTable.module.css'
 
-/**
- * 摘要的短写法：前 12 位 + 省略号（`null` / 空串 ⇒ `null`，由调用方决定写什么）。
- *
- * 完整 64 位永远在 `title` 里（2026-10-29 作者：页面可以继续显示短摘要，
- * 完整值放悬浮提示）。**不在这里算出"未知"** —— 那是文案，归 i18n。
- */
-function shortSha(sha: string | null | undefined): string | null {
-  if (sha === null || sha === undefined || sha === '') return null
-  return sha.length > 12 ? `${sha.slice(0, 12)}…` : sha
+function blockedReasonI18nKey(
+  reason: 'version-range' | 'schema' | 'capability' | 'field' | 'declaration' | 'invalid-content' | 'unknown',
+): string {
+  switch (reason) {
+    case 'version-range':
+      return 'versionRange'
+    case 'invalid-content':
+      return 'invalidContent'
+    default:
+      return reason
+  }
 }
 
 /**
@@ -208,25 +212,41 @@ function shortSha(sha: string | null | undefined): string | null {
  */
 function CloudLocalAction({
   row,
+  state,
   busy,
   onDownload,
 }: {
   row: PresetCloudRow
+  state: PresetDerivedState
   busy: boolean
   onDownload: (row: PresetTableRow) => void
 }) {
   const tr = useT()
   /*
-   * ★★ **这一格不再自己判**（2026-10-29 收口）。
+   * ★★ **这一格不再自己判**（2026-10-29 收口，2026-12-14 提升到统一派生事务）。
    *
    *   作者一天里连撞三次自相矛盾：徽章写「有新版」、详情头写「有新版」、按钮却是破折号；
    *   点完「更新」提示"已经是最新"，行上仍挂着「更新」。根因是同一件事有三套话术各算
-   *   各的 —— 结论现在只在 `cloudRowState` 里产生一次，这里只负责画。
-   *
-   *   四档动作：`download`（我这儿一份都没有）/ `update`（有新版，或说不清要建基线）/
-   *   `none`（不给按钮）/ `none + warn`（目录自相矛盾，报警）。
+   *   各的 —— 这一格只读 `derivePresetStateOf` 的结论，不直接问 row。
    */
-  const st = updateStatusOf(row)
+  const st = state.status
+  const model = state.updateModel
+  if (model.state.kind === 'blocked') {
+    const reason = tr(
+      `presets.table.detail.blocked.reason.${blockedReasonI18nKey(model.state.reason)}` as StringKey,
+    )
+    return (
+      <button
+        type="button"
+        className={s.updateBtn}
+        data-debug-id="preset.list.update.blocked"
+        disabled
+        data-tip={reason}
+      >
+        {tr(UPDATE_ACTION_TEXT.update)}
+      </button>
+    )
+  }
   if (st.action === 'none') {
     if (st.text === null) return null
     return (
@@ -245,7 +265,7 @@ function CloudLocalAction({
    * 更新的话，就跟那本地的那个快捷操作里面的一样，用绿色背景吧」）。
    * `download` 是白底，`update` 是绿底（同一个 `.updateBtn`）。
    */
-  const isUpdate = st.action === 'update'
+  const isUpdate = model.action.kind === 'update'
   const label = tr(
     isUpdate ? 'presets.tree.cloudLocalAction.stale' : 'presets.tree.cloudLocalAction.none',
   )
@@ -266,6 +286,7 @@ function CloudLocalAction({
     <button
       type="button"
       className={isUpdate ? s.updateBtn : s.actBtn}
+      data-debug-id={isUpdate ? 'preset.list.update' : 'preset.list.download'}
       disabled={busy}
       data-busy={busy ? '' : undefined}
       aria-busy={busy || undefined}
@@ -412,6 +433,8 @@ interface Props {
   rows: PresetTableRow[]
   /** 筛前条数 —— 空态要分清「被搜索词筛掉了」与「本来就没有」 */
   total: number
+  /** 当前来源档下没有、但别的来源还有的行数：空态要指出它们在哪 */
+  sourceElsewhere?: number
   query: string
   /**
    * 这张表自己的加载失败。
@@ -438,17 +461,17 @@ interface Props {
    */
   onPin: (row: PresetTableRow) => void
   /**
-   * 正在做动作的那几行（rowKey 集合）。只禁那几颗按钮，不锁整张表。
-   *
-   * **是集合不是单值**（2026-10-29 作者）：两次下载可以同时在跑，后点的那一行
-   * 不该把前一行的「进行中」顶掉 —— 详见 `PagePresets` 里 `busyKeys` 的注释。
+   * 这一行上某个动作是否正在跑。`动作:目标` 那套守卫的判断，按钮与右键菜单共用。
+   * 按动作查而不是整行一个忙：同一行的「下载」与「使用」互不挡。
    */
-  busyKeys: ReadonlySet<string>
+  isBusy: (action: string, target: string) => boolean
   /**
    * 定位到来源那一行（「复制自 X」可点击那一格的落点）：切轴 + 展开 + 滚动 + 闪光
    * 全在页面层（与状态条「定位」同一个 overlay 机制），表这边只把点击交出去。
    */
   onLocate: (target: LocateTarget) => void
+  /** 文件记录里点「定位」后的双行关联（原行 → 被定位行），表格上画箭头指向目标行 */
+  locateLink?: LocateLink | null
   /** 表头那一列怎么排（页面层持有；落会话，切页回来不复位） */
   sort: PresetSort
   /** 点表头。同一列升 / 降互换，换列从升序起（时间列除外，见 `usePresetData`） */
@@ -492,8 +515,9 @@ interface Props {
    *
    * 打开的是**参数表那一屏**（页面层 `openParams(row, false)`），与右键菜单里
    * 「修改参数」同一个动作 —— 「编辑」（改 TOML 正文）仍留在右键菜单里。
+   * `locateUnsaved` 只从行上那枚「未保存」徽章传来：进去后自己滚到第一条改动项。
    */
-  onParams: (row: PresetTableRow) => void
+  onParams: (row: PresetTableRow, locateUnsaved?: boolean) => void
   /** 本地表那一颗按钮：MKP 是「应用」，切片器是「复制」。两件事一个入口，由 `kind` 分 */
   onLive: (row: PresetLocalRow) => void
   /**
@@ -504,6 +528,10 @@ interface Props {
   onUse: (row: PresetLocalRow) => void
   /** 云端表那一颗按钮。**真调 `downloadFiles`，照抛未实现** —— 不编假进度条 */
   onDownload: (row: PresetTableRow) => void
+  /** 最新版不兼容当前客户端时，下载后端验证过的最后兼容版本 */
+  onDownloadCompatible: (row: PresetTableRow, version: string) => void
+  /** 打开这份预设的下载/更新记录弹窗（本地行与有本地认领者的云端行） */
+  onOpenHistory: (row: PresetTableRow) => void
   /**
    * **本地行那颗「更新」**（2026-10-20 作者：「这个下面应该加一个更新按钮，就是说有新的时候
    * 就出现一个更新按钮。我点了之后，它就跟云端一样更新了，就不用跳转到云端那边去更新」）。
@@ -531,6 +559,10 @@ interface Props {
     machineId: string,
     versionId: string,
   ) => Promise<void>
+  /** 当前结构规则对应的客户端适用范围（只读展示） */
+  clientRangeText?: string | null
+  /** 当前结构规则对应的测试版客户端范围（dev / 测试版展示） */
+  clientPreviewRangeText?: string | null
   /**
    * 本机学习账（`run/usage.json`）：钥匙 → 后处理**成功**跑过的次数。
    *
@@ -540,7 +572,7 @@ interface Props {
    */
   usage: Map<string, number>
   /**
-   * **多选（批量删除）**（2026-10-29 作者：「我想批量删除」）。省略 = 平常那张表。
+   * **通用多选**（2026-12-16：备份 / 移入回收站共用）。省略 = 平常那张表。
    *
    * 给了这一格，表就多出**最左一列复选框**，而且**点行 = 勾选**（不再展开）——
    * 两件事必须一起变：只加复选框、点行还展开的话，用户在选东西时每点一行就弹一张卡。
@@ -553,7 +585,10 @@ interface Props {
     keys: Set<string>
     /** 这一行为什么不能勾。`undefined` = 能勾 */
     whyNot: (row: PresetTableRow) => string | undefined
+    /** 单行切换（复选框 / 键盘无障碍路径） */
     onToggle: (rowKey: string) => void
+    /** 拖选涂选：整段统一设成 shouldSelect（起点那一下决定勾还是取消） */
+    onPaint: (rowKey: string, shouldSelect: boolean) => void
     /** 表头那颗全选 / 取消全选（页面按「能勾的那几行」算） */
     onAll: () => void
     onNone: () => void
@@ -570,21 +605,38 @@ interface Props {
   copiesFollow: boolean
 }
 
+/**
+ * 展开 / 收起详情卡时，临时给 `.dFoldIn` 挂合成层提示（`will-change: opacity, transform`）。
+ *
+ * ★ 只在动画期间挂，演完（含被打断 / 动画被取消）立刻撤：常驻会让 Chromium/WebView2
+ *   把整张卡一直画在独立合成层里（文字失去次像素抗锯齿，复用旧栅格化），Windows 1×
+ *   屏上就是「展开之后糊了」；macOS Retina 2× 看不出差别，所以只有 Windows 报。
+ */
+function armDetailLayer(el: HTMLElement | null): () => void {
+  if (el === null) return () => {}
+  el.style.willChange = 'opacity, transform'
+  return () => {
+    if (el.style.willChange === 'opacity, transform') el.style.willChange = ''
+  }
+}
+
 export default function PresetTable({
   scope,
   kind,
   rows,
   total,
+  sourceElsewhere,
   query,
   failure,
   triggerProps,
   activeKey,
-  busyKeys,
+  isBusy,
   /** 展开详情的那一行(rowKey)。状态在页面层(右键菜单也要能展开它) */
   expandedKey,
   onToggleExpand,
   onPin,
   onLocate,
+  locateLink = null,
   sort,
   onSort,
   archiveCountOf,
@@ -596,11 +648,15 @@ export default function PresetTable({
   onLive,
   onUse,
   onDownload,
+  onDownloadCompatible,
+  onOpenHistory,
   onUpdateLocal,
   machines,
   remarks,
   onSetRemark,
   onSetAttribution,
+  clientRangeText,
+  clientPreviewRangeText,
   usage,
   copiesFollow,
   selection,
@@ -619,6 +675,30 @@ export default function PresetTable({
   const someChosen = select !== null && selectable.some((r) => select.keys.has(r.rowKey))
 
   /*
+   * 拖选（2026-12-16）：按下第一行就切换它，并把这次的“勾 / 取消”记进 ref；
+   * 拖过的行统一应用同一状态。用 ref 而非 state —— pointermove 每一格都重渲染没必要。
+   * 不用 setPointerCapture：那会把事件钉在起点行，别的行就收不到 enter。
+   */
+  const paintRef = useRef<{ shouldSelect: boolean; seen: Set<string> } | null>(null)
+  const inSelect = select !== null
+  useEffect(() => {
+    if (!inSelect) {
+      paintRef.current = null
+      return
+    }
+    const stop = () => {
+      paintRef.current = null
+    }
+    window.addEventListener('pointerup', stop)
+    window.addEventListener('pointercancel', stop)
+    return () => {
+      window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', stop)
+      paintRef.current = null
+    }
+  }, [inSelect])
+
+  /*
    * **图钉**：多选模式不加（最左是复选框，再塞一颗图钉会把两套钩子挤在一起）；
    * 其余两张表都加 —— 置顶的底色已经撤了，不给图钉的话切片器那张表就看不见置顶了。
    *
@@ -627,12 +707,194 @@ export default function PresetTable({
    *   · 按机型 / 时间 / a-z 排的时候是平表（列排序说一列的事，族轨说另一件事）。
    * 布点用的是**来路账**（`originPath`），不是文件名里的 ` copy`。
    */
+  /* 详情里的「当前客户端」用全站共享快照：一次 IPC，不在每行各问一次 */
+  const clientIdentity = useClientIdentity()
+  const appVersion = clientIdentity.version
   const showPins = select === null
   const familyView =
     showPins && mkp && scope === 'local' && sort.key === 'name' && sort.dir === 'family'
   const displayRows: { row: PresetTableRow; meta: FamilyMeta | null }[] = familyView
     ? familyLayoutOf(rows)
     : rows.map((row) => ({ row, meta: null }))
+
+  /*
+   * 置顶 / 排序 / 筛选会改变数据行的先后顺序：先量旧位置、再量新位置，用 FLIP 滑过去。
+   * 展开 / 收起只插入详情行、不改数据行的顺序 —— 展开时下面的行由详情格撑高带着
+   * 往下走。这里若照跑 FLIP，就会把它们先拉回旧位置再滑下来。只有顺序真变了才演。
+   */
+  const tbodyRef = useRef<HTMLTableSectionElement | null>(null)
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
+  const flipTops = useRef<Map<string, number>>(new Map())
+  const flipOrder = useRef<string[]>([])
+  useLayoutEffect(() => {
+    const body = tbodyRef.current
+    if (body === null) return
+    const keys = displayRows.map((d) => d.row.rowKey)
+    const reordered =
+      keys.length !== flipOrder.current.length ||
+      keys.some((key, i) => key !== flipOrder.current[i])
+    flipOrder.current = keys
+
+    const next = new Map<string, number>()
+    const moved: { el: HTMLTableRowElement; delta: number }[] = []
+    body
+      .querySelectorAll<HTMLTableRowElement>('tr[data-rowkey], tr[data-detail-rowkey]')
+      .forEach((el) => {
+        const key = el.dataset.rowkey ?? `${el.dataset.detailRowkey ?? ''}::detail`
+        /* offsetTop 量的是布局位置：上一轮 FLIP 还在播时也不会读到半途的 transform */
+        const top = el.offsetTop
+        next.set(key, top)
+        const prev = flipTops.current.get(key)
+        if (prev !== undefined && Math.abs(prev - top) > 0.5) moved.push({ el, delta: prev - top })
+      })
+    flipTops.current = next
+    if (!reordered || moved.length === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    for (const { el, delta } of moved) {
+      el.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
+        duration: 260,
+        easing: 'cubic-bezier(.2,.8,.2,1)',
+      })
+    }
+  }, [displayRows])
+
+  /*
+   * 展开：详情格从 0 高撑到自然高，下面的行顺着下移；内容层同拍落下 + 渐显。
+   * 收起 / 换行：旧卡留住一程把格高收回 0 后再卸载，新卡同时展开 —— 不瞬间换卡。
+   */
+  const [closingKey, setClosingKey] = useState<string | null>(null)
+  const expandedRef = useRef(expandedKey)
+  const foldSeq = useRef(0)
+  const switchingRef = useRef(false)
+  const scrollTimer = useRef<number | null>(null)
+  const detailKey = expandedKey ?? closingKey
+  useLayoutEffect(() => {
+    const prev = expandedRef.current
+    switchingRef.current = prev !== null && prev !== expandedKey
+    expandedRef.current = expandedKey
+    setClosingKey(prev !== null && prev !== expandedKey ? prev : null)
+  }, [expandedKey])
+
+  /*
+   * 自然高量内层：连点时格高可能正被上一轮动画压在 0，量它就等于量了个 0，
+   * 动画会被跳过。每次起新动画前把这一格上残留的动画全取消，不叠着播。
+   */
+  useLayoutEffect(() => {
+    foldSeq.current += 1
+    if (expandedKey === null) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const body = tbodyRef.current
+    if (body === null) return
+    const detail = Array.from(
+      body.querySelectorAll<HTMLTableRowElement>('tr[data-detail-rowkey]'),
+    ).find((el) => el.dataset.detailRowkey === expandedKey)
+    if (detail === undefined) return
+    const fold = detail.querySelector<HTMLElement>(`.${s.dFold}`)
+    if (fold === null) return
+    const inner = fold.querySelector<HTMLElement>(`.${s.dFoldIn}`)
+    const natural = inner?.getBoundingClientRect().height ?? fold.getBoundingClientRect().height
+    fold.getAnimations().forEach((a) => a.cancel())
+    inner?.getAnimations().forEach((a) => a.cancel())
+    /* 取消上一轮动画后顺手撤掉合成层提示（演到一半被打断时它不会自己走「演完」） */
+    if (inner != null) inner.style.willChange = ''
+
+    /*
+     * 卡片底边越过滚动容器时补上刚够看全的一段。换行时旧卡还占着位置，
+     * 先量会把新卡算到错误的位置 —— 等旧卡收完（200ms）再量终态。
+     */
+    if (scrollTimer.current !== null) window.clearTimeout(scrollTimer.current)
+    const reveal = () => {
+      const wrap = wrapRef.current
+      if (wrap === null) return
+      const below = detail.getBoundingClientRect().bottom - wrap.getBoundingClientRect().bottom
+      if (below > 0) {
+        wrap.scrollTo({
+          top: wrap.scrollTop + below + 12,
+          behavior: reduce ? 'auto' : 'smooth',
+        })
+      }
+    }
+    if (switchingRef.current) scrollTimer.current = window.setTimeout(reveal, 210)
+    else reveal()
+    if (reduce || natural <= 0) {
+      return () => {
+        if (scrollTimer.current !== null) window.clearTimeout(scrollTimer.current)
+      }
+    }
+    const disarm = armDetailLayer(inner ?? null)
+    const anim = fold.animate([{ height: '0px' }, { height: `${natural}px` }], {
+      duration: 240,
+      easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+    })
+    const innerAnim = inner?.animate(
+      [
+        { opacity: 0, transform: 'translateY(-10px)', offset: 0 },
+        /* 内容先显出来，末行没有下方行可推时也看得见在展开 */
+        { opacity: 1, offset: 0.58 },
+        { opacity: 1, transform: 'translateY(0)', offset: 1 },
+      ],
+      { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+    )
+    void anim.finished.then(disarm, disarm)
+    if (innerAnim !== undefined) void innerAnim.finished.then(disarm, disarm)
+    return () => {
+      disarm()
+      if (scrollTimer.current !== null) window.clearTimeout(scrollTimer.current)
+    }
+  }, [expandedKey])
+
+  useLayoutEffect(() => {
+    const seq = ++foldSeq.current
+    if (
+      closingKey === null ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setClosingKey(null)
+      return
+    }
+    const body = tbodyRef.current
+    if (body === null) return
+    const detail = Array.from(
+      body.querySelectorAll<HTMLTableRowElement>('tr[data-detail-rowkey]'),
+    ).find((el) => el.dataset.detailRowkey === closingKey)
+    const fold = detail?.querySelector<HTMLElement>(`.${s.dFold}`)
+    if (fold === undefined || fold === null) {
+      setClosingKey(null)
+      return
+    }
+    const inner = fold.querySelector<HTMLElement>(`.${s.dFoldIn}`)
+    const natural = inner?.getBoundingClientRect().height ?? fold.getBoundingClientRect().height
+    fold.getAnimations().forEach((a) => a.cancel())
+    inner?.getAnimations().forEach((a) => a.cancel())
+    if (inner != null) inner.style.willChange = ''
+    if (natural <= 0) {
+      setClosingKey(null)
+      return
+    }
+    const disarm = armDetailLayer(inner)
+    const anim = fold.animate([{ height: `${natural}px` }, { height: '0px' }], {
+      duration: 200,
+      easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+      fill: 'forwards',
+    })
+    inner?.animate(
+      [
+        { opacity: 1, transform: 'translateY(0)' },
+        { opacity: 0, transform: 'translateY(-8px)' },
+      ],
+      { duration: 160, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
+    )
+    void anim.finished.then(
+      () => {
+        disarm()
+        if (foldSeq.current === seq) setClosingKey(null)
+      },
+      () => {
+        disarm()
+      },
+    )
+    return disarm
+  }, [closingKey])
 
   /*
    * 展开卡底部那两条编辑带（备注 / 归属）的开关 —— 2026-10-10 第八轮。
@@ -648,11 +910,11 @@ export default function PresetTable({
   })
   useEffect(() => {
     setBands({ remark: null, attr: null })
-  }, [expandedKey])
+  }, [detailKey])
 
   /*
    * 详情卡双列的**中线自适应**（2026-10-30，作者：「线再往左一点，右边那三行就能
-   * 变两行」）。任何时刻最多一张卡（见下面"收起一律瞬时"那段），所以一只 ref 就够。
+   * 变两行」）。任何时刻最多一张卡（换行同帧换卡），所以一只 ref 就够。
    *
    * 为什么在 `useLayoutEffect` 里量：这一刻 DOM 已挂好、还没绘制 —— 量完立刻定列宽，
    * 用户第一眼看到的就是量过的那版。交给 `useEffect` 会先按 0.5 画一帧再挪线（能看见跳）。
@@ -663,7 +925,7 @@ export default function PresetTable({
     const cols = colsRef.current
     if (cols === null) return
     return fitSplitWhenResized(cols)
-  }, [expandedKey])
+  }, [detailKey])
 
   /*
    * **本地 / 云端各记一条滚动位置**（2026-10-30 作者：「我点了那个来源，如果它是云端，
@@ -676,7 +938,6 @@ export default function PresetTable({
    * 记的时机是**滚动时**（`onScroll`），不是换 scope 时现读：那时读到的已经是新内容
    * 夹过的数字了。
    */
-  const wrapRef = useRef<HTMLDivElement | null>(null)
   const scrollMemo = useRef<Record<string, number>>({})
   useLayoutEffect(() => {
     const el = wrapRef.current
@@ -685,27 +946,21 @@ export default function PresetTable({
   }, [scope])
 
   /*
-   *  /*
-   * **收起没有动画**（2026-10-17 第七轮，作者：「旧的没有收起动画」「我希望是保持高度
-   * 不变……而且只是收起的话，这个动画也不好，先快后慢，最后的慢有点不舒服」）。
-   *
-   * 两条事实叠在一起，才得出这个结论：
-   *   · 行高**本来就是瞬间到位**的（2026-10-16 第四轮：`<table>` 里动行高 = 每帧整表重排，
-   *     见 CSS 那段），所以"收起"能播的动画只剩内容层的淡出 —— 但内容还占着那一整行高度，
-   *     看到的顺序是「先淡一点 → 停一下 → 整行突然消失」，作者说的"最后的慢"就是这一段。
-   *   · 换行时旧那张卡还留在 DOM 里播淡出 ⇒ 那一帧**两张卡同时开着**（作者连拍截到的就是
-   *     它），表也跟着高出一整张。
-   *
-   * 所以收起一律**瞬时**：`onToggleExpand` 直接换键，旧行同帧卸载 —— 任何时刻最多一张卡，
-   * 表高只换一次。要动的只剩入场那一层（CSS `.dFoldIn` 的 opacity / transform）。
-   * 原来那套 `closing / rush / queuedRef`（收起动画 + 点击排队 + 加速收尾）整段退役 ——
-   * 没有收起动画，也就没有"收一半又被点开"要排队。
+   * 收起没有动画：`onToggleExpand` 直接换键，旧行同帧卸载 —— 任何时刻最多一张卡。
+   * 若播淡出，内容还占着整行高度，看到的是「先淡 → 停一下 → 整行突然消失」；
+   * 换行时还会两卡同开。展开才有动画（格高 + 内容同拍），见上面的 effect 与 CSS。
    */
 
   /** 空表三种话，说的是三件不同的事 —— 混成一句「没有数据」就查不出是哪一件 */
   const emptyText = (): string => {
     if (failure !== null) return tr('presets.table.empty.failed', { detail: failure })
     if (total === 0) {
+      /* 当前来源为空、但别的来源还有：告诉用户去哪找，别让他以为文件没了 */
+      if (scope === 'local' && (sourceElsewhere ?? 0) > 0) {
+        return tr('presets.table.empty.sourceElsewhere', {
+          count: String(sourceElsewhere),
+        })
+      }
       /* MKP 那一档是一对表（本地 / 云端），空表按表说 —— 本地是你自己那份，云端是云端 */
       if (mkp) {
         return scope === 'local'
@@ -719,17 +974,14 @@ export default function PresetTable({
     return tr('presets.table.empty.filtered', { total, query: query.trim() })
   }
 
-  /* a03：statWhyOf（时间格悬停 title）已随「去悬停提示」移除。 */
-
-  /** 行上那一格：只写月-日 —— `shortStatText` 统一三种来源的写法；没有不渲染「未知」 */
-  const statCell = (row: PresetTableRow) => {
-    const text = shortStatText(row.modifiedText)
-    return (
-      <td className={s.stat}>
-        {text !== undefined && <span>{text}</span>}
-      </td>
-    )
-  }
+  /** 两列时间各写月-日；悬停给完整 `YYYY-MM-DD HH:mm`，不拿 mtime 或发布时间顶 */
+  const timeCell = (raw: string | undefined) => (
+    <td className={s.stat}>
+      <span data-tip={longStatText(raw) ?? tr(UNKNOWN)}>
+        {shortStatText(raw) ?? tr(UNKNOWN)}
+      </span>
+    </td>
+  )
 
   return (
     <div className={s.hold}>
@@ -765,7 +1017,7 @@ export default function PresetTable({
               <col className={s.thNum} />
             </>
           )}
-          <col className={scope === 'cloud' ? s.thTimeCloud : s.thTime} />
+          <col className={s.thTime} />
           <col className={s.thAct} />
         </colgroup>
           <thead className={s.head}>
@@ -815,19 +1067,17 @@ export default function PresetTable({
               )}
 
               {/*
-               * 「时间」这一格的表头随表分语义：云端表是**云端更新**（发布侧盖的戳），
-               * 本地表是**时间**（云端行是仓库记的更新时间、交付行是下载时间、本地是修改时间
-               * —— 一列三种真来源，格上的 tooltip 说清各自是哪一个，见 `statWhyOf`）。
-               *
-               * ★ **MKP 档 2026-10-09 又把这一列接回来了**：位置那一轴回来之后，
-               * 云端表说的就是"云端这次发布是什么时候发的"（目录只盖了一个戳），
-               * 本地表说的是"我这份什么时候改的" —— 两句话又各有主语了。
+               * 两档同一个列宽、同一个排序键（换档不左右跳）：
+               * 云端说“发布时间”，本地说“修改时间”，值也各读各的。
                */}
               <SortTh
-                label={scope === 'cloud' ? tr('presets.table.col.cloudTime') : tr('presets.table.col.time')}
-                colKey="time"
-                /* 云端档表头文案长（EN "Catalog published"），列宽单独一档 —— 见 CSS 那段 */
-                cls={scope === 'cloud' ? s.thTimeCloud : s.thTime}
+                label={tr(
+                  scope === 'cloud'
+                    ? 'presets.table.col.publishedTime'
+                    : 'presets.table.col.modifiedTime',
+                )}
+                colKey="displayTime"
+                cls={s.thTime}
                 sort={sort}
                 onSort={onSort}
               />
@@ -854,6 +1104,7 @@ export default function PresetTable({
           scrollMemo.current[scope] = e.currentTarget.scrollTop
         }}
       >
+        <div className={s.scrollContent} ref={contentRef}>
         <table className={s.table} data-selecting={select !== null} data-pins={showPins ? 'true' : 'false'}>
         <colgroup>
           {select !== null && <col className={s.thCheck} />}
@@ -867,11 +1118,11 @@ export default function PresetTable({
               <col className={s.thNum} />
             </>
           )}
-          <col className={scope === 'cloud' ? s.thTimeCloud : s.thTime} />
+          <col className={s.thTime} />
           <col className={s.thAct} />
         </colgroup>
 
-          <tbody>
+          <tbody ref={tbodyRef}>
             {displayRows.map(({ row, meta }) => {
               const version = versionsText(tr, row.versions)
               /*
@@ -886,109 +1137,183 @@ export default function PresetTable({
                * 云端的「已下载」不画线 —— 下载不等于生效，九行里有八行带绿线那道线就没意思了。
                */
               const inUse = row.scope === 'local' ? row.live : row.applied
-              const busy = busyKeys.has(row.rowKey)
+              /* 各动作各记各的忙：同一行的下载与使用互不挡 */
+              const downloadBusy = isBusy('download', row.rowKey) || isBusy('update', row.rowKey)
+              const useBusy = isBusy('use', row.rowKey)
+              const liveBusy = isBusy('live', row.rowKey)
+              const remarkBusy = isBusy('remark', row.rowKey)
+              const attrBusy = isBusy('attribution', row.rowKey)
               /*
-               * preset 行的**云端 vs 盘上**三态（未下载 / 已下载 / 有更新）——
-               * 状态主词与按钮都从它出（见 `updateStateOf`）。以前"盘上字节认不出"那一档
-               * 把「内容异常」顶在最前面、按钮叫「重新下载」：用户被吓着，而云端明明只是
-               * 有更新。现在主词说「有更新」，认不出的实情在展开详情里有一行注记说全。
+               * **一行只派生一次**（2026-12-14）：徽章、详情头、操作列、快捷操作、
+               * 右键入口与 handler 都只读这一份结果。状态/动作/能不能点不再在视图里拼。
                */
-              const updateState =
-                row.presetState !== undefined ? updateStateOf(row.presetState) : undefined
-              /*
-               * ★ **更新状态唯一出口**（2026-10-29 第二代）：详情、徽章、操作列都读它。
-               *   「云端当前」那一行不归它管 —— 没有新版也照常显示。
-               */
-              const mkpCloudStatus = row.scope === 'cloud' && row.localState !== undefined
-              /*
-               * **这一行是"跟云端没关系的一份"**（2026-10-20 / 10-29）：复制 / 导入出来的，
-               * 而设置页「复制出来的也跟着云端更新」关着 ⇒ 云端换版不该在它身上报「有新版」。
-               * 判据只看后端那一格 + 来路账的 `provenanceKind`（不按名字猜）。
-               */
-              const detached = isDetachedCopy(row, copiesFollow)
-              const status =
-                row.kind === 'mkp_preset'
-                  ? updateStatusOf({
-                      basedOn: row.basedOn,
-                      basedOnFacts: row.basedOnFacts,
-                      detached,
-                      /*
-                       * 云端行：`localState` 回答"我这儿有没有一份基于它的"；
-                       * 本地行：这一份自己就在手上 ⇒ 恒为 `has`（不能让 undefined 把状态吞掉）。
-                       */
-                      localState: mkpCloudStatus
-                        ? row.localState
-                        : row.origin === 'local'
-                          ? 'has'
-                          : undefined,
-                    })
-                  : {
-                      /*
-                       * 切片器 / BBS 档：没有"跟云端哪一版"那套（`basedOn` 只对 MKP 预设成立），
-                       * 但**有没有新版**一样答得出 —— `presetState` 四态在源上算好，
-                       * 与列表徽章、右侧那颗「更新」同一个出口（`updateStateOf`）。
-                       * 原来这里整格写 null，于是详情右边「更新信息」永远是空的
-                       * （行上有「更新」按钮、那块却一个字都没有 —— 2026-11-17 作者截图）。
-                       */
-                      text: updateState === undefined ? null : UPDATE_STATE_TEXT[updateState],
-                      /*
-                       * 有新版就要说得出"该更新" —— `needsUpdate` 读 `status.action`，
-                       * 这一格一直写 `none` 的话，切片器档永远判成"不用更新"，
-                       * 详情里那些"有新版才该出现"的行也就永远不会出现。
-                       */
-                      action: updateState === 'update' ? ('update' as const) : ('none' as const),
-                      warn: row.presetState === 'tampered',
-                      hint: null,
-                    }
+              const derived = derivePresetStateOf(tr, row, copiesFollow, appVersion)
+              const updateModel = derived.updateModel
+              const blockedState = updateModel.state.kind === 'blocked' ? updateModel.state : null
+              const compatibleDownload =
+                updateModel.action.kind === 'download-compatible' ? updateModel.action.version : null
+              const { status, updateState, detached, pausedNewVersion } = derived
               const statusText = status.text === null ? null : tr(status.text, status.params)
+              /* 当前发布由表按来源资产键算好；详情不再拿行自身归属现拼 */
+              const currentReleaseVersion = row.currentReleaseVersion ?? null
+              const currentReleasePublishedAt = row.currentReleasePublishedAt ?? null
               /*
-               * 「来源预设路径」只对**本地行**有意义（来源记录里的 `file`，说明这份是从云端哪一份来的）。
-               *
-               * 曾试图给云端行也填这一格（填 `p.path`），2026-10-29 作者否掉：
-               * 「这个来源预设路径是什么意思？云端的仓库的还是本地的，感觉这个没必要出现」——
-               * 云端行整块就是在说那一份，再写一遍它自己的目录路径纯属绕人；本机路径在下面「文件」组里。
+               * 「本地这一份」四格只读 `localSituation`（流水 + 文件尾的合并视图）：
+               * 版本、下载客户端、下载时间、正文改过没。客户端升级不改前三格。
+               * 旧后端没有 situation ⇒ 退回来源版本，devRev 不再截 7 位当版本号。
                */
-              const basedOnLabel = row.origin === 'local' ? row.basedOnSource : null
+              const situation = row.localSituation
+              const localVersion =
+                situation?.presetVersion ?? row.basedOnFacts?.sourceReleaseVersion ?? null
+              const localVersionLabel = localVersionLabelOf(
+                localVersion,
+                row.basedOnFacts?.devRev ?? null,
+                row.basedOnFacts?.identityKind ?? null,
+              )
+              const localVersionText =
+                localVersion ??
+                (localVersionLabel === null
+                  ? tr(UNKNOWN)
+                  : tr(localVersionLabel.key, localVersionLabel.params))
+              /* 最近操作客户端与时间只认同一条最近成功记录；旧数据退回首次下载记录。 */
+              const hasLastTx = situation?.lastTransactionAt != null
+              const lastKind = hasLastTx
+                ? (situation?.lastTransactionKind ?? null)
+                : situation?.downloadedUnix != null
+                  ? 'download'
+                  : null
+              const lastClientVersion = hasLastTx
+                ? (situation?.lastClientVersion ?? null)
+                : (situation?.clientVersion ?? null)
+              const lastBuildKind = hasLastTx
+                ? (situation?.lastClientBuildKind ?? null)
+                : (situation?.clientBuildKind ?? null)
+              const lastAt = hasLastTx
+                ? (situation?.lastTransactionAt ?? null)
+                : (situation?.downloadedUnix ?? null)
+              const buildLabel = clientBuildLabelOf(lastBuildKind, lastClientVersion, tr)
+              const lastKindPrefix =
+                lastKind === 'update'
+                  ? `${tr('presets.transactions.type.update')} · `
+                  : lastKind === 'download'
+                    ? `${tr('presets.transactions.type.download')} · `
+                    : ''
+              const snapshot = situation?.compatibility ?? null
+              const verdict = situation?.compat ?? null
+              /* 未下载的云端行没有本地判定事实，不画发布范围，避免无意义未知 */
+              const rangeTone =
+                verdict?.version.pass === true
+                  ? s.compatOk
+                  : verdict?.version.pass === false
+                    ? s.compatBad
+                    : undefined
+              const releaseRangeText =
+                (isPreviewClient(clientIdentity.buildKind, appVersion) && clientPreviewRangeText
+                  ? clientPreviewRangeText
+                  : null) ??
+                rangeText(snapshot) ??
+                clientRangeText ??
+                null
+              const releaseRangeRow = !hasLocalCompatSituation(situation) ? null : (
+                <div className={s.dRow} data-debug-id="preset.compatibility.contract">
+                  <span className={s.dKey}>
+                    {tr('presets.table.detail.compat.releaseRange')}
+                  </span>
+                  <span className={rangeTone === undefined ? s.dVal : `${s.dVal} ${rangeTone}`}>
+                    {releaseRangeText ?? tr(UNKNOWN)}
+                  </span>
+                </div>
+              )
               /*
-               * **本机没有这一份**（云端行、且没有任何本地副本认领它）。
-               *
-               * 这时「本地发布线 / 本地 SHA-256 / 判定」不是"记不清"—— 是**还没有**。
-               * 原来三格都写「未知（当时没有记录）」，删掉一份预设再看它就会读成人品问题。
+               * 「最初下载时间」问的是这份字节第一次落地的时刻：流水首条优先。
+               * 旧账没有流水时退回运行时索引（那一格会被同版重下刷新，语义不如流水准）。
                */
-              /* 云端交付行现在也带这一格（本机那份是哪次下载进来的），不再按 origin 掐掉 */
-              const obtainedUnix = row.obtainedUnix ?? null
-              /*
-               * 版本判定**不再单独画一格**：结论与右列「更新状态」是同一件事，
-               * 而且老文件常常只说得清"无法确认"，那一格只会让人以为坏了。
-               * 事实（发布线 / SHA）全在折叠区，主区只留时间对照。
-               */
-              const verdictFacts = row.basedOnFacts
-              /*
-               * 来源记录记录里记着几项 —— 就是「共 N 项」那个 N。
-               * 数的是**六个格子里非空的那些**（`[mkp_source]` 记录 + 建副本时的源身份），
-               * 空的不算：写「共 0 项」比不写更让人以为记漏了（那种情况整块不渲染）。
-               */
-              const provenanceCount =
-                row.origin === 'local' && verdictFacts !== undefined
-                  ? [
-                      verdictFacts.sourceRef,
-                      basedOnLabel,
-                      verdictFacts.sourceRelease,
-                      verdictFacts.sourceSha256,
-                      verdictFacts.sourceCatalog,
-                      verdictFacts.sourceSerial,
-                    ].filter((item) => item !== null).length
-                  : 0
-              /* 云端较旧 ⇒ 一律不给更新（列表上也不显示任何徽章，详情里才说） */
-              const cloudIsOlder = row.scope === 'cloud' && row.basedOn === 'newer'
-              const needsUpdate = mkpCloudStatus
-                ? status.action === 'update'
-                : updateState === 'update' && !cloudIsOlder
-              /* 认不出是哪一版的注记只在展开详情里出现（tampered 那一档）——
-                 **MKP 档不出现**：那一档按 `localState` 说，不碰下载区四态（2026-10-09） */
-              const untrusted =
-                row.presetState === 'tampered' &&
-                !(row.scope === 'cloud' && row.localState !== undefined)
+              const obtainedUnix = situation?.firstDownloadedUnix ?? row.obtainedUnix ?? null
+              const localModifiedText =
+                row.localModifiedText ?? (row.scope === 'local' ? row.modifiedText : null) ?? null
+              const hasLocalFile =
+                row.scope === 'local' || localVersion !== null || row.localModifiedText != null
+              const localFileSection = !hasLocalFile ? null : (
+                <section className={s.dSec}>
+                  <div className={s.dSecHead}>
+                    <Icon name="doc" size={13} className={s.dSecIcon} />
+                    <span>{tr('presets.table.detail.localFileGroup')}</span>
+                  </div>
+                  <div className={s.dKvs}>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.key.localVersion')}
+                      </span>
+                      <span className={s.dVal}>{localVersionText}</span>
+                    </div>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.more.modified')}
+                      </span>
+                      <span className={s.dVal}>
+                        {localModifiedText === null
+                          ? tr(UNKNOWN)
+                          : (longStatText(localModifiedText) ?? tr(UNKNOWN))}
+                      </span>
+                    </div>
+                  </div>
+                </section>
+              )
+              const hasDownloadInfo =
+                situation !== undefined ||
+                lastClientVersion !== null ||
+                lastAt !== null ||
+                obtainedUnix !== null
+              const downloadInfoSection = !hasDownloadInfo ? null : (
+                <section className={s.dSec}>
+                  <div className={s.dSecHead}>
+                    <Icon name="clock" size={13} className={s.dSecIcon} />
+                    <span>{tr('presets.table.detail.downloadInfo')}</span>
+                  </div>
+                  <div className={s.dKvs}>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.key.lastTransactionClient')}
+                      </span>
+                      <span className={s.dVal}>
+                        {lastClientVersion == null
+                          ? tr('presets.table.detail.more.none')
+                          : `${lastKindPrefix}${lastClientVersion}${
+                              buildLabel === null ? '' : ` · ${buildLabel}`
+                            }`}
+                      </span>
+                    </div>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.key.lastTransactionTime')}
+                      </span>
+                      <span className={s.dVal}>
+                        {lastAt == null
+                          ? tr('presets.table.detail.more.none')
+                          : (longStatText(new Date(lastAt * 1000).toISOString()) ??
+                            tr(UNKNOWN))}
+                      </span>
+                    </div>
+                    <div className={s.dRow}>
+                      <span className={s.dKey}>
+                        {tr('presets.table.detail.more.firstObtained')}
+                      </span>
+                      <span className={s.dVal}>
+                        {obtainedUnix != null
+                          ? (longStatText(new Date(obtainedUnix * 1000).toISOString()) ??
+                            tr(UNKNOWN))
+                          : tr('presets.table.detail.more.none')}
+                      </span>
+                    </div>
+                  </div>
+                </section>
+              )
+              const { needsUpdate, gotIt, untrusted } = derived
+              const isRebuild =
+                row.scope === 'local' &&
+                (row.derivedState !== undefined
+                  ? row.derivedState.primaryAction === 'rebuild'
+                  : row.updateDecision === 'replaceLegacy')
               /*
                * 这一份在归档里有几个旧版本（换版本时被换下来的）。0 = 没有。
                * **本地文件那一份问都不问**：归档是云端版本生命周期的事，
@@ -997,10 +1322,6 @@ export default function PresetTable({
                * —— 归档抽屉只留切片器档。
                */
               const archiveCount = row.origin === 'local' || mkp ? 0 : archiveCountOf(row.fileName)
-              /** 云端那一格：与目录一致的那一份在本机（切片器云端行看 `downloaded`，交付行看三态） */
-              const gotIt =
-                row.scope === 'cloud' &&
-                (row.presetState === undefined ? row.downloaded : row.presetState === 'ok')
               /* 来源那一格（列 + 展开详情共用）：三种来源三种说法，可定位的带 `locate` */
               const origin = originCellOf(tr, row)
               /*
@@ -1008,13 +1329,15 @@ export default function PresetTable({
                * 不跨函数边界），先落一个本地的量。
                */
               const locateTarget = origin.locate ?? null
+              /* 云端行「已下载」那颗跳转按钮的落点（认领者可能叫 `…-2.toml`） */
+              const localLocate = row.scope === 'cloud' ? (row.localLocate ?? null) : null
               /* 与参数页同一套交互：点行展开下方的内容，同一时刻只开一行 */
               const expanded = row.rowKey === expandedKey
               /*
-               * 「这一行还热着」= 就它展开着。收起没有动画（见上面那段），
-               * 所以这里没有"正在收"这第三态 —— 行白底与卡片同进同出。
+               * 「这一行还热着」= 展开着，或正在收回（动画播完才卸载）——
+               * 行白底与卡片同进同出，不会先退回普通行再让卡片自己缩。
                */
-              const rowHot = expanded
+              const rowHot = expanded || closingKey === row.rowKey
               /*
                * 备注 / 归属这两块的身份（第八轮）：
                * `localAttr` = 这一行有没有归属可改（我自己那份、认得出的 MKP 预设，
@@ -1047,6 +1370,7 @@ export default function PresetTable({
                 <Fragment key={row.rowKey}>
                 <tr
                   className={rowHot ? `${s.row} ${s.rowOpen}` : s.row}
+                  data-debug-id="preset.list.item"
                   data-live={inUse}
                   /* 置顶只用行首那颗图钉说（作者 2026-11-15：不要整行底色） */
                   data-pinned={row.pinned}
@@ -1063,24 +1387,43 @@ export default function PresetTable({
                   /* 定位滚动/闪光用（「复制自 X」点过来要滚到这一行）——选择器认它 */
                   data-rowkey={row.rowKey}
                   {...triggerProps(row)}
+                  /*
+                   * 多选拖选：按下第一行就切换它，并把这次的“勾 / 取消”记为整段的状态。
+                   * 复选框那一路单独 onToggle，不走这里（td 上挡了 pointerdown 冒泡）。
+                   */
+                  onPointerDown={(e) => {
+                    if (select === null || whyNot !== undefined) return
+                    const el = e.target as HTMLElement
+                    if (el.closest('button') !== null || el.closest('input') !== null) return
+                    const shouldSelect = !picked
+                    select.onToggle(row.rowKey)
+                    paintRef.current = { shouldSelect, seen: new Set([row.rowKey]) }
+                  }}
+                  onPointerEnter={() => {
+                    const paint = paintRef.current
+                    if (select === null || paint === null || whyNot !== undefined) return
+                    if (paint.seen.has(row.rowKey)) return
+                    paint.seen.add(row.rowKey)
+                    select.onPaint(row.rowKey, paint.shouldSelect)
+                  }}
                   onClick={(e) => {
                     const el = e.target as HTMLElement
                     /* 点在按钮 / 复选框上不算「这一行的事」—— 它们各自有动作 */
                     if (el.closest('button') !== null || el.closest('input') !== null) return
                     /*
-                     * 多选时**点行 = 勾选**（不展开）：只加复选框而点行还展开的话，
-                     * 选东西的每一指都会弹出一张详情卡。不能勾的那一行点了什么都不做
-                     * （灰勾上写着原因，不另开一句）。
+                     * 多选时勾选已在 pointerdown 里做完；这里只负责“不展开”。
+                     * 普通模式仍是点行展开详情。
                      */
-                    if (select !== null) {
-                      if (whyNot === undefined) select.onToggle(row.rowKey)
-                      return
-                    }
+                    if (select !== null) return
                     onToggleExpand(row.rowKey)
                   }}
                 >
                   {select !== null && (
-                    <td className={s.tdCheck} onClick={(e) => e.stopPropagation()}>
+                    <td
+                      className={s.tdCheck}
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
                       {/* 勾不了的那几行：灰勾 + 悬停说原因（禁用一定带原因） */}
                       <span data-tip={whyNot}>
                         <Check
@@ -1148,16 +1491,38 @@ export default function PresetTable({
                         </span>
                       )}
                       {/*
-                        **参数改了还没保存**（2026-10-10）：一枚小圆点，不是徽章 ——
-                        作者：「不想用徽章……徽章太多、太占位置」。全文在 `title` 里。
-                        置顶是另一回事：它没有标记，只有一层很浅的行底（见 CSS）。
+                        **参数改了还没保存**：琥珀徽章点一下直接进这份的参数表，
+                        与卡底「修改参数」同一个动作，省掉先展开再找按钮那一步。
+                        多选时点行是勾选，徽章退回纯标记。
                       */}
-                      {row.unsaved && (
+                      {row.unsaved &&
+                        (select === null ? (
+                          <button
+                            type="button"
+                            className={s.unsavedTag}
+                            data-tip={tr('presets.table.unsaved.title')}
+                            aria-label={tr('presets.table.unsaved.aria')}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onParams(row, true)
+                            }}
+                          >
+                            {tr('presets.table.unsaved.label')}
+                          </button>
+                        ) : (
+                          <span
+                            className={s.unsavedTag}
+                            data-tip={tr('presets.table.unsaved.title')}
+                          >
+                            {tr('presets.table.unsaved.label')}
+                          </span>
+                        ))}
+                      {row.duplicateName === true && (
                         <span
-                          className={s.unsavedTag}
-                          data-tip={tr('presets.table.unsaved.title')}
+                          className={s.sameNameTag}
+                          data-tip={tr('presets.table.sameName.tip')}
                         >
-                          {tr('presets.table.unsaved.label')}
+                          {tr('presets.table.sameName.label')}
                         </span>
                       )}
                       {/*
@@ -1185,15 +1550,28 @@ export default function PresetTable({
                           它跟云端没关系，云端换版也不该在它身上报更新 —— 判据走后端那一格
                           （`copiesFollow === false` 且 `provenance` 是 copy / import），别处不许再写第二份。
                       */}
-                      {row.scope === 'local' && status.action === 'update' && !detached && (
+                      {row.scope === 'local' &&
+                        (updateModel.state.kind === 'available' ||
+                          updateModel.state.kind === 'blocked') &&
+                        !detached && (
                         <span
                           className={s.localState}
                           data-state="stale"
-                          data-tip={tr('presets.table.stale.title')}
+                          data-tip={
+                            updateModel.state.kind === 'blocked'
+                              ? tr(
+                                  `presets.table.detail.blocked.reason.${blockedReasonI18nKey(updateModel.state.reason)}` as StringKey,
+                                )
+                              : tr('presets.table.stale.title')
+                          }
                         >
-                          {tr('presets.table.stale')}
+                          {status.text === null ? null : tr(status.text, status.params)}
                         </span>
                       )}
+                      {/*
+                        「旧版预设」「跟随更新 / 已暂停 / 已独立」「已改归属」都不再常驻列表（2026-12-16 第二轮）：
+                        这些只是版本事实或管理状态，不该占着行的宽度；信息在展开详情与右键菜单里可查。
+                      */}
                       {/*
                         **「云端较旧」在列表上不挂徽章**（2026-10-27 作者：「本地也不用显示了吧」）。
                         这条结论只在两处出现：云端行展开详情头部、本地行详情「基于」那一格。
@@ -1212,7 +1590,7 @@ export default function PresetTable({
                       */}
                       {row.scope === 'cloud' &&
                         (() => {
-                          const badge = cloudClaimBadge(row)
+                          const badge = cloudBadgeOf(derived)
                           return badge === null ? null : (
                             <span className={s.localState} data-state={badge.state}>
                               {tr(badge.text, badge.params)}
@@ -1290,7 +1668,11 @@ export default function PresetTable({
                     </>
                   )}
 
-                  {statCell(row)}
+                  {timeCell(
+                    scope === 'cloud'
+                      ? row.publishedText
+                      : (row.localModifiedText ?? row.modifiedText),
+                  )}
 
                   {/*
                    * 操作列常驻。三种画法，**已经生效 / 已经下载的那一种是灰字不是按钮**：
@@ -1316,7 +1698,8 @@ export default function PresetTable({
                        */
                       <CloudLocalAction
                         row={row}
-                        busy={busy}
+                        state={derived}
+                        busy={downloadBusy}
                         onDownload={onDownload}
                       />
                     ) : row.scope === 'local' && mkp ? (
@@ -1338,28 +1721,38 @@ export default function PresetTable({
                        */
                       row.live ? (
                         /*
-                         * 正在使用（2026-10-10 第二轮）：**disabled 的同一颗按钮**。
+                         * 正在使用（2026-10-21 改）：与「使用」同一颗元素，**悬停 / 聚焦时文案换成
+                         * 「编辑」并可直接点** —— 打开修改参数的模态框（与展开详情「修改参数」
+                         * 同一个 `onParams`）。平时仍是那颗淡绿凹下的「在用」。
                          *
-                         * 以前这里是一个 `<span>「使用中」`——它落在行点击里，点它会把行展开
-                         * （作者：「我点击它不要有任何反应，不要说点击了就展开」）。现在：
-                         *   · 它是 button → 行点击那一关（`closest('button')`）直接放过；
-                         *   · `disabled` → 点它什么也不发生；
-                         *   · 与「使用」是**同一颗元素的两个状态** → 切换由 CSS transition
-                         *     过渡过去（背景 / 字色 / 阴影），不再是两个节点硬切。
-                         * 样式：外阴影=凸起（使用）/ 内阴影=凹下（使用中）—— 见 `.useBtn`。
+                         * 之前它 `disabled`（点它没反应、也不展开行）；现在可点，仍靠
+                         * button 身份放过行点击（`closest('button')`），点不到行展开。
                          */
-                        <button type="button" className={s.useBtn} data-live="true" disabled>
+                        <button
+                          type="button"
+                          className={s.useBtn}
+                          data-live="true"
+                          data-debug-id="preset.list.edit"
+                          aria-label={tr(PARAMS_TEXT.open)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onParams(row)
+                          }}
+                        >
                           {/*
                             两个状态**同宽**（作者 2026-10-29：「use 和 in use 导致按钮宽度不一样，
                             我有强迫症」）：`In use` 比 `Use` 长，硬切就一宽一窄。
-                            办法是全仓那条老规矩 —— **隐形副本撑宽**：两段字叠在同一个网格格里，
-                            `在用` 那一份 `visibility: hidden` 只占宽度。中文两字本来就一样宽，
-                            英文/日文/将来任何语种都不会再跳。
+                            办法是全仓那条老规矩 —— **隐形副本撑宽**：三段字叠在同一个网格格里，
+                            `在用` 那一份 `visibility: hidden` 只占宽度；悬停时「在用」换成「编辑」，
+                            宽度由它撑住不跳（见 `.useEdit` 那几条）。
                           */}
                           <span className={s.useGhost} aria-hidden>
                             {tr(ASSET_USE_TEXT.on)}
                           </span>
-                          <span>{tr(ASSET_USE_TEXT.on)}</span>
+                          <span className={s.useLive}>{tr(ASSET_USE_TEXT.on)}</span>
+                          <span className={s.useEdit} aria-hidden>
+                            {tr('presets.edit.open')}
+                          </span>
                         </button>
                       ) : row.origin === 'local' && row.kind !== 'mkp_preset' ? (
                         <span className={s.actNone}>
@@ -1374,7 +1767,8 @@ export default function PresetTable({
                         <button
                           type="button"
                           className={s.useBtn}
-                          disabled={busy}
+                          data-debug-id="preset.list.use"
+                          disabled={useBusy}
                           onClick={() => onUse(row)}
                         >
                           {/* 隐形的那一份是「在用」那一档：它更长，撑住了两档同宽 */}
@@ -1401,7 +1795,8 @@ export default function PresetTable({
                         <button
                           type="button"
                           className={s.updateBtn}
-                          disabled={busy}
+                          data-debug-id="preset.list.update"
+                          disabled={downloadBusy}
                           onClick={() => onDownload(row)}
                         >
                           {tr(UPDATE_ACTION_TEXT.update)}
@@ -1430,7 +1825,7 @@ export default function PresetTable({
                           <button
                             type="button"
                             className={s.useBtn}
-                            disabled={busy}
+                            disabled={liveBusy}
                            
                             onClick={() => onLive(row)}
                           >
@@ -1447,7 +1842,7 @@ export default function PresetTable({
                         <button
                           type="button"
                           className={s.actBtn}
-                          disabled={busy}
+                          disabled={liveBusy}
                          
                           onClick={() => onLive(row)}
                         >
@@ -1473,7 +1868,7 @@ export default function PresetTable({
                         <button
                           type="button"
                           className={s.actBtn}
-                          disabled={busy}
+                          disabled={liveBusy}
                          
                           onClick={() => onLive(row)}
                         >
@@ -1496,7 +1891,8 @@ export default function PresetTable({
                       <button
                         type="button"
                         className={needsUpdate ? s.updateBtn : s.actBtn}
-                        disabled={busy}
+                        data-debug-id={needsUpdate ? 'preset.list.update' : 'preset.list.download'}
+                        disabled={downloadBusy}
                         onClick={() => onDownload(row)}
                       >
                         {needsUpdate
@@ -1516,23 +1912,20 @@ export default function PresetTable({
                 </tr>
 
                 {rowHot && (
-                  <tr className={s.expandRow}>
+                  <tr className={s.expandRow} data-detail-rowkey={row.rowKey}>
                     {/*
-                     * colSpan 必须**跟着上面的表头列数走**：MKP 5 列（名称 / 机型 / 版本 / 时间 /
-                     * 操作）、切片器 6 列（名称 / 机型 / 喷嘴 / 层高 / 时间 / 操作）。
+                     * colSpan 必须**跟着上面的表头列数走**：MKP 5 列（名称 / 机型 / 版本 /
+                     * 发布时间 / 操作）、切片器 6 列（再加喷嘴 / 层高）。
                      * 比表头多出的那一跨会撑出一个匿名列，吃掉表格右侧的全部余量 ——
                      * 改列数时这里要一起改。
                      */}
                     <td colSpan={(mkp ? 5 : 6) + (select !== null ? 1 : 0)}>
                       {/*
-                       * —— 展开的小动画（2026-10-16 第四轮：行高不再动）——
-                       * 三段内衬：`.dFold`（撑开格子）→ `.dFoldCut`（裁）→ `.dFoldIn`
-                       * （内容落下 + 渐显 + 内边距 —— 卡片影子要的余地也在这里，
-                       * 贴着裁剪边影子会被切）。
-                       * 动画只跑在 `.dFoldIn` 上（opacity / transform，走合成器）：
-                       * 在 `<table>` 里动行高 = 每帧整表重排，那是不顺的根源。
-                       * **退场没有动画**（2026-10-17 第七轮）：这一行卸载就是收起，
-                       * 同帧换到新那一行，任何时刻最多一张卡（见上面那段说明）。
+                       * 三段内衬：`.dFold`（格高由脚本撑开 / 收回）→ `.dFoldCut`（裁）→
+                       * `.dFoldIn`（内容落下 + 渐显 + 内边距，同样由脚本驱动 ——
+                       * 末行没有下方行可推时，这一层就是看得见的动画）。
+                       * 卡片影子要的余地也在内边距里，贴着裁剪边影子会被切。
+                       * 换行仍是同帧换卡，任何时刻最多一张。
                        */}
                       <div className={s.dFold}>
                         <div className={s.dFoldCut}>
@@ -1541,7 +1934,7 @@ export default function PresetTable({
                        * a03：详情是一张**浮起的白卡**（白底 + 圆角 + 投影），
                        * 不再是全宽染色块；colSpan 仍跟表头：MKP 5、切片器 6。
                        */}
-                      <div className={s.detailCard}>
+                      <div className={s.detailCard} data-debug-id="preset.detail.card">
                         {/*
                          * 内衬（第八轮）：卡自己只管外形（圆角 / 裁切 / 影子），
                          * 四周内边距落这一层 —— 卡底两条编辑带要**横向通铺**到卡的边，
@@ -1573,19 +1966,22 @@ export default function PresetTable({
                                *   早先这里直接取 `CLOUD_LOCAL_TEXT[localState]`，绕过了
                                *   徽章那层分档 ⇒ 行上写「版本关系未知」、卡头仍写「有新版」。
                                */}
-                              {row.scope === 'cloud' &&
-                              row.localState !== undefined &&
-                              cloudClaimBadge(row) !== null
-                                ? tr(cloudClaimBadge(row)!.text, cloudClaimBadge(row)!.params)
-                                : row.presetState !== undefined
-                                  ? tr(UPDATE_STATE_TEXT[updateState ?? 'latest'])
-                                  : mkp && row.scope === 'local'
-                                    ? tr(ASSET_STATE_TEXT[row.live ? 'on' : 'off'])
-                                    : row.scope === 'local'
-                                      ? tr(LIVE_TEXT[kind][row.live ? 'on' : 'off'])
-                                      : row.downloaded
-                                        ? tr(CLOUD_STATE_TEXT.downloaded)
-                                        : tr(CLOUD_STATE_TEXT.pending)}
+                              {(() => {
+                                const badge = cloudBadgeOf(derived)
+                                if (badge !== null) return tr(badge.text, badge.params)
+                                if (row.presetState !== undefined) {
+                                  return tr(UPDATE_STATE_TEXT[updateState ?? 'latest'])
+                                }
+                                if (mkp && row.scope === 'local') {
+                                  return tr(ASSET_STATE_TEXT[row.live ? 'on' : 'off'])
+                                }
+                                if (row.scope === 'local') {
+                                  return tr(LIVE_TEXT[kind][row.live ? 'on' : 'off'])
+                                }
+                                return row.downloaded
+                                  ? tr(CLOUD_STATE_TEXT.downloaded)
+                                  : tr(CLOUD_STATE_TEXT.pending)
+                              })()}
                               {/*
                                * 「正在用」只在状态主词没说这件事时补 —— 主词已经写着
                                * 「在用 / 已复制」的（本地行 live 那一档）不再追加，
@@ -1613,17 +2009,8 @@ export default function PresetTable({
                         </div>
 
                         {/*
-                         * —— 主体：纵向分组 × 组内两列（2026-10-29 第十五轮）——
-                         *
-                         * 作者看过真机后改判（原话）：「问题不是单纯的『行距太大』，而是所有
-                         * 信息都按同一种纵向表单排列了。基本信息、版本判定、文件路径、来源记录记录
-                         * 本来重要程度不同，现在却全部从上往下排，导致一份预设占掉几乎整个屏幕。」
-                         *
-                         * 所以「左栏基本信息 + 右栏快捷操作」这套撤了：**整卡宽度交给四组**
-                         * （基本信息 / 版本判定 / 文件信息 / 来源记录记录），组内两列。纪律仍按
-                         * 第六轮那条：组与组之间**只有间距** —— 不加分隔线、不加底纹、不往
-                         * 组里再套一层小卡片（作者三次点名不要那种"很重的容器感"）。
-                         * 快捷操作整块沉到卡底一条带（见 `.dMain` 之后的 `.dFoot`）。
+                         * 主体：左列「这份是什么 / 从哪来」，右列「更新信息 / 文件时间」。
+                         * 两列之间只有一条竖线；文件位置在两列下方单独占满整行。
                          */}
                         <div className={s.dBody}>
                          {/* 双列：左「这份是什么 / 从哪来 / 判成什么」，右「云端与文件的时间线」 */}
@@ -1636,6 +2023,15 @@ export default function PresetTable({
                               <span>{tr('presets.table.detail.basic')}</span>
                             </div>
                             <div className={s.dKvs}>
+                              {/* 机型是这一份的基本属性；云端行补这一格，和版本并排 */}
+                              {row.scope === 'cloud' && (
+                                <div className={s.dRow}>
+                                  <span className={s.dKey}>
+                                    {tr('presets.table.detail.key.machine')}
+                                  </span>
+                                  <span className={s.dVal}>{row.machineText}</span>
+                                </div>
+                              )}
                               {mkp ? (
                                 row.versions.length > 0 && (
                                   <div className={s.dRow}>
@@ -1660,7 +2056,12 @@ export default function PresetTable({
                                 </>
                               )}
 
-                              <div className={s.dRow}>
+                              {/*
+                                本机 / 云端行的「来源」都留在基本信息 —— 它答的是这份从哪来，
+                                不是「云端有没有新版」。
+                              */}
+                              {row.scope === 'local' && (
+                              <div className={s.dRow} data-debug-id="preset.detail.source">
                                 {/*
                                   **来源**（2026-10-29 第二代）：只有一句话 ——
                                   云端下载（`云端 · main`）/ 用户自己另存（`本地 · 母本名`）/
@@ -1686,6 +2087,92 @@ export default function PresetTable({
                                   )}
                                 </span>
                               </div>
+                              )}
+
+                              {/*
+                                云端行的「已下载」：告诉用户这一版在他机器上实际叫什么
+                                （撞名另存后是 `…-2.toml`，不是云端原名）；绿色按钮点一下
+                                跳到本地表那一行，与「在访达中显示」同一套显眼样式。
+                              */}
+                              {row.scope === 'cloud' &&
+                                row.localFileName != null &&
+                                localLocate !== null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.key.localFile')}
+                                    </span>
+                                    <span className={s.dVal}>
+                                      <button
+                                        type="button"
+                                        className={s.dDownloaded}
+                                        data-tip={tr('presets.table.detail.localFile.title')}
+                                        onClick={() => onLocate(localLocate)}
+                                      >
+                                        {row.localFileName}
+                                      </button>
+                                    </span>
+                                  </div>
+                                )}
+
+                              {/*
+                                两格追溯：原始云端归属（首次认领时定格）与当前归属（卡底那两格）。
+                                改回原值也不清 —— 只在改过归属的那一份上出现，不跟来源记录那几行抢位置。
+                              */}
+                              {row.scope === 'local' && row.ownAttribution === true && (
+                                <>
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.key.sourceMachine')}
+                                    </span>
+                                    <span className={s.dVal}>
+                                      {row.sourceMachineId ?? tr('presets.table.detail.versionUnknown')}
+                                    </span>
+                                  </div>
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.key.sourceVersion')}
+                                    </span>
+                                    <span className={s.dVal}>
+                                      {row.sourceVersionId ?? tr('presets.table.detail.versionUnknown')}
+                                    </span>
+                                  </div>
+                                </>
+                              )}
+
+                              {/*
+                                来源拆两行：正文只说“怎么来的”，地址与分支各占一格。
+                                自建源没有分支概念，照实写「无」，不编一个 main。
+                              */}
+                              {row.origin === 'local' &&
+                                origin.full !== null &&
+                                row.provenanceKind !== 'copy' &&
+                                row.provenanceKind !== 'import' && (
+                                  <>
+                                    <div className={s.dRow}>
+                                      <span className={s.dKey}>
+                                        {tr('presets.table.detail.key.sourceAddress')}
+                                      </span>
+                                      <span
+                                        className={`${s.dVal} ${s.dMono}`}
+                                        title={origin.full ?? undefined}
+                                      >
+                                        {sourceLabelOf(origin.full) ?? origin.full}
+                                      </span>
+                                    </div>
+                                    <div className={s.dRow}>
+                                      <span className={s.dKey}>
+                                        {tr('presets.table.detail.key.branch')}
+                                      </span>
+                                      <span
+                                        className={s.dVal}
+                                        title={identityRefOf(origin.full) ?? undefined}
+                                      >
+                                        {shortBranchOf(identityRefOf(origin.full)) ??
+                                          tr('presets.table.detail.branch.none')}
+                                      </span>
+                                    </div>
+                                  </>
+                                )}
 
                               {/* 来源预设：来源记录指向的云端那一份（只在本机那份上有意义） */}
                               {row.origin === 'local' && origin.ref !== null && (
@@ -1733,57 +2220,22 @@ export default function PresetTable({
                                 <div className={s.dRow} data-tip={tr(USAGE_HINT)}>
                                   <span className={s.dKey}>{tr(USAGE_KEY)}</span>
                                   <span className={s.dVal}>
-                                    {usageCellText(tr, usage.get(row.usageKey))}
+                                    {usageCellText(
+                                      tr,
+                                      usage.get(row.usageKey) ??
+                                        (row.legacyKeys ?? [])
+                                          .map((k) => usage.get(`local:${k}`))
+                                          .find((v) => v !== undefined),
+                                    )}
                                   </span>
                                 </div>
                               )}
                             </div>
                           </section>
 
-                          {/*
-                            ② 文件位置 —— **路径独立成组**（作者：「文件路径独立成组……
-                            『在文件夹中打开』放在路径右侧或同一行的合理位置」）。
-                            本机没有这一份（云端行）时整组不画：写「未知」等于假装知道。
-                            原文镜像不再与它混排（那是另一条路径），退到「更多详情」。
-                          */}
-                          {row.origin === 'local' && (
-                            <section className={s.dSec}>
-                              {/*
-                                「在文件夹中打开」**挂在组标题那一行的最右**（2026-10-30 作者
-                                圈着「在访达中显示」指到「文件位置」标题：放这儿）——
-                                路径那一行只留路径本身。仍是右键菜单里同一颗
-                                （`presets.page.revealMac` / `revealWindows`），不另起一个词；
-                                程序自己管理的区域打不开 ⇒ 页面层不给这一格（`onReveal` 省略）。
-                              */}
-                              <div className={s.dSecHead}>
-                                <Icon name="folder" size={13} className={s.dSecIcon} />
-                                <span>{tr('presets.table.detail.location')}</span>
-                                {onReveal !== undefined && (
-                                  /*
-                                   * ★ 2026-10-30（作者：「打开文件夹这一个它有点绿色颜色吧，
-                                   *   或者加一个倾斜向上的箭头」）—— 两样都给了：绿色 = 这是个
-                                   *   动作，↗ = 这一下**把人送到系统窗口里**（站内链接不长这样）。
-                                   */
-                                  <button
-                                    type="button"
-                                    className={s.dReveal}
-                                    onClick={() => onReveal(row)}
-                                  >
-                                    {tr(REVEAL_LABEL_KEY)}
-                                    <Icon name="external" size={11} />
-                                  </button>
-                                )}
-                              </div>
-                              <div className={s.dPathRow}>
-                                <span className={`${s.dMono} ${s.dPath}`} data-tip={row.path}>
-                                  {row.path}
-                                </span>
-                              </div>
-                            </section>
-                          )}
                           </div>
 
-                          {/* ---- 右列：更新信息 + 文件时间 ---- */}
+                          {/* ---- 右列：更新信息（文件时间在云端行挪到左列） ---- */}
                           <div className={s.dColR}>
                           {/*
                             ③ 更新信息 —— 与左列「基本信息」同层，谈的是**时间与新旧**。
@@ -1798,16 +2250,24 @@ export default function PresetTable({
                             的发布一个字节都没改，写成「内容更新时间」就会编出假话。
                             缺记录写「未知」，不许拿 mtime 顶。
 
-                            ★ **「生成时间」不再显示**（2026-10-30 作者：「配方版本时间改叫生成
-                              时间，而且不用显示出来」）—— 那是文件头 `# generated_at`，只说明
-                              这份字节何时写出来，与"云端有没有新版"无关。
-                              真正的「来源版本时间」在技术详情的「溯源记录」里
-                              （来自文件尾部 `[mkp_source]` 的履历末条）。
+                            ★ 「生成时间」是文件头 `# generated_at`，只说明这份字节何时写出来，
+                              与"云端有没有新版"无关 —— 它和发布时间并列在表格上，详情里不再
+                              重复一遍。
                           */}
                           <section className={s.dSec}>
                             <div className={s.dSecHead}>
                               <Icon name="refresh" size={13} className={s.dSecIcon} />
                               <span>{tr('presets.table.detail.update')}</span>
+                              {(row.scope === 'local' || row.localPath != null) && (
+                                <button
+                                  type="button"
+                                  className={s.dReveal}
+                                  data-debug-id="preset.detail.history.open"
+                                  onClick={() => onOpenHistory(row)}
+                                >
+                                  {tr('presets.table.detail.history.open')}
+                                </button>
+                              )}
                               {/* 看本机这一份的正文（切片器配置那一档没有别的入口） */}
                               {onView !== undefined && row.presetState === 'ok' && (
                                 <button
@@ -1820,96 +2280,186 @@ export default function PresetTable({
                               )}
                             </div>
                             <div className={s.dKvs}>
+                              {/* 云端行的「来源」从基本信息搬来：它答的是从哪来、跟谁比 */}
+                              {row.scope === 'cloud' && (
+                                <div className={s.dRow} data-debug-id="preset.detail.source">
+                                  <span className={s.dKey}>
+                                    {tr('presets.table.detail.key.source')}
+                                  </span>
+                                  <span className={s.dVal}>
+                                    {locateTarget !== null ? (
+                                      <button
+                                        type="button"
+                                        className={s.dLink}
+                                        onClick={() => onLocate(locateTarget)}
+                                      >
+                                        {origin.text}
+                                      </button>
+                                    ) : (
+                                      <span>{origin.text}</span>
+                                    )}
+                                    {origin.why !== null && (
+                                      <span className={s.dWhyInline}>{origin.why}</span>
+                                    )}
+                                  </span>
+                                </div>
+                              )}
                               {status.text !== null && (
                                 <div className={s.dRow}>
                                   <span className={s.dKey}>
                                     {tr('presets.table.detail.key.updateState')}
                                   </span>
                                   <span className={s.dVal}>
-                                    <span className={status.warn ? s.dWarn : undefined}>
+                                    <span
+                                      className={
+                                        status.why === undefined
+                                          ? status.warn
+                                            ? s.dWarn
+                                            : undefined
+                                          : status.warn
+                                            ? `${s.dWarn} ${s.dStatusTip}`
+                                            : s.dStatusTip
+                                      }
+                                      data-tip={
+                                        status.why === undefined
+                                          ? undefined
+                                          : tr(status.why.text, status.why.params)
+                                      }
+                                      data-tip-always={status.why === undefined ? undefined : ''}
+                                      tabIndex={status.why === undefined ? undefined : 0}
+                                    >
                                       {statusText}
+                                      {pausedNewVersion && (
+                                        <span className={s.dWhyInline}>
+                                          {tr('presets.tree.cloudLocal.newVersionPaused')}
+                                        </span>
+                                      )}
+                                      {status.why !== undefined && (
+                                        <span className={s.dWhyHidden}>
+                                          {tr(status.why.text, status.why.params)}
+                                        </span>
+                                      )}
                                     </span>
-                                    {status.action === 'update' &&
-                                      row.origin === 'local' &&
+                                    {derived.needsUpdate &&
                                       !detached &&
-                                      row.localState !== 'unreadable' && (
+                                      (row.localState !== 'unreadable' ||
+                                        isRebuild) && (
                                         <button
                                           type="button"
                                           className={`${s.updateBtn} ${s.dInlineAction}`}
-                                          disabled={busy}
+                                          data-debug-id="preset.detail.update"
+                                          disabled={downloadBusy}
                                           data-tip={tr('presets.table.detail.update.title')}
-                                          onClick={() => onUpdateLocal(row)}
+                                          onClick={() =>
+                                            row.origin === 'local'
+                                              ? onUpdateLocal(row)
+                                              : onDownload(row)
+                                          }
+                                        >
+                                          {isRebuild
+                                            ? tr('presets.table.detail.rebuild')
+                                            : tr(UPDATE_ACTION_TEXT.update)}
+                                        </button>
+                                      )}
+                                    {blockedState !== null && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className={`${s.updateBtn} ${s.dInlineAction}`}
+                                          data-debug-id="preset.detail.update.blocked"
+                                          disabled
+                                          data-tip={tr(
+                                            `presets.table.detail.blocked.reason.${blockedReasonI18nKey(blockedState.reason)}` as StringKey,
+                                          )}
                                         >
                                           {tr(UPDATE_ACTION_TEXT.update)}
                                         </button>
-                                      )}
+                                        {compatibleDownload !== null && (
+                                          <button
+                                            type="button"
+                                            className={`${s.actBtn} ${s.dInlineAction}`}
+                                            data-debug-id="preset.detail.download.compatible"
+                                            disabled={downloadBusy}
+                                            onClick={() =>
+                                              onDownloadCompatible(row, compatibleDownload)
+                                            }
+                                          >
+                                            {tr('presets.tree.updateAction.downloadCompatible')}
+                                          </button>
+                                        )}
+                                      </>
+                                    )}
+                                    {/*
+                                      旧开发身份重绑只留在后端兼容路径，用户端不再暴露；
+                                      来源版本统一显示为普通来源事实。
+                                    */}
                                   </span>
                                 </div>
                               )}
 
-                              {/*
-                                只属于 MKP：「这份基于哪一版」是另存 / 复制那条线的概念，
-                                切片器配置没有复制功能，这一格对它没有意义（2026-11-17 作者）。
-                              */}
-                              {row.origin === 'local' && row.kind === 'mkp_preset' && (
-                                <div className={s.dRow}>
+                              {currentReleaseVersion !== null && (
+                                <div
+                                  className={s.dRow}
+                                  data-tip={tr('presets.table.detail.key.currentRelease.why')}
+                                >
                                   <span className={s.dKey}>
-                                    {tr('presets.table.detail.key.basedOn')}
+                                    {tr('presets.table.detail.key.currentRelease')}
                                   </span>
                                   <span className={s.dVal}>
-                                    {/*
-                                      切片器配置没有 `[mkp_source]` 那套"基于哪一版"的记录，
-                                      但它属于哪一代目录是知道的（`ownPublishedAt` = 这份字节
-                                      所属那一代的发布时刻）—— 照实摆它，不写「未知」。
-                                    */}
-                                    {(() => {
-                                      const raw =
-                                        (row.kind === 'mkp_preset'
-                                          ? row.versionPublishedAt
-                                          : row.ownPublishedAt) ?? null
-                                      const at =
-                                        raw === null
-                                          ? tr('presets.table.detail.versionUnknown')
-                                          : (instantText(raw) ?? raw)
-                                      const serial = verdictFacts?.sourceSerial ?? null
-                                      return serial === null
-                                        ? at
-                                        : `${tr('presets.table.detail.versionNo', { n: String(serial) })} · ${at}`
-                                    })()}
+                                    {currentReleasePublishedAt === null
+                                      ? currentReleaseVersion
+                                      : `${currentReleaseVersion} · ${
+                                          longStatText(currentReleasePublishedAt) ??
+                                          currentReleasePublishedAt
+                                        }`}
                                   </span>
                                 </div>
                               )}
-
-                              {/*
-                                三档三件事（2026-11-17 方案 A）：
-                                  · 云端表「云端发布」   = 这一代目录的发布身份（第 N 版 · 时刻）
-                                  · 本地表「这一版属于」 = 本机这份是哪一代（只有切片器需要；
-                                                           MKP 由「这份基于」回答同一件事）
-                                  · 本地表「云端当前版」 = 只在真有新版时出现
-                              */}
-                              {row.scope === 'cloud' &&
-                                (row.basedOnFacts?.cloudPublishedAt ?? row.publishedAt) != null && (
+                              {blockedState !== null && (
+                                <>
                                   <div
                                     className={s.dRow}
-                                    data-tip={tr('presets.table.detail.cloudPublishedAt.why')}
+                                    data-debug-id="preset.compatibility.compatible"
                                   >
                                     <span className={s.dKey}>
-                                      {tr('presets.table.detail.key.cloudCurrent')}
+                                      {tr('presets.table.detail.key.compatibleVersion')}
                                     </span>
                                     <span className={s.dVal}>
-                                      {(() => {
-                                        const raw =
-                                          row.basedOnFacts?.cloudPublishedAt ?? row.publishedAt ?? null
-                                        if (raw === null) return null
-                                        const at = longStatText(raw) ?? raw
-                                        const serial = row.basedOnFacts?.cloudSerial ?? null
-                                        return serial === null
-                                          ? at
-                                          : `${tr('presets.table.detail.versionNo', { n: String(serial) })} · ${at}`
-                                      })()}
+                                      {blockedState.lastCompatibleVersion ??
+                                        tr('presets.table.detail.blocked.noCompatible')}
                                     </span>
                                   </div>
-                                )}
+                                  {(() => {
+                                    const reqText = requirementTextOf(blockedState.requirement)
+                                    if (reqText === '') return null
+                                    return (
+                                      <div
+                                        className={s.dRow}
+                                        data-debug-id="preset.compatibility.requirement"
+                                      >
+                                        <span className={s.dKey}>
+                                          {tr('presets.table.detail.compat.requirement')}
+                                        </span>
+                                        <span className={s.dVal}>{reqText}</span>
+                                      </div>
+                                    )
+                                  })()}
+                                  <div
+                                    className={s.dRow}
+                                    data-debug-id="preset.compatibility.blocked"
+                                  >
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.blocked.label')}
+                                    </span>
+                                    <span className={s.dVal}>
+                                      {tr(
+                                        `presets.table.detail.blocked.reason.${blockedReasonI18nKey(blockedState.reason)}` as StringKey,
+                                      )}
+                                    </span>
+                                  </div>
+                                </>
+                              )}
+                              {releaseRangeRow}
                               {row.scope === 'local' &&
                                 row.kind !== 'mkp_preset' &&
                                 row.ownPublishedAt != null && (
@@ -1922,244 +2472,93 @@ export default function PresetTable({
                                     </span>
                                   </div>
                                 )}
-                              {row.scope === 'local' && needsUpdate && row.publishedAt != null && (
-                                <div
-                                  className={s.dRow}
-                                  data-tip={tr('presets.table.detail.cloudPublishedAt.why')}
-                                >
-                                  <span className={s.dKey}>
-                                    {tr('presets.table.detail.key.cloudNow')}
-                                  </span>
-                                  <span className={s.dVal}>
-                                    {(() => {
-                                      const at = longStatText(row.publishedAt) ?? tr(UNKNOWN)
-                                      const serial = row.basedOnFacts?.cloudSerial ?? null
-                                      return serial === null
-                                        ? at
-                                        : `${tr('presets.table.detail.versionNo', { n: String(serial) })} · ${at}`
-                                    })()}
-                                  </span>
-                                </div>
-                              )}
 
                             </div>
                           </section>
 
-                          {/*
-                            ④ 文件时间 —— 这一份落在盘上之后的两次时间：
-                              · 本地修改时间 = 盘上那份文件的 mtime（真 mtime，不是事件时刻）
-                              · 下载时间     = 这份字节是下载 / 替换进来的那一刻
-                            **有事实就画**（切片器配置、云端交付行都有这两格）；两格都没有整组不画。
-                          */}
-                          {(row.localModifiedText != null || obtainedUnix != null) && (
-                            <section className={s.dSec}>
-                              <div className={s.dSecHead}>
-                                <Icon name="clock" size={13} className={s.dSecIcon} />
-                                <span>{tr('presets.table.detail.fileTime')}</span>
-                              </div>
-                              <div className={s.dKvs}>
-                                <div className={s.dRow}>
-                                  <span className={s.dKey}>
-                                    {tr('presets.table.detail.more.modified')}
-                                  </span>
-                                  <span className={s.dVal}>
-                                    {longStatText(row.localModifiedText ?? row.modifiedText) ??
-                                      tr(UNKNOWN)}
-                                  </span>
-                                </div>
-                                <div className={s.dRow}>
-                                  <span className={s.dKey}>
-                                    {/*
-                                      三档三个词，每档都说实话（2026-11-17 作者：
-                                      「更新了也没变这个时间」）：
-                                        · 本地副本  → **最初下载时间**（更新不重写那一刻）
-                                        · 交付行替换过 → **更新时间**
-                                        · 交付行下过 → **下载时间**
-                                    */}
-                                    {tr(
-                                      row.origin === 'local'
-                                        ? 'presets.table.detail.more.firstObtained'
-                                        : 'arrivalBy' in row && row.arrivalBy === 'replaced'
-                                          ? 'presets.table.detail.more.updatedAt'
-                                          : 'presets.table.detail.more.obtained',
-                                    )}
-                                  </span>
-                                  <span className={s.dVal}>
-                                    {obtainedUnix != null
-                                      ? (longStatText(
-                                          new Date(obtainedUnix * 1000).toISOString(),
-                                        ) ?? tr(UNKNOWN))
-                                      : tr('presets.table.detail.more.none')}
-                                  </span>
-                                </div>
-                              </div>
-                            </section>
-                          )}
+                          {localFileSection}
+                          {downloadInfoSection}
                           </div>
                          </div>
 
-                          {/*
-                            ⑤ 溯源记录 —— **默认收起**（作者：「默认显示『溯源记录 · 共 N 项』，
-                            点击后再查看完整内容……这里不是删除信息，而是让用户先看到结论，
-                            需要追查时再展开原始证据」）。
-
-                            展开后是**原始证据**：来源身份、来源那一版的路径与发布时间、
-                            原文摘要、发布线与序号。全部来自**文件尾部** `[mkp_source]` 记录
-                            （2026-11-04：详情只认它，不读 `run/` 的账）。
-                          */}
-                          {row.origin === 'local' &&
-                            verdictFacts !== undefined &&
-                            provenanceCount > 0 && (
-                              <details className={s.dLineage}>
-                                <summary>
-                                  <span>{tr('presets.table.detail.more.provenance')}</span>
-                                  <span>
-                                    {tr('presets.table.detail.provenance.count', {
-                                      count: provenanceCount,
-                                    })}
-                                  </span>
-                                </summary>
-                                <div className={s.dLineageBody}>
-                                  {verdictFacts.sourceRef !== null && (
-                                    <div className={s.dRow}>
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.more.fullOrigin')}
-                                      </span>
-                                      <span className={`${s.dVal} ${s.dMono}`}>
-                                        {verdictFacts.sourceRef}
-                                      </span>
-                                    </div>
-                                  )}
-                                  {basedOnLabel !== null && (
-                                    <div className={s.dRow}>
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.more.sourcePresetPath')}
-                                      </span>
-                                      <span className={`${s.dVal} ${s.dMono}`}>
-                                        {basedOnLabel}
-                                      </span>
-                                    </div>
-                                  )}
-                                    <div className={s.dRow}>
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.more.releaseIdentity')}
-                                      </span>
-                                      <span className={`${s.dVal} ${s.dMono}`}>
-                                        {verdictFacts.sourceCatalog ??
-                                          tr('presets.table.detail.more.none')}
-                                        {verdictFacts.sourceSerial !== null
-                                          ? ` #${verdictFacts.sourceSerial}`
-                                          : ''}
-                                      </span>
-                                    </div>
-                                </div>
-                              </details>
-                            )}
-
-                          {/*
-                            ⑥ 更多详情 —— **技术值也默认收起**（第十六轮）：原文镜像、
-                            发布线、两边 SHA 都是排查时才看的数，摆在主区会把「文件位置」
-                            挤成半宽。与「来源记录记录」是两条**独立**折叠行，各说各的。
-                          */}
-                          {(row.origin === 'local' || verdictFacts !== undefined) && (
-                            <details className={s.dMore2}>
-                              <summary>
-                                <Icon name="menu" size={13} className={s.dSecIcon} />
-                                <span>{tr('presets.table.detail.moreTech')}</span>
-                                <span className={s.dMoreHint}>
-                                  {tr('presets.table.detail.moreTech.hint')}
-                                </span>
-                                <Icon name="chevron" size={12} className={s.dMoreChev} />
-                              </summary>
-                              <div className={s.dMoreGrid}>
-                                {/*
-                                  本机留档（原「原文镜像」）**单独占一行**（第十八轮 2026-10-30
-                                  作者圈图）—— 它是一条长路径，挤在半栏里会被截成两截。
-                                */}
-                                {row.origin === 'local' && (
-                                  <div className={`${s.dRow} ${s.dMoreFull}`}>
-                                    <span className={s.dKey}>
-                                      {tr('presets.table.detail.more.kept')}
-                                    </span>
-                                    <span className={`${s.dVal} ${s.dMono}`}>
-                                      {`baseline-local/${row.path}`}
-                                    </span>
-                                  </div>
-                                )}
-                                {/*
-                                  **与主体同一套双列**（2026-11-17 作者：「也加一个竖线，
-                                  然后右边的和上面对齐」）：左 = 云端侧，右 = 本地侧，
-                                  中缝那条竖线与上面那条同位置、同一色。
-                                  切片器没有"这份基于 / 下载"（那是另存 / 复制的血统），
-                                  右列整个不出现，左列跨满。
-                                */}
-                                {/*
-                                  **只摆 SHA，每个都标明是哪一个版本时刻的**（2026-11-17 作者：
-                                  「不要再说指纹了，还是用 SHA 吧」）：
-                                    来源版本 SHA = 我这份基于的那一版云端原文
-                                    本机 SHA     = 盘上这份自己的字节
-                                  两个相同，就说明下载之后没动过。主区「来源」已经说了从哪个源来，
-                                  这里不再重复源地址。
-                                */}
-                                {row.kind === 'mkp_preset' && (
-                                  <div className={s.dMoreCol}>
-                                    {verdictFacts != null && (
-                                      <div
-                                        className={s.dRow}
-                                        data-tip={verdictFacts.sourceSha256 ?? undefined}
-                                      >
-                                        <span className={s.dKey}>
-                                          {tr('presets.table.detail.more.shaBased')}
-                                        </span>
-                                        <span className={`${s.dVal} ${s.dMono}`}>
-                                          {shortSha(verdictFacts.sourceSha256) ??
-                                            tr('presets.table.detail.more.none')}
-                                        </span>
-                                      </div>
-                                    )}
-                                    {/*
-                                      **只用盘上现算的那一格**（`localSha256`）—— 不能拿
-                                      `downloadSha256` 顶：那是"下载那一刻云端原文"，
-                                      用户下载后改过就对不上了，写在这里会撒谎。
-                                    */}
-                                    {(() => {
-                                      const mine = row.localSha256 ?? null
-                                      if (mine === null) return null
-                                      return (
-                                        <div className={s.dRow} data-tip={mine}>
-                                          <span className={s.dKey}>
-                                            {tr('presets.table.detail.more.shaDownload')}
-                                          </span>
-                                          <span className={`${s.dVal} ${s.dMono}`}>
-                                            {shortSha(mine) ?? tr('presets.table.detail.more.none')}
-                                          </span>
-                                        </div>
-                                      )
-                                    })()}
-                                  </div>
-                                )}
-                                <div
-                                  className={
-                                    row.kind === 'mkp_preset'
-                                      ? s.dMoreColR
-                                      : `${s.dMoreCol} ${s.dMoreFull}`
-                                  }
+                          {/* 文件位置：卡底整行，贯穿左右，完整路径放在 title 里 */}
+                          {row.origin === 'local' && (
+                            <div className={s.dPathFull}>
+                              <Icon name="folder" size={13} className={s.dSecIcon} />
+                              <span className={s.dKey}>
+                                {tr('presets.table.detail.location')}
+                              </span>
+                              <span className={`${s.dMono} ${s.dPath}`} data-tip={row.path}>
+                                {row.path}
+                              </span>
+                              {onReveal !== undefined && (
+                                <button
+                                  type="button"
+                                  className={s.dReveal}
+                                  onClick={() => onReveal(row)}
                                 >
-                                  {verdictFacts != null && (
-                                    <div
-                                      className={s.dRow}
-                                      data-tip={verdictFacts.cloudSha256 ?? undefined}
-                                    >
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.more.shaCloud')}
-                                      </span>
-                                      <span className={`${s.dVal} ${s.dMono}`}>
-                                        {shortSha(verdictFacts.cloudSha256) ??
-                                          tr('presets.table.detail.more.none')}
-                                      </span>
-                                    </div>
-                                  )}
-                                </div>
+                                  {tr(REVEAL_LABEL_KEY)}
+                                  <Icon name="external" size={11} />
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {/* 诊断：Git SHA / revision / 流水 id 只在这里，不上主信息区 */}
+                          {(situation !== undefined || row.basedOnFacts?.sourceRef != null) && (
+                            <details className={s.dDiag}>
+                              <summary className={s.dDiagSum}>
+                                {tr('presets.table.detail.diagnostics')}
+                              </summary>
+                              <div className={s.dKvs}>
+                                {row.basedOnFacts?.sourceRef != null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.diag.source')}
+                                    </span>
+                                    <span className={s.dMono}>
+                                      {row.basedOnFacts.sourceRef}
+                                    </span>
+                                  </div>
+                                )}
+                                {situation?.recordId != null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.diag.record')}
+                                    </span>
+                                    <span className={s.dMono}>{situation.recordId}</span>
+                                  </div>
+                                )}
+                                {snapshot?.declaredFrom != null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.diag.declaredFrom')}
+                                    </span>
+                                    <span className={s.dMono}>
+                                      {snapshot.declaredFrom === 'release'
+                                        ? tr('presets.table.detail.diag.declaredFrom.release')
+                                        : tr('presets.table.detail.diag.declaredFrom.catalogRule')}
+                                    </span>
+                                  </div>
+                                )}
+                                {snapshot?.contractHash != null && snapshot.contractHash !== '' && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.diag.contractHash')}
+                                    </span>
+                                    <span className={s.dMono}>{snapshot.contractHash}</span>
+                                  </div>
+                                )}
+                                {row.localSha256 != null && (
+                                  <div className={s.dRow}>
+                                    <span className={s.dKey}>
+                                      {tr('presets.table.detail.diag.sha')}
+                                    </span>
+                                    <span className={s.dMono}>
+                                      {row.localSha256.slice(0, 8)}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
                             </details>
                           )}
@@ -2301,6 +2700,10 @@ export default function PresetTable({
                                 <button
                                   type="button"
                                   className={s.dPrimary}
+                                  /* 未保存用琥珀、在用用淡绿、其余才是实心绿（与操作列同一套语义） */
+                                  data-tone={
+                                    row.unsaved ? 'unsaved' : inUse ? 'live' : 'idle'
+                                  }
                                   data-tip={tr(PARAMS_TEXT.why)}
                                   onClick={() => onParams(row)}
                                 >
@@ -2322,9 +2725,10 @@ export default function PresetTable({
                             open={bands.remark === remarkBand}
                             current={row.subtitle}
                             hasOverride={
-                              row.remarkKey !== null && remarks[row.remarkKey] !== undefined
+                              row.hasRemarkOverride ??
+                              (row.remarkKey !== null && remarks[row.remarkKey] !== undefined)
                             }
-                            busy={busy}
+                            busy={remarkBusy}
                             onSave={(remark) => onSetRemark(row.remarkKey ?? '', remark)}
                             onClose={() => setBands((b) => ({ ...b, remark: null }))}
                           />
@@ -2332,7 +2736,7 @@ export default function PresetTable({
                         {attrBand !== null && (
                           <AttrBand
                             open={bands.attr === attrBand}
-                            busy={busy}
+                            busy={attrBusy}
                             machines={machines}
                             machineId={ownMachineId}
                             versionId={ownVersionId}
@@ -2356,8 +2760,109 @@ export default function PresetTable({
         </table>
 
         {rows.length === 0 && <p className={s.empty}>{emptyText()}</p>}
+        {locateLink !== null && (
+          <LocateLinkArrow contentRef={contentRef} link={locateLink} />
+        )}
+        </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * 文件记录「定位」的双行箭头：原行左侧小圆点 → 原行与被定位行之间的连线 →
+ * 指向目标行左侧的箭头。两层行高亮由调用方铺绿底，这里只画指针，不挡点击。
+ *
+ * ★ 它住在 `.scrollContent` 里、坐标以内容层为基准：和表格同一层一起滚动、
+ *   一起被 glide 的 transform 带着走，所以拖动滚动时没有延迟、也不浮在表上。
+ */
+function LocateLinkArrow({
+  contentRef,
+  link,
+}: {
+  contentRef: { current: HTMLDivElement | null }
+  link: LocateLink
+}) {
+  const [geo, setGeo] = useState<{
+    width: number
+    height: number
+    path: string
+    head: string
+    dot: { x: number; y: number } | null
+  } | null>(null)
+
+  useEffect(() => {
+    const measure = () => {
+      const content = contentRef.current
+      if (content === null || !content.isConnected) {
+        setGeo(null)
+        return
+      }
+      const contentRect = content.getBoundingClientRect()
+      const find = (key: string) =>
+        content.querySelector<HTMLElement>(`tr[data-rowkey="${CSS.escape(key)}"]`)
+      const fromRow = find(link.fromKey)
+      const toRow = find(link.toKey)
+      if (fromRow === null || toRow === null || fromRow === toRow) {
+        setGeo(null)
+        return
+      }
+      const fromRect = fromRow.getBoundingClientRect()
+      const toRect = toRow.getBoundingClientRect()
+      const originY = fromRect.top + fromRect.height / 2 - contentRect.top
+      const targetY = toRect.top + toRect.height / 2 - contentRect.top
+      const x = 5
+      const tipX = 15
+      const dir = targetY >= originY ? 1 : -1
+      const span = Math.abs(targetY - originY)
+      const bend = Math.min(10, Math.max(3, span / 2))
+      const elbowY = targetY - dir * bend
+      const path =
+        span < 1
+          ? `M ${x} ${originY} L ${tipX} ${targetY}`
+          : `M ${x} ${originY} L ${x} ${elbowY} Q ${x} ${targetY} ${x + bend} ${targetY} L ${tipX} ${targetY}`
+      const head = `M ${tipX - 5} ${targetY - 4} L ${tipX} ${targetY} L ${tipX - 5} ${targetY + 4}`
+      setGeo({
+        width: contentRect.width,
+        height: contentRect.height,
+        path,
+        head,
+        dot: { x, y: originY },
+      })
+    }
+    measure()
+    const content = contentRef.current
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(measure)
+      if (content !== null) {
+        observer.observe(content)
+        const table = content.querySelector('table')
+        if (table !== null) observer.observe(table)
+      }
+    }
+    window.addEventListener('resize', measure)
+    return () => {
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
+  }, [contentRef, link])
+
+  if (geo === null) return null
+  return (
+    <svg
+      className={s.locateArrow}
+      style={{ width: geo.width, height: geo.height }}
+      width={geo.width}
+      height={geo.height}
+      aria-hidden="true"
+    >
+      <path className={s.locateArrowLine} d={geo.path} />
+      <path className={s.locateArrowLine} d={geo.head} />
+      {geo.dot !== null && (
+        <circle className={s.locateArrowDot} cx={geo.dot.x} cy={geo.dot.y} r={2.6} />
+      )}
+    </svg>
   )
 }
 
@@ -2571,104 +3076,6 @@ function RemarkBand(props: {
         </div>
       </div>
     </div>
-  )
-}
-
-/* ——————————————————————————————————————————————————————————————
- * 组合框（可输入 + 可选）。a03：机型与版本统一用这一件，
- * 替代原生 select 与黑色原生 datalist 弹层；候选浮层走 FieldPopover。
- * —————————————————————————————————————————————————————————————— */
-
-/** 一条候选：`value` = 选中后填入（写进文件头的值） */
-interface ComboOption {
-  value: string
-  /** 主行 */
-  title: string
-  /** 主行右侧小字 */
-  right?: string
-  /** 第二行描述 */
-  sub?: string
-}
-
-function ComboField(props: {
-  value: string
-  onValue: (next: string) => void
-  options: ComboOption[]
-  placeholder?: string
-}) {
-  const wrapRef = useRef<HTMLSpanElement>(null)
-  const [open, setOpen] = useState(false)
-  const tr = useT()
-  const cur = props.value.trim()
-  const pick = (v: string) => {
-    props.onValue(v)
-    setOpen(false)
-  }
-  return (
-    <span className={s.comboHold} ref={wrapRef}>
-      <input
-        className={s.comboInput}
-        value={props.value}
-        placeholder={props.placeholder}
-       
-        onFocus={() => setOpen(true)}
-        onChange={(e) => {
-          props.onValue(e.target.value)
-          setOpen(true)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') setOpen(false)
-        }}
-      />
-      {/* 展开候选的小箭头：在锚点（wrap）内部，点击不会被浮层当成外部点击关掉 */}
-      <button
-        type="button"
-        className={s.comboCaret}
-        tabIndex={-1}
-        aria-label={tr('presets.table.combo.expandAria')}
-       
-        onClick={() => {
-          setOpen((v) => !v)
-          wrapRef.current?.querySelector('input')?.focus()
-        }}
-      >
-        <Chevron name="chevronDown" size={12} className={ui.selectCaret} data-on={open} />
-      </button>
-      {open && (
-        <FieldPopover
-          anchor={wrapRef.current}
-          matchWidth
-          onClose={() => setOpen(false)}
-        >
-          <div className={s.comboMenu}>
-            {props.options.length === 0 && (
-              <p className={s.comboEmpty}>{tr('presets.table.combo.empty')}</p>
-            )}
-            {props.options.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                className={s.comboItem}
-                data-on={o.value === cur}
-               
-                onClick={() => pick(o.value)}
-              >
-                <span className={s.comboCheck} aria-hidden>
-                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 6.2l2.4 2.4 4.6-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                </span>
-                <span className={s.comboText}>
-                  <span className={s.comboTitle}>{o.title}</span>
-                  {o.sub !== undefined && <span className={s.comboSub}>{o.sub}</span>}
-                </span>
-                {o.right !== undefined && (
-                  <span className={s.comboRight}>{o.right}</span>
-                )}
-              </button>
-            ))}
-          </div>
-        </FieldPopover>
-      )}
-    </span>
   )
 }
 

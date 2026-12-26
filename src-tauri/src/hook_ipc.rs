@@ -75,8 +75,8 @@ pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 /// 起间：钩子第一次连不上就会把界面拉起来（[`SPAWN_WAIT`]），而那扇窗要冷启动 webview
 /// 再去订阅事件 —— 这一段时间里"没人答"是正常的，不该算进取用时限。
 pub const ANSWER_GRACE: Duration = Duration::from_secs(8);
-/// 宽限期过后，等用户真正作答的上限（两段相加仍是原来 120 秒的量级）
-pub const ANSWER_STAKE: Duration = Duration::from_secs(110);
+/// 宽限期过后，等用户真正作答的上限（8 + 112 = 整 120 秒，与界面倒计时的「两分钟」一致）
+pub const ANSWER_STAKE: Duration = Duration::from_secs(112);
 
 /// 每次 connect 的短超时：只是"探一探有没有人在听"，不该卡住。
 const CONNECT_PROBE: Duration = Duration::from_millis(200);
@@ -144,6 +144,18 @@ pub struct QuestionPayload {
     /// 答复时把改后的值一并带回来（见 `ToHook::Answer::values`）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<QuestionField>,
+    /// **无稀疏层碰撞那一问的图示几何**（独立于旧 `geo`；别的问没有 ⇒ `None`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact: Option<CompactTowerQuestionPayload>,
+}
+
+/// 无稀疏层碰撞问句的几何（与原版 `RelocateGeoPayload` 分开，不共享语义）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactTowerQuestionPayload {
+    pub collision: postprocess::postproc::compact_tower::CompactTowerCollisionFacts,
+    pub candidate: Option<[f64; 2]>,
+    pub current: [f64; 2],
 }
 
 /// 一问里的一个数值输入框（见 [`QuestionPayload::fields`]）。
@@ -185,6 +197,9 @@ pub struct RelocateGeoPayload {
     pub candidate: Option<[f64; 2]>,
     /// 现在塔的左下角（`wiper_x` / `wiper_y`）
     pub current: [f64; 2],
+    /// 统一擦料塔事务记录（压缩/非压缩单一记录，界面按它画图与说明）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub txn: Option<postprocess::postproc::tower_txn::TowerTxnRecord>,
 }
 
 /* ---------- 问句的稳定串（钩子与界面两边都认这几个字面量） ---------- */
@@ -193,8 +208,14 @@ pub struct RelocateGeoPayload {
 pub const QKIND_MACHINE_MISMATCH: &str = "machine-mismatch";
 /// 这是一份校准件：先打印再校准 / 直接校准
 pub const QKIND_CALIBRATION_MODE: &str = "calibration-mode";
+/// 校准 3MF 里这一盘不是校准模型：按普通模型继续 / 停下
+pub const QKIND_CALIBRATION_NOT_A_MODEL: &str = "calibration-not-a-model";
 /// 模型与擦料塔相撞：自动把塔挪到不撞的位置 / 自己去挪模型（2026-10-18）
 pub const QKIND_TOWER_RELOCATION: &str = "tower-relocation";
+/// 无稀疏层压缩后的擦料塔撞了：自动挪塔 / 自己去挪模型（独立问句类型）。
+pub const QKIND_NO_SPARSE_TOWER: &str = "no-sparse-tower";
+/// 耗材情形提醒（2026-12-09）：多槽或筏层界面材料与主体不同，停下 / 强制继续。
+pub const QKIND_MATERIAL_NOTICE: &str = "material-notice";
 /// 调试那一问（2026-11-11）：开跑前选「这一趟测哪些动作」。
 pub const QKIND_DEBUG_PLAN: &str = "debug-plan";
 /// 调试：只测落笔
@@ -216,6 +237,8 @@ pub const CHOICE_MODEL: &str = "model";
 pub const CHOICE_CALIB_PRINT: &str = "print";
 /// 校准那一问：直接校准（去掉打印件，只留校准路径）
 pub const CHOICE_CALIB_DIRECT: &str = "direct";
+/// 非校准模型那一问：按普通模型继续这一趟（只改本趟，不改偏好）
+pub const CHOICE_FORCE_PRINT: &str = "force-print";
 
 /// 问句里的一颗按钮。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -247,8 +270,11 @@ pub struct FactsPayload {
     pub gcode_machine: String,
     /// 预设那份的机型（维度与打印边界都按它算）
     pub preset_machine: String,
-    /// 耗材类型（`PLA` / `PETG` …）
+    /// 生效耗材类型（实际用槽的那一份，`PLA` / `PETG` …）
     pub filament_type: String,
+    /// 耗材事实（每槽材料 / 实际用槽 / 界面槽 / 提醒档位），与归档同源。
+    #[serde(default)]
+    pub material_facts: postprocess::postproc::material_facts::MaterialFacts,
     /// 输入 G-code 的字节数
     pub file_size_bytes: u64,
     /// 喷嘴直径（mm）
@@ -278,6 +304,11 @@ pub struct FactsPayload {
     /// 从前这份只在跑完的 [`ResultFacts::debug`] 里，开跑前只能看问句那一行概要。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debug: Option<postprocess::ir::types::DebugIr>,
+    /// 这一趟 `--Toml` 指的预设落点（给界面「长按结果 hero 满格 → 打开这一份预设的修改参数」）：
+    /// 落在用户根下时是相对用户根的路径（`presets-local/…`，与本地预设表同一个键）；
+    /// 否则是绝对路径。旧钩子 / 开发台预览没有这一格。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset_path: Option<String>,
 }
 
 /// 那一趟的结论（成功 / 失败 / 取消都走这一条）。
@@ -341,6 +372,29 @@ pub struct FinishedPayload {
     /// 不各算一份）。别的失败 / 成功 = `null` ⇒ 那一页不摆。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boundary: Option<crate::archive::BoundaryRecord>,
+    /// **无稀疏层这一趟的记录**（成功 / 失败都带；开关关着 / 没走到 = `None`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_sparse_tower: Option<postprocess::postproc::compact_tower::CompactTowerRecord>,
+    /// **统一擦料塔事务记录**（压缩/非压缩碰撞、挪塔、复检）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tower_txn: Option<postprocess::postproc::tower_txn::TowerTxnRecord>,
+    /// **校准档表命中提示**（2026-12-24）：本次认档命中的是哪一份档表、是不是最新。
+    /// 命中历史档表（旧 3MF）时前端在后处理模态框提示「校准件较旧、建议重新从云端获取」；
+    /// 普通模型 / 命中最新档表 = `None`（旧行为一字不差）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calib_table_notice: Option<CalibTableNotice>,
+}
+
+/// 校准档表命中提示（与前端 `contract.ts` 的 `CalibTableNotice` 逐键对齐）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibTableNotice {
+    /// 命中那份档表的取回日期时间标签；出厂份为 `None`。
+    pub matched_date_label: Option<String>,
+    /// 命中那份档表的 sha256。
+    pub matched_sha256: String,
+    /// 命中的是不是最新 OTA 档表（`false` ⇒ 提示校准件较旧）。
+    pub is_latest: bool,
 }
 
 /// **结果读数** —— 成功那一趟的几格读数（界面「结果 · 成功」要摆的）。
@@ -839,6 +893,28 @@ impl Client {
             on_timeout,
             geo,
             Vec::new(),
+            None,
+        )
+        .map(|a| a.id)
+    }
+
+    /// 同 [`Self::ask`]，带无稀疏层碰撞的图示几何（独立载荷，不混旧 `geo`）。
+    pub fn ask_with_compact(
+        &self,
+        question_kind: &str,
+        question: &str,
+        choices: Vec<QuestionChoice>,
+        on_timeout: &str,
+        compact: Option<CompactTowerQuestionPayload>,
+    ) -> Option<String> {
+        self.ask_answer(
+            question_kind,
+            question,
+            choices,
+            on_timeout,
+            None,
+            Vec::new(),
+            compact,
         )
         .map(|a| a.id)
     }
@@ -855,9 +931,18 @@ impl Client {
         on_timeout: &str,
         fields: Vec<QuestionField>,
     ) -> Option<Answer> {
-        self.ask_answer(question_kind, question, choices, on_timeout, None, fields)
+        self.ask_answer(
+            question_kind,
+            question,
+            choices,
+            on_timeout,
+            None,
+            fields,
+            None,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn ask_answer(
         &self,
         question_kind: &str,
@@ -866,6 +951,7 @@ impl Client {
         on_timeout: &str,
         geo: Option<RelocateGeoPayload>,
         fields: Vec<QuestionField>,
+        compact: Option<CompactTowerQuestionPayload>,
     ) -> Option<Answer> {
         /* ★ 要问了：静默档也得把界面叫起来（进度可以没人看，问题不能没人答）。
         已经在听的话这一句什么都不做。 */
@@ -882,6 +968,7 @@ impl Client {
             choices,
             geo,
             fields,
+            compact,
         };
         /* 落盘 + socket 双写：socket 正常时界面照样即时弹；socket 那一秒的缝里，
         界面读快照时会从这份盘把问句捞回来（见 `PendingQuestion`）。 */
@@ -898,7 +985,7 @@ impl Client {
          * 现在：
          *   · `ANSWER_GRACE`（8 秒）—— **等界面露面**。这段时间没人答是正常的；
          *   · 之后 `ANSWER_STAKE`（110 秒）—— 等用户真正作答。
-         * 两段加起来仍是原来的 118 秒量级。**按停止随时生效**（取消线最优先）。
+         * 两段加起来整 120 秒（两分钟），与界面倒计时同源。**按停止随时生效**（取消线最优先）。
          */
         let appeared = Instant::now() + ANSWER_GRACE;
         let deadline = appeared + ANSWER_STAKE;
@@ -1234,6 +1321,7 @@ mod tests {
                 choices: Vec::new(),
                 geo: None,
                 fields: Vec::new(),
+                compact: None,
             })),
             /* 带选项表的那一问（2026-10-17 新增的校准件那一问就是这种） */
             FromHook::Question(Box::new(QuestionPayload {
@@ -1256,6 +1344,7 @@ mod tests {
                 ],
                 geo: None,
                 fields: Vec::new(),
+                compact: None,
             })),
             FromHook::DeferPrintTime {
                 record_id: "r1".to_owned(),
@@ -1274,6 +1363,9 @@ mod tests {
                 result: None,
                 calib_choice: None,
                 relocation: None,
+                no_sparse_tower: None,
+                tower_txn: None,
+                calib_table_notice: None,
                 geo: None,
                 boundary: None,
             })),
@@ -1291,6 +1383,9 @@ mod tests {
                 result: None,
                 calib_choice: None,
                 relocation: None,
+                no_sparse_tower: None,
+                tower_txn: None,
+                calib_table_notice: None,
                 geo: None,
                 boundary: Some(crate::archive::BoundaryRecord {
                     limit: postprocess::postproc::disk::collision::Box4 {
@@ -1300,8 +1395,12 @@ mod tests {
                         y_max: 180.0,
                     },
                     /* 笔尖比喷嘴偏 +6mm：界面据此另画一层、并把范围换到喷嘴坐标 */
-                    pen: [0.0, 6.0],
+                    pen: Some([0.0, 6.0]),
+                    offender: Some([0.0, 6.0]),
+                    tower_bbox: None,
+                    tower_shape: None,
                     pieces: vec![postprocess::postproc::disk::collision::BoundaryPiece {
+                        has_glue: true,
                         polygon: vec![[10.0, 10.0], [20.0, 10.0], [20.0, 20.0]],
                         bbox: postprocess::postproc::disk::collision::Box4 {
                             x_min: 10.0,
@@ -1389,6 +1488,9 @@ mod tests {
             result: None,
             calib_choice: None,
             relocation: None,
+            no_sparse_tower: None,
+            tower_txn: None,
+            calib_table_notice: None,
             geo: None,
             boundary: None,
         })));

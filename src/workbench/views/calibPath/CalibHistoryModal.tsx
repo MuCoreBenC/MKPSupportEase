@@ -1,0 +1,364 @@
+/**
+ * 「应用历史」模态框：台账只记元数据；选中一条按记录的正式 SHA
+ * 先看工作区 / 再从 git 提交历史里取那一版 `calibration_models.toml` 的线条，
+ * 画出那一版的运动路径，并可「载入为草稿」（不直接改正式配置）。
+ */
+import { useEffect, useMemo, useState } from 'react'
+import ModalC14 from '../../c14/ModalC14'
+import {
+  isAppError,
+  wb,
+  type CalibHistoryEntry,
+  type CalibHistoryVersion,
+  type CalibHistoryView,
+  type CalibStroke,
+} from '../../api'
+import c from '../../c14.module.css'
+import s from './CalibPathModals.module.css'
+import { DEFAULT_OPT, allSteps, type Stroke, type WalkOpt } from './strokes'
+import { slotsFor } from './modelSpec'
+import { changeKind, changeKindLabel, shortSha, strokeCoords, walkLabel, walkValue } from './applyDiff'
+
+interface Props {
+  /** 当前盘是否映射到 xy-ease（只有它能载入为草稿） */
+  canLoad: boolean
+  onLoadDraft: (strokes: CalibStroke[]) => void
+  onClose: () => void
+}
+
+const errText = (e: unknown): string => (isAppError(e) ? e.message : String(e))
+
+const PREVIEW_W = 58.545
+const PREVIEW_H = 59.18
+
+function VersionPreview({ version }: { version: CalibHistoryVersion }) {
+  const strokes: Stroke[] = version.strokes
+  const steps = useMemo(() => {
+    const w = version.walk
+    const opt: WalkOpt = w
+      ? {
+          ...DEFAULT_OPT,
+          roundTrip: w.roundTrip,
+          rightAngle: w.rightAngle,
+          noDwell: w.noDwell,
+          liftZ: w.liftZ,
+          strokeOffsets: [...(w.strokeOffsets ?? [])],
+        }
+      : DEFAULT_OPT
+    return allSteps(strokes, opt, 'ease', { W: PREVIEW_W, H: PREVIEW_H })
+  }, [strokes, version.walk])
+  const slots = slotsFor('ease1')
+
+  if (!version.found) {
+    return (
+      <p className={s.muted}>
+        {version.note ?? '这一版在 git 历史里找不到，无法回看或载入。'}
+      </p>
+    )
+  }
+
+  return (
+    <div className={s.previewWrap}>
+      <svg
+        className={s.previewSvg}
+        viewBox={`-2 -2 ${PREVIEW_W + 4} ${PREVIEW_H + 4}`}
+        role="img"
+        aria-label="这一版正式配置的线条路径预览"
+      >
+        <rect x={0} y={0} width={PREVIEW_W} height={PREVIEW_H} className={s.previewBoard} />
+        {slots.h.map((l, i) => (
+          <line
+            key={`sh${i}`}
+            x1={l.x1}
+            y1={PREVIEW_H - l.y}
+            x2={l.x2}
+            y2={PREVIEW_H - l.y}
+            className={s.previewSlot}
+          />
+        ))}
+        {slots.v.map((l, i) => (
+          <line
+            key={`sv${i}`}
+            x1={l.x}
+            y1={PREVIEW_H - l.y1}
+            x2={l.x}
+            y2={PREVIEW_H - l.y2}
+            className={s.previewSlot}
+          />
+        ))}
+        {steps.map((st, i) => {
+          if (!st.from) return null
+          if (Math.abs(st.x - st.from.x) < 1e-6 && Math.abs(st.y - st.from.y) < 1e-6) return null
+          return (
+            <line
+              key={`st${i}`}
+              x1={st.from.x}
+              y1={PREVIEW_H - st.from.y}
+              x2={st.x}
+              y2={PREVIEW_H - st.y}
+              className={st.k === 'travel' ? s.previewTravel : s.previewGlue}
+            />
+          )
+        })}
+      </svg>
+      <div className={s.previewLegend}>
+        <span>
+          线条 <b>{version.strokes.length}</b> 条
+        </span>
+        <span className={s.legendRow}>
+          <i className={s.legendSwatch} />
+          涂胶路径
+        </span>
+        <span className={s.legendRow}>
+          <i className={s.legendSwatchTravel} />
+          空驶
+        </span>
+        <span>
+          {version.fromWorkingTree ? '取自当前正式配置' : `取自 git 提交 ${version.gitCommit ?? ''}`}
+        </span>
+        {version.note && <span>{version.note}</span>}
+      </div>
+    </div>
+  )
+}
+
+export default function CalibHistoryModal({ canLoad, onLoadDraft, onClose }: Props) {
+  const [view, setView] = useState<CalibHistoryView | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
+  const [selected, setSelected] = useState<number | null>(null)
+  const [version, setVersion] = useState<CalibHistoryVersion | null>(null)
+  const [verErr, setVerErr] = useState<string | null>(null)
+  const [verLoading, setVerLoading] = useState(false)
+
+  const load = (): void => {
+    setView(null)
+    setLoadErr(null)
+    void wb.calibApplyHistory()
+      .then((v) => {
+        setView(v)
+        setSelected(v.entries[0]?.index ?? null)
+      })
+      .catch((e: unknown) => setLoadErr(errText(e)))
+  }
+
+  useEffect(() => {
+    load()
+  }, [])
+
+  useEffect(() => {
+    if (selected === null) {
+      setVersion(null)
+      return
+    }
+    let alive = true
+    setVersion(null)
+    setVerErr(null)
+    setVerLoading(true)
+    void wb.calibHistoryVersion(selected)
+      .then((v) => {
+        if (alive) setVersion(v)
+      })
+      .catch((e: unknown) => {
+        if (alive) setVerErr(errText(e))
+      })
+      .finally(() => {
+        if (alive) setVerLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [selected])
+
+  const entry: CalibHistoryEntry | null =
+    view?.entries.find((e) => e.index === selected) ?? null
+  const canUse = version !== null && version.found && canLoad
+
+  return (
+    <ModalC14
+      open
+      size="lg"
+      title="应用历史"
+      subtitle="台账只记元数据；路径预览与载入按记录的正式 SHA 从 git 取对应版本"
+      closeOnScrim={false}
+      onClose={onClose}
+      footLead={
+        canLoad
+          ? '载入只写草稿，不直接改正式配置；之后仍走「保存改动」→「应用为正式配置」。'
+          : '当前盘不参与后处理：先把模型切到多合一盘的 Precise EASE1 盘再载入。'
+      }
+      footer={
+        <>
+          <button type="button" className={c.btn} onClick={onClose}>
+            关闭
+          </button>
+          <button
+            type="button"
+            className={`${c.btn} ${c.btnPrimary}`}
+            disabled={!canUse}
+            onClick={() => {
+              if (!version || !canUse) return
+              onLoadDraft(version.strokes)
+              onClose()
+            }}
+          >
+            载入为草稿
+          </button>
+        </>
+      }
+    >
+      <div className={s.body}>
+        {loadErr !== null && (
+          <div className={s.err}>
+            {loadErr}
+            <button type="button" className={`${c.btn} ${c.btnSm}`} style={{ marginLeft: 8 }} onClick={load}>
+              重试
+            </button>
+          </div>
+        )}
+        {view === null && loadErr === null && <div className={s.center}>正在读取应用历史…</div>}
+        {view !== null && view.entries.length === 0 && (
+          <p className={s.muted}>还没有正式应用记录：先在「校准路径」页把草稿应用为正式配置。</p>
+        )}
+        {view !== null && view.entries.length > 0 && (
+          <div className={s.historyPanes}>
+            <div className={s.histList}>
+              {view.entries.map((e) => (
+                <button
+                  key={e.index}
+                  type="button"
+                  className={`${s.histItem} ${selected === e.index ? s.histItemOn : ''}`}
+                  onClick={() => setSelected(e.index)}
+                >
+                  <span className={s.histTitle}>
+                    <b>{e.record.appliedAt}</b>
+                    {e.isCurrent && <span className={s.tagOn}>当前</span>}
+                    {e.inGit ? (
+                      <span className={s.tag}>git {e.gitCommit ?? ''}</span>
+                    ) : (
+                      <span className={s.tagWarn}>未入 git</span>
+                    )}
+                  </span>
+                  <span className={s.histMeta}>
+                    改动 {e.record.changedStrokeCount} 条线 · {e.record.walkChanges.length} 项走法
+                  </span>
+                  <span className={`${s.histMeta} ${s.mono}`}>
+                    {shortSha(e.record.target.sha256, 12)}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className={s.histDetail}>
+              {entry === null ? (
+                <p className={s.muted}>左边点一条记录查看它的路径。</p>
+              ) : (
+                <>
+                  <div className={s.histDetailHead}>
+                    <span>{entry.record.appliedAt}</span>
+                    {entry.isCurrent && <span className={s.tagOn}>当前正式配置</span>}
+                    {entry.inGit ? (
+                      <span className={s.tag}>已入 git {entry.gitCommit ?? ''}</span>
+                    ) : (
+                      <span className={s.tagWarn}>未入 git</span>
+                    )}
+                  </div>
+                  <div className={s.resultMeta}>
+                    <div className={s.resultRow}>
+                      <span className={s.resultLabel}>来源草稿</span>
+                      <span className={s.mono}>{entry.record.source.draftPath}</span>
+                      <span className={`${s.mono} ${s.muted}`}>
+                        {shortSha(entry.record.source.draftSha256, 12)}
+                      </span>
+                    </div>
+                    <div className={s.resultRow}>
+                      <span className={s.resultLabel}>正式配置</span>
+                      <span className={`${s.mono} ${s.muted}`}>
+                        {shortSha(entry.record.target.previousSha256, 12)}
+                      </span>
+                      <span className={s.rowArrow}>→</span>
+                      <span className={s.mono}>{shortSha(entry.record.target.sha256, 12)}</span>
+                    </div>
+                    <div className={s.resultRow}>
+                      <span className={s.resultLabel}>OTA 副本</span>
+                      <span className={s.mono}>{shortSha(entry.record.target.otaSha256, 12)}</span>
+                      <span className={s.muted}>（同字节）</span>
+                    </div>
+                    <div className={s.resultRow}>
+                      <span className={s.resultLabel}>条目</span>
+                      <span>
+                        {entry.record.source.plate} · {entry.record.strokeCount} 条线 · 改动{' '}
+                        {entry.record.changedStrokeCount} 条
+                      </span>
+                    </div>
+                  </div>
+
+                  {entry.record.changes.length > 0 && (
+                    <div className={s.section}>
+                      <div className={s.sectionHead}>
+                        <span>当次线条变更</span>
+                        <span className={s.sectionMeta}>{entry.record.changes.length} 条</span>
+                      </div>
+                      <div className={s.list}>
+                        {entry.record.changes.map((ch) => {
+                          const kind = changeKind(ch)
+                          return (
+                            <div
+                              key={ch.index}
+                              className={`${s.row} ${
+                                kind === 'add' ? s.rowAdd : kind === 'del' ? s.rowDel : s.rowEdit
+                              }`}
+                            >
+                              <span className={s.rowIdx}>#{ch.index + 1}</span>
+                              <span className={s.rowTag}>{changeKindLabel(kind)}</span>
+                              <span className={`${s.mono} ${s.rowOld}`}>
+                                {ch.before ? strokeCoords(ch.before) : '—'}
+                              </span>
+                              <span className={s.rowArrow}>→</span>
+                              <span className={s.mono}>
+                                {ch.after ? strokeCoords(ch.after) : '—'}
+                              </span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {entry.record.walkChanges.length > 0 && (
+                    <div className={s.section}>
+                      <div className={s.sectionHead}>
+                        <span>当次走法变更</span>
+                        <span className={s.sectionMeta}>{entry.record.walkChanges.length} 项</span>
+                      </div>
+                      <div className={s.list}>
+                        {entry.record.walkChanges.map((wc, i) => (
+                          <div key={`${wc.key}-${i}`} className={`${s.row} ${s.rowEdit}`}>
+                            <span className={s.rowTag}>{walkLabel(wc.key)}</span>
+                            <span className={`${s.mono} ${s.rowOld}`}>{walkValue(wc.before)}</span>
+                            <span className={s.rowArrow}>→</span>
+                            <span className={s.mono}>{walkValue(wc.after)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className={s.section}>
+                    <div className={s.sectionHead}>
+                      <span>这一版的运动路径</span>
+                      <span className={s.sectionMeta}>按正式 SHA 取对应版本</span>
+                    </div>
+                    {verLoading && <p className={s.muted}>正在取这一版的线条…</p>}
+                    {verErr !== null && <div className={s.err}>{verErr}</div>}
+                    {!verLoading && verErr === null && version !== null && (
+                      <VersionPreview version={version} />
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </ModalC14>
+  )
+}

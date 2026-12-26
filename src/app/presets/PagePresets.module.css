@@ -447,7 +447,7 @@
 .paramsLayer {
   position: absolute;
   inset: 0;
-  z-index: 70;
+  z-index: var(--z-params-modal);
   pointer-events: none;
 }
 
@@ -568,7 +568,7 @@
   cursor: default;
 }
 
-/* —————— 多选操作条（2026-10-29，批量删除）—————— */
+/* —————— 通用多选操作条（备份 / 移入回收站共用）—————— */
 
 /*
  * 住的地方就是页脚那一格（本页唯一的横幅位），**与横幅同高 28** ——
@@ -582,6 +582,11 @@
  * 现在回到横幅那一档：**底色是灰的、字是墨的**，"正在多选"由勾选列与按钮自己说。
  * 全屏只剩一处颜色：`删除选中` 那颗红字（破坏性动作才配有色）。
  */
+/*
+ * ★ 2026-12-16 作者：「操作条不用变大，就用现在这个大小，只是它不再悬浮」——
+ *   去掉灰底与圆角，让它成为页脚本身的一行（与 footHint 同一条基线），
+ *   不再像一块浮在页脚上的卡片。高度 / 字号 / 按钮都不变。
+ */
 .selectBar {
   flex: 1;
   min-width: 0;
@@ -589,16 +594,7 @@
   align-items: center;
   gap: 10px;
   height: 28px;
-  /*
-   * ★ 上下内衬**必须对称**（作者：「几个按钮没有做到竖直居中」）。
-   *   原来是 `padding: 0 12px 1.5px` —— 那 1.5px 是给**中文字形**在行盒里偏下做的
-   *   补偿，可它连同右边那几颗按钮一起被推上去了：28 的条里，按钮上沿贴顶 0.25、
-   *   下沿留 1.75，看着是"顶在上面"。补偿改到纯文字那两个 span 上（见下），
-   *   按钮盒就真的在 28 里居中。
-   */
-  padding: 0 12px;
-  border-radius: var(--r-sm);
-  background: var(--surface-sunken);
+  padding: 0;
   font-size: var(--fs-label);
   color: var(--text-2);
 }
@@ -1500,20 +1496,20 @@
  *   .renameInput   只装**主名**：无边框透明底，吃掉剩下的宽度
  *   .renameExt     后缀（含点，如 `.toml`）—— 灰色、点不动、贴行尾
  *
- * 外壳高 34px 与原输入一致；等宽是为了让空格一眼看清（后缀那枚跟主名同一副字体，
- * 拼起来与真实文件名逐字对齐）。
+ * 字号与框高一起放大（输入 15px / 壳高 44px）：只放字、不抬框会显得局促。
+ * 等宽是为了让空格一眼看清（后缀那枚跟主名同一副字体，拼起来与真实文件名逐字对齐）。
  */
 .renameForm {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .renameField {
   display: flex;
   align-items: center;
-  height: 34px;
-  padding: 0 14px;
+  height: 44px;
+  padding: 0 18px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: var(--surface-sunken);
@@ -1530,8 +1526,8 @@
   padding: 0;
   border: 0;
   background: transparent;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--fs-label);
+  font-family: var(--font-code);
+  font-size: 15px;
   /* 改名框里敲的就是新文件名（主文字）—— 同 .archName，原 `var(--text)` 是不存在的变量 */
   color: var(--text-1);
 }
@@ -1543,12 +1539,115 @@
 /* 行尾那枚后缀：不是输入的一部分，只是把"它还在、且不能改"摆出来 */
 .renameExt {
   flex-shrink: 0;
-  padding-left: 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--fs-label);
-  color: var(--text-3);
+  padding-left: 6px;
+  font-family: var(--font-code);
+  font-size: 15px;
+  color: var(--text-2);
   user-select: none;
   -webkit-user-select: none;
+}
+
+.renameForm .editErr {
+  font-size: 12px;
+}
+
+.rebindForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 版本区：两行「标签 + 值」收在一块浅底里，不与说明文字混在一起 */
+.rebindVersions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+}
+
+.rebindVersionLabel {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.rebindVersionValue {
+  font-size: var(--fs-label);
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.rebindVersionValue[data-cloud='true'] {
+  color: var(--accent-deep);
+}
+
+.rebindFieldLabel {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+/* 流程说明：普通正文，不用色条或底色做成网页提示块 */
+.rebindHint {
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+/* 失败态：走警示 token，标题 / 原因 / 后端原文三层分开 */
+.rebindError {
+  display: grid;
+  gap: 3px;
+  padding: 8px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-sm);
+  background: var(--warn-surface);
+}
+
+.rebindErrorTitle {
+  margin: 0;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--warn-ink);
+}
+
+.rebindErrorDetail {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+/* 关联预设那一行：组合框（可下拉选 / 手输）+ 右侧「自动」钮 */
+.rebindField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rebindAuto {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.rebindAuto:hover:not(:disabled) {
+  border-color: var(--text-2);
+  color: var(--text-1);
+}
+
+.rebindAuto:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /*
@@ -1558,14 +1657,14 @@
  */
 .renameReset {
   margin-right: auto;
-  height: 32px;
-  padding: 0 14px;
+  height: 36px;
+  padding: 0 16px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: var(--fs-label);
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -1621,6 +1720,13 @@
 
 .editPrimary:hover {
   filter: brightness(1.05);
+}
+
+/* 重命名框底栏那两颗：跟放大后的输入框同一档体量 */
+.renameAction {
+  height: 36px;
+  padding: 0 20px;
+  font-size: 13px;
 }
 
 /*

@@ -97,6 +97,19 @@ export interface CalibModel {
   size: string | null
   /** 本机有没有这份文件（下载区或旧缓存里找得到），以磁盘为唯一权威 */
   ready: boolean
+  /** 本机缓存的字节数（没有缓存 = null） */
+  cachedSize: number | null
+  /** 本机缓存的 sha256（没有缓存 / 读不到 = null） */
+  cachedSha256: string | null
+  /** 云端目录登记的字节数（目录没登记 = null） */
+  cloudSize: number | null
+  /** 云端目录登记的 sha256（目录没登记 = null） */
+  cloudSha256: string | null
+  /**
+   * 缓存 ↔ 云端对比结论：`missing` 无缓存 / `same` 一致 / `stale` 云端有新的 / `unknown` 无法比较。
+   * 主判据是 **sha256**（逐字节一致才算同一版）；目录没登记 sha 时退回按大小比，都拿不到就是 `unknown`。
+   */
+  cacheState: 'missing' | 'same' | 'stale' | 'unknown'
 }
 
 /* ---------- 后处理执行报告（报告页） ---------- */
@@ -138,6 +151,23 @@ export interface ReportPipelineStep {
    * 回落 `detail`（当年那句中文，**不会复译**）。
    */
   detailLines?: { key: string; args?: Record<string, string> }[]
+  /** 步内子阶段耗时（2026-12-20 可选新增；当前 pass1 提供） */
+  phases?: ReportPipelinePhase[]
+}
+
+/** 管线某一步内部的子阶段耗时（如 pass1 的 contact-index / main-scan / glue-emit） */
+export interface ReportPipelinePhase {
+  id: string
+  elapsedMs?: number
+}
+
+/** 进度事件间隔 / 长等待摘要（`_meta.json` 顶层 `progressTiming`，旧记录没有） */
+export interface ReportProgressTiming {
+  events?: number
+  longestGapMs?: number
+  longestGapStep?: string
+  longestGapFraction?: number
+  stalls?: { step: string; waitedMs: number; fraction?: number }[]
 }
 
 /** 一个轴对齐框（mm，机器坐标） */
@@ -146,6 +176,25 @@ export interface ReportBox4 {
   xMax?: number
   yMin?: number
   yMax?: number
+}
+
+/**
+ * **走线投影**（报告页贴的那张静态图）。
+ *
+ * 内核在算模型几何那一遍扫描里，把**第一层**的挤出线按 `cellMm` 栅格化、裁到有内容的
+ * 范围，编成一张透明底的走线 PNG（模型灰 / 支撑绿）。画布只负责按下面五个数把它摆进
+ * 板坐标 —— 打开记录不读 G-code、不重新算。
+ */
+export interface ReportRaster {
+  /** 图片左下角在机器坐标里的位置（mm） */
+  xMin: number
+  yMin: number
+  /** 一格多少毫米 */
+  cellMm: number
+  width: number
+  height: number
+  /** PNG 的 base64（`data:image/png;base64,` 后面那一段） */
+  pngBase64: string
 }
 
 /**
@@ -173,6 +222,8 @@ export interface ReportModelMap {
    * 走出来的一圈。报告页的校准件画布画它；空 / 缺这一格（旧记录）⇒ 退回凸包。
    */
   modelOutlines?: [number, number][][]
+  /** **走线投影**（预先渲染好的 PNG）；旧记录没有 ⇒ 不画这一层 */
+  modelRaster?: ReportRaster | null
   /** 机型禁区（通常没有） */
   forbiddenZones?: [number, number][][]
 }
@@ -190,12 +241,14 @@ export interface ReportBoundaryPiece {
   bbox?: ReportBox4
   /** 建议位移（mm，含符号）：把这块挪进允许范围的最小平移；`[0, 0]` = 没越界 */
   shift?: [number, number]
+  /** 内核判定这一块真的有涂胶笔画；没涂的块不画笔尖轮廓与红色越界区 */
+  hasGlue?: boolean
 }
 
 /**
  * **越界那一趟的几何**（2026-11-19，`_meta.json` 顶层 `boundary`）。
  *
- * `limit` 是判据用的允许范围（`_001` 机型打印范围 / `_002` 涂胶范围），
+ * `limit` 是内核 `BoundaryLimit` 事实给出的允许范围（机型打印范围 / 涂胶范围），
  * `pieces` 是一块模型一条（轮廓 + 建议位移）。图上凸出 `limit` 的那部分标红，
  * 越界的块各一支箭头 —— 用户要的就是"超出范围的地方在哪儿、往哪挪"。
  */
@@ -203,12 +256,24 @@ export interface ReportBoundary {
   /** 判据用的允许范围（mm，**笔尖坐标**；涂胶那一档是涂胶范围） */
   limit?: ReportBox4
   /**
-   * 笔尖相对喷嘴的偏移（mm）：`[x_offset, y_offset]`。
+   * 笔尖相对喷嘴的偏移（mm）：`[x_offset, y_offset]`；没有涂胶路径时是 `null`。
    *
-   * 界面用它把两块事实接起来：模型 `+ pen` = 笔尖轮廓（另画一层虚线）；
-   * 判据范围 `− pen` = 喷嘴坐标下"笔尖会越界"的那条线（红区按它裁）。
+   * 有值才画笔尖轮廓（模型 `+ pen`）并按 `limit − pen` 裁红区；`null` 时两样都不画。
    */
-  pen?: [number, number]
+  pen?: [number, number] | null
+  /** 内核真正判超界的那一点（判据坐标）；界面只标它所在的那一块 */
+  offender?: [number, number] | null
+  /** 擦料塔的判据框（机器坐标）；给了就在越界图里画塔的位置 */
+  towerBbox?: ReportBox4 | null
+  /** 塔的真实形状；前端直接拿它画 `TowerCoreSvg`，不另画红矩形 */
+  towerShape?: {
+    outerStructure?: string
+    bodyMm?: number
+    ribWidth?: number
+    ribExtraLength?: number
+    ribFilletWall?: boolean
+    sheathBaseExpand?: number
+  } | null
   /** 每块模型一条（**喷嘴坐标**）；空 / 旧记录 ⇒ 不摆图 */
   pieces?: ReportBoundaryPiece[]
 }
@@ -258,11 +323,18 @@ export interface ReportCollision {
    */
   modelBoxes?: ReportBox4[]
   /**
-   * **每个模型各自的轮廓**（凸包，≤24 边，机器坐标）。俯视图画的是它 ——
+   * **每个模型各自的轮廓**（凸包，≤24 边，机器坐标）—— 旧记录的兜底。
    * 矩形四个角会把模型旁边的空算进去，看着像早就撞上了。
    * 空 / 缺这一格（旧记录、稀疏块）⇒ 界面退回 `modelBoxes` 的矩形。
    */
   modelPolygons?: [number, number][][]
+  /**
+   * **每个模型的真实外形**（内凹保留，机器坐标）：与 `modelMap.modelOutlines` 同一套算法。
+   * 画图优先用它；缺这一格（旧记录）⇒ 退回 `modelPolygons` 的凸包。
+   */
+  modelOutlines?: [number, number][][]
+  /** **走线投影**（预先渲染好的 PNG）；旧记录没有 ⇒ 不画这一层 */
+  modelRaster?: ReportRaster | null
   /** 可打印区 */
   printable?: ReportBox4
   /** 画塔真实形状要的参数（与参数页同一套算法） */
@@ -282,6 +354,206 @@ export interface ReportCollision {
    *  旧记录没有这两格 ⇒ 可缺（缺就不画箭头）。 */
   arrowFrom?: [number, number]
   arrowVec?: [number, number]
+}
+
+/* ---------- 无稀疏层擦料塔（2026-12-21，独立于原版碰撞） ---------- */
+
+export interface CompactClearanceParams {
+  nozzleConeRadius: number
+  bodyRadius: number
+  rodHeight: number
+  rodDistance: number
+  lidHeight: number
+  nozzleHeight: number
+  spiralReach: number
+  zHop: number
+  /** 改装工具头在 −Y 前侧额外伸出的净空（= toolhead.offset_y + 占位余量）；旧归档缺省按 0 */
+  frontExtra?: number
+  /** 模型四周统一安全余量（mm）；旧归档缺省按 0（无余量视图） */
+  collisionMargin?: number
+  /** 笔尖 X / Y / Z 偏移（mm，`toolhead.offset_*`）；只供图示绘制，旧归档缺省按 0 */
+  penOffsetX?: number
+  penOffsetY?: number
+  penOffsetZ?: number
+}
+
+/** 塔的真实外形参数（与旧碰撞事实 `collision.tower` 同形） */
+export interface CompactTowerShape {
+  outerStructure: string
+  bodyMm?: number
+  ribWidth?: number
+  ribExtraLength?: number
+  ribFilletWall?: boolean
+  sheathBaseExpand?: number
+}
+
+export interface CompactLayerSample {
+  layerIndex: number
+  layerZ: number
+  towerZ: number
+  towerTopZ: number
+  modelTopZ: number
+  collided: boolean
+  part?: 'nozzle' | 'toolhead' | 'rod' | 'lid' | string | null
+  allowedRise?: number | null
+  maxRise?: number | null
+}
+
+export interface CompactOffender {
+  part: 'nozzle' | 'toolhead' | 'rod' | 'lid' | string
+  layerIndex: number
+  layerZ: number
+  towerZ: number
+  allowedRise: number
+  maxRise: number
+  excess: number
+  cellCount: number
+  outline: [number, number][]
+}
+
+export interface CompactCollisionDetail {
+  part: 'nozzle' | 'toolhead' | 'rod' | 'lid' | string
+  layerIndex: number
+  layerZ: number
+  towerZ: number
+  allowedRise: number
+  maxRise: number
+  excess: number
+  cellCount: number
+}
+
+/**
+ * 分层工具头的一档长方形扫掠范围（A1 mini / A1 模型轮廓）。
+ * `fromZ` = 该档最低处离喷嘴针尖的高度（mm），即落在 `sweep` 内时的允许上升高度。
+ */
+export interface CompactHeadLayer {
+  /** `hotend` / `shroud` / `body` / `beam` */
+  id: string
+  /** `nozzle` / `toolhead` / `rod` */
+  part: string
+  fromZ: number
+  sweep: ReportBox4
+}
+
+export interface CompactTowerCollisionFacts {
+  towerBbox: ReportBox4
+  towerHull: [number, number][]
+  nozzleRing: [number, number][]
+  bodyRing: [number, number][]
+  rodBand: ReportBox4
+  /** 分层工具头扫掠范围（A1 mini / A1 走模型轮廓；P 系列为整块 XY 范围；旧归档缺省为空 ⇒ 退回旧圆环与杆带） */
+  headLayers?: CompactHeadLayer[]
+  /** 净空档位族：`a`（A 系列分层）/ `p`（P 系列整块 XY 范围）/ 空（旧单档） */
+  profileFamily?: string | null
+  /** 正视图模型高度剪影：`[x, 该 X 列模型最高 Z]`（≤128 点；旧归档缺省 ⇒ 正视图退回等高块） */
+  frontProfile?: [number, number][]
+  /** 左侧视图模型高度剪影：`[y, 该 Y 行模型最高 Z]`（≤128 点；旧归档缺省 ⇒ 左视图退回等高块） */
+  sideProfile?: [number, number][]
+  /** 擦料塔外形（旧归档缺省 ⇒ 图示退回快照解析/矩形兜底） */
+  towerShape?: CompactTowerShape | null
+  printable: ReportBox4
+  clearance: CompactClearanceParams
+  /** 本次判定实际使用的模型四周安全余量（mm）；旧归档缺省按 0 */
+  collisionMargin?: number
+  /** 真实模型外形（与报告 `modelMap.modelOutlines` 同源；旧归档缺省 ⇒ 退回 `modelPolygons`） */
+  modelOutlines?: [number, number][][]
+  /** 真实模型框（与报告 `modelMap.modelBoxes` 同源；旧归档缺省） */
+  modelBoxes?: ReportBox4[]
+  /** 模型走线投影（与报告 `modelMap.modelRaster` 同源；旧归档缺省 ⇒ 不画走线） */
+  modelRaster?: ReportRaster | null
+  /** 正视模型走线投影（X-Z；旧归档缺省 ⇒ 只画剪影） */
+  frontRaster?: ReportRaster | null
+  /** 左侧模型走线投影（Y-Z；旧归档缺省 ⇒ 只画剪影） */
+  sideRaster?: ReportRaster | null
+  worst: CompactCollisionDetail
+  offenders: CompactOffender[]
+  modelPolygons: [number, number][][]
+  conflictPoints: [number, number][]
+  totalLayers: number
+  modelMaxZ: number
+  compactedTopZ: number
+  layers: CompactLayerSample[]
+}
+
+export interface CompactTowerRelocation {
+  choice: 'auto' | 'relocate' | 'model' | 'timeout' | 'unavailable' | 'off' | string
+  from: [number, number]
+  to?: [number, number] | null
+  movedMm: number
+  verified?: boolean | null
+  before?: CompactTowerCollisionFacts | null
+  /** 当时搜到的安全候选（即使没挪，如超时/选自己挪，说明页也要显示"建议塔位"） */
+  candidate?: [number, number] | null
+}
+
+export interface CompactTowerRecord {
+  enabled: boolean
+  applied: boolean
+  compression?: boolean
+  skipReason?: string | null
+  layersTotal: number
+  layersRetained: number
+  layersSkipped: number
+  /** 因短涂胶跳过塔片的层数（不参与碰撞判定） */
+  skippedTowerLayers?: number
+  firstLayerZ: number
+  compactedTopZ: number
+  layers: CompactLayerSample[]
+  collision?: CompactTowerCollisionFacts | null
+  relocation?: CompactTowerRelocation | null
+  /** 最终落位（挪后/原地）的完整图示事实 */
+  finalFacts?: CompactTowerCollisionFacts | null
+  /** 最终落位复检仍撞的事实（候选均被拒绝时） */
+  finalCollision?: CompactTowerCollisionFacts | null
+  /** 最终复检结论：null 未复检、true 干净、false 仍撞 */
+  verified?: boolean | null
+}
+
+export interface TowerTxnCollision {
+  mode: 'compact' | 'legacy' | string
+  compact?: CompactTowerCollisionFacts | null
+  legacy?: ReportCollision | null
+  candidate?: [number, number] | null
+  current: [number, number]
+  towerHeight: number
+  conflictCount: number
+}
+
+export interface TowerTxnRelocation {
+  choice: string
+  from: [number, number]
+  to?: [number, number] | null
+  movedMm: number
+  verified?: boolean | null
+  before?: TowerTxnCollision | null
+}
+
+export interface TowerTxnRecord {
+  enabled: boolean
+  applied: boolean
+  compression: boolean
+  skipReason?: string | null
+  layersTotal: number
+  layersRetained: number
+  layersSkipped: number
+  skippedTowerLayers?: number
+  firstLayerZ: number
+  compactedTopZ: number
+  layers: CompactLayerSample[]
+  collision?: TowerTxnCollision | null
+  relocation?: TowerTxnRelocation | null
+  /** 最终落位（挪后/原地）的完整图示事实 */
+  finalFacts?: CompactTowerCollisionFacts | null
+  /** 最终落位复检仍撞的事实 */
+  finalCollision?: TowerTxnCollision | null
+  /** 最终复检结论：null 未复检、true 干净、false 仍撞 */
+  verified?: boolean | null
+}
+
+export interface CompactTowerQuestionPayload {
+  collision: CompactTowerCollisionFacts
+  candidate?: [number, number] | null
+  current: [number, number]
 }
 
 /** 涂胶组（`detail.glue`）—— 键名与旧版 `_meta.json` 的 `detail` 同名 */
@@ -330,6 +602,23 @@ export interface ReportIroningFacts {
   minCoverage?: number | null
 }
 
+/**
+ * 涂胶高度判定诊断摘要（`_meta.json` 顶层 `diagnostics`，2026-12-20）。
+ *
+ * 完整判定过程在同目录 `<id>_diag.json`；报告页只摆这一份摘要（状态 / 块数 / 移动数）。
+ */
+export interface ReportDiagnosticsFacts {
+  schemaVersion?: number
+  /** `ok` / `failed` / `unavailable` */
+  status?: string
+  file?: string
+  sha256?: string
+  blocks?: number
+  moves?: number
+  /** 写诊断失败时的原因 */
+  detail?: string
+}
+
 /** 擦料塔组（`detail.tower`） */
 export interface ReportTowerFacts {
   towerLayers?: number
@@ -370,12 +659,33 @@ export interface ReportSlicerTowerBBox {
   maxY?: number
 }
 
+/** 一个实际用到的耗材槽（与内核 `MaterialSlotFact` 对齐） */
+export interface MaterialSlotFact {
+  /** 1 起槽号 */
+  slot: number
+  materialType: string
+  profileName: string
+}
+
+/** 耗材提醒档位：多槽琥珀，筏层界面与主体不同升红 */
+export type MaterialNotice = 'None' | 'Mixed' | 'RaftMismatch'
+
+/** 耗材事实（内核单一真源，开场表 / 报告回放 / 提醒都消费它） */
+export interface MaterialFacts {
+  slots: MaterialSlotFact[]
+  bodySlot: number | null
+  interfaceSlot: number | null
+  effectiveMaterial: string
+  notice: MaterialNotice
+}
+
 /** 切片工艺组（`detail.slicer`） */
 export interface ReportSlicerFacts {
   slicerVersion?: string
   machinePresetName?: string
   processPresetName?: string
   filamentType?: string
+  materialFacts?: MaterialFacts
   nozzleDiameter?: number
   /**
    * 层高（2026-11-04）：原来只在 `snapshot.ir` 里（PascalCase），失败那趟没有快照 ⇒
@@ -415,6 +725,44 @@ export interface ReportDebugFacts {
   testUnmount: boolean
 }
 
+/** 一组笔偏移 X/Y/Z（mm）：报告页“涂胶”组与上一次同预设记录对比用 */
+export interface ReportOffsets {
+  x: number
+  y: number
+  z: number
+}
+
+/**
+ * 涂胶 Z 下限保护事实（`_meta.json` 的 `detail.zClamp`，2026-12-24）。
+ * 只统计涂胶/校准块里目标 Z < 0.1mm 被钳制到 0.1mm 的行；正常模型打印行不受影响。
+ */
+export interface ReportZClampFacts {
+  floorMm: number
+  clampedLines: number
+  lowestBeforeMm?: number | null
+  lowestAfterMm?: number | null
+  valuesBeforeMm?: number[] | null
+}
+
+/** 校准档表来源事实（`_meta.json` 的 `detail.calibrationTable`，2026-12-24） */
+export interface ReportCalibrationTableFacts {
+  /** `bundled` = 出厂份，`ota` = OTA 份 */
+  source: 'bundled' | 'ota' | string
+  /** 最新那份档表的 sha256 */
+  sha256: string
+  /** 回落出厂份的原因；OTA 生效为 null */
+  fallbackReason?: string | null
+  /** 候选池份数（含出厂份） */
+  poolCount?: number
+  /** 本次真正命中的那份档表（旧记录缺键 ⇒ 不摆） */
+  matched?: {
+    source: string
+    sha256: string
+    dateLabel?: string | null
+    isLatest: boolean
+  } | null
+}
+
 export interface ReportCalibrationFacts {
   /** `origin.txt` 的原值（可能是 `.stl`，也可能为空） */
   originPath: string | null
@@ -443,6 +791,23 @@ export interface ReportCalibrationFacts {
   footprint: [number, number] | null
   /** 最终采用的校准身份（`ZOffset` / `Precise` / `Rough` / `Repetition`） */
   mode: string | null
+  /**
+   * 多块盘时逐块的认档结果（顺序即执行顺序，Z 在前）。
+   *
+   * 单块盘只有一项；旧记录没有这一格 ⇒ 退回上面那组单值字段。
+   */
+  plates?: ReportCalibrationPlate[] | null
+}
+
+/** 一块校准板的认档结果（`ReportCalibrationFacts.plates` 的一项） */
+export interface ReportCalibrationPlate {
+  /** 这一块用的身份（`ZOffset` / `Precise` / `Rough` / `Repetition`） */
+  mode: string
+  /** 这一块自己的实测挤出包围盒 `[xMin, xMax, yMin, yMax]`（mm） */
+  measured: [number, number, number, number] | null
+  profileId: string | null
+  tolerance: number | null
+  footprint: [number, number] | null
 }
 
 /** 一次执行的摘要（报告页列表行）。字段与 `_meta.json`（schema v2）一一对应 */
@@ -473,6 +838,38 @@ export interface ReportSummary {
   warningCount: number
 }
 
+/** 一个日期目录的执行记录占用（设置页「清理数据」框里的清单行） */
+export interface ReportHistoryDay {
+  /** 日期目录名（`YYYY-MM-DD`） */
+  day: string
+  records: number
+  bytes: number
+  /** 按「保留最近 3 天」这一档，这一天是否保留（后端算好，界面不另算） */
+  keep: boolean
+}
+
+/** 执行记录占用总览：总量 + 按日期从新到旧的清单 */
+export interface ReportHistoryUsage {
+  records: number
+  bytes: number
+  /** 「保留最近 N 天」的 N（界面开关开启时原样传回后端） */
+  keepDays: number
+  days: ReportHistoryDay[]
+}
+
+/** 清理执行记录那一下的回执 */
+export interface ReportClearResult {
+  keptRecords: number
+  removedRecords: number
+  removedBytes: number
+}
+
+/** 数据根的只读占用统计（清理整个软件的数据那一页用） */
+export interface DataUsage {
+  root: string
+  bytes: number
+}
+
 /**
  * **这一趟的参数快照**（2026-10-21，作者：「我当时切片的时候的 TOML 和 IR 识别到的
  * 对照一下看有没有错误的」）。
@@ -496,11 +893,68 @@ export interface ReportSnapshot {
 }
 
 /** 一条执行记录的详情（展开那一屏） */
+/**
+ * 本次后处理的 10 条动作事实（报告「本次后处理」分组，顺序固定）。
+ *
+ * 每一项都可能是 `null`：表示这一趟没有这件事，页面写 `—` 占位，
+ * **字段本身不消失**。
+ */
+export interface ReportPostprocActions {
+  /** 本次是不是校准模式（报告第一行，决定下面校准那些行有没有意义） */
+  isCalibrationMode: boolean | null
+  /** 强制校准模式（宿主偏好，归档那一层补进来） */
+  forceCalibrationMode: boolean | null
+  /** 屏蔽 AMS 退料（本次是否真的屏蔽了） */
+  suppressAmsUnload: boolean | null
+  /** 2 收尾横移前抬到的高度（mm） */
+  endStageLiftMm: number | null
+  /** 3 末尾收笔（`M18` 之前） */
+  endStageRetract: boolean | null
+  /** 4 开头收笔 */
+  beginStageRetract: boolean | null
+  /** 5 跳过震动检测 */
+  skipVibration: boolean | null
+  /** 6 直接校准不装料（仅 direct） */
+  directSkipLoad: boolean | null
+  /** 7 直接校准跳过调平（仅 direct） */
+  directSkipBedLeveling: boolean | null
+  /** 8 直接校准跳过退料（仅 direct） */
+  directSkipUnload: boolean | null
+  /** 9 直接校准移除模型（仅 direct） */
+  directDropModel: boolean | null
+  /** 10 校准块（`ZOffset+Precise`；无校准 = `null`） */
+  calibrationBlocks: string | null
+  /** Z 轴校准停留时间（秒；非校准 = `null`） */
+  zCalibrationDwellSec: number | null
+  /** XY 轴校准停留时间（秒；非校准 = `null`） */
+  xyCalibrationDwellSec: number | null
+}
+
+/**
+ * **处理这一盘的内核**（`_meta.json` 顶层 `kernel`，2026-12-06）。
+ *
+ * 写记录那一刻定格 —— 用户装了新版之后，当前 exe 的 mtime 会变，但这条记录
+ * 说的仍是"当时那个内核"。三格可缺：旧记录没有这一格时后端从 `build` 指纹
+ * 拆出 `commit` / `builtAt`（`version` 缺），再早的两样都没有 ⇒ 不摆那一行。
+ */
+export interface ReportKernelFact {
+  /** `Cargo.toml` 的版本号（`0.0.19-preview.2`）—— 旧记录缺 */
+  version?: string | null
+  /** 构建时那个提交（带 `-dirty` = 编的时候工作区有未提交改动） */
+  commit?: string | null
+  /** 主程序 exe 的 mtime（`YYYY-MM-DD HH:MM:SS +08:00`；读不到是 `unknown`） */
+  builtAt?: string | null
+}
+
 export interface ReportDetail {
   summary: ReportSummary
+  /**
+   * **处理这一盘的内核**（版本 / 提交 / 编译时刻）。没有这一格（更早的记录）⇒ 不摆。
+   */
+  kernel?: ReportKernelFact | null
   inputFile: ReportFileFact | null
   outputFile: ReportFileFact | null
-  /** 刮出来的切片器头部事实（机型 / 工艺预设名、熨平开关、3mf 名） */
+  /** 刮出来的切片器头部事实（机型 / 工艺预设名、支撑面熨烫开关、3mf 名） */
   header: Record<string, unknown> | null
   /** 16 项统计（塔高 / 涂胶层 / 层数……）—— 键与 `_meta.json` 的 `detail.stats` 同名 */
   stats: Record<string, unknown> | null
@@ -521,6 +975,8 @@ export interface ReportDetail {
   glue?: ReportGlueFacts | null
   /** 熨烫组（判据的事后事实；旧记录 / 失败记录没有 ⇒ `null`，整组不摆） */
   ironing?: ReportIroningFacts | null
+  /** 涂胶诊断摘要（旧记录没有 ⇒ `null`，不摆诊断行） */
+  diagnostics?: ReportDiagnosticsFacts | null
   /** 擦料塔组 */
   tower?: ReportTowerFacts | null
   /** 切片工艺组 */
@@ -534,11 +990,32 @@ export interface ReportDetail {
    */
   calibration?: ReportCalibrationFacts | null
   /**
+   * 本次后处理的 10 条动作事实（`detail.actions`）。
+   *
+   * 旧记录 / 失败记录没有这一格 ⇒ 报告页 10 行仍固定出现，值用 `—` 占位。
+   */
+  actions?: ReportPostprocActions | null
+  /**
    * **调试模式那一趟**（2026-11-11，`_meta.json` 的 `detail.debug`）。
    *
    * 普通那一趟不写这一格、旧记录也没有 ⇒ `null` ⇒ 整组不摆。
    */
   debug?: ReportDebugFacts | null
+  /** 涂胶 Z 下限钳制事实（`detail.zClamp`，2026-12-24）；旧记录缺键 ⇒ `null` 不摆 */
+  zClamp?: ReportZClampFacts | null
+  /** 校准档表来源事实（`detail.calibrationTable`，2026-12-24）；旧记录缺键 ⇒ `null` 不摆 */
+  calibrationTable?: ReportCalibrationTableFacts | null
+  /**
+   * **当时真实跑过的校准空驶描线**（2026-12-25）：每条 `[x1, y1, x2, y2]`（机器坐标 mm），
+   * 后端从归档的处理后 `<基名>.gcode` 现提（校准块是无 E 的 G1 空驶，不进 `modelMap`）。
+   * 只有校准件那一趟有 ⇒ 别的记录 `null`，图上不摆这一层。
+   */
+  calibrationStrokes?: [number, number, number, number][] | null
+  /**
+   * 上一次后处理（同一份预设）的笔偏移 X/Y/Z（2026-12-24）。
+   * 仅当紧邻的上一次记录用同一预设时后端才给；换了预设或没有上一条 ⇒ `null`。
+   */
+  previousOffsets?: ReportOffsets | null
   /**
    * **参数快照**（2026-10-21，`_meta.json` 的 `detail.snapshot`）。
    *
@@ -547,6 +1024,8 @@ export interface ReportDetail {
    */
   snapshot?: ReportSnapshot | null
   pipeline: ReportPipelineStep[]
+  /** 进度事件间隔 / 长等待摘要（旧记录没有 ⇒ null） */
+  progressTiming?: ReportProgressTiming | null
   /**
    * **碰撞那一趟的事实**（2026-10-18，`_meta.json` 顶层 `collision`）。
    *
@@ -581,6 +1060,10 @@ export interface ReportDetail {
    * 与 `collision` 同一套判空口径（`!= null`）。
    */
   relocation?: RelocationRecord | null
+  /** **无稀疏层擦料塔记录**（`_meta.json` 顶层 `noSparseTower`）；关着 / 旧记录 = `null` */
+  noSparseTower?: CompactTowerRecord | null
+  /** **统一擦料塔事务记录**（`_meta.json` 顶层 `towerTxn`） */
+  towerTxn?: TowerTxnRecord | null
   /**
    * 这一趟的警告，**已经按现在这套语言说好**（2026-11-09）。
    *
@@ -601,7 +1084,14 @@ export interface ReportDetail {
  * 中文说明（「原始文件（改动前的备份）」那三句）住界面这一侧 —— 后端不写界面的话，
  * 与 `ErrorCode` 那条纪律同一条。
  */
-export type ReportExportKind = 'original' | 'processed' | 'meta'
+export type ReportExportKind = 'original' | 'processed' | 'meta' | 'kernelSrc' | 'diag'
+
+/**
+ * 「文件与校验」三行里**哪一行**（[`MkpApi.revealReportPath`] 的 `role`）。
+ *
+ * 与导出三件套是两套说法：这里说的是记录里那三格路径（输入 / 输出 / 预设）。
+ */
+export type ReportFilePathRole = 'input' | 'output' | 'preset'
 
 /** 导出计划里的一份文件（要落到用户目录里的那一份） */
 export interface ReportExportFile {
@@ -1009,6 +1499,17 @@ export interface ParamTab {
   sections: ParamSection[]
 }
 
+/** 数值零的含义。只用于显示与登记，不改处理逻辑；未登记为 `Unknown`。 */
+export type ZeroSemantics =
+  | 'Disabled'
+  | 'LiteralZero'
+  | 'NoEffect'
+  | 'Invalid'
+  | 'Auto'
+  | 'Unset'
+  | 'NotApplicable'
+  | 'Unknown'
+
 /**
  * 一个参数的全部元信息 —— 键名、作用域、约束、布局、可见性条件。
  *
@@ -1046,6 +1547,8 @@ export interface ParamMeta {
    * 缺这一格 = 只说得清"是自动"，说不清数（界面就只写「自动」）。
    */
   autoValue?: { from: string; abs?: boolean; offset?: number }
+  /** 零值语义：登记现状，界面照它显示，不据此改处理逻辑 */
+  zeroSemantics?: ZeroSemantics
   mergeGroup?: string
   pinned?: boolean
   deprecated?: boolean
@@ -1156,7 +1659,7 @@ export interface PresetFileInfo {
  * | 问题 | 谁来答 |
  * |---|---|
  * | 是不是同一条发布线 | `catalogId`（`sourceCatalog` vs `cloudCatalog`） |
- * | 发布有没有往前走 | `publishSerial`（`sourceSerial` vs `cloudSerial`） |
+ * | 发布有没有往前走 | `publishTag`（`sourceTag` vs `cloudTag`） |
  * | 这一份内容一不一样 | 文件 SHA-256 |
  *
  * 判定唯一出口是 Rust 侧 `runtime::local::based_on`，前端不重算。
@@ -1170,6 +1673,8 @@ export interface PresetFileInfo {
  * - `inconsistent`：**目录自相矛盾**（同一条线同一个号，字节却变了）⇒ 报异常，不更新
  */
 export type BasedOn =
+  /** 用户改过机型 / 版本：**永久脱离云端**，改回原值也不恢复比较 */
+  | 'own_attribution'
   | 'current'
   | 'outdated'
   | 'newer'
@@ -1215,7 +1720,7 @@ export interface BasedOnFacts {
   /** 当前生效的源身份 */
   cloudSource: string | null
   /**
-   * 当前云端目录自己的发布时刻（随包 bootstrap 目录没有）。
+   * 当前云端有效资产 Tag 的发布时刻；没有 Tag 记录就是 `null`。
    * **只在判定为「有新版本」时**才显示 —— 它不属于"你手上这份"。
    */
   cloudPublishedAt: string | null
@@ -1226,15 +1731,26 @@ export interface BasedOnFacts {
    * **只在技术详情的「溯源记录」里出现** —— 它不是用户要看的主信息。没记录 ⇒ `null`
    */
   sourceCatalog: string | null
-  /** 来源记录里那条线的第几号（`publishSerial`）。没记录 ⇒ `null` */
-  sourceSerial: number | null
+  /** 来源记录里那条线的第几号（内部账本，不显示）。没记录 ⇒ `null` */
+  sourceTag: number | null
+  /** 来源记录的资产版本（如 `0.19.1.8`）—— 界面显示用它 */
+  sourceReleaseVersion: string | null
+  /** 发布身份类型：mkp-formal / mkp-dev / mkp-test / slicer-formal / slicer-test */
+  identityKind: string | null
+  /** 开发快照身份 `dev-rev-<SHA>`；短 SHA 只用于展示 */
+  devRev: string | null
+  /** 资产 Tag 发布时间；开发快照没有发布时间 ⇒ null */
+  publishedAt: string | null
+  /** 旧摘要身份可重绑到当前完整 SHA ⇒ true */
+  needsDevIdentityRebind: boolean
   /** 当前目录的发布线（`catalogId`）。老目录 / 随包旧版 ⇒ `null` */
   cloudCatalog: string | null
-  /** 当前目录是那条线的第几号（`publishSerial`） */
-  cloudSerial: number | null
+  /** 当前目录是那条线的第几号（`publishTag`） */
+  cloudTag: number | null
   /**
-   * `unverified` 时为什么说不清：`no_source_record` / `no_release_line` /
-   * `catalog_without_identity` / `not_in_catalog` / `no_sha` / `no_source_identity`。
+   * `unverified` 时为什么说不清：`no_source_record` / `no_dev_identity` /
+   * `no_catalog_in_record` / `no_release_tag` / `catalog_without_identity` /
+   * `not_in_catalog` / `no_sha` / `no_source_identity`。
    * 其余档位是 `null`。
    */
   unverifiedReason: UnverifiedReason | null
@@ -1243,7 +1759,9 @@ export interface BasedOnFacts {
 /** 说不清的原因（跨 IPC 的稳定词；界面翻成人话，不自己判） */
 export type UnverifiedReason =
   | 'no_source_record'
-  | 'no_release_line'
+  | 'no_dev_identity'
+  | 'no_catalog_in_record'
+  | 'no_release_tag'
   | 'catalog_without_identity'
   | 'not_in_catalog'
   | 'no_sha'
@@ -1257,6 +1775,364 @@ export type UnverifiedReason =
  * 客户端不复制那份 schema）；外部修改过但仍是能读的 TOML ⇒ 照常 `ok`，**不因 SHA 报警**。
  */
 export type LocalState = 'ok' | 'unreadable'
+
+/** 下载那一刻该预设版本的兼容约束快照（判兼容只认它，不拿当前规则替代）。 */
+export interface PresetCompatSnapshot {
+  /** 范围与签名从哪来：发布自带（release）还是退回目录规则（catalogRule） */
+  declaredFrom: 'catalogRule' | 'release'
+  /** 整块声明的规范化摘要；判断两份声明是不是同一份 */
+  contractHash: string
+  schemaVersion: number | null
+  requiredCapabilities: string[]
+  /** 闭区间下界 */
+  minClient: string | null
+  /** 开区间上界 */
+  maxClientExclusive: string | null
+  targetClientVersions: string[]
+  requiredFields: string[]
+  signature: string | null
+}
+
+/** 兼容判定的一段结论（后端 `compat::judge` 产出）。 */
+export interface CompatSegmentVerdict {
+  /** `null` = 声明缺这一格，判不了 */
+  pass: boolean | null
+  reason: 'outOfRange' | 'unsupportedSchema' | 'missingCapability' | 'missingField' | string | null
+  missing: string[]
+}
+
+/** 用当前客户端能力对冻结快照重判的四段结论 + 合成。 */
+export interface CompatVerdict {
+  version: CompatSegmentVerdict
+  schema: CompatSegmentVerdict
+  capability: CompatSegmentVerdict
+  field: CompatSegmentVerdict
+  /** `true` 兼容 / `false` 不兼容 / `null` 判不了 */
+  compatible: boolean | null
+}
+
+/** 一份本地预设的溯源视图：版本、下载客户端、下载时间、正文改过没。 */
+export interface LocalSituation {
+  /** 这份预设是哪一版（`0.0.20.8`） */
+  presetVersion: string | null
+  /** **下载那一刻**的客户端版本，不是当前版本 */
+  clientVersion: string | null
+  /** 下载那一刻的构建类型 */
+  clientBuildKind: ClientBuildKind | null
+  downloadedUnix: number | null
+  /** 最近一次下载或更新事务（与最初下载时间分开） */
+  lastTransactionKind?: string | null
+  lastTransactionAt?: number | null
+  lastClientVersion?: string | null
+  lastClientBuildKind?: ClientBuildKind | null
+  lastTransactionId?: string | null
+  firstDownloadedUnix: number | null
+  /** 正文与下载时不同 ⇒ true；没有对照摘要 ⇒ null */
+  contentModified: boolean | null
+  recordId: string | null
+  compatibility: PresetCompatSnapshot | null
+  /** 用**当前客户端**能力重判的四段结论；旧后端不返回 ⇒ 视为未知 */
+  compat?: CompatVerdict | null
+  /** 缺哪几格（`clientVersion` / `clientBuildKind` / `downloadTime` /
+   *  `downloadRecord` / `presetVersion` / `compatibilitySnapshot`） */
+  missing: string[]
+}
+
+/** 一次成功的下载或更新事务（`PresetIdentity.transactions`）。 */
+export interface PresetTransaction {
+  id: string
+  /** `download` / `update`（旧账可能含 `switch_source`，历史列表会过滤） */
+  kind: string
+  at: number
+  clientVersion?: string | null
+  clientBuildKind?: string | null
+  buildFingerprint?: string | null
+  path?: string | null
+  cloudFile?: string | null
+  sourceRef?: string | null
+  catalogId?: string | null
+  revision?: string | null
+  publishedAt?: string | null
+  beforeSha256?: string | null
+  afterSha256?: string | null
+  /** 操作后本地文件字节数（旧事务缺失） */
+  afterSize?: number | null
+  sourceSha256?: string | null
+  beforeReleaseVersion?: string | null
+  afterReleaseVersion?: string | null
+  beforeReleaseTag?: string | null
+  afterReleaseTag?: string | null
+  compatibilitySource?: string | null
+  compatibilityContractHash?: string | null
+  legacyRecordId?: string | null
+  legacyKind?: string | null
+  partial?: boolean
+  /** 逻辑预设键 */
+  logicalKey?: string | null
+  /** 所属更新线（忽略镜像） */
+  track?: PresetTrackKey | null
+  /** 原始来源（旧平台记录） */
+  originSource?: string | null
+  /** 本次实际取字节的数据源 */
+  fetchSource?: string | null
+  /** 更新时这一版「选择要更新的参数」的持久化快照 */
+  updateDetail?: PresetUpdateDetail | null
+}
+
+export interface PresetUpdateChoice {
+  value: string
+  label: string
+  labelEn: string
+  labelJa: string
+  labelTw: string
+}
+
+export interface PresetUpdateItem {
+  key: string
+  label: string
+  labelEn: string
+  labelJa: string
+  labelTw: string
+  unit: string | null
+  control: string | null
+  step: number | null
+  choices: PresetUpdateChoice[]
+  local: string | null
+  cloudOld: string | null
+  cloudNew: string | null
+  conflict: boolean
+  decision: 'adopt' | 'hold' | 'unsettled' | string
+  finalValue: string | null
+}
+
+export interface PresetUpdateNoteComment {
+  key: string
+  label: string
+  labelEn: string
+  labelJa: string
+  labelTw: string
+  before: string
+  after: string
+}
+
+export interface PresetUpdateAddedField {
+  key: string
+  label: string
+  labelEn: string
+  labelJa: string
+  labelTw: string
+  value: string | null
+}
+
+export interface PresetUpdateNotes {
+  comments: PresetUpdateNoteComment[]
+  addedFields: PresetUpdateAddedField[]
+}
+
+export interface PresetUpdateDetail {
+  items: PresetUpdateItem[]
+  notes?: PresetUpdateNotes | null
+  selectedCount: number
+  heldCount: number
+  unsettledCount: number
+  totalPending: number
+  remaining: number
+}
+
+export interface PresetCopySnapshot {
+  sourceIdentityId?: string | null
+  sourceFileName?: string | null
+  sourcePath?: string | null
+  sourceLogicalKey?: string | null
+  sourceBasedOn?: PresetBasedOnRef | null
+  sourceUpstream?: PresetUpstreamRef | null
+  sourceTrack?: PresetTrackKey | null
+  sourceRef?: string | null
+  platform?: string | null
+  repo?: string | null
+  gitRef?: string | null
+}
+
+export interface PresetBindingChange {
+  from: PresetUpdateBinding
+  to: PresetUpdateBinding
+  reason?: string | null
+  upstream?: PresetUpstreamRef | null
+  track?: PresetTrackKey | null
+  sourceRef?: string | null
+  platform?: string | null
+  repo?: string | null
+  gitRef?: string | null
+}
+
+export interface PresetRebindChange {
+  fromBinding: PresetUpdateBinding
+  toBinding: PresetUpdateBinding
+  fromUpstream?: PresetUpstreamRef | null
+  toUpstream?: PresetUpstreamRef | null
+  fromTrack?: PresetTrackKey | null
+  toTrack?: PresetTrackKey | null
+  sourceRef?: string | null
+  platform?: string | null
+  repo?: string | null
+  gitRef?: string | null
+}
+
+export interface PresetFileEvent {
+  id: string
+  /** `copy` / `binding` / `rebind` */
+  kind: string
+  at: number
+  clientVersion?: string | null
+  clientBuildKind?: string | null
+  buildFingerprint?: string | null
+  path?: string | null
+  /** 事件发生时本地文件字节数（拿不到为 null） */
+  fileSize?: number | null
+  copy?: PresetCopySnapshot | null
+  binding?: PresetBindingChange | null
+  rebind?: PresetRebindChange | null
+}
+
+export interface PresetFileHistoryPresetRef {
+  identityId?: string | null
+  fileName?: string | null
+  path?: string | null
+  locatable: boolean
+}
+
+export interface PresetFileHistorySummary {
+  identityId?: string | null
+  path?: string | null
+  fileName?: string | null
+  updateBinding?: PresetUpdateBinding | null
+  logicalKey?: string | null
+  basedOn?: PresetBasedOnRef | null
+  cloneSource?: PresetFileHistoryPresetRef | null
+  upstream?: PresetUpstreamRef | null
+  track?: PresetTrackKey | null
+  sourceRef?: string | null
+  platform?: string | null
+  repo?: string | null
+  gitRef?: string | null
+  provenanceKind?: string | null
+  /** 身份固定属性记录的来源方式：download / copy / import 等 */
+  originKind?: string | null
+  /** 当前本地文件字节数 */
+  fileSize?: number | null
+  obtainedUnix?: number | null
+}
+
+export interface PresetFileHistoryEntry {
+  entryType: 'transaction' | 'event' | string
+  id: string
+  kind: string
+  at: number
+  transaction?: PresetTransaction | null
+  event?: PresetFileEvent | null
+  copySource?: PresetFileHistoryPresetRef | null
+}
+
+export interface PresetFileHistory {
+  summary: PresetFileHistorySummary
+  entries: PresetFileHistoryEntry[]
+}
+
+/** 更新线键：`catalogId + repo + ref`（不含镜像 platform） */
+export interface PresetTrackKey {
+  catalogId?: string | null
+  repo?: string | null
+  gitRef?: string | null
+}
+
+/** 复制 / 导入的来源谱系 */
+export interface PresetBasedOnRef {
+  logicalKey?: string | null
+  motherIdentityId?: string | null
+  motherPath?: string | null
+  upstreamAssetKey?: string | null
+  upstreamTrack?: string | null
+}
+
+/** 上游引用（用于恢复绑定与上游改名重新定位） */
+export interface PresetUpstreamRef {
+  assetKey?: string | null
+  track?: string | null
+  platform?: string | null
+  repo?: string | null
+  gitRef?: string | null
+  remotePath?: string | null
+  versionKey?: string | null
+}
+
+export type PresetUpdateBinding = 'following' | 'paused' | 'detached'
+
+/** 机械更新决策（后端 `runtime::preset_update_policy` 唯一出口） */
+export type UpdateDecision = 'normalUpdate' | 'replaceLegacy' | 'cannotLocate'
+
+/** 触发替换处理的原因，按重要程度排序 */
+export type UpdateReason =
+  | { kind: 'contentIncompatible'; compat: string; detail?: string | null }
+  | { kind: 'oldLayout' }
+  | { kind: 'incompleteSource' }
+
+/** 普通更新时可安全补齐的管理元数据 */
+export type MetadataRepair =
+  | 'downloadRecord'
+  | 'downloadTime'
+  | 'clientVersion'
+  | 'clientBuildKind'
+  | 'presetVersion'
+  | 'compatibilitySnapshot'
+  | 'sourceLedgerNote'
+  | 'baselineMirror'
+  | 'identityAlias'
+  | 'logicalKey'
+  | 'upstream'
+  | 'sourceRecord'
+
+/** 后端统一状态机（`runtime::preset_state`）的状态枚举 */
+export type PresetStateStatus =
+  | 'notDownloaded'
+  | 'current'
+  | 'outdated'
+  | 'unchanged'
+  | 'cloudOlder'
+  | 'elsewhere'
+  | 'unverified'
+  | 'ownAttribution'
+  | 'paused'
+  | 'detached'
+  | 'replaceLegacy'
+  | 'cannotLocate'
+  | 'inconsistent'
+
+/** 唯一主操作：下载 / 更新 / 重建来源 / 无 */
+export type PresetPrimaryAction = 'none' | 'download' | 'update' | 'rebuild'
+
+/**
+ * 后端统一派生的预设状态视图。
+ * 前端只按它做文案与按钮映射，不再自行拼 basedOn / updateDecision / legacy。
+ */
+export interface PresetStateView {
+  status: PresetStateStatus
+  primaryAction: PresetPrimaryAction
+  /** 稳定原因码（contentIncompatible / oldLayout / incompleteSource/未确认原因等） */
+  reasons: string[]
+  versionRelation: BasedOn | null
+  localVersion: string | null
+  sourceVersion: string | null
+  sourceIdentity: string | null
+  cloudSource: string | null
+  catalogRevision: string | null
+  releaseTag: string | null
+  releaseVersion: string | null
+  unverifiedReason: string | null
+  compatibility: string | null
+  metadataRepairs: MetadataRepair[]
+  legacy: boolean
+  cloudFile: string | null
+}
 
 export interface LocalPresetFile {
   /** 相对**用户根**的路径（`presets-local/A1-fast.toml`）—— 读正文 / 应用时把它交回来 */
@@ -1272,6 +2148,11 @@ export interface LocalPresetFile {
    * 不是一回事：下载后改过、另存过，本机这份就与云端那个不同。读不出来 ⇒ `null`。
    */
   sha256: string | null
+  /**
+   * 文件头 `# generated_at:`：**这份字节什么时候写出来**。
+   * 不是发布时间、不是 mtime；缺行 ⇒ `null` → 界面写「未知」，不拿别的时刻顶。
+   */
+  generatedAt: string | null
   /**
    * 认得出是哪一类就给；**认不出是 `null`**。
    *
@@ -1291,6 +2172,14 @@ export interface LocalPresetFile {
   stateDetail: string | null
   /** 它基于的云端那一版在不在（见 [`BasedOn`]）。`outdated` 就是"云端换版了，你这份基于旧版" */
   basedOn: BasedOn
+  /**
+   * 用户改过机型 / 版本 ⇒ **永久脱离云端**：不再比较、改回原值也不复位。
+   * 与「复制出来的也跟着云端更新」开关无关。
+   */
+  ownAttribution: boolean
+  /** 原始云端归属（首次认领时定格）；当前归属读 `machineId` / `versionId` */
+  sourceMachineId: string | null
+  sourceVersionId: string | null
   /**
    * 上面那个结论**摆事实**的那几格（详情面板直接显示，前端不重算）。
    *
@@ -1323,18 +2212,61 @@ export interface LocalPresetFile {
   provenanceKind: 'download' | 'copy' | 'import' | 'unknown' | null
   /** 拷贝的母本（相对用户根路径）。下载 / 导入 / 没记 ⇒ `null` */
   originPath: string | null
+  /**
+   * 母本已删除：副本永久独立。`originPath` / `originName` 只留作只读历史，
+   * 不再参与挂树、认亲、状态派生与更新跟随。
+   */
+  originDetached?: boolean
   /** 上面那条路径里的**文件名**（界面直接显示用） */
   originName: string | null
   /** 这份对应的云端目录文件名（认亲用；目录换路径也还认得出） */
   cloudFile: string | null
   /**
-   * ★ 「云端发布时刻」：这份对应的那一代目录**实际发布**的时刻（只说明目录发布，
-   * 不代表内容变过）。从没记过 ⇒ `null` → 界面写「未知」，
-   * **不回落文件修改时间 / `# release_time`**。
+   * ★ 「云端发布时刻」：这份对应的资产 Tag **实际发布**的时刻（只说明 Tag 发布，
+   * 不代表内容变过）。没有 Tag 记录 ⇒ `null` → 界面写「未知」，
+   * **不回落目录 publishedAt / 文件修改时间 / `# release_time`**。
    */
   versionPublishedAt: string | null
   /** 这份文件落进 `presets-local/` 的时刻（epoch 秒）：下载 / 拷贝 / 导入各按各的 */
   obtainedUnix: number | null
+  /** 内容身份：发布 + 来源字节；保留过渡显示 / 历史兼容，不再作为稳定身份键 */
+  contentId?: string | null
+  /** 稳定身份 ID（不随内容哈希变化）；旧文件对账后也会有 */
+  identityId?: string | null
+  /** 旧键别名（旧 contentId / 旧路径）：读旧置顶 / 备注 / 用量时回退 */
+  legacyKeys?: string[]
+  /** 自己的逻辑预设键（下载原件 = asset_key；复制 / 导入 = local:<pid>） */
+  logicalKey?: string | null
+  /** 复制 / 导入的来源谱系 */
+  basedOnRef?: PresetBasedOnRef | null
+  /** 上游引用（用于恢复绑定与上游改名重新定位） */
+  upstream?: PresetUpstreamRef | null
+  /** 每实例后端更新绑定：`following` 跟随；`paused` 暂停；`detached` 完全分离 */
+  updateBinding?: PresetUpdateBinding
+  /** 所属更新线（忽略镜像） */
+  track?: PresetTrackKey | null
+  /** 后端统一状态机派生的唯一状态视图 */
+  presetState?: PresetStateView
+  /** 旧布局 / 不完整来源的云端下载原件（不自动迁移；更新走替换流程） */
+  legacy?: boolean
+  /** `oldLayout` / `incompleteSource` */
+  legacyReason?: string | null
+  /** 旧版文件相对 baseline 是否有本地修改 */
+  legacyModified?: boolean
+  /** 机械更新决策：只有 replaceLegacy 才弹「移入回收站并更新」 */
+  updateDecision?: UpdateDecision
+  /** 触发替换处理的原因（按重要程度排序） */
+  updateReasons?: UpdateReason[]
+  /** 内容结构探针分类：compatible / unknownKey / missingRequired / typeMismatch /
+   *  missingMachine / syntax / unsupportedSchema */
+  contentCompat?: string
+  /** 可在普通更新时补齐的管理元数据（不触发替换） */
+  metadataRepairs?: MetadataRepair[]
+  /**
+   * 「这份是哪一版、谁下的、改过没」—— 只聚合事实。
+   * 旧后端不返回这一格 ⇒ `undefined`，界面按「记录缺失」渲染，不编。
+   */
+  situation?: LocalSituation
 }
 
 /**
@@ -1357,6 +2289,8 @@ export interface PresetDraft {
   sourceFileName: string
   /** **用户线**的落点（相对用户根）：保存时写回这里。云端线是 `null`（落点由目录给） */
   path: string | null
+  /** 内容身份；老草稿没有 ⇒ 按旧 path 语义 */
+  contentId?: string | null
   /** 正文：用户改到哪算哪 */
   text: string
   /** 最后改动时刻（UTC epoch 秒） */
@@ -1430,6 +2364,20 @@ export interface BackupTick {
  */
 export type RestoreScope = 'all' | 'presets' | 'settings'
 
+/** 备份说明书：选了 zip 就只读解析、界面照它显示"这份里有什么"（后端 backup-info.json） */
+export interface BackupInfo {
+  schema: number
+  appVersion: string
+  createdUnix: number
+  files: number
+  /** 这份里带了设置（catalog / app-state / 来源账等） */
+  settings: boolean
+  /** 这份里带了预设（toml / 修改历史 / 原文镜像 / 回收站） */
+  presets: boolean
+  /** 这份里带了执行记录（gcode_history） */
+  history: boolean
+}
+
 /** 打完 / 恢复完一份备份的回执 */
 export interface BackupSummary {
   /** 备份文件自己的绝对路径（界面照原样显示：用户要知道东西落在哪了） */
@@ -1502,7 +2450,7 @@ export interface BaselineSnapshot {
   /** 这一版的发布时刻（目录 `publishedAt`） */
   at: string | null
   catalogId: string | null
-  serial: number | null
+  serial: string | null
   origin: 'cloudSync' | 'migrated' | 'initial'
 }
 
@@ -1601,6 +2549,12 @@ export interface PresetTextCheck {
   changed: PresetTextChanged[]
 }
 
+/**
+ * 「草稿改没改」的唯一口径（后端 `runtime::state::DraftEditState` 原样出）。
+ * 只认参数值：字节陈旧不算改过，更新时跟随重写。
+ */
+export type DraftEditState = 'absent' | 'clean' | 'changed' | 'unverifiable'
+
 /*
  * 参数草稿的**摘要** —— 预设列表行上的「未保存」标记、浮动提示、"要不要重开"三处erground。
  * 只摘要不正文：`null` = 现在没有参数草稿（保存了 / 作废了 / 从没打开过）。
@@ -1620,6 +2574,8 @@ export interface PresetDraftSummary {
    * 也算脏，`changed > 0` 才是"用户真的改了参数还没保存"。
    */
   changed: number
+  /** **改没改的唯一口径**：界面底栏与云端更新守卫都读它 */
+  state: DraftEditState
   /** 最后改动时刻（UTC epoch 秒） */
   updatedUnix: number
 }
@@ -1628,6 +2584,8 @@ export interface PresetDraftSummary {
 export interface LocalPresetIdentity {
   /** 生成一次、永不变（界面上不显示，只用来对账） */
   id: string
+  /** 稳定身份 ID（不随更新/哈希变化） */
+  identityId?: string | null
   /** 现在落在哪（相对用户根，如 `presets-local/A1-fast.toml`） */
   path: string
   fileName: string
@@ -1738,10 +2696,32 @@ export interface RuntimeCatalogFile {
   kind: string
   fileName: string
   path: string
+  /** 远端取字节的相对路径；缺省用 `path`。共享唯一源用它指回仓库源树 */
+  remotePath?: string | null
+  /** `repo` = `remotePath` 相对仓库根；缺省相对 `filesRoot` */
+  remoteRoot?: string | null
   machineId: string
   versionId: string
   sha256: string
   size: number
+}
+
+/**
+ * 一张引导图此刻能显示什么。
+ *
+ * `dataUrl` 是当前 SHA 的本机缓存；`staleDataUrl` 是上一次成功的图（新图取不到时兜底）。
+ * 两者都没有时界面只摆一枚小转圈（`lqip` 仍随状态回来，界面不拿它铺底）。
+ * 前端不拼 URL —— 远端地址只在 Rust 的 resolver 里。
+ */
+export interface AssetState {
+  assetId: string
+  fileName: string
+  sha256: string | null
+  dataUrl: string | null
+  lqip: string | null
+  staleSha: string | null
+  staleDataUrl: string | null
+  bundledUrl: string | null
 }
 
 /** 品牌（`presets/brands.toml` 那一行）。`logo` 是**资产 id**，不是文件名 */
@@ -1798,9 +2778,9 @@ export interface ArchivedFile {
   /** 这份旧字节的指纹 —— 替换事件与版本出身的对号键 */
   sha256: string
   /**
-   * 这一版**在云端发布**的时刻（RFC3339）。**跟着这一版走，不跟着操作走**：
-   * 查版本出身反查得到；链建立（2026-10-06）之前的版本查不到 = `null`
-   * —— 界面照实「未知（早于版本记忆）」，**不拿"现在"或换下时刻顶**。
+   * 这一版资产 Tag **在云端发布**的时刻（RFC3339）。**跟着 Tag 走，不跟着操作走**：
+   * 从有效 Tag 反查得到；没有 Tag 记录 = `null`
+   * —— 界面照实「未知」，**不拿目录发布时间 / "现在" / 换下时刻顶**。
    */
   publishedAt: string | null
   /**
@@ -1929,6 +2909,8 @@ export interface CatalogParamDef {
   deprecated?: boolean
   /** 只在这些机型上弃用（与 `deprecated` 叠加） */
   deprecatedMachines?: string[]
+  /** 客户端从哪个版本起能查看/编辑这一项；空 = 所有版本 */
+  requiresClientVersion?: string
   /** 只对这些机型生效；空数组 = 不限机型 */
   machineFilter?: string[]
   showWhen?: { key: string; op: 'eq' | 'neq' | 'gt'; value: string }
@@ -2023,7 +3005,7 @@ export interface CatalogGroupMember {
 }
 
 /**
- * **一组图**（2026-10-16）：共用同一份标注源稿的那几张。
+ * **一组图**（2026-10-16）：归在一起的那几张（标注各是各的，组只决定怎么挑、怎么摆）。
  *
  * 与 `assets` 同一类东西 —— 都是台账登记、都进目录、都可云端下发 ⇒ 改组不用重编客户端。
  */
@@ -2035,6 +3017,158 @@ export interface CatalogGroup {
   members: CatalogGroupMember[]
 }
 
+/**
+ * 图片教程的一页（`presets/tutorials.toml` 的 `[[tutorials.pages]]`）。
+ *
+ * 序号 = 在 `pages` 里的位置 + 1；`asset` 指台账里的引导图资产 id。
+ * 文案四语言：中文打底，`captionEn` / `captionJa` / `captionTw` 留空回落中文。
+ */
+export interface CatalogTutorialPage {
+  asset: string
+  /** 对应第几步（1 起，指向 `steps`）；缺省 = 这页没有对应步骤 */
+  step?: number
+  caption: string
+  captionEn?: string
+  captionJa?: string
+  captionTw?: string
+}
+
+/** 编号步骤的一条：正文 + 可选小字（四语同上） */
+export interface CatalogTutorialStep {
+  text: string
+  textEn?: string
+  textJa?: string
+  textTw?: string
+  note?: string
+  noteEn?: string
+  noteJa?: string
+  noteTw?: string
+}
+
+/** 一扇模态框图片教程（`presets/tutorials.toml` 的一条） */
+export interface CatalogTutorial {
+  /** 客户端按 id 取（`postproc` / `material`） */
+  id: string
+  /** 工作台里显示的名字（不进弹窗标题） */
+  name: string
+  /** 只在对应平台露图：`macos` / `windows`；缺省 = 所有平台 */
+  platform?: string
+  title: string
+  titleEn?: string
+  titleJa?: string
+  titleTw?: string
+  lead: string
+  leadEn?: string
+  leadJa?: string
+  leadTw?: string
+  note?: string
+  noteEn?: string
+  noteJa?: string
+  noteTw?: string
+  steps: CatalogTutorialStep[]
+  pages: CatalogTutorialPage[]
+}
+
+/** 资产类型：MKP 按客户端兼容性选择，切片器直接取最新 */
+export type PresetAssetKind = 'mkp' | 'slicer'
+/** 发布状态：撤回版本保留历史，但不参与推荐 */
+export type PresetReleaseStatus = 'active' | 'withdrawn' | 'invalid'
+
+/** 兼容判据：结构版本 + 必需能力，客户端版本提示仅作快速筛选 */
+export interface PresetCompatibility {
+  schemaVersion: number
+  requiredCapabilities?: string[]
+  clientVersionHint?: string
+}
+
+/** 发布索引条目：Tag 是正式身份，SHA 证明字节 */
+export interface PresetAssetRelease {
+  assetKind: PresetAssetKind
+  assetKey: string
+  tag: string
+  commitSha: string
+  version: string
+  baseClientVersion?: string
+  compatibility?: PresetCompatibility
+  sha256: string
+  /** 历史字节路径；强制下载指定发布时用它 */
+  sourcePath?: string | null
+  size?: number | null
+  /** 这条发布面向哪些客户端版本 */
+  targetClientVersions?: string[]
+  /** 内容变化类型 */
+  contentKind?: string | null
+  /** 这条发布必须存在的字段 */
+  requiredFields?: string[]
+  /** 这条发布自己的字段清单；参数页按它过滤全局 registry */
+  fieldManifest?: { fields?: Array<{ path: string }> }
+  status?: PresetReleaseStatus
+  publishedAt: string
+}
+
+/** 兼容性规则的目录侧副本（从结构规则表派生，单一真值） */
+export interface PresetCompatibilityRule {
+  signature: string
+  schemaVersion: number
+  requiredCapabilities?: string[]
+  minClient: string
+  /** 适用范围上界（不含）；空/缺 = 无上限 */
+  maxClientExclusive?: string | null
+  /** 测试版 / dev 客户端展示用的范围下界（含）；只做展示 */
+  previewMinClient?: string | null
+  /** 测试版 / dev 客户端展示用的范围上界（不含）；只做展示 */
+  previewMaxClientExclusive?: string | null
+  note?: string
+}
+
+/** 统一资产解析结果：单独下载与套餐下载逐字段一致 */
+export interface AssetResolution {
+  assetKind: 'mkp' | 'slicer'
+  assetKey: string
+  version: string | null
+  tag: string | null
+  /** 内容身份：资产 + 发布 + 字节；同路径换发布后不继承旧账 */
+  contentId?: string | null
+  /** 五类发布身份稳定词：mkp-formal / mkp-dev / mkp-test / slicer-formal / slicer-test */
+  identity: string | null
+  /** 资产 Tag 的发布时间；开发快照无发布时间 ⇒ null，不拿生成时间顶替 */
+  publishedAt: string | null
+  sha256: string | null
+  compat: string
+  /** 字段级兼容：Compatible / CapabilityLimited / Incompatible / Unknown */
+  fieldCompat?: string | null
+  /** 字段级判定理由 */
+  fieldReason?: string | null
+  /** 需要更新客户端才能查看/编辑的能力字段 */
+  fieldCapability?: string[]
+  /** 能看到这些能力字段的建议客户端版本 */
+  fieldSuggestedClient?: string | null
+  /** 实际命中的预设发布版本 */
+  matchedReleaseVersion?: string | null
+  /** 从哪个更高版本回落 */
+  fallbackFromVersion?: string | null
+  /** 回落原因 */
+  fallbackReason?: string | null
+  /** 版本发现层：候选里最新发布版本（不管兼容与否） */
+  latestVersion?: string | null
+  /** 兼容性层：当前客户端最后可用的兼容版本 */
+  lastCompatibleVersion?: string | null
+  /** 最新版的兼容结果（Compatible / CompatibleWithMigration / OutOfClientRange / ...） */
+  latestCompat?: string | null
+  /** 最新版不可用的原因（后端人读句，界面按 reason 码本地化展示） */
+  latestReason?: string | null
+  /** 最新版声明的客户端版本范围下界 */
+  latestMinClient?: string | null
+  /** 最新版声明的客户端版本范围上界（不含） */
+  latestMaxClientExclusive?: string | null
+  /** 最新版声明的目标客户端名单 */
+  latestTargets?: string[]
+  /** 内容变化类型 */
+  contentKind?: string | null
+  /** 当前发布自己的字段清单路径 */
+  fieldManifestPaths?: string[]
+}
+
 export interface RuntimeCatalog {
   catalogSchema: number
   /** 目录指纹：源或交付产物变了它就变 —— 将来「该不该同步」看它，不作完整性校验 */
@@ -2043,7 +3177,7 @@ export interface RuntimeCatalog {
    * **发布线身份**（`support-ease`）—— 这条目录属于哪一支产品线，
    * 与厂商官方无关（这套预设是第三方整理分发的）。
    *
-   * **与 `publishSerial` 同生同死**：两个都在 = 这是一次正式发布的目录；
+   * **与 `publishTag` 同生同死**：两个都在 = 这是一次正式发布的目录；
    * 两个都不在 = 老目录 / 随包旧版（判不出"第几号"，界面照实说「未知」）。
    * 只有一个 = 目录被手工改坏了（后端 `Catalog::parse` 会直接拒收）。
    */
@@ -2055,12 +3189,12 @@ export interface RuntimeCatalog {
    * （`revision` 是内容指纹，比不了大小）。与 `publishedAt` 无关 ——
    * 后者只做展示。
    */
-  publishSerial?: number
+  publishTag?: string
   /**
    * **发布时刻**（RFC3339 / UTC）。发布侧落盘时写进目录（与 manifest 的 `updated`
    * 同一个戳），客户端云端表的「时间」列显示它 —— 显示时按本机时区转。
    *
-   * **可选**：随包 bootstrap 目录刻意不带这一格（`gen-catalog` 的产物要逐字节可复现，
+   * **可选**：随包 bootstrap 目录刻意不带这一格（随包生成物的产物要逐字节可复现，
    * 而且"随包"没有发布事件）；旧版发布的目录也没有。缺了就是「没有可信的发布时刻」
    * —— 界面照实说「未知」，**不编**。
    */
@@ -2074,6 +3208,16 @@ export interface RuntimeCatalog {
    */
   brands?: RuntimeCatalogBrand[]
   files: RuntimeCatalogFile[]
+  /**
+   * 文件名 → 这一份产物写出来的时刻（`# generated_at`，生成时从内核产物读出来）。
+   * 交付产物是确定性字节、不带那一行，所以只能在目录这一侧带上它。
+   * 老目录没有这一栏 ⇒ 界面写「未知」，不拿发布时间或 mtime 顶。
+   */
+  generatedAtByFile?: Record<string, string>
+  /** 交付快照最近一次实际数据变更的 Git 提交时间（生成阶段烘焙，不进 revision） */
+  sourceUpdatedAt?: string | null
+  /** 与上面对应的完整 commit SHA，供追溯 */
+  sourceUpdatedCommit?: string | null
   /**
    * 资产登记：界面按 id 查 path（见 [`CatalogAsset`]）。
    *
@@ -2092,9 +3236,29 @@ export interface RuntimeCatalog {
    * 缺了就是「不知道哪张是哪张」⇒ 那一处引导不出图（缺图一路往下落，不白屏）。
    */
   groups?: CatalogGroup[]
+  /**
+   * **图片教程**（`presets/tutorials.toml`）：标题 / 步骤 / 有序图片页，四语文案随目录下发。
+   * 老目录没有这一格 ⇒ 空（教程文字回落到缺省提示，不白屏）。
+   */
+  tutorials?: CatalogTutorial[]
+  /**
+   * 引导图的极小占位图：资产 id → `data:image/webp;base64,…`。
+   * 老目录没有这一格 ⇒ 空（缺图时照旧往下落，不白屏）。
+   */
+  assetLqip?: Record<string, string>
   registry: CatalogRegistry
   /** 打印板（2026-10-02）：机型持引用（`Machine.plateIds`），几何住这里，按 id 查 */
   plates: Plate[]
+  /** 数据源通道：official / development，由数据源显式声明 */
+  sourceChannel?: string
+  /** 开发修订标识；正式发布目录不带 */
+  developmentRevision?: string
+  /** 发布索引：资产版本选择只读它，不在前端枚举 Tag */
+  assetReleases?: PresetAssetRelease[]
+  /** 兼容规则目录侧副本，与结构规则表同源 */
+  compatibilityRules?: PresetCompatibilityRule[]
+  /** 结构签名：与 compatibilityRules[].signature 配对，取当前适用范围 */
+  structureSignature?: string
 }
 
 /**
@@ -2128,6 +3292,10 @@ export interface ActivePreset {
   fileName: string
   /** 用户线的落点（相对用户根）；云端线是 `null`（落点由目录给） */
   path: string | null
+  /** 内容身份；旧指针没有 ⇒ 按 path/fileName 兼容（保留过渡） */
+  contentId?: string | null
+  /** 稳定身份 ID（不随内容哈希变化） */
+  identityId?: string | null
   sha256: string
   /** 认不出是哪台机型哪一版时是空串（用户那份没有来源记录、或目录里已经没有来源那份） */
   machineId: string
@@ -2164,6 +3332,13 @@ export interface FetchCloudResult {
    * （`A1-fast-2.toml` 这种）—— 弹框里直接显示给用户看，不用他自己猜。
    */
   suggestedName?: string
+  /**
+   * 这次下载的回执（三段身份 + 实际字节摘要 + 完整性分档）。
+   * **撞名未导入**那一档也带着：取回原件这件事本身发生了。
+   */
+  receipt: DownloadReceipt
+  /** 取回内容的内容身份；本地状态账用它隔离 */
+  contentId?: string | null
 }
 
 /**
@@ -2337,12 +3512,76 @@ export interface DownloadTick {
   message?: string
 }
 
+/** 下载回执里的发布身份（目录自报；随包目录没有 ⇒ `null`，不从数据源推导） */
+export interface ReleaseIdentity {
+  catalogId: string
+  serial: string | null
+  publishedAt: string | null
+}
+
+/**
+ * 这一次字节有没有被校验过。
+ *
+ * - `verified`：目录登记了期望 SHA，落盘前比对通过（今天只有 MKP 预设）
+ * - `notRecorded`：目录没登记期望值（`bbs_config` / `model` / `icon`）—— **没有校验**，
+ *   界面不许说成"已校验"
+ */
+export type DownloadIntegrity = 'verified' | 'notRecorded'
+
+/** 一次下载开始时固定的三段身份（数据源 / 发布 / 目录代次） */
+export interface DownloadContext {
+  /** `platform#repo@ref` 的原来那份；认不出 ⇒ `null` */
+  source: { platform: string; repo: string; gitRef: string } | null
+  release: ReleaseIdentity | null
+  /** 目录内容指纹（对照用，不是身份） */
+  catalogRevision: string
+}
+
+/** 某一个切片器账号目录没写进去的原因 */
+export interface AccountFailure {
+  account: string
+  message: string
+}
+
+/**
+ * 放入事务的回执：这次往哪几个账号目录写了、成了几份、哪几个没成。
+ *
+ * `failed` 为空 ⇒ 全部成功；有内容 ⇒ 界面必须把失败的那几个说出来，
+ * 不许用一句「下载成功」盖过去。
+ */
+export interface InstallReceipt {
+  fileName: string
+  targets: number
+  written: number
+  replaced: boolean
+  failed?: AccountFailure[]
+}
+
+/**
+ * 一次下载的回执。**只在提交路径全部走完之后产生**：
+ * 字节已经落到落点、来源记录已经写进文件尾、运行索引的结果如实带在这一格里。
+ */
+export interface DownloadReceipt {
+  fileName: string
+  /** 落点（相对内部根） */
+  path: string
+  sha256: string
+  integrity: DownloadIntegrity
+  context: DownloadContext
+  /** 运行索引（`run/provenance.json`）写成没有；没写不等于下载失败 */
+  indexed: boolean
+  /** 顺带放入切片器的结果（另一件事）；没做 ⇒ 没有这一格 */
+  placed?: InstallReceipt
+}
+
 /** 批量下载里每一份的结局。**一份出错不拖累别人**，所以按份返回，不是一次总的结果 */
 export interface DownloadOutcome {
   fileName: string
   ok: boolean
   /** 失败原因同样来自后端 */
   message: string
+  /** 成功那一份的回执；失败 ⇒ 没有 */
+  receipt?: DownloadReceipt
 }
 
 /**
@@ -2387,6 +3626,20 @@ export interface PresetSource {
    * 认不出就是 `null`。
    */
   identity: string | null
+  /** 更新分支（与下载镜像分开）；`null` = 用镜像地址自带的分支 */
+  branch?: string | null
+}
+
+/** 切换绑定 / 重新绑定后的本地实例范围信息 */
+export interface PresetBindingResult {
+  identityId: string
+  path: string
+  fileName: string
+  logicalKey?: string | null
+  basedOn?: PresetBasedOnRef | null
+  upstream?: PresetUpstreamRef | null
+  updateBinding: PresetUpdateBinding
+  track?: PresetTrackKey | null
 }
 
 /* ---------- 界面偏好（2026-10-12） ---------- */
@@ -2422,7 +3675,7 @@ export type LocalePref = 'system' | 'zh-CN' | 'zh-TW' | 'ja' | 'en'
 /**
  * [`MkpApi.getClientDefaults`] 的形状 —— 与 Rust `ipc::prefs::ClientDefaultsDto` 一一对应。
  *
- * 只有**前端自己拿着**的那两格（切片器 / 重新切片提示）需要它：其余偏好的出厂档都在
+ * 只有**前端自己拿着**的那几格（切片器 / 重新切片提示 / 操作引导）需要它：其余偏好的出厂档都在
  * 后端解（`None` 直接落成出厂值），界面拿到的就是最终值。
  */
 export interface ClientDefaultsDto {
@@ -2430,6 +3683,8 @@ export interface ClientDefaultsDto {
   slicer: SlicerId
   /** 保存参数后要不要弹「回切片器重新切片」那一屏 */
   guideShow: boolean
+  /** 应用内操作引导（悬浮提示 + 左上角教程入口）要不要出现 */
+  onboardShow: boolean
 }
 
 /* ---------- 主窗怎么摆（2026-10-17） ---------- */
@@ -2495,6 +3750,23 @@ export interface ResolvedPostprocPrefs {
   /** 余量阈值（mm），量程见 `limits.underSupport` */
   underSupportMm: number
   skipVibrationCalibration: boolean
+  /**
+   * **屏蔽收尾退料**（AMS / AMS lite / BMCU）：开（出厂）时收尾的退料与切丝段整段不写，
+   * 耗材留在喷头里；关掉时校准块会挪到退料之后，趁热先退料再降温做校准。
+   */
+  suppressAmsUnload: boolean
+  /**
+   * **直接校准不装料**：`direct_calibrate` 时把起始段的 AMS 装料整段去掉
+   * （含耗材判断、切料换号、加热与挤料）。
+   */
+  directSkipLoad: boolean
+  /** **直接校准跳过调平**：`direct_calibrate` 时删掉 `;===== bed leveling =====` 段 */
+  directSkipBedLeveling: boolean
+  /**
+   * **收尾再收一次笔**：AMS 退料段之后把笔送回笔架。
+   * 复用开头那张机型表，区别是不归零、不碰 Z —— 收尾开头已经抬到最高层之上。
+   */
+  endStageRetractEnabled: boolean
   beginStageRetractEnabled: boolean
   beginStageRetractZLiftMm: number
   /**
@@ -2536,6 +3808,12 @@ export interface ResolvedPostprocPrefs {
   xyCalibrationDwellSec: number
   bedGlueEnabled: boolean
   bedGlueAllModels: boolean
+  /** 预涂胶速度（mm/s，5–100），始终生效 */
+  bedGlueSpeedMmS: number
+  /** 预热温度（°C，1–70），始终生效 */
+  bedGluePreheatTempC: number
+  /** 预涂胶完成后等待多久再打第一层（秒）；0 = 不等待 */
+  bedGlueWaitSeconds: number
   /**
    * **强制校准模式**：不看 3MF 里那条身份，只按模型实测外形认校准件。
    *
@@ -2546,6 +3824,8 @@ export interface ResolvedPostprocPrefs {
   forceCalibrationMode: boolean
   /** **智能塔位置**（2026-11-04 三档）：撞了是停下、直接挪、还是问一句 */
   autoTowerPosition: TowerRelocateMode
+  /** **校准打擦料塔**：中途插入式一次性校准照普通模型从第一层起生成擦料塔（出厂开） */
+  calibrationTowerWipeEnabled: boolean
 }
 
 /**
@@ -2566,6 +3846,14 @@ export interface PostprocPrefsWire {
   /** 余量阈值（mm）：`null` = 回到出厂档（0.5） */
   underSupportMm?: number | null
   skipVibrationCalibration?: boolean | null
+  /** 屏蔽 AMS 退料：`null` = 回到出厂档（开） */
+  suppressAmsUnload?: boolean | null
+  /** 直接校准不装料：`null` = 回到出厂档（开） */
+  directSkipLoad?: boolean | null
+  /** 直接校准跳过调平：`null` = 回到出厂档（开） */
+  directSkipBedLeveling?: boolean | null
+  /** 收尾收笔：`null` = 回到出厂档（开） */
+  endStageRetractEnabled?: boolean | null
   beginStageRetractEnabled?: boolean | null
   beginStageRetractZLiftMm?: number | null
   /** 校准抬升高度（mm）：`null` = 回到出厂档（10） */
@@ -2593,10 +3881,16 @@ export interface PostprocPrefsWire {
   xyCalibrationDwellSec?: number | null
   bedGlueEnabled?: boolean | null
   bedGlueAllModels?: boolean | null
+  bedGlueSpeedMmS?: number | null
+  bedGluePreheatTempC?: number | null
+  /** 预涂胶后等待时间（秒）；`null` = 回出厂（0） */
+  bedGlueWaitSeconds?: number | null
   /** **强制校准模式**：`null` = 回到出厂档（关） */
   forceCalibrationMode?: boolean | null
   /** **智能塔位置**（2026-11-04 三档）：`null` = 回到出厂档（`off`） */
   autoTowerPosition?: TowerRelocateMode | null
+  /** **校准打擦料塔**：`null` = 回到出厂档（开） */
+  calibrationTowerWipeEnabled?: boolean | null
 }
 
 /**
@@ -2665,6 +3959,10 @@ export interface PostprocPrefsView {
     autoTopOnAsk: boolean
     forceCalibrationMode: boolean
     skipVibrationCalibration: boolean
+    suppressAmsUnload: boolean
+    directSkipLoad: boolean
+    directSkipBedLeveling: boolean
+    endStageRetractEnabled: boolean
     beginStageRetractEnabled: boolean
     beginStageRetractZLiftMm: number
     calibrationSafeLiftMm: number
@@ -2675,7 +3973,12 @@ export interface PostprocPrefsView {
     glueBottomEnabled: boolean
     bedGlueEnabled: boolean
     bedGlueAllModels: boolean
+    bedGlueSpeedMmS: number
+    bedGluePreheatTempC: number
+    bedGlueWaitSeconds: number
     autoTowerPosition: string
+    /** 校准打擦料塔：出厂开 */
+    calibrationTowerWipeEnabled: boolean
   }
   /** 量程来自后端，界面**不另写一份** */
   limits: {
@@ -2684,35 +3987,10 @@ export interface PostprocPrefsView {
     zLift: { min: number; max: number }
     calibLift: { min: number; max: number }
     underSupport: { min: number; max: number }
+    bedGlueSpeedMmS: { min: number; max: number }
+    bedGluePreheatTempC: { min: number; max: number }
+    bedGlueWaitSeconds: { min: number; max: number }
   }
-}
-
-/* ---------- 屏幕引导（2026-10-15） ---------- */
-
-/** 屏幕坐标下的一个矩形（左上角 + 宽高，单位是**点**，与 Rust `ax::RectDto` 同形）。 */
-export interface ScreenRect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-/**
- * 「板子类型」控件此刻在屏幕上的哪一块（与 Rust `ax::GuideTargetDto` 同形）。
- *
- * 形状沿用「能不给就不给、不给就说话」那一套（与 `PostProcessCommandDto` 同一条规矩）：
- * `ready` 决定能不能指，`ready: false` 时一定带一句人话 **reason**，
- * **绝不编一组坐标** —— 箭头指错位置比不指更糟。
- */
-export interface GuideTarget {
-  /** 两个条件都成立才为真：拿到切片器窗口、且窗口里找到了那个控件 */
-  ready: boolean
-  /** 切片器窗口的屏幕矩形（引导层拿它判"窗口动没动"） */
-  window?: ScreenRect
-  /** 「板子类型」控件的屏幕矩形 —— 箭头指它 */
-  target?: ScreenRect
-  /** 指不了时的一句人话（为什么 + 下一步做什么） */
-  reason?: string
 }
 
 /* ---------- baseline + 对比台（2026-10-08） ---------- */
@@ -2805,6 +4083,17 @@ export interface ParamSyncEntry {
 }
 
 /**
+ * 「说明与字段」那一类变化（非参数值）：注释改了什么、新增了哪些字段。
+ * 云端没给这一格（旧后端 / 还没算）时为 `null`，界面退回一句总说明。
+ */
+export interface ParamSyncNotes {
+  /** 改动的注释：哪一项、改前 → 改后（空串 = 原本没有 / 现在没有） */
+  comments: { key: string; before: string; after: string }[]
+  /** 新增的字段（注册表键） */
+  addedFields: string[]
+}
+
+/**
  * 一份用户预设的「云端更新」总账。
  *
  * 三方 = **我这份文件 / 云端旧值（我上次处理到的那一版） / 云端当前最新版**。
@@ -2821,22 +4110,32 @@ export interface PresetParamSync {
   cloudFileName: string | null
   /** 我这份当初基于的那一版云端的发布时间（给人看的） */
   basedOnReleaseTime: string | null
+  /** 我这份当初基于的那一版云端预设版本号（`0.0.20.7`）；来源记录没记 / 旧记录 ⇒ `null` */
+  basedOnReleaseVersion: string | null
   /** 云端当前版的发布时间（给人看的）。拿不到是 `null` */
   currentReleaseTime: string | null
+  /** 云端当前版的预设版本号（`0.0.20.8`）；认不出 / 无发布条目 ⇒ `null` */
+  currentReleaseVersion: string | null
   /** 云端当前版的字节**在本机可用**（可用就能逐项比） */
   cloudReady: boolean
+  /** 用户改过机型 / 版本 ⇒ 永久脱离：不比较、不给逐项采用入口 */
+  ownAttribution: boolean
   /** 云端换版了：当前版与我这份当初那一版不是同一份 */
   versionAdvanced: boolean
   /** 待处理条数（= `entries` 里 `pending` 的条数） */
   pendingCount: number
   /** 逐参数的四方账，顺序与参数定义一致 */
   entries: ParamSyncEntry[]
+  /** 「说明与字段」的变化明细（注释改动 / 新增字段）；缺省或 `null` 时界面退回一句总说明 */
+  notes?: ParamSyncNotes | null
 }
 
 /** 一条要落下去的决定 */
 export interface ParamDecision {
   paramKey: string
   kind: ParamDecisionKind
+  /** 决定作出前的本地值与冲突标记（保存草稿后再应用决定时，历史快照仍能还原用户看到的这一项） */
+  snapshot?: { local: string | null; conflict: boolean } | null
 }
 
 /* ——— 后处理钩子那一趟（切片器导出 G-code 时起的那个进程）———
@@ -2857,8 +4156,10 @@ export interface PostProcessFacts {
   gcodeMachine: string
   /** 预设那份的机型（维度与打印边界按它算） */
   presetMachine: string
-  /** 耗材类型（`PLA` / `PETG` …） */
+  /** 生效耗材类型（实际用槽的那一份） */
   filamentType: string
+  /** 耗材事实；老钩子没有这一格 ⇒ 不摆多材料摘要 */
+  materialFacts?: MaterialFacts
   /** 输入 G-code 的字节数 */
   fileSizeBytes: number
   /** 喷嘴直径（mm） */
@@ -2887,6 +4188,12 @@ export interface PostProcessFacts {
    * 与跑完的 `result.debug` 同一份结构，只是这一份在开场就送到了。
    */
   debug?: DebugPlan | null
+  /**
+   * 这一趟 `--Toml` 指的预设落点（2026-12-26）：结果屏长按四格 hero 满格后打开它的
+   * 「修改参数」模态框时靠它认这一份预设。落在用户根下是相对路径（`presets-local/…`，
+   * 与预设表同键），否则是绝对路径；旧钩子 / 预览没有这一格。
+   */
+  presetPath?: string
 }
 
 /** 一条进度。**全局百分比不在这里** —— 阶段名与权重是界面的事（见 `app/postprocess/steps.ts`） */
@@ -2912,7 +4219,9 @@ export interface PostProcessChoice {
 
 export interface PostProcessQuestion {
   /**
-   * 问题种类：`machine-mismatch` = 机型不匹配（给「继续 / 停下」两颗按钮）。
+   * 问题种类：`machine-mismatch` = 机型不匹配（「继续 / 停下」）；
+   * `calibration-mode` = 校准件怎么跑；`calibration-not-a-model` = 校准 3MF 里这一盘
+   * 不是校准模型（答 `force-print` 按普通模型继续）；`tower-relocation` / `debug-plan` 同理。
    *
    * ★ 字段名是 `questionKind` 而不是 `kind`（2026-10-17 真机事故）：线上的枚举标签
    * 已经叫 `kind`（`{"kind":"question",…}`），payload 再来一个同名键，解析会报
@@ -2946,6 +4255,8 @@ export interface PostProcessQuestion {
    * 答复时把改后的值一并带回（`answerPostProcess` 的第三个参数）。
    */
   fields?: PostProcessQuestionField[]
+  /** 无稀疏层碰撞那一问的图示几何（独立于旧 `geo`） */
+  compact?: CompactTowerQuestionPayload | null
 }
 
 /** 问句里的一个数值输入框（与 Rust `hook_ipc::QuestionField` 逐字对齐） */
@@ -2974,6 +4285,8 @@ export interface RelocateGeo {
   candidate?: [number, number] | null
   /** 现在塔的左下角（`wiper_x` / `wiper_y`） */
   current: [number, number]
+  /** 统一擦料塔事务记录（压缩/非压缩） */
+  txn?: TowerTxnRecord | null
 }
 
 /**
@@ -3007,6 +4320,16 @@ export interface RelocationRecord {
 }
 
 /** 那一趟的结论 */
+/** 校准档表命中提示（2026-12-24，`PostProcessFinished.calibTableNotice`） */
+export interface CalibTableNotice {
+  /** 命中那份档表的取回日期时间标签；出厂份为 `null` */
+  matchedDateLabel: string | null
+  /** 命中那份档表的 sha256 */
+  matchedSha256: string
+  /** 命中的是不是最新 OTA 档表（`false` ⇒ 提示校准件较旧） */
+  isLatest: boolean
+}
+
 export interface PostProcessFinished {
   ok: boolean
   /** 用户按了停止（或 Ctrl-C）—— 不是"失败"，说法不一样 */
@@ -3057,6 +4380,10 @@ export interface PostProcessFinished {
    * 别的失败 / 成功 ⇒ `null`，那一页不摆（与从前一字不差）。
    */
   boundary?: ReportBoundary | null
+  /** **无稀疏层这一趟的记录**（成功 / 失败都带）；开关关着 = 缺省 */
+  noSparseTower?: CompactTowerRecord | null
+  /** **统一擦料塔事务记录**（成功 / 失败都带） */
+  towerTxn?: TowerTxnRecord | null
   /**
    * **结果读数**（那一屏「结果」几扇要摆的读数：指标条 + 擦料与胶水消耗那几格）。
    *
@@ -3070,6 +4397,8 @@ export interface PostProcessFinished {
    *   线上真的会传 `null` 进来，然后在 `res.penX` 上当场抛。
    */
   result?: PostProcessResult | null
+  /** 校准档表命中提示（2026-12-24）：命中历史/出厂旧件时前端提示并给跳转校准页按钮 */
+  calibTableNotice?: CalibTableNotice | null
 }
 
 /**
@@ -3085,7 +4414,7 @@ export interface PostProcessResult {
   penX?: number
   penY?: number
   penZ?: number
-  /** 涂胶速度（mm/s，装出来是 `"70.00 mm/s"`） */
+  /** 涂胶速度（mm/s，界面按整数原样显示，如 `"70 mm/s"`） */
   glueSpeed?: number
   /**
    * 预估打印秒数。**有界面时它是后补的**：钩子必须立刻退出（切片器在等退出码），
@@ -3379,6 +4708,41 @@ export interface RecoveryEntry {
   deletedAt: number
   hasOrigin: boolean
   cloudFile: string | null
+  pid?: string | null
+  logicalKey?: string | null
+  platform?: string | null
+  updateBinding?: PresetUpdateBinding | null
+  machine?: string | null
+  version?: string | null
+  hasDraft?: boolean
+  hasTextDraft?: boolean
+  historyEntries?: number
+  canCompare?: boolean
+}
+
+/** 永久删除后的墓碑记录：只有元数据，无正文/参数，不可参与对比 */
+export interface DeletedPresetRecord {
+  id: string
+  pid?: string | null
+  logicalKey?: string | null
+  name: string
+  machine?: string | null
+  version?: string | null
+  originalPath: string
+  sha256?: string | null
+  deletedAt: number
+  reason: string
+}
+
+/** 旧版预设替换结果（移入回收站并更新） */
+export interface ReplaceLegacyResult {
+  oldRecoveryId: string
+  oldModified: boolean
+  oldWasActive: boolean
+  newIdentityId: string
+  newPath: string
+  newFileName: string
+  newLayout: boolean
 }
 
 export interface MkpApi {
@@ -3408,6 +4772,22 @@ export interface MkpApi {
    *   localStorage，这个值只能由前端随调用递过去；不带就回落跟随系统。
    */
   openModel(modelId: string, opts?: { slicer?: SlicerId; slicerApp?: string }): Promise<void>
+
+  /**
+   * 打开这份模型**所在的文件夹**并在里面选中它（「在访达中显示」）。
+   *
+   * 与 [`openModel`] 同一个落点判据（下载区优先、退旧缓存）：界面说"已有缓存"的那个
+   * 状态与这颗按钮是同一件事。本机还没有 → 照实报错，不打开一个空文件夹。
+   */
+  revealModelFile(modelId: string): Promise<void>
+
+  /**
+   * 清掉这份模型在本机的那一份（下载区 / 旧缓存）—— 回到「没有缓存」。
+   *
+   * 与 [`revealModelFile`] 同一个落点判据，所以三件事永远一致：状态说"没有缓存"、
+   * 「从缓存打开」是灰的、这颗按钮不在。删了随时能从云端重新取回（字节有 SHA 锚定）。
+   */
+  clearModelCache(modelId: string): Promise<void>
 
   /**
    * **从磁盘挑一个切片软件**（设置页「切片」那格选「其他应用…」时走它，2026-10-13 第二刀）。
@@ -3545,6 +4925,18 @@ export interface MkpApi {
    */
   getVersionFiles(machineId: string, versionId: string): Promise<VersionFiles | null>
 
+  /**
+   * 统一资产解析（单独下载与套餐下载共用同一入口）。
+   * 前端只传资产身份与自身能力，版本/Tag/兼容性由后端唯一解析器决定。
+   */
+  resolveAssetVersions(
+    requests: Array<{ assetKind: 'mkp' | 'slicer'; assetKey: string }>,
+    client: { supportedSchemaVersions: number[]; capabilities: string[] },
+  ): Promise<AssetResolution[]>
+
+  /** 被动巡检：当前在用预设能否被本客户端解析（不依赖用户点按钮） */
+  checkActivePresetSupport(): Promise<boolean>
+
   /** 本机预设目录里**已经有的**文件名（云端那一批，固定演示集合） */
   getLocalFiles(): Promise<string[]>
 
@@ -3558,6 +4950,15 @@ export interface MkpApi {
    * （[`BasedOn`]）—— 那是"云端换版了、你这份还是基于旧版"这件事的判据。
    */
   getLocalPresetFiles(): Promise<LocalPresetFile[]>
+  /**
+   * 某份本地预设的完整文件记录（事务 + 文件操作事件，最新在前）与当前来源摘要；
+   * 按 identityId 或 path 查询。
+   */
+  getPresetFileHistory(
+    identityId?: string | null,
+    path?: string | null,
+    opId?: string,
+  ): Promise<PresetFileHistory>
 
   /**
    * **用户改过的备注**整本（副标题覆盖账）。**只有本地表的副标题读它** ——
@@ -3578,15 +4979,17 @@ export interface MkpApi {
 
   /**
    * **改一份用户预设的归属**（机型 / 版本）：把文件头的 `# machine:` / `# variant:`
-   * 两行换成新值（正文一个字节不动）。机型必须是目录里登记的；**版本可自定义**
-   * （2026-10-07 作者：「版本也不一定是选择，加一个自定义」—— 界面遇到不认识的
-   * 版本就照原文显示）。
+   * 两行换成新值（正文一个字节不动）。**机型与版本都可自定义**：目录里对得上时
+   * 用目录的规范写法，对不上就照原文显示。
    */
   setLocalPresetMachineVersion(
     path: string,
     machineId: string,
     versionId: string,
   ): Promise<void>
+
+  /** 把旧摘要身份的 development 副本重绑到当前完整 commit SHA 快照；正文不动。 */
+  rebindDevSnapshot(path: string): Promise<void>
 
   /**
    * 读用户自己那份的正文。**只认 `presets-local/`**（入参是 [`getLocalPresetFiles`] 给的路径），
@@ -3606,7 +5009,7 @@ export interface MkpApi {
    *
    * 已经有同一份的草稿 → **接着改**（`reused: true`），不覆盖用户的改动。
    */
-  beginPresetEdit(fileName: string, origin?: ActiveOrigin, path?: string): Promise<PresetDraft>
+  beginPresetEdit(fileName: string, origin?: ActiveOrigin, path?: string, contentId?: string | null): Promise<PresetDraft>
 
   /** 把改动写进临时文件（界面边改边存）。**只动正文** —— 来源与那一刻的指纹不动 */
   putPresetDraft(text: string): Promise<void>
@@ -3633,8 +5036,16 @@ export interface MkpApi {
    *
    * 所以**一次手势 = 一条命令**：读一次正文、叠完所有项、写一次。
    * 后端是"任何一项失败整批不落"，与 `apply` 一次一条撤销同一条语义。
+   *
+   * `allowInsertKeys` 只放行云端更新带入、当前文件还没写的新参数（默认拒绝缺键）：
+   * 允许时后端在字段定义指定的已有 section 表内补写这一行，其它写入语义不变。
+   * `removeKeys` 撤回刚插入草稿的新增字段（只删那一行；必须属于同一份白名单）。
    */
-  patchPresetDraftBatch(edits: ParamEdit[]): Promise<void>
+  patchPresetDraftBatch(
+    edits: ParamEdit[],
+    allowInsertKeys?: string[],
+    removeKeys?: string[],
+  ): Promise<void>
 
   /** 放弃这次编辑：丢掉临时文件（幂等；云端原件与下载区全程没被碰过，所以它天生安全） */
   discardPresetDraft(): Promise<void>
@@ -3655,16 +5066,16 @@ export interface MkpApi {
    * **读这一份的修改历史**（一份文件一本；没改过 = 空本，不是错误）。
    * `origin` 与 `beginPresetEdit` 同一套：用户线认 `path`、云端线认 `fileName`。
    */
-  getPresetHistory(origin: ActiveOrigin, id: string): Promise<PresetHistory>
+  getPresetHistory(origin: ActiveOrigin, id: string, contentId?: string | null): Promise<PresetHistory>
 
   /**
    * **整本写回**这一份的修改历史（改一条 / 撤销一条 / 保存一次之后）。
    * 给的就是界面眼里整本账（含批号水位），后端照写 —— 空本会被删掉文件。
    */
-  putPresetHistory(origin: ActiveOrigin, id: string, history: PresetHistory): Promise<void>
+  putPresetHistory(origin: ActiveOrigin, id: string, history: PresetHistory, contentId?: string | null): Promise<void>
 
   /** **清空**这一份的修改历史（抽屉右上那颗；二次确认在界面那侧做） */
-  clearPresetHistory(origin: ActiveOrigin, id: string): Promise<void>
+  clearPresetHistory(origin: ActiveOrigin, id: string, contentId?: string | null): Promise<void>
 
   /**
    * **「哪份预设用得最多」的本机学习账**（2026-10-17）。
@@ -3700,6 +5111,7 @@ export interface MkpApi {
    */
   createBackup(
     destDir: string,
+    includeSettings: boolean,
     includePresets: boolean,
     includeHistory: boolean,
     onTick?: (tick: BackupTick) => void,
@@ -3718,9 +5130,24 @@ export interface MkpApi {
    *
    * 恢复完界面要**整窗重载**（盘上的数据换过了，内存里的都不算数）。
    */
+  /**
+   * **只读解析一份备份**（选了 zip 就认，不等点恢复）：返回说明书摘要。
+   * 不是我们的备份 / 代次不支持 / 比当前客户端新 ⇒ 当场报错（界面在选文件时就说）。
+   */
+  inspectBackup(zipPath: string): Promise<BackupInfo>
+
   restoreBackup(
     zipPath: string,
     scope: RestoreScope,
+    onTick?: (tick: BackupTick) => void,
+  ): Promise<BackupSummary>
+
+  /** 按块恢复：设置 / 预设 / 执行记录各自独立勾选（包里没有的桶即使勾了也不动） */
+  restoreBackupBlocks(
+    zipPath: string,
+    includeSettings: boolean,
+    includePresets: boolean,
+    includeHistory: boolean,
     onTick?: (tick: BackupTick) => void,
   ): Promise<BackupSummary>
 
@@ -3936,6 +5363,24 @@ export interface MkpApi {
   /** 清空回收站，返回清掉的条数 */
   emptyRecovery(): Promise<number>
 
+  /** 只读读取回收站条目的 TOML 正文（参数对比用） */
+  readRecoveryText(id: string): Promise<string>
+
+  /** 只读读取回收站条目的参数值（参数对比台回收站列） */
+  readRecoveryParams(id: string): Promise<PresetParamValues>
+
+  /** 永久删除后的删除记录（墓碑）列表：仅元数据 */
+  listDeletedPresets(): Promise<DeletedPresetRecord[]>
+
+  /** 清除全部删除记录 */
+  clearDeletedPresets(): Promise<number>
+
+  /** 清除单条删除记录 */
+  removeDeletedPreset(id: string): Promise<boolean>
+
+  /** 旧版预设替换更新：移入回收站并安装全新实例（原子） */
+  replaceLegacyPreset(path: string, cloudFile?: string | null): Promise<ReplaceLegacyResult>
+
   /**
    * 已经放进切片器的那些（**文件名**，与下载 / 应用 / 读正文同一个取用口径）。
    *
@@ -4030,6 +5475,20 @@ export interface MkpApi {
   getReportDetail(id: string): Promise<ReportDetail>
 
   /**
+   * 执行记录的占用总览（设置页「清理数据」框的默认清理用）：
+   * 总量 + 按日期目录从新到旧的清单，`keep` 标记由后端按「保留最近 3 天」算好。
+   */
+  getReportHistoryUsage(): Promise<ReportHistoryUsage>
+
+  /**
+   * 清理执行记录（设置页「清理数据」框的默认清理）。
+   *
+   * `keepRecentDays` 不给（`null`）= 清掉全部执行记录；给了数（3）= 保留最近 N 个
+   * 日历日（含今天），只清更早的。整条记录一起删，预设与偏好不动，清完**不退出程序**。
+   */
+  clearReportHistory(keepRecentDays: number | null): Promise<ReportClearResult>
+
+  /**
    * 「导出执行报告」的计划（三件套的文件名 + 默认落点 + 缺哪几份）。
    * 点开导出框时读一次；`id` 不认识 ⇒ `NOT_FOUND`。
    */
@@ -4072,6 +5531,21 @@ export interface MkpApi {
   revealReportExport(id: string, dir: string): Promise<void>
 
   /**
+   * **打开保存位置本身**（导出框胶囊上那颗「打开位置」，2026-12-05）。
+   *
+   * 胶囊写的是**落点**（`<保存位置>/<基名>/` 或 `…/<基名>.zip`），而落点那一层目录
+   * 要等「确认导出」才建出来 —— 在那之前点「打开位置」打开的是**上一级**，
+   * 也就是用户自己选的那个保存目录。作者的原话：
+   *
+   * > 他打开的不是这一个，因为这个我们还没创建，所以它打开的是上一级，
+   * > 所以说它其实就是查看父位置的感觉
+   *
+   * `dir` 与 [`MkpApi.exportReportArchive`] 收到的是**同一个**保存目录。它必须是
+   * 绝对路径、而且**真是一个目录**；不在就照实报找不到（附期望路径），不往上兜。
+   */
+  revealReportExportDir(dir: string): Promise<void>
+
+  /**
    * **在系统文件管理器里定位归档里的那一份**（导出框信息页那颗「定位」）。
    *
    * 作者要的是"不导出直接定位这个文件"：不写盘、不复制，打开文件管理器并**选中**
@@ -4079,6 +5553,20 @@ export interface MkpApi {
    * 那一份不在（失败那一次没有「处理后的文件」）就照实拒绝并附期望路径。
    */
   revealReportSource(id: string, kind: ReportExportKind): Promise<void>
+
+  /**
+   * **「文件与校验」三行那颗「打开位置」**（2026-12-06）。
+   *
+   * 前端只给 `id + role`，路径由后端从这条记录的 `_meta.json` 里读：
+   *
+   * - `input`：先定位记录里那个切片器临时文件，**缺了退归档里的原件副本**
+   *   （`<日>/<id>_original.gcode`）；
+   * - `output`：记录里的输出，缺了退归档 `<id>.gcode`；
+   * - `preset`：记录里那份预设（它不在归档里）—— 不在了照实报找不到。
+   *
+   * 一个都不在 ⇒ `NOT_FOUND` + 期望路径；只开系统文件管理器，不改任何状态。
+   */
+  revealReportPath(id: string, role: ReportFilePathRole): Promise<void>
 
   /**
    * 选一个目录（导出框那颗「更改位置」）。走系统目录选择器，`current` 是打开时停在的
@@ -4091,6 +5579,20 @@ export interface MkpApi {
    * 零网络 —— 与 getMachines（旧世界解析 TOML 树）并存，收口后由它接班。
    */
   getRuntimeCatalog(): Promise<RuntimeCatalog>
+
+  /**
+   * 一张引导图的本机状态（零网络）：缓存命中给字节，没命中给 LQIP。
+   */
+  getAssetState(assetId: string): Promise<AssetState>
+
+  /**
+   * 取一张引导图：缓存命中直接回，未命中才按目录 SHA 下载并校验。
+   * 失败时界面保留 LQIP / 旧图并给重试入口，不白屏。
+   */
+  loadGuideAsset(
+    assetId: string,
+    onTick?: (tick: DownloadTick) => void,
+  ): Promise<AssetState>
 
   /**
    * 新数据世界的下载管道：把 catalog 里登记的一份从数据源拉进下载区 `mkp/`。
@@ -4107,7 +5609,8 @@ export interface MkpApi {
     fileName: string,
     onTick?: (tick: DownloadTick) => void,
     place?: boolean,
-  ): Promise<void>
+    opId?: string,
+  ): Promise<DownloadReceipt>
 
   /**
    * 批量下载（并发在 Rust 侧做）。**一份失败不拖累别人** —— 按份给结局，
@@ -4145,7 +5648,7 @@ export interface MkpApi {
    * - `mode = 'custom'`：**数据源根**与 **`source.json` 地址两种都认**（用户复制来的
    *   通常就是后者），取不到就整次拒绝 —— 错地址留在设置里比"没配"更难查。
    */
-  setPresetSource(mode: string, customUrl?: string | null): Promise<PresetSource>
+  setPresetSource(mode: string, customUrl?: string | null, opId?: string): Promise<PresetSource>
 
   /**
    * 撤掉用户覆盖（回到内置默认 / 没配）：删掉这台机器上的那份设置，幂等。
@@ -4264,6 +5767,29 @@ export interface MkpApi {
    */
   setCopiesFollowCloud(enabled: boolean): Promise<boolean>
 
+  /** 切换某一份本地预设的「跟随上游更新」绑定（后端持久化，不改文件字节） */
+  setPresetUpdateBinding(
+    identityId: string | null,
+    path: string | null,
+    binding: PresetUpdateBinding,
+  ): Promise<PresetBindingResult>
+
+  /** 显式把一份预设重新绑定到某个上游资产（需通过机型/版本/目录唯一性校验） */
+  rebindPresetUpstream(
+    identityId: string | null,
+    path: string | null,
+    assetKey: string,
+  ): Promise<PresetBindingResult>
+
+  /** 切换当前更新分支（与下载镜像分开） */
+  setPresetBranch(branch: string | null): Promise<PresetSource>
+
+  /** 列出当前数据源远端仓库的分支（设置页「更新分支」下拉用） */
+  listPresetBranches(): Promise<string[]>
+
+  /** 设置逻辑预设显示名（跨分支共享；不写实例文件） */
+  setLogicalPresetName(logicalKey: string, name: string | null): Promise<{ displayName: string | null }>
+
   /**
    * **使用一份预设之后自动复制它的后处理脚本**（2026-11-01；出厂 = 开）。
    *
@@ -4342,16 +5868,21 @@ export interface MkpApi {
    */
   openPresetFolder(): Promise<string>
 
+  /** 清理整个软件的数据那一页用：只读返回数据根绝对路径与整棵树占用（字节）。 */
+  getDataUsage(): Promise<DataUsage>
+
   /**
-   * **清理数据**（2026-11-01，作者：「还有一个清理数据的，就是只清理不卸载」）：
+   * **清理整个软件的数据**（2026-11-01，作者：「还有一个清理数据的，就是只清理不卸载」）：
    * 把 `AppData` 那一整棵树删掉（预设、云端原文、归档、回收站、执行记录、偏好、日志），
    * **程序本体留着**，然后退出。
    *
+   * ★ 这是「清理数据」框里**二级入口**（清理整个软件的数据）那一页的动作；
+   *   框的默认清理是 [`MkpApi.clearReportHistory`]（只清执行记录，不退出程序）。
    * ★ 不可逆。清完**一定退出** —— 状态文件被删了，进程要是继续活着，界面上
    *   那个"当前状态"下一次任何写都会把刚清掉的文件原样写回去（= 清了个寂寞）。
    * ★ 失败**原样报错**（detail 里带 `E_SYS_CLEAR_DATA_001`）。
    *
-   * 界面必须**两段式确认**之后再调它（与卸载同一颗 3 秒回退的按钮）。
+   * 界面必须**两段式确认**之后再调它（先进入二级页，再按红色确认键）。
    */
   clearAppData(): Promise<void>
 
@@ -4424,38 +5955,6 @@ export interface MkpApi {
    */
   setCompact(compact: boolean): Promise<boolean>
 
-  /**
-   * 「板子类型」控件此刻在屏幕上的哪一块（**只读**，2026-10-15）。
-   *
-   * 改了参数（XYZ 偏移、涂胶…）之后，切片器**不会**认为要重切 —— 它那份参数里
-   * 根本没有这些字段（见 `docs/INVESTIGATION-BBS-INVALIDATE.md`）。我们也没有
-   * 外部入口去让它重算（那份文档 §5/§7）。能做的是**把那一步指给用户看**：
-   * 在他自己的切片器窗口上画个箭头，让他换一下板子类型、再换回来。
-   *
-   * 这一条只回答"在哪"，**不模拟点击、不改切片器任何参数**。
-   * `ready: false` 时一定带 `reason`（没权限 / 切片器没在跑 / 界面换了），
-   * **不给一组假的坐标** —— 指错位置比不指更糟。
-   */
-  locateBedTypeControl(): Promise<GuideTarget>
-
-  /**
-   * 把引导卡片摆出去（贴着切片器里「板子类型」那个控件）。
-   *
-   * **只有一步**（2026-10-15 作者定）：卡片上把"换成另一个、再换回原来那个"整件事
-   * 一次说清就够 —— 起作用的是"换成不同值"那一次（切片器源码里那个 `if (old != new)`），
-   * 换回来只是把用户的板型还原。原来那个「下一步」要**关掉窗口重建**，中间那一瞬
-   * 卡片没了，比不引导还差。
-   *
-   * 卡片只占一小块、贴着目标放 —— 它活着的时候用户照样能去点切片器。
-   * 指不了时与 [`locateBedTypeControl`] 同一条规矩：`ready: false` + `reason`。
-   */
-  guideShow(): Promise<GuideTarget>
-
-  /**
-   * 收起引导卡片。**没开着也算成功** —— 这是一句"我现在不需要它了"，
-   * 不是"去关一个一定存在的窗口"。
-   */
-  guideClose(): Promise<void>
 
   /**
    * 已经下载到下载区的文件。盘就是底账：文件在且 SHA 对得上才算数，不查缓存。
@@ -4556,6 +6055,8 @@ export interface MkpApi {
       fileName: string,
       origin?: ActiveOrigin,
       path?: string,
+      contentId?: string | null,
+      opId?: string,
     ): Promise<ActivePreset>
 
   /**
@@ -4581,6 +6082,8 @@ export interface MkpApi {
   fetchCloudPreset(
     fileName: string,
     renameIfTaken?: boolean,
+    releaseVersion?: string | null,
+    opId?: string,
   ): Promise<FetchCloudResult>
 
   /**
@@ -4610,10 +6113,17 @@ export interface MkpApi {
   getAppVersion(): Promise<string>
 
   /**
-   * 当前安装形态：`portable`（绿色版，exe 旁边有 `app-data`）/ `installed`。
-   * 设置页把它摆在版本号旁边 —— 两档更新链不同，用户得知道自己跑的是哪一档。
+   * 当前客户端的运行身份：版本号 + 构建类型 + 构建指纹。
+   *
+   * `buildKind` 由构建入口显式注入（`dev` / `installed` / `portable`），
+   * 不从安装路径或调试文件推断。设置页把它摆在版本号旁边。
    */
-  getInstallFlavor(): Promise<string>
+  getClientIdentity(): Promise<ClientIdentity>
+
+  /**
+   * 关于框用的运行事实。值来自后端，标签与排版在前端文案表。
+   */
+  getAboutInfo(): Promise<AboutInfo>
 
   /**
    * 检查**软件**更新（`release.json`）—— 与预设数据链**完全分开**。
@@ -4730,7 +6240,12 @@ export interface MkpApi {
    * 界面据此整段「云端更新」都不画，而不是画一个"零项待处理"
    * （那会让用户以为云端这一版没动过任何一项）。
    */
-  getPresetParamSync(path: string, fetchMissing?: boolean): Promise<PresetParamSync | null>
+  getPresetParamSync(
+    path: string,
+    fetchMissing?: boolean,
+    contentId?: string | null,
+    opId?: string,
+  ): Promise<PresetParamSync | null>
 
   /**
    * **落一批决定**（采用 / 保持），回来的是落完之后的那一份总账。
@@ -4742,9 +6257,11 @@ export interface MkpApi {
   applyPresetParamDecisions(
     path: string,
     decisions: ParamDecision[],
+    contentId?: string | null,
+    opId?: string,
   ): Promise<PresetParamSync>
 
-  /* ---------- 交互记录 + 导出日志（2026-11-12） ---------- */
+  /* ---------- 交互记录 + 导出诊断包 + 打开日志目录 ---------- */
 
   /**
    * **记一批界面动作**（进 `ui.log`）。
@@ -4755,13 +6272,19 @@ export interface MkpApi {
   logUiEvents(events: UiEvent[]): Promise<void>
 
   /**
-   * 打开导出框时读一次：包里会有什么（哪几份、多大、覆盖哪几天）。
-   * **不打包、不写盘**，只读 `logs/` 目录。
+   * 打开导出框时读一次：包里会有什么（哪几份、多大、覆盖哪几天、
+   * 附带几条后处理记录）。**不打包、不写盘**。
    */
   logExportPlan(): Promise<LogPlan>
 
   /** 导出框的默认落点（桌面；问不到桌面时退数据根 `exports/`） */
   defaultLogDir(): Promise<string>
+
+  /**
+   * **打开本机日志目录**（设置页「帮助与诊断」的「打开日志目录」）：
+   * 在文件管理器里打开 `logs/`，返回该目录的绝对路径。目录不在时后端先建一个空的。
+   */
+  openLogFolder(): Promise<string>
 
   /**
    * **打一份日志包**：三条日志流逐行脱敏后进 zip，外加一份 `summary.txt`。
@@ -4774,13 +6297,29 @@ export interface MkpApi {
   revealLogExport(path: string): Promise<void>
 }
 
-/** 一条界面动作。事件名是内部标识（`click` / `tab` / `api.fail`…），不进界面。 */
+/** 一条界面动作。事件名是内部标识（`click` / `tab` / `api.fail` / `op.stage`…），不进界面。 */
 export interface UiEvent {
   event: string
   /** 发生这件事时在哪一页（页签 id） */
   page?: string
   /** 细节，序列化后 ≤512 字 */
   detail?: string
+  /** 一次完整用户操作的号（前端生成，显式传给同一次动作打出的多条命令） */
+  opId?: string
+  /** 操作类型：`preset.update` / `preset.download` / `preset.use` / `preset.source.switch` */
+  action?: string
+  /** 操作对象：文件名 / `custom` 这类简短标识 */
+  target?: string
+  /** 触发这个动作的界面对象（`data-debug-id`） */
+  debugId?: string
+  /** 阶段名（`op.stage` 行；各流程自定） */
+  stage?: string
+  /** 结果：`ok` / `failed` / `skipped` / `cancelled` */
+  result?: string
+  /** 失败或跳过的原因 */
+  reason?: string
+  /** 白名单字段的 JSON 串，≤512 字 */
+  data?: string
 }
 
 /** 导出清单里的一份日志。 */
@@ -4800,6 +6339,8 @@ export interface LogPlan {
   /** 有日志覆盖的第一天 / 最后一天；一份都没有时都是 `null` */
   from: string | null
   to: string | null
+  /** 会一并附带的后处理记录条数（0..3） */
+  reportCount: number
 }
 
 /** 一份打好的日志包。 */
@@ -4858,6 +6399,62 @@ export interface AppError {
    */
   messageCode?: string
   detail?: string
+}
+
+/** 客户端构建类型：开发运行 / 安装版 / 绿色版。由构建入口显式注入。 */
+export type ClientBuildKind = 'dev' | 'installed' | 'portable'
+
+/** 后处理消费的证据级别：只有 `verified` 才能说"已验证消费"。 */
+export type ConsumedLevel = 'unconsumed' | 'declared' | 'verified'
+
+export interface ConsumedParam {
+  name: string
+  level: ConsumedLevel
+}
+
+/**
+ * 客户端自己的能力清单（由客户端构建产物固定）。
+ *
+ * 发布方不得声明这些内容；这份清单只描述「我这个客户端能干什么」。
+ */
+export interface CapabilityManifest {
+  version: string
+  buildKind: ClientBuildKind
+  /** 能读的结构版本（代码常量） */
+  supportedSchemaVersions: number[]
+  /** 已实现的功能能力（代码常量） */
+  capabilities: string[]
+  /** 能解析的字段路径（`toolhead.MKP_retract`） */
+  parsed: string[]
+  /** 参数页能编辑的字段 */
+  editable: string[]
+  /** 每个解析字段的消费级别 */
+  consumed: ConsumedParam[]
+  /** 能识别但不可完整处理（旧端投影） */
+  projected: string[]
+  /** 上面全部内容的 SHA-256 */
+  contractHash: string
+}
+
+/** 当前客户端的运行身份（`get_client_identity`）。版本与构建类型是两件事。 */
+export interface ClientIdentity {
+  version: string
+  buildKind: ClientBuildKind
+  /** 档位 · 构建类型 · 提交 · 编译时刻，诊断用 */
+  fingerprint: string
+  /** 客户端自己的能力清单；旧后端不返回 ⇒ 视为「未上报」 */
+  capabilities?: CapabilityManifest
+}
+
+/** 关于框显示的运行事实（只给值，不给文案）。 */
+export interface AboutInfo {
+  version: string
+  buildKind: ClientBuildKind
+  buildTier: string
+  commit: string
+  builtAt: string
+  os: string
+  arch: string
 }
 
 /** 运行时判断 reject 出来的东西是不是本结构。不是的话由 bridge 兜底成 INTERNAL */

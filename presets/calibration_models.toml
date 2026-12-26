@@ -92,6 +92,86 @@ dySign = 0
 minRatio = 0.01
 square = false
 
+[[models]]
+id = 'zoffset-ease'
+mode = ['ZOffset']
+asset = 'calibration-combined'
+# 2026-12-23 EASE 校准板（v2，换掉旧版 126.53×14.07 的档）：0.2mm 实心底板 + 0.4mm 上层板 +
+# 右侧识别方块，0.4mm 支撑由切片器生成（共 0.8mm）。
+# 外形量的是**模型包围盒**（排除 `Support*` 特征挤出；支撑随切片生成会变，模型不变）：
+# 底板（121.24×16.48）+ 右侧方块（6.0×14.49）撑出 126.6 × 16.0（v2 实测值待首次真机切片确认，
+# 容差 0.5 的窗口 W 126.1..127.1 / H 15.5..16.5 覆盖几何推算 126.5~126.6 × 15.98~16.06），
+# 与旧档（119.58×13.063 / 119.58×15.272）仍因 W 差约 7 不会串档。
+# 流程：先打底板/支撑（到 0.4）→ `insertBeforeZ = 0.4` 处原地插入 ZOffset 涂胶校准
+# （`noDwell = true`：各轮之间不写 G4 停留）→ 收笔续打上层。
+footprintW = 129.244
+footprintH = 16.983
+tolerance = 0.5
+datumX = -0.271 # 沿用 zoffset（模型 bbox 左下角起算，图案落在上层板范围内）
+# ★ 作者要自己改旧模型涂胶上下位置：改这一格 —— 数值增大 = 涂胶整体上移，减小 = 下移（mm）。
+#   涂胶笔画自身在 10×10 格内有 0.417 的内缩（`Z_OFFSET_SING_LINES`），这里填的是格原点。
+datumY = 5
+squareSpacing = 11.0
+squareCount = 11
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.centroid]
+dxSign = 1
+dySign = 0
+minRatio = 0.01
+square = false
+
+[[models]]
+id = 'zoffset-ease2'
+mode = ['ZOffset']
+asset = 'calibration-combined'
+# 2026-12-24 新增第 4 盘「大范围 Z 偏移校准」（EASE2，20 格）：
+# 模型 10 列 × 2 排 = 20 个方块；上排左→右标签 +1.1,+1.0,...,+0.2，
+# 下排左→右 +0.1,0.0,-0.1,...,-0.8（逐格 -0.1，共 20 格）。
+# 外形：2026-12-24 作者把模型 Y 上下各扩 1mm，底板几何 116.24×26.0，
+# 按 EASE1 同一内缩口径（W-0.64 / H-0.48）估算切片实测约 115.6×25.52；
+# 与 EASE1（126.6×16.0）高度差大不会串档。
+# 首次真机切片后如实际包围盒有零点几毫米偏差，调 footprintW/footprintH 即可。
+# 流程同 EASE1：先打底板/支撑到 0.4 → 原地插入涂胶校准（每格高度由 offsets 决定）
+# → 收笔续打上层。
+# 2026-12-24 新版多合一第 3 盘「一次性Z偏移校准」展开到打印区 134.239 × 26.0
+# （bbox_all 口径，按同盘挤出内缩 −0.46 得 W 133.779）；H 沿用 25.5，容差 0.5 覆盖。
+# 真机切片后如实际挤出包围盒有零点几毫米偏差，调这两个数即可。
+footprintW = 133.779
+footprintH = 25.5
+tolerance = 0.5
+insertBeforeZ = 0.4
+noDwell = true
+
+# 涂胶参数（全部可调；坐标单位 mm，原点 = 模型包围盒左下角，+X 向右、+Y 向上）：
+#   squareW/squareH = 单个涂胶方块的宽/高（内部按旧 9.166 模板等比缩放成斜向蛇形填充）
+#   shiftX/shiftY   = 所有排整体平移；shiftY 正值 = 整体上移（默认 0.5，让上边缘露出一点）
+#   rows[].x/y      = 该排第一个涂胶方块的左下角（未加 shift 前）
+#   rows[].spacing  = 同排相邻方块的 X 间距；count = 这一排方块数（= offsets 个数）
+#   rows[].offsets  = 逐格高度偏移值（直接对应模型标签；每格高度 =
+#                     insertBeforeZ + toolhead.z_offset + glue.z_offset + offset）
+# 想调方块大小改 squareW/squareH，想整体上下挪改 shiftY（或直接改某排 y），
+# 想调左右位置改 rows[].x / shiftX。
+[models.glue]
+squareW = 9.166
+squareH = 9.166
+shiftX = 1.6
+shiftY = 0.5
+
+rows = [
+    # 上排 10 格：+1.1 → +0.2（逐格 -0.1）
+    { x = 0.32, y = 14, spacing = 11.0, count = 10, offsets = [1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2] },
+    # 下排 10 格：+0.1 → -0.8（逐格 -0.1）
+    { x = 0.32, y = 0.60, spacing = 11.0, count = 10, offsets = [0.1, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7, -0.8] },
+]
+
+[models.centroid]
+dxSign = 1
+dySign = 0
+minRatio = 0.01
+square = false
+
 # ---------------- XY 偏移校准（Precise 与 Rough 两种身份共用这一张板） ----------------
 
 [[models]]
@@ -156,6 +236,70 @@ hLineEndX = 10.55 # 10.5 + 0.05
 vLineOffsetX = 10.55 # 10.5 + 0.05
 vLineStartY = 0.54 # 0.49 + 0.05
 vLineEndY = 10.54 # 10.49 + 0.05
+
+[models.centroid]
+dxSign = -1
+dySign = -1
+minRatio = 0.02
+square = true
+
+# 新版多合一第 4 盘「一次性XY偏移校准」（Precise EASE1，独立 STL 也是它）：
+# 外形 58.545 × 59.18，打印区网格 54 × 54 ⇒ 切片实测挤出包围盒约 53.5 × 53.5
+# （与 xy-square-50 的 50.5、xy-square-55 的 55.5 都差 2.5~3，容差 0.5 内不串档）。
+# ★ 2026-12-25 起照第三盘（一次性 Z 偏移校准）在中途插涂胶：
+#   insertBeforeZ = 0.4       先打底板到 0.4，原地插入校准块，画完接着打上层（到 0.8）
+#   strokes                  逐条线条清单（11 横 + 9 竖；坐标相对 **3MF 网格包围盒左下角**，mm，
+#                            与工作台「校准路径」画布同一口径）
+#   datumX/datumY            线条坐标原点到切片实测**挤出**包围盒左下角的基准偏移（mm）：
+#                            模型网格 58.545 × 59.18，打印区 54 × 54 贴网格右上角（左/下多出
+#                            4.545 / 5.18 不打印），切片挤出再内缩半个线宽 0.25 ⇒
+#                            网格原点相对挤出 bbox 左下角 = (−(4.545+0.25), −(5.18+0.25))
+#                            = −4.795 / −5.43。落点 = model_bbox.min + datum + stroke。
+#   胶面 Z = insertBeforeZ(0.4) + toolhead.z_offset − 0.1（所有线同高；笔尖离板面 0.3、压板面 0.1）
+#   涂胶速度 = 用户「涂胶移动速度」toolhead.max_speed（speed_limit × 60）；空驶 = machine.travel_speed
+#   走法：直落（plungeRightAngle）+ 按 strokeOffsets 逐趟偏移画（原线留空、左右对称）；
+#         strokeOffsets 每条标准线派生一趟，偶数下标沿原线方向、奇数反向，各趟落笔衔接；
+#         为空则回退 roundTrip 原线来回；noDwell 不写 G4 停留
+# 想改线条就把下面的 strokes 逐条改掉（x1/y1 → x2/y2）；认档尺寸与 datum 别乱动。
+[[models]]
+id = 'xy-ease'
+mode = ['Precise', 'Rough']
+asset = 'calibration-combined'
+footprintW = 53.5
+footprintH = 53.5
+tolerance = 0.5
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.pattern]
+plungeRightAngle = true
+roundTrip = true
+liftZ = 3.0
+datumX = -4.795
+datumY = -5.43
+strokeOffsets = [-0.75, -0.25, 0.25, 0.75]
+strokes = [
+    { x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 },
+    { x1 = 10.0, y1 = 17.1, x2 = 19.5, y2 = 17.1 },
+    { x1 = 10.0, y1 = 21.3, x2 = 20.0, y2 = 21.3 },
+    { x1 = 10.0, y1 = 25.5, x2 = 20.5, y2 = 25.5 },
+    { x1 = 10.0, y1 = 29.7, x2 = 21.0, y2 = 29.7 },
+    { x1 = 10.0, y1 = 33.9, x2 = 21.5, y2 = 33.9 },
+    { x1 = 10.0, y1 = 38.1, x2 = 21.0, y2 = 38.1 },
+    { x1 = 10.0, y1 = 42.3, x2 = 20.5, y2 = 42.3 },
+    { x1 = 10.0, y1 = 46.5, x2 = 20.0, y2 = 46.5 },
+    { x1 = 10.0, y1 = 50.7, x2 = 19.5, y2 = 50.7 },
+    { x1 = 10.0, y1 = 54.9, x2 = 19.0, y2 = 54.9 },
+    { x1 = 20.7, y1 = 10.0, x2 = 20.7, y2 = 20.5 },
+    { x1 = 24.9, y1 = 10.0, x2 = 24.9, y2 = 21.0 },
+    { x1 = 29.1, y1 = 10.0, x2 = 29.1, y2 = 21.5 },
+    { x1 = 33.3, y1 = 10.0, x2 = 33.3, y2 = 22.0 },
+    { x1 = 37.5, y1 = 10.0, x2 = 37.5, y2 = 21.5 },
+    { x1 = 41.7, y1 = 10.0, x2 = 41.7, y2 = 21.0 },
+    { x1 = 45.9, y1 = 10.0, x2 = 45.9, y2 = 20.5 },
+    { x1 = 50.1, y1 = 10.0, x2 = 50.1, y2 = 20.0 },
+    { x1 = 54.3, y1 = 10.0, x2 = 54.3, y2 = 19.5 },
+]
 
 [models.centroid]
 dxSign = -1

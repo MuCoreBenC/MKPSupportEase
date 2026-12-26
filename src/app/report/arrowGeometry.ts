@@ -36,6 +36,35 @@ export function arrowPathOf(len: number, canvasW: number): string | null {
   )
 }
 
+/**
+ * 细实线箭头（一条线 + 一枚小三角镞，画布坐标）—— 无稀疏层俯视图与报告页「预设 → 实际」
+ * 塔位图共用这一支，统一画法（细、主文字色，与粗白填充箭身区分开）。
+ * `a` = 起点、`b` = 终点（镞尖正好落在 `b`）。
+ */
+export function fineArrowOf(
+  a: readonly [number, number],
+  b: readonly [number, number],
+): { x1: number; y1: number; x2: number; y2: number; head: string } | null {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const len = Math.hypot(dx, dy)
+  if (len < 1e-6) return null
+  const ux = dx / len
+  const uy = dy / len
+  const h = Math.min(Math.max(4, len * 0.12), 9)
+  const bx = b[0] - ux * h
+  const by = b[1] - uy * h
+  const px = -uy * h * 0.5
+  const py = ux * h * 0.5
+  return {
+    x1: a[0],
+    y1: a[1],
+    x2: bx,
+    y2: by,
+    head: `${b[0].toFixed(2)},${b[1].toFixed(2)} ${(bx + px).toFixed(2)},${(by + py).toFixed(2)} ${(bx - px).toFixed(2)},${(by - py).toFixed(2)}`,
+  }
+}
+
 /** 这块模型的建议位移长度（mm）—— 箭头按它画（不够长时由调用方补到最小可见长度） */
 export function pieceMoveLength(piece: ReportBoundaryPiece): number {
   const s = piece.shift ?? [0, 0]

@@ -51,6 +51,10 @@ pub mod audit;
 pub mod build;
 /// 「套餐管理」（b05 Task 10）。同一套纪律：只读，写入口在数据层（Task 14 接界面）
 pub mod bundles;
+/// 「校准路径」正式应用与历史：草稿 → 正式档表 `calibration_models.toml` → OTA 副本；台账与 git 回看
+pub mod calib_apply;
+/// 「校准路径」草稿（`presets/calib-strokes.toml`）：按盘存线条与走法参数，随仓库走、不进交付链
+pub mod calib_strokes;
 /// 发布账户凭据（第三刀下半）：每平台一份 Token，住**本机凭据文件**（`credentials.json`，
 /// 0600），前端拿不到原值
 pub mod credentials;
@@ -82,6 +86,9 @@ pub mod devreal;
 /// 它是假钩子 `hook-sim` 的**界面版** —— 进程内直接喂 [`crate::hook_ui::HookView`]，
 /// 与真钩子来的那条线同一个落点（见模块头：工作台与客户端是同一个进程）。
 pub mod devsim;
+/// **加投影**：把一张图缩进留白、切圆角、垫一层柔和阴影，产出**新图**（画布尺寸不变）。
+/// 与 `render` 同一路子 —— 纯栅格操作，客户端只读图片
+pub mod frame;
 /// 本地 git 子进程封装（第三刀下半）：发布事务的「本地那一半」——白名单 stage / commit / push
 pub mod git;
 pub mod history;
@@ -94,11 +101,11 @@ pub mod machines;
 /// （被批准的第二个网络出口，见模块文档）
 pub mod platform;
 pub mod preview_tx;
-/// **发布账本**：`presets/delivery/publish-serial.json` —— 发布线身份 + 单调序号。
+/// **发布账本**：`preset-data/production/delivery/publish-tag.json` —— 发布线身份 + 单调序号。
 /// 只有正式发布事务能推进它；生成 / 预演只沿用（见该文件头）
 pub mod publish_book;
 /// **发布快照**：把 `target/local-release/` 当成可快照的状态 —— 拍一份 / 临时写新版 /
-/// 还原。只动覆盖层，不碰 `presets/delivery/`、不打 tag、不滚版本。
+/// 还原。只动覆盖层，不碰 `preset-data/production/delivery/`、不打 tag、不滚版本。
 pub mod publish_snapshot;
 /// **发布事务**（第三刀下半）：audit → generate → 定稿 → 本地 git → 平台 PR/MR，
 /// 串成一次手势 + 平台无关的状态模型。**锁无关内核**，只收 `&Ctx`
@@ -111,10 +118,19 @@ pub mod receipt;
 /// 工作台与 CLI 两个入口共用它
 pub mod release;
 pub mod release_history;
+/// **发布索引完整性**：`catalog.assetReleases` 的判据表与重建内核（不读写盘、不调 git）
+pub mod release_index;
+/// **发布索引真源读写**：`preset-data/production/release-index.jsonl` 的读盘、派生与原子追加
+pub mod release_index_file;
+/// **发布索引历史读取**：从 git 历史取各代 `catalog.json` 快照（给 rebuild-index / verify 用）
+pub mod release_index_git;
 /// **软件版本发布历史**（第四刀）：`<appDataDir>/release-history.json`。
 /// ★ **与交付预设那本分开** —— 两条链不混
 /// **发布对账**（git tag × 回执 × 开发号）—— 只读
 pub mod release_ledger;
+/// **发布统一状态机与派生**（2026-12-20）：只有正式发布才封版/递增；草稿沿用当前号，
+/// 下一号只在这里推导，禁止账本/目录/预览各算一套。
+pub mod release_state;
 /// **成品图渲染**（2026-10-16，方案 A）：把标注**烧进图片**，产出交付给客户端的
 /// `<图干>.rendered.webp`（无损 webp，纯 Rust 编码）—— 客户端 `<img>` 直接显示，
 /// 不再"读原图 + 前端现画框"。原图与源稿照旧留存（像 PSD）可再编辑
@@ -122,6 +138,10 @@ pub mod render;
 /// 参数台 v2 的只读数据面（2026-11-02）。**与旧 `wb_matrix` 并行存在**，
 /// 旧命令一个字节不改；新页只走这一条。见 `docs/WORKBENCH-SHEET-V2-PROTOCOL.md`。
 pub mod sheet;
+pub mod tag_strip;
+/// 「生成与发布」页头那行序号：开发中 / Gitee / GitHub / 本机。四格各读各的，
+/// 云端两格现拉远端目录，读不到就说读不到（见该文件头）
+pub mod tutorials;
 
 /// **发布身份的故障注入判据**（2026-10-28）：中断 / 重发 / 回滚 / 换线 / 坏账本。
 /// 见该文件头那张表 —— 咬的就是"出错时也必须说得清"。
@@ -144,7 +164,16 @@ pub use self::publish_tx::{PublishStage, PublishTarget, TxOptions};
 
 /// 跑发布闸（只读，不写盘）。工作台按钮与 CLI `check` 走的是同一个函数。
 pub fn audit_check(ctx: &Ctx) -> Result<PublishAudit, AppError> {
+    /* 定号基准与工作台同一处取（`origin/main` 的远端跟踪引用，不联网）：
+     * 两个入口报的"第几号"必须一样，否则 `presets publish --dry-run` 与闸会各说一套。 */
     self::audit::audit_with(ctx)
+}
+
+/// 更新发布凭据：按盘上真字节重写 manifest。CLI 与工作台按钮共用同一段内核。
+pub fn update_publish_credentials(
+    ctx: &mut Ctx,
+) -> Result<self::build::CredentialUpdate, AppError> {
+    self::build::update_credentials_with(ctx)
 }
 
 /// 跑生成器（`Scope::Stale` / `All`）。**不推进发布序号**（序号在 `publish_into`）。
@@ -211,7 +240,7 @@ pub struct VerifyReport {
     pub files_checked: usize,
     /// 一处问题一句话（空 = 全一致）
     pub problems: Vec<String>,
-    pub serial: Option<u64>,
+    pub tag: Option<String>,
     pub catalog_id: Option<String>,
 }
 
@@ -223,6 +252,7 @@ pub struct VerifyReport {
 pub fn verify_delivery(
     delivery_root: &std::path::Path,
     publish_root: &std::path::Path,
+    allow_unpublished: bool,
 ) -> Result<VerifyReport, AppError> {
     let mut report = VerifyReport::default();
     let catalog_path = delivery_root.join(self::delivery::NEW_CATALOG_FILE);
@@ -232,15 +262,16 @@ pub fn verify_delivery(
     })?;
     let catalog = crate::runtime::Catalog::parse(&bytes)?;
     report.files_checked = catalog.files.len();
-    report.serial = catalog.publish_serial;
     report.catalog_id = catalog.catalog_id.clone();
 
-    /* ① 目录登记的每一份，在发布根下真有、字节对得上 */
+    /* ① 目录登记的每一份，在真实落点下真有、字节对得上
+    （共享资产走唯一源 remoteRoot=repo；预设产物在 production/delivery 下） */
+    let _ = publish_root;
     for f in &catalog.files {
-        let on_disk = publish_root.join(&f.path);
+        let on_disk = self::delivery::catalog_file_on_disk(delivery_root, f);
         let Ok(raw) = std::fs::read(&on_disk) else {
             report.problems.push(format!(
-                "目录登记了 {}，发布根里没有这份文件（{}）",
+                "目录登记了 {}，真实落点没有这份文件（{}）",
                 f.path,
                 on_disk.display()
             ));
@@ -260,28 +291,22 @@ pub fn verify_delivery(
     /* ② 账本与目录是不是同一代（两个都说得出身份时才比） */
     match publish_book::load(delivery_root)? {
         None => {
-            if catalog.publish_serial.is_some() {
+            if catalog.catalog_id.is_some() {
                 report
                     .problems
-                    .push("目录有发布序号，但交付根里没有发布账本 —— 生成 / 发布不同源".to_owned());
+                    .push("目录有发布身份，但交付根里没有发布账本 —— 生成 / 发布不同源".to_owned());
             }
         }
         Some(book) => {
-            if !book.matches_catalog(&bytes) {
-                /* 同一个号、内容变了 = 生成过还没发布（常规中间态）；
-                号都对不上才是两处真的错代。两件事分开说，别都叫"不是同一代" */
-                let same_serial = catalog.publish_serial == Some(book.serial);
-                report.problems.push(if same_serial {
-                    format!(
-                        "第 {} 号已按当前源重算过，但还没发布（账本记的仍是上一代内容）—— 发一次就同一代",
-                        book.serial
-                    )
-                } else {
-                    format!(
-                        "账本说的是第 {} 号（{}），与盘上这份目录不是同一代",
-                        book.serial, book.revision
-                    )
-                });
+            if !book.matches_catalog(&bytes) && !allow_unpublished {
+                /* 账本只认 catalog 全文摘要：不匹配 = 生成过还没发布（常规中间态）。
+                序号已移除，不再拿号说事。
+                功能分支普通同步（preset:sync）允许这种「已生成、尚未正式发布」快照；
+                正式发布后的严格校验才要求账本与目录同代。 */
+                report.problems.push(format!(
+                    "目录已按当前源重算过，但还没发布（账本最新 Tag：{}）—— 发一次就同一代",
+                    book.latest_tag.clone().unwrap_or_else(|| "无".to_owned())
+                ));
             }
             if book.catalog_id != catalog.catalog_id.clone().unwrap_or_default() {
                 report
@@ -291,6 +316,105 @@ pub fn verify_delivery(
         }
     }
     Ok(report)
+}
+
+/// **发布索引交叉核对**（只读）：账本 ↔ 盘上 `assetReleases` ↔ 已发布快照 ↔ 历史并集。
+/// 返回问题清单（空 = 通过）。`verify` / `check` 用它，坏索引不再被当成「未发布快照」放过。
+pub fn verify_release_index(delivery_root: &std::path::Path) -> Result<Vec<String>, AppError> {
+    let mut problems: Vec<String> = Vec::new();
+    let catalog_path = delivery_root.join(self::delivery::NEW_CATALOG_FILE);
+    let Ok(bytes) = std::fs::read(&catalog_path) else {
+        return Ok(problems);
+    };
+    let Ok(catalog) = crate::runtime::Catalog::parse(&bytes) else {
+        problems.push("catalog.json 读不出来，无法核对发布索引".to_owned());
+        return Ok(problems);
+    };
+    let book = publish_book::load(delivery_root)?;
+    let current = &catalog.asset_releases;
+    let (jsonl_lines, jsonl_parse_error) = self::release_index_file::inspect(delivery_root)?;
+    let push_failures = |problems: &mut Vec<String>, checks: &[self::release_index::IndexCheck]| {
+        for c in checks.iter().filter(|c| !c.ok) {
+            problems.push(match &c.detail {
+                Some(d) => format!("发布索引 · {}：{}", c.name, d),
+                None => format!("发布索引 · {}", c.name),
+            });
+        }
+    };
+    let Some(book) = book
+        .as_ref()
+        .filter(|b| self::release_index::has_history(b))
+    else {
+        let ev = self::release_index::IndexEvidence {
+            book: book.as_ref(),
+            current,
+            published_snapshot: None,
+            history_union: None,
+            history_only: Vec::new(),
+            current_publish_serial: catalog.publish_serial,
+            base: None,
+            jsonl: Some(self::release_index::JsonlEvidence {
+                lines: jsonl_lines.as_deref(),
+                parse_error: jsonl_parse_error.as_deref(),
+                base_lines: None,
+                base_parse_error: None,
+                base_missing: true,
+            }),
+        };
+        let checks = self::release_index::check_release_index(&ev);
+        push_failures(&mut problems, &checks);
+        return Ok(problems);
+    };
+    match self::release_index_git::repo_root_of_delivery(delivery_root) {
+        None => problems.push(
+            "发布索引 · 无法定位仓库根：跳过与 git 历史的交叉校验（verify 需在仓库内运行）"
+                .to_owned(),
+        ),
+        Some(repo) => match self::release_index_git::history_snapshots(&repo) {
+            Err(e) => problems.push(format!(
+                "发布索引 · 无法读取 git 历史核对已发布快照：{}（{}）",
+                e.message,
+                e.detail.unwrap_or_default()
+            )),
+            Ok(snaps) => {
+                let merged = self::release_index::merge_history_index(&snaps);
+                if !merged.conflicts.is_empty() {
+                    problems.push(format!(
+                        "发布索引 · 历史各代目录里同一身份存在不同 SHA（不可信）：{}",
+                        merged.conflicts.join("；")
+                    ));
+                }
+                let lookup = self::release_index::locate_published_snapshot(book, &snaps);
+                let ev = self::release_index::IndexEvidence {
+                    book: Some(book),
+                    current,
+                    published_snapshot: lookup.chosen.map(|s| s.releases.as_slice()),
+                    history_union: Some(&merged.releases),
+                    history_only: Vec::new(),
+                    current_publish_serial: catalog.publish_serial,
+                    base: None,
+                    jsonl: Some(self::release_index::JsonlEvidence {
+                        lines: jsonl_lines.as_deref(),
+                        parse_error: jsonl_parse_error.as_deref(),
+                        base_lines: None,
+                        base_parse_error: None,
+                        base_missing: true,
+                    }),
+                };
+                let checks = self::release_index::check_release_index(&ev);
+                push_failures(&mut problems, &checks);
+                if lookup.chosen.is_none() && !lookup.tried.is_empty() {
+                    problems.push(format!(
+                        "发布索引 · 账本摘要（{} 个）在 git 历史中找不到可用快照：缺失 {} / 空索引 {}",
+                        lookup.tried.len(),
+                        lookup.missing.len(),
+                        lookup.empty.len()
+                    ));
+                }
+            }
+        },
+    }
+    Ok(problems)
 }
 pub mod storage;
 /// **版本号：唯一真值 + 单向派生**（第四刀）：`src-tauri/Cargo.toml` 真身，
@@ -502,13 +626,16 @@ fn settle_shadow(workbench_root: &Path, real_root: &Path) -> Result<bool, AppErr
     } else {
         /* ★ **草稿不跨重启**（2026-11-02 作者裁定）。
         以前这里把工作区原样留着、界面按「一条未保存改动」呈现，靠 `Txn::recovered()`
-        撑住那条合成 op。新口径是：**关掉工作台 = 草稿没了**，下次打开以磁盘为准。
-        判定照旧跑（认得清"上次有草稿 / 有冲突"），只是动作从"留着"改成"以真源为准"。
+        撑住那条合成 op。现在的口径是：**草稿只活在这一趟**，下次打开以磁盘为准。
+
+        正常关窗与 Cmd+Q 走的是 [`super::guard_close`]：有改动先问「保存 / 放弃 / 取消」，
+        所以"悄无声息地丢"只发生在**崩溃、强杀、关机**这些拦不住的场合 —— 也就是这里
+        遇到的那一份。判定照旧跑（认得清"上次有草稿 / 有冲突"），动作仍是以真源为准。
         */
         tracing::warn!(
             drafts = ?verdict.drafts,
             conflicts = ?verdict.conflicts,
-            "上次会话有未保存的改动 —— 按新口径丢弃，以磁盘那一份为准"
+            "上次会话没走正常关闭，留下未保存的改动 —— 以磁盘那一份为准"
         );
         txn::mirror(real_root, &shadow_root)?;
         txn::mirror(real_root, &base_root)?;
@@ -523,7 +650,7 @@ impl Ctx {
     /// ★★★ 2026-10-31：**发布与核对必须用它，不能用 `presets.root()`**。
     ///
     /// `presets.root()` 是**影子树**（`workbench/.draft/presets/`）。发布若落在影子，
-    /// 而 `git.stage_allowed` stage 的是真仓库里的 `presets/delivery/`，结果就是
+    /// 而 `git.stage_allowed` stage 的是真仓库里的 `preset-data/production/delivery/`，结果就是
     /// 「生成阶段写进真仓库的那几份」（catalog 的 revision / 参数改动）进了 commit，
     /// **账本与发布戳留在影子里** —— `presets verify` 读影子反而绿、`check:artifacts`
     /// 读真实树红（R1「交付目录变了但账本没变」），push 被闸拦下。
@@ -941,7 +1068,11 @@ const COMMAND_LABELS: &[(&str, &str)] = &[
     ("wb_remove_asset", "删除资产"),
     ("wb_rename_assets", "资产改名"),
     ("wb_set_asset_delivery", "改资产交付档"),
+    ("wb_frame_apply", "加投影并采用"),
+    ("wb_set_asset_variant", "切换资产变体"),
     ("wb_set_calibration_identity", "改校准身份"),
+    ("wb_tutorials_write", "改图片教程"),
+    ("wb_calib_apply_confirm", "应用校准路径为正式配置"),
     ("wb_set_group", "改资产分组"),
     ("wb_remove_group", "删除资产分组"),
     ("wb_set_param_meta", "改参数定义"),
@@ -954,6 +1085,9 @@ const COMMAND_LABELS: &[(&str, &str)] = &[
     ("wb_set_section_meta", "改分组名与位置"),
     ("wb_remove_section", "删除分组"),
     ("wb_anno_write", "保存标注"),
+    ("wb_anno_use", "换用标注"),
+    ("wb_anno_rename", "标注改名"),
+    ("wb_anno_remove", "删除标注"),
     ("wb_defaults_apply", "改默认配置"),
 ];
 
@@ -968,7 +1102,12 @@ const COMMAND_LABELS: &[(&str, &str)] = &[
 /// `wb_anno_write` 暂留：它一趟写**源稿 JSON + 一批成品图**（`render_group`），
 /// 文件清单要从渲染结果里拿，等标注台一起搬。**留着不冲突** ——
 /// `undo_in` / `redo_in` 按"谁后发生"选栈（`undo_last_at`）。
-const TXN_EDIT_COMMANDS: &[&str] = &["wb_anno_write"];
+const TXN_EDIT_COMMANDS: &[&str] = &[
+    "wb_anno_write",
+    "wb_anno_use",
+    "wb_anno_rename",
+    "wb_anno_remove",
+];
 
 thread_local! {
     /// 当前正在跑的命令名。`traced` 设置、跑完还原（支持嵌套）
@@ -1397,6 +1536,30 @@ pub(super) fn flush_now() {
     }
 }
 
+/// **关窗确认之后真正退出去**（前端问完 保存 / 放弃 之后调这一条）。
+///
+/// 与 [`super::close_confirmed`] 是同一条：先立"已确认"的牌子再 `app.exit` ——
+/// `app.exit(0)` 会再发一次 `ExitRequested`，凭那块牌子放行，不会再弹一遍。
+#[tauri::command]
+pub fn wb_close_now(app: tauri::AppHandle) {
+    super::close_confirmed(&app);
+}
+
+/// 会话里**还有没有没保存的改动** —— 关窗 / 退出前问那一句的判据。
+///
+/// 判据就一条，与页头那颗「查看改动 · N 处」同源（[`Ctx::txn_state`]）：历史里还有字段 /
+/// 草稿里挂着没落的格 / 结构编辑有字节差 —— 任一非空就算脏。
+///
+/// ★ **不许在持有 `session()` 锁时调它**（它会自己拿锁）。关窗那条路是
+/// `flush_now()` 之后再单独问一次，别嵌套。
+/// ★ 会话还没开（dev 首编译、前端还没起来）⇒ 算不脏：那种时候窗口必须关得掉。
+pub(super) fn session_dirty() -> bool {
+    let Ok(guard) = session().lock() else {
+        return false;
+    };
+    guard.as_ref().is_some_and(|ctx| ctx.txn_state().dirty)
+}
+
 /// 丢掉会话，下一次调用会重读。**先落盘** —— 否则重读会把未保存的改动吃掉
 fn drop_ctx() {
     if let Ok(mut g) = session().lock() {
@@ -1507,51 +1670,6 @@ pub struct Boot {
     pub detail: Option<String>,
     /// 工作台子目录的职责（14.7）
     pub store_dirs: Vec<StoreDirRole>,
-    /// 云端源（Bootstrap）地址：**发布产物发到哪**（`workbench/bootstrap.json`，入库）。
-    /// `None` = 还没配 —— 客户端构建时就不会注入默认源（`build.rs` 读同一份文件）。
-    /// **它只对应"工作台配置"这一份**：改了要重新构建客户端才生效（编译期注入）
-    pub bootstrap_url: Option<String>,
-    /// 第二云端源（Gitee 镜像，国内直连）。`None` = 没配 —— 客户端构建不注入那一档，
-    /// 客户端界面也不出现它。与 `bootstrap_url` **各读各的**
-    pub gitee_bootstrap_url: Option<String>,
-}
-
-/// `workbench/bootstrap.json` 的形状（`wb_set_bootstrap` 写、`boot_inner` 读、
-/// `src-tauri/build.rs` 读同一份文件的两个键）。**一处定义**，三处引用。
-///
-/// ★ 双源（2026-10-05，作者拍"国内走 Gitee"）：`bootstrapUrl` = GitHub（主源），
-///   `giteeBootstrapUrl` = Gitee 镜像。**各是各的配置**：保存时两个格子一起显式写，
-///   不存在"只写主源、另一格靠保留"——单字段时代`wb_set_bootstrap`重写整份文件、
-///   把手填的 Gitee 键无声冲掉，正是这条要堵的坑。
-#[derive(Debug, Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BootstrapConfig {
-    pub bootstrap_url: String,
-    /// `default`：读单键老档（双源之前写的）不炸；`skip_serializing_if`：
-    /// 清除后文件里不留 `null` 键 —— `build.rs` 的 pick 对缺键/空档都当"没配"
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gitee_bootstrap_url: Option<String>,
-}
-
-/// 读工作台配置里的**双云端源**。**读不出 / 坏档 = 全 `None` + 日志一条**：
-/// 它是可选配置，挡不住开场（修法：在工作台里再保存一次覆盖它，或手动删掉整个文件）。
-/// 与"坏档不静默"不冲突 —— 不静默的那一位是日志
-fn read_bootstrap_config() -> (Option<String>, Option<String>) {
-    let clean = |url: Option<String>| url.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty());
-    let Some(store) = Store::open().ok() else {
-        return (None, None);
-    };
-    match store.read_doc::<BootstrapConfig>(Store::BOOTSTRAP_REL, "云端源配置") {
-        Ok(Some(cfg)) => (
-            clean(Some(cfg.bootstrap_url)),
-            clean(cfg.gitee_bootstrap_url),
-        ),
-        Ok(None) => (None, None),
-        Err(e) => {
-            tracing::warn!(error = %e.message, "云端源配置读不出来，按「还没配」处理");
-            (None, None)
-        }
-    }
 }
 
 /// 工作台子目录的职责（14.7）。**谁写它、谁读它、能不能当编辑对象**，
@@ -1754,49 +1872,6 @@ pub fn history_roots(app: &tauri::AppHandle) -> Result<Vec<(String, PathBuf)>, A
     Ok(roots)
 }
 
-/// 记下云端源（Bootstrap）**双源**地址 —— **工作台里唯一一处"发布到哪"**（写入库的
-/// `workbench/bootstrap.json`）。GitHub 是主源；`gitee_url` 传 `None` / 空白 = 清除
-/// Gitee 镜像档（界面那格空着就是清除，如实写盘，不留 null 键）。
-///
-/// **不进制 draft 体系**：它不是配方内容（没有撤销 / 差异 / 快照可言），是一次单值
-/// 配置写；界面上是「设置」页的两格，改完当场回显。
-/// 校验与规范化在 [`delivery::normalize_bootstrap_url`]（**仓库地址 → 默认发布入口的 raw**；
-/// blob 页按人指的转；raw / 自建源原样；Gitee 是同一座桥 —— 见那个函数的输入契约表）。
-/// **两个格子一笔写全**：调用方（设置页）把两格的现值都传进来 —— 这一笔就是配置的
-/// 全部真值，没有"只动一格、另一格靠后端帮忙保留"的暗规则。
-/// **对客户端生效要重新构建**（`build.rs` 构建期读同一份文件注入）——返回值只是回显。
-#[tauri::command]
-pub fn wb_set_bootstrap(
-    url: String,
-    gitee_url: Option<String>,
-) -> Result<BootstrapConfig, AppError> {
-    traced("wb_set_bootstrap", |_| {
-        let store = Store::open()?;
-        write_bootstrap_config(&store, &url, gitee_url.as_deref())
-    })
-}
-
-/// 写盘的那一半（从命令里拆出来给测试用：命令走 `Store::open()`，测试用 `Store::at`）。
-/// 规范化与"空 = 清除"的语义见 [`wb_set_bootstrap`]；返回写下去的形状（回显用）。
-fn write_bootstrap_config(
-    store: &Store,
-    url: &str,
-    gitee_url: Option<&str>,
-) -> Result<BootstrapConfig, AppError> {
-    let bootstrap_url = delivery::normalize_bootstrap_url(url)?;
-    let gitee_bootstrap_url = gitee_url
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(delivery::normalize_bootstrap_url)
-        .transpose()?;
-    let cfg = BootstrapConfig {
-        bootstrap_url,
-        gitee_bootstrap_url,
-    };
-    store.write_doc(Store::BOOTSTRAP_REL, &cfg)?;
-    Ok(cfg)
-}
-
 /// 开场那一段。先算出三个数据根，再开一次会话（`presets/` 定位不到才会是 problem）
 fn boot_inner() -> Result<Boot, AppError> {
     match (|| -> Result<Boot, AppError> {
@@ -1810,39 +1885,30 @@ fn boot_inner() -> Result<Boot, AppError> {
         };
         // 建一次会话：能开就说明 presets/ 读得通（会话自己也读一次）
         with_ctx(|_| Ok(()))?;
-        let (bootstrap_url, gitee_bootstrap_url) = read_bootstrap_config();
         Ok(Boot {
             roots,
             problem: None,
             detail: None,
             store_dirs: store_dir_roles(),
-            bootstrap_url,
-            gitee_bootstrap_url,
         })
     })() {
         Ok(boot) => Ok(boot),
-        Err(e) => {
-            /* 云端源那格与 presets/ 无关：就算预设源定位不到，配置也照读出来显示 */
-            let (bootstrap_url, gitee_bootstrap_url) = read_bootstrap_config();
-            Ok(Boot {
-                roots: Roots {
-                    workbench: paths::workbench_root()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_default(),
-                    presets: paths::presets_root()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_default(),
-                    delivery: paths::delivery_root()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_default(),
-                },
-                problem: Some(e.message),
-                detail: e.detail,
-                store_dirs: store_dir_roles(),
-                bootstrap_url,
-                gitee_bootstrap_url,
-            })
-        }
+        Err(e) => Ok(Boot {
+            roots: Roots {
+                workbench: paths::workbench_root()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                presets: paths::presets_root()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                delivery: paths::delivery_root()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+            },
+            problem: Some(e.message),
+            detail: e.detail,
+            store_dirs: store_dir_roles(),
+        }),
     }
 }
 
@@ -2499,6 +2565,10 @@ pub fn wb_diff_draft() -> Result<Vec<DiffLine>, AppError> {
 /// 「改了什么」那一栏要按文件过滤，没有这个字段时只能拿文件名去猜归属
 /// （`machines/A1.toml` → `A1`），而 `param_registry` 猜不出任何 owner ⇒ 永远显示 0 格。
 const VALUE_FILE: &str = "registry/param_registry.toml";
+/// 资产台账（切当前选用 / 采用派生件这一类结构编辑落在它上面）
+const ASSETS_FILE: &str = "assets.toml";
+/// 套餐清单
+const BUNDLES_FILE: &str = "bundles.toml";
 
 /// 「A1 · 标准版」/「A1 · 机型基底」—— 撤销栈上那句人话的**目标**部分。
 ///
@@ -2817,7 +2887,11 @@ fn diff_draft(ctx: &Ctx) -> Vec<DiffLine> {
             let target = match e.level.as_deref() {
                 Some("Version") => target_of_version(ctx, &e.owner),
                 Some("Machine") => format!("{} · {}", e.owner, w::level_label(Level::Machine)),
-                _ => e.owner.clone(),
+                /* 结构编辑的 owner 是"谁被改了"：分组那几条显示成「分组「名字」」 */
+                _ => match ctx.presets.assets.group_by_id(&e.owner) {
+                    Some(g) if e.why == "structural" => format!("分组「{}」", g.name),
+                    _ => e.owner.clone(),
+                },
             };
             let file = file_of(ctx, e.why, &e.owner, &e.key);
             DiffLine {
@@ -2845,11 +2919,15 @@ fn level_of(raw: &Option<String>) -> Option<Level> {
     }
 }
 
-/// 版本归属的人话：`A1:STANDARD` → 「A1 · 标准版」
+/// 版本归属的人话：`A1:STANDARD` → 「A1 · 标准版」。
+///
+/// 两种写法都认：字段账里存的是 `机器:版本`，而 patch / uid 那一侧写的是
+/// `机器/版本` —— 界面上该看到的都是同一句人话（2026-12-05 顺手补齐斜线那种）。
 fn target_of_version(ctx: &Ctx, owner: &str) -> String {
-    let mut parts = owner.splitn(2, ':');
-    let machine_id = parts.next().unwrap_or(owner);
-    let version_id = parts.next().unwrap_or_default();
+    let (machine_id, version_id) = owner
+        .split_once(':')
+        .or_else(|| owner.split_once('/'))
+        .unwrap_or((owner, ""));
     match ctx
         .presets
         .catalog
@@ -2882,10 +2960,22 @@ fn file_of(ctx: &Ctx, why: &str, owner: &str, key: &str) -> String {
     if why != "structural" {
         return VALUE_FILE.to_owned();
     }
-    /* 结构编辑的 `owner` 是"谁被改了"：注册表里有这个参数 key ⇒ 注册表那一份
-    （改说明 / 改范围 / 改出厂默认）；否则是机型 ⇒ 那台机型的文件。 */
+    /* 结构编辑的 `owner` 是"谁被改了"，三个 id 空间互不相交，按同一种形状判：
+    注册表里有这个参数 key ⇒ 注册表那一份（改说明 / 改范围 / 改出厂默认）；
+    台账里有这条资产 ⇒ `assets.toml`（切当前选用 / 采用派生件）；
+    台账里有这个套餐 ⇒ `bundles.toml`；都不沾 ⇒ 当成机型 id。 */
     if ctx.presets.registry.param(owner).is_some() {
         return VALUE_FILE.to_owned();
+    }
+    /* 分组也是台账里的登记（`[[groups]]`）⇒ 改分组落在 assets.toml */
+    if ctx.presets.assets.group_by_id(owner).is_some() {
+        return ASSETS_FILE.to_owned();
+    }
+    if ctx.presets.assets.get(owner).is_some() {
+        return ASSETS_FILE.to_owned();
+    }
+    if ctx.presets.bundles.get(owner).is_some() {
+        return BUNDLES_FILE.to_owned();
     }
     let _ = key;
     format!("machines/{owner}.toml")
@@ -2950,145 +3040,250 @@ pub fn wb_apply_draft(
     refresh: Option<Refresh>,
 ) -> Result<ApplyResult, AppError> {
     traced("wb_apply_draft", |_| {
-        with_ctx_mut(|ctx| {
-            /* **先声明这一笔改的是哪一格**，`run_ctx` 记事务时取走它做合并判定。
-            一次调用只带一格（参数台的写入口按格发），带多格的（批量）不合并 ——
-            那种"一次改十行"本来就该是一条，不需要靠窗口去并。 */
-            ctx.edit_key = match patches.as_slice() {
-                [Patch::SetValue {
-                    level, owner, key, ..
-                }] => Some(txn::EditKey {
-                    level: *level,
-                    owner: owner.clone(),
-                    key: key.clone(),
-                }),
-                _ => None,
-            };
-            /* **撤销栈上那句人话在这里定**（2026-11-02）：前端给的是
-            「A1 · 标准版 · 涂胶速度限制」，那是"给谁看的一句话"；而栈里的标签
-            更应该像事件日志那样说清**改了什么**（`A1 · 标准版 · 改值`）。
-            作者翻日志时看的正是这一条标题 —— 它一秒重复十几次，就说明没合并。 */
-            let what_of = |key: &str| {
-                ctx.presets
-                    .registry
-                    .param(key)
-                    .map(|p| p.label.clone())
-                    .unwrap_or_else(|| key.to_owned())
-            };
-            let label = match patches.as_slice() {
-                [Patch::SetValue {
-                    level, owner, key, ..
-                }] => format!("{} · {}", value_target(ctx, *level, owner), what_of(key)),
-                _ => label,
-            };
-            /* 校验看**编辑态**清单：本会话里新建 / 改过 id 的版本也要写得进去
-            （`ctx.committed` 还停在开会话那一刻，见 `live_committed` 的注） */
-            let live = live_committed(&ctx.presets, &ctx.committed);
-            let out = apply_patches(&mut ctx.draft, &live, &ctx.presets.registry, &patches)?;
-            /*
-             * ★★ **2026-11-03：值编辑只落内存，一个字节都不写文件**。
-             *
-             * 以前这里是 `storage::apply_draft_now_traced(&mut ctx.presets, …)` ——
-             * 算完立刻 `apply_values` **并**写影子树，于是每敲一下都是一次
-             * 「快照整树 ×2 → 序列化整份 param_registry.toml → atomic_write → 记文件字节」。
-             * 作者报的「我只是改个数字，怎么这么重」就是这条。见
-             * `docs/WORKBENCH-EDITOR-MODEL.md` §6。
-             *
-             * 现在的顺序（**算 → 记命令 → 写内存**）：
-             *
-             * ① `stage_value_edits` 只**算**：把这一笔要写的每一行（含归并连带、
-             *    跟随状态、`changes` 日志）算出来，不碰文档；
-             * ② `history.record` 把这一笔收成**一条命令**（带逆命令），合并判据是时间；
-             * ③ `stage_into` 把这些行写进**内存里的 `Presets`**。
-             *
-             * ②必须夹在①③之间：撤销要知道"这一笔改了什么"，而③之后就问不到了
-             * （值已经是新的）。合并时反向沿用最早那条（见 `history::History::record`）。
-             */
-            let staged = storage::stage_value_edits(&ctx.presets, &live, &ctx.draft);
-            let fields = value_field_entries(ctx, &staged.changes);
-            /*
-             * 一次调用 = **一条命令**：单 patch 用它自己的 `EditKey`（允许按时间合并）；
-             * 批量（多 patch 一次发）用 `None`（永不合并 —— 它们不是"同一件事的延续"）。
-             * 逆命令由 `apply_patches` 现算（`out.inverse`，已倒序），`record` 只记账。
-             */
-            let merge_key = match patches.as_slice() {
-                [one] => edit_history::merge_key_of(one),
-                _ => None,
-            };
-            let recorded = ctx.history.record(
-                label.clone(),
-                merge_key,
-                patches[0].clone(),
-                out.inverse.clone(),
-                fields.clone(),
-            );
-            let (written, changes) = storage::stage_into(&mut ctx.presets, &staged)?;
-            /* 值已经落进**内存文档**（`ctx.presets`），草稿层随之清空 ——
-            真正的"待保存差异"现在住在 `ctx.history` 里（字段账也在那儿）。 */
-            ctx.pending_fields = fields;
-            ctx.draft = Draft::default();
-            ctx.touch();
-            let notices = ctx.notices_now();
-            tracing::info!(
-                req = %current_req().unwrap_or_default(),
-                label = %label,
-                patches = patches.len(),
-                written,
-                merged = recorded.merged,
-                undo_depth = ctx.history.undo_depth(),
-                changes = %logging::render_changes(&changes),
-                "值已应用（内存，未写文件）"
-            );
+        with_ctx_mut(|ctx| apply_draft_in(ctx, label, patches, refresh))
+    })
+}
 
-            /* 一次派生，两份结果：整本视图 + 调用方要的那一页。
-            ★ **必须走 `book_of`（带 `with_rest`）**：这一句就是参数台每次改值
-            都会经过的那条路。漏了它 = 返回去的 `rest` 是**刚写进去的新值**，
-            前端一比"值 == 保存值"就判不脏 ⇒ **徽章亮一帧就灭**（2026-11-02 作者报的
-            「这次的时间更短」，比 `wb_matrix` 那处更短是因为它连下一次重取都不用等）。 */
-            let book = book_of(ctx);
-            let (desk, matrix) = match &refresh {
-                None => (None, None),
-                Some(Refresh::Desk {
-                    machine_id,
-                    uid,
-                    tab,
-                    query,
-                }) => (
-                    Some(book.desk(
-                        machine_id,
-                        uid.as_deref(),
-                        tab.as_deref(),
-                        query.as_deref().unwrap_or_default(),
-                    )),
-                    None,
-                ),
-                Some(Refresh::Matrix { cols, tab, query }) => (
-                    None,
-                    Some(book.matrix(
-                        cols,
-                        tab.as_deref(),
-                        query.as_deref().unwrap_or_default(),
-                        None,
-                    )),
-                ),
-            };
-            /* 用 `view_of` 而不是直接 `book.book_view()`：**未保存改动数 = 值草稿 +
-            事务条数**，那一步的加法只住在 `view_of` 里。之前这里直接取 `book_view()`，
-            而值已经搬进影子树、草稿层清空 ⇒ 返回的 `dirtyCount` 恒为 0，
-            界面上就是"改完立刻显示未保存（0）"，只有 `wb_reload`（重开软件 /
-            手动刷新）走 `view_of` 才对得上（2026-11-02 作者报的正是这一条）。 */
-            let mut view = view_of(ctx, &ctx.committed, &Draft::default(), notices.clone());
-            /* 状态灯要的是**存草稿之后**的状态，不是存之前那份 */
-            view.snapshot = ctx.snapshot();
+/// [`wb_apply_draft`] 的本体（**抽出来是为了能复用**）。
+///
+/// 「把某一行退回旧值」（[`wb_revert_field`]）走的也是这一条：它本质就是
+/// "再写一次这一格，只是值等于旧值"，合并逻辑会把这一格判成"改回原样"。
+pub(super) fn apply_draft_in(
+    ctx: &mut Ctx,
+    label: String,
+    patches: Vec<Patch>,
+    refresh: Option<Refresh>,
+) -> Result<ApplyResult, AppError> {
+    /* **先声明这一笔改的是哪一格**，`run_ctx` 记事务时取走它做合并判定。
+    一次调用只带一格（参数台的写入口按格发），带多格的（批量）不合并 ——
+    那种"一次改十行"本来就该是一条，不需要靠窗口去并。 */
+    ctx.edit_key = match patches.as_slice() {
+        [Patch::SetValue {
+            level, owner, key, ..
+        }] => Some(txn::EditKey {
+            level: *level,
+            owner: owner.clone(),
+            key: key.clone(),
+        }),
+        _ => None,
+    };
+    /* **撤销栈上那句人话在这里定**（2026-11-02）：前端给的是
+    「A1 · 标准版 · 涂胶速度限制」，那是"给谁看的一句话"；而栈里的标签
+    更应该像事件日志那样说清**改了什么**（`A1 · 标准版 · 改值`）。
+    作者翻日志时看的正是这一条标题 —— 它一秒重复十几次，就说明没合并。 */
+    let what_of = |key: &str| {
+        ctx.presets
+            .registry
+            .param(key)
+            .map(|p| p.label.clone())
+            .unwrap_or_else(|| key.to_owned())
+    };
+    let label = match patches.as_slice() {
+        [Patch::SetValue {
+            level, owner, key, ..
+        }] => format!("{} · {}", value_target(ctx, *level, owner), what_of(key)),
+        _ => label,
+    };
+    /* 校验看**编辑态**清单：本会话里新建 / 改过 id 的版本也要写得进去
+    （`ctx.committed` 还停在开会话那一刻，见 `live_committed` 的注） */
+    let live = live_committed(&ctx.presets, &ctx.committed);
+    let out = apply_patches(&mut ctx.draft, &live, &ctx.presets.registry, &patches)?;
+    /*
+     * ★★ **2026-11-03：值编辑只落内存，一个字节都不写文件**。
+     *
+     * 以前这里是 `storage::apply_draft_now_traced(&mut ctx.presets, …)` ——
+     * 算完立刻 `apply_values` **并**写影子树，于是每敲一下都是一次
+     * 「快照整树 ×2 → 序列化整份 param_registry.toml → atomic_write → 记文件字节」。
+     * 作者报的「我只是改个数字，怎么这么重」就是这条。见
+     * `docs/WORKBENCH-EDITOR-MODEL.md` §6。
+     *
+     * 现在的顺序（**算 → 记命令 → 写内存**）：
+     *
+     * ① `stage_value_edits` 只**算**：把这一笔要写的每一行（含归并连带、
+     *    跟随状态、`changes` 日志）算出来，不碰文档；
+     * ② `history.record` 把这一笔收成**一条命令**（带逆命令），合并判据是时间；
+     * ③ `stage_into` 把这些行写进**内存里的 `Presets`**。
+     *
+     * ②必须夹在①③之间：撤销要知道"这一笔改了什么"，而③之后就问不到了
+     * （值已经是新的）。合并时反向沿用最早那条（见 `history::History::record`）。
+     */
+    let staged = storage::stage_value_edits(&ctx.presets, &live, &ctx.draft);
+    let fields = value_field_entries(ctx, &staged.changes);
+    /*
+     * 一次调用 = **一条命令**：单 patch 用它自己的 `EditKey`（允许按时间合并）；
+     * 批量（多 patch 一次发）用 `None`（永不合并 —— 它们不是"同一件事的延续"）。
+     * 逆命令由 `apply_patches` 现算（`out.inverse`，已倒序），`record` 只记账。
+     */
+    let merge_key = match patches.as_slice() {
+        [one] => edit_history::merge_key_of(one),
+        _ => None,
+    };
+    let recorded = ctx.history.record(
+        label.clone(),
+        merge_key,
+        patches[0].clone(),
+        out.inverse.clone(),
+        fields.clone(),
+    );
+    let (written, changes) = storage::stage_into(&mut ctx.presets, &staged)?;
+    /* 值已经落进**内存文档**（`ctx.presets`），草稿层随之清空 ——
+    真正的"待保存差异"现在住在 `ctx.history` 里（字段账也在那儿）。 */
+    ctx.pending_fields = fields;
+    ctx.draft = Draft::default();
+    ctx.touch();
+    let notices = ctx.notices_now();
+    tracing::info!(
+        req = %current_req().unwrap_or_default(),
+        label = %label,
+        patches = patches.len(),
+        written,
+        merged = recorded.merged,
+        undo_depth = ctx.history.undo_depth(),
+        changes = %logging::render_changes(&changes),
+        "值已应用（内存，未写文件）"
+    );
 
-            Ok(ApplyResult {
-                view,
-                inverse: out.inverse,
-                notices,
-                desk,
-                matrix,
-            })
-        })
+    /* 一次派生，两份结果：整本视图 + 调用方要的那一页。
+    ★ **必须走 `book_of`（带 `with_rest`）**：这一句就是参数台每次改值
+    都会经过的那条路。漏了它 = 返回去的 `rest` 是**刚写进去的新值**，
+    前端一比"值 == 保存值"就判不脏 ⇒ **徽章亮一帧就灭**（2026-11-02 作者报的
+    「这次的时间更短」，比 `wb_matrix` 那处更短是因为它连下一次重取都不用等）。 */
+    let book = book_of(ctx);
+    let (desk, matrix) = match &refresh {
+        None => (None, None),
+        Some(Refresh::Desk {
+            machine_id,
+            uid,
+            tab,
+            query,
+        }) => (
+            Some(book.desk(
+                machine_id,
+                uid.as_deref(),
+                tab.as_deref(),
+                query.as_deref().unwrap_or_default(),
+            )),
+            None,
+        ),
+        Some(Refresh::Matrix { cols, tab, query }) => (
+            None,
+            Some(book.matrix(
+                cols,
+                tab.as_deref(),
+                query.as_deref().unwrap_or_default(),
+                None,
+            )),
+        ),
+    };
+    /* 用 `view_of` 而不是直接 `book.book_view()`：**未保存改动数 = 值草稿 +
+    事务条数**，那一步的加法只住在 `view_of` 里。之前这里直接取 `book_view()`，
+    而值已经搬进影子树、草稿层清空 ⇒ 返回的 `dirtyCount` 恒为 0，
+    界面上就是"改完立刻显示未保存（0）"，只有 `wb_reload`（重开软件 /
+    手动刷新）走 `view_of` 才对得上（2026-11-02 作者报的正是这一条）。 */
+    let mut view = view_of(ctx, &ctx.committed, &Draft::default(), notices.clone());
+    /* 状态灯要的是**存草稿之后**的状态，不是存之前那份 */
+    view.snapshot = ctx.snapshot();
+
+    Ok(ApplyResult {
+        view,
+        inverse: out.inverse,
+        notices,
+        desk,
+        matrix,
+    })
+}
+
+/// **把某一行退回它改之前的那个值**（2026-12-05 作者：「一行一个撤销按钮，
+/// 我点了就把这一行的撤掉」）。
+///
+/// 「改了什么」里每一行就是一个 `(层, 归属, 键)` 的旧值 → 新值，行与行之间没有耦合、
+/// 也没有先后顺序。所以这里**不弹栈**：
+///
+/// - 值编辑：从最新的历史里找到这一格的反向 patch，**只应用它那一条**
+///   （走 [`apply_draft_in`]，与手工改一次是同一条路）。合并账会把这一格判成"改回原样"
+///   并从「未保存 N」里剔除 —— 同一笔里别的格子一个都不动。
+/// - 结构编辑（台账 `assets.toml` 这类没有 `setValue` 地址的）：它一笔就一格，
+///   退这一笔就等于退这一行；只有它不是最近一笔时才要求人先撤最近那一笔。
+#[tauri::command]
+pub fn wb_revert_field(
+    level: Option<String>,
+    owner: String,
+    key: String,
+) -> Result<UndoOutcome, AppError> {
+    traced("wb_revert_field", |_| {
+        with_ctx_mut(|ctx| revert_field_in(ctx, level.as_deref(), &owner, &key))
+    })
+}
+
+/// [`wb_revert_field`] 的本体（抽出来便于测试）。
+pub(super) fn revert_field_in(
+    ctx: &mut Ctx,
+    level: Option<&str>,
+    owner: &str,
+    key: &str,
+) -> Result<UndoOutcome, AppError> {
+    let same =
+        |f: &txn::FieldEntry| f.owner == owner && f.key == key && f.level.as_deref() == level;
+    /* 历史里的 `level` 是字符串，patch 里是枚举 —— 与 `diff_draft` 的出门那一侧
+    共用同一个换算（`level_of`），别在撤销这条路上写第二套 */
+    let want_level = level_of(&level.map(str::to_owned));
+    /* 「改了什么」里版本归属写 `A1:STANDARD`，patch 里写 uid `A1/STANDARD` ——
+    同一件事两种写法，找反向 patch 时先把冒号折成斜线 */
+    let patch_owner = |o: &str| {
+        if level == Some("Version") {
+            o.replace(':', "/")
+        } else {
+            o.to_owned()
+        }
+    };
+    let want_owner = patch_owner(owner);
+    let entries: Vec<edit_history::Entry> = ctx.history.entries().cloned().collect();
+    let hit = entries
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, e)| e.fields.iter().any(&same));
+
+    let Some((idx, entry)) = hit else {
+        return Err(AppError::not_found("这一行已经不在未保存改动里了"));
+    };
+
+    match &entry.action {
+        edit_history::Action::Value { inverse, .. } => {
+            let patch = inverse
+                .iter()
+                .find(|p| match p {
+                    Patch::SetValue {
+                        level: l,
+                        owner: o,
+                        key: k,
+                        ..
+                    } => Some(*l) == want_level && patch_owner(o) == want_owner && k == key,
+                    _ => false,
+                })
+                .cloned()
+                .ok_or_else(|| AppError::not_found("这一行的旧值找不到了 —— 这一笔已经被改过"))?;
+            apply_draft_in(ctx, "退回这一行".to_owned(), vec![patch], None)?;
+            tracing::info!(owner, key, "行内撤销：只退这一格");
+        }
+        edit_history::Action::Struct(_) => {
+            if idx + 1 != entries.len() {
+                return Err(AppError::invalid_argument(
+                    "这一行属于更早的一笔改动，请先撤掉最近那一笔",
+                ));
+            }
+            undo_in(ctx, None)?;
+            tracing::info!(owner, key, "行内撤销：结构编辑那笔只有这一格，整笔退回");
+        }
+    }
+    Ok(UndoOutcome {
+        state: ctx.txn_state(),
+        done: Some(TopOp {
+            label: "退回这一行".to_owned(),
+            fields: 1,
+            owners: vec![owner.to_owned()],
+        }),
+        refused: None,
     })
 }
 
@@ -4136,7 +4331,7 @@ mod tests {
         crate::fsx::atomic::atomic_write(&root.join("machines/A1.toml"), b"id = \"A1\"\n").unwrap();
         let stamp = presets_source_stamp(root);
 
-        let delivery = root.join(crate::workbench::paths::DELIVERY_SUBDIR);
+        let delivery = crate::workbench::paths::delivery_root_at(root);
         std::fs::create_dir_all(delivery.join("mkp/presets")).unwrap();
         crate::fsx::atomic::atomic_write(&delivery.join("mkp/presets/A1-standard.toml"), b"x\n")
             .unwrap();
@@ -4566,6 +4761,9 @@ mod tests {
             &ctx.committed,
             &ctx.presets.registry,
             &[
+                /* 这一条按本测试头注说的口径发：**基线（机型层）**写新值 ——
+                版本层只发「跟随」。原来两条都发在版本层，等于"改了这一版的值
+                又点跟随"，那一格被抵消成净零，基线当然写不进去（2026-12-05）。 */
                 Patch::SetValue {
                     level: Level::Machine,
                     owner: "A1".to_owned(),
@@ -4758,6 +4956,138 @@ mod tests {
             "保存才落真仓库"
         );
         assert_eq!(ctx.txn.dirty_count(), 0, "保存之后事务清零");
+        drop(fx_dir);
+    }
+
+    /// **点「用」之后必须真的"脏"**（2026-12-05 那个病）。
+    ///
+    /// 变体切换只改内存里的资产条目时，落盘序列化出来还是旧字节 ⇒
+    /// `atomic_write` 判"内容没变"跳过、`record_struct` 判"前后一样"不入栈 ⇒
+    /// 页头永远不亮、保存也没东西可存，重启就回滚。这条钉整条链：
+    /// 影子变了 + 真仓库没动 + `txn_state().dirty` 为真 + 保存后真仓库跟着变。
+    #[test]
+    fn switching_a_variant_marks_the_session_dirty_and_saves() {
+        let (fx_dir, presets) = Fixture::load().into_parts();
+        let real = presets.root().to_path_buf();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("workbench"));
+        let mut ctx = Ctx::open_at(store, real.clone()).unwrap();
+
+        let rel = "assets.toml";
+        let real_before = std::fs::read(real.join(rel)).unwrap();
+
+        run_struct(
+            &mut ctx,
+            "切换同族",
+            "variant",
+            |_| vec![rel.to_owned()],
+            |ctx| {
+                ctx.presets
+                    .switch_asset_variant("a1-image", "printers/a1.rendered.webp")
+            },
+        )
+        .expect("切变体");
+
+        assert!(
+            ctx.txn_state().dirty,
+            "切完必须算「有改动没保存」—— 否则页头那颗入口永远不亮"
+        );
+        assert_eq!(
+            std::fs::read(real.join(rel)).unwrap(),
+            real_before,
+            "未保存前真仓库一个字节都不许动"
+        );
+        let shadow = std::fs::read_to_string(ctx.shadow_root.join(rel)).unwrap();
+        assert!(
+            shadow.contains("path = 'printers/a1.rendered.webp'"),
+            "影子里要能看到新选的那张，实测：{shadow}"
+        );
+        assert!(
+            shadow.contains("variants = ['printers/a1.webp']"),
+            "原来那张要进留档，实测：{shadow}"
+        );
+
+        save_in(&mut ctx).expect("保存");
+        let saved = std::fs::read_to_string(real.join(rel)).unwrap();
+        assert!(
+            saved.contains("path = 'printers/a1.rendered.webp'"),
+            "保存之后真仓库要跟着变，实测：{saved}"
+        );
+        assert_eq!(ctx.txn_state().dirty_count, 0, "保存之后事务清零");
+        drop(fx_dir);
+    }
+
+    /// **切当前选用要出现在「改了什么」里**（2026-12-05 作者：「这个改了什么没显示啊」）。
+    /// 一次切换只记一格（用户口径：页头 +1），落在 `assets.toml` 这份文件上。
+    #[test]
+    fn switching_a_variant_adds_one_row_to_the_field_list() {
+        let (fx_dir, presets) = Fixture::load().into_parts();
+        let real = presets.root().to_path_buf();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("workbench"));
+        let mut ctx = Ctx::open_at(store, real).unwrap();
+
+        run_struct(
+            &mut ctx,
+            "切换同族",
+            "variant",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| super::assets::set_asset_variant_in(ctx, "a1-image", "printers/a1.rendered.webp"),
+        )
+        .expect("切变体");
+
+        let rows = diff_draft(&ctx);
+        let hit = rows
+            .iter()
+            .find(|r| r.owner == "a1-image" && r.key.as_deref() == Some("path"))
+            .expect("这一格必须出现在字段账里");
+        assert_eq!(hit.label, "当前选用");
+        assert_eq!(hit.file, "assets.toml", "要能按文件精确匹配到左清单那一份");
+        assert_eq!(hit.before, "printers/a1.webp");
+        assert_eq!(hit.after, "printers/a1.rendered.webp");
+        assert_eq!(rows.len(), 1, "一次「用」只算 1 处");
+        drop(fx_dir);
+    }
+
+    /// **行内撤销只退这一格**：两格互不耦合、也没有先后顺序，退掉 X 不许碰 Y。
+    #[test]
+    fn reverting_one_row_leaves_the_other_alone() {
+        let (fx_dir, presets) = Fixture::load().into_parts();
+        let real = presets.root().to_path_buf();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("workbench"));
+        let mut ctx = Ctx::open_at(store, real).unwrap();
+
+        for (key, value) in [("toolhead.offset.x", 1.2), ("toolhead.offset.y", 2.3)] {
+            apply_draft_in(
+                &mut ctx,
+                "改值".to_owned(),
+                vec![Patch::SetValue {
+                    level: Level::Version,
+                    owner: "A1/STANDARD".to_owned(),
+                    key: key.to_owned(),
+                    value: Some(serde_json::json!(value)),
+                }],
+                None,
+            )
+            .expect("写下这一格");
+        }
+        assert_eq!(diff_draft(&ctx).len(), 2, "开场两格");
+
+        revert_field_in(
+            &mut ctx,
+            Some("Version"),
+            "A1:STANDARD",
+            "toolhead.offset.x",
+        )
+        .expect("只退 X 这一行");
+
+        let left: Vec<_> = diff_draft(&ctx)
+            .into_iter()
+            .map(|r| r.key.unwrap_or_default())
+            .collect();
+        assert_eq!(left, vec!["toolhead.offset.y".to_owned()], "X 走了，Y 还在");
+        assert_eq!(ctx.dirty_count(), 1, "页头那个数跟着少 1");
         drop(fx_dir);
     }
 
@@ -6501,8 +6831,8 @@ mod tests {
                 &ctx.committed,
                 &ctx.presets.registry,
                 &[Patch::SetValue {
-                    level: Level::Machine,
-                    owner: "A1".to_owned(),
+                    level: Level::Version,
+                    owner: "A1/STANDARD".to_owned(),
                     key: "wiping.child".to_owned(),
                     value: Some(serde_json::json!(n + 1)),
                 }],
@@ -6719,7 +7049,7 @@ mod tests {
                     },
                     txn::FieldEntry {
                         level: Some("Version".to_owned()),
-                        owner: "A1:STANDARD".to_owned(),
+                        owner: "A1/STANDARD".to_owned(),
                         key: "toolhead.offset.x".to_owned(),
                         label: "X 轴偏移".to_owned(),
                         before: Some("-1".to_owned()),
@@ -6765,6 +7095,9 @@ mod tests {
             vec![patch],
             vec![txn::FieldEntry {
                 level: Some("Version".to_owned()),
+                /* 字段账（以及「改了什么」里的 `DiffLine.owner`）一律用 `机器:版本`，
+                `机器/版本` 只在 Patch 的 uid 那一侧用。这里原先写成斜线，
+                于是界面上的归属和断言都对不上（2026-12-05）。 */
                 owner: "A1:STANDARD".to_owned(),
                 key: "wiping.tower_first_layer_flow".to_owned(),
                 label: "填料塔首层流量".to_owned(),
@@ -7093,8 +7426,18 @@ mod tests {
     /// 按写调用扫会漏掉一半命令。
     #[test]
     fn every_editing_command_goes_through_the_edit_ledger() {
-        // 走 `txn` 那一套栈（`TXN_EDIT_COMMANDS` 的唯一一条），不是 `ctx.history`
-        const EXEMPT: &[&str] = &["wb_anno_write"];
+        // 走 `txn` 那一套栈（见 `TXN_EDIT_COMMANDS`），不是 `ctx.history`：
+        // 标注那几条都是"源稿 JSON + 成品 webp"一趟写，文件清单从渲染结果里拿
+        // `wb_tutorials_write` 与标注源稿同一条路线：页本身登记 `usePageActions` 自管保存，
+        // 整份 `tutorials.toml` 直接写进仓库真源（同时对齐影子 / 基准），不进草稿账。
+        const EXEMPT: &[&str] = &[
+            "wb_anno_write",
+            "wb_anno_use",
+            "wb_anno_rename",
+            "wb_anno_remove",
+            "wb_tutorials_write",
+            "wb_calib_apply_confirm",
+        ];
 
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workbench/app");
         let mut all = String::new();
@@ -7262,74 +7605,6 @@ mod tests {
             missing_io.is_empty(),
             "这些命令碰网络 / 凭据盘，却还跑在主线程上（推送要等网络、发布链还有落盘与\
              子进程 —— 界面会整段冻住）：{missing_io:?}"
-        );
-    }
-
-    /* ---------- 云端源双源（2026-10-05：设置页两格，写盘不再无声冲掉 Gitee） ---------- */
-
-    /// 单键老档（双源之前的形状）照读 —— `gitee_bootstrap_url` 缺席 = `None`，不炸
-    #[test]
-    fn old_single_key_bootstrap_config_still_reads() {
-        let cfg: BootstrapConfig =
-            serde_json::from_str(r#"{"bootstrapUrl": "https://example.com/s.json"}"#)
-                .expect("单键老档该读得动");
-        assert_eq!(cfg.bootstrap_url, "https://example.com/s.json");
-        assert_eq!(cfg.gitee_bootstrap_url, None);
-    }
-
-    /// 双源一起写、一起读回；两边都是仓库地址 → 都被补成各自默认发布入口的 raw
-    #[test]
-    fn bootstrap_write_roundtrips_both_sources() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::at(dir.path());
-        store.bootstrap().unwrap();
-
-        let cfg = write_bootstrap_config(
-            &store,
-            "https://github.com/o/r",
-            Some("https://gitee.com/o/r"),
-        )
-        .expect("双源都合法");
-        assert_eq!(
-            cfg.bootstrap_url,
-            "https://raw.githubusercontent.com/o/r/main/presets/delivery/source.json"
-        );
-        assert_eq!(
-            cfg.gitee_bootstrap_url.as_deref(),
-            Some("https://gitee.com/o/r/raw/main/presets/delivery/source.json")
-        );
-
-        let back: BootstrapConfig = store
-            .read_doc(Store::BOOTSTRAP_REL, "云端源配置")
-            .expect("读回")
-            .expect("刚写的该在");
-        assert_eq!(back.bootstrap_url, cfg.bootstrap_url);
-        assert_eq!(back.gitee_bootstrap_url, cfg.gitee_bootstrap_url);
-    }
-
-    /// **清除语义**：`None` / 空白 = Gitee 档删掉（文件里不留 `null` 键），主源照写。
-    /// 界面上那格空着就是清除 —— 是显式的操作，不是"没传就帮你保住"的暗规则
-    #[test]
-    fn bootstrap_write_clears_gitee_when_blank() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::at(dir.path());
-        store.bootstrap().unwrap();
-        write_bootstrap_config(
-            &store,
-            "https://github.com/o/r",
-            Some("https://gitee.com/o/r"),
-        )
-        .unwrap();
-
-        let cfg = write_bootstrap_config(&store, "https://github.com/o/r2", None).unwrap();
-        assert_eq!(cfg.gitee_bootstrap_url, None, "None = 清除");
-        let cfg = write_bootstrap_config(&store, "https://github.com/o/r2", Some("   ")).unwrap();
-        assert_eq!(cfg.gitee_bootstrap_url, None, "空白 = 清除");
-
-        let text = std::fs::read_to_string(dir.path().join("bootstrap.json")).unwrap();
-        assert!(
-            !text.contains("giteeBootstrapUrl"),
-            "清除后文件里不该留 null 键：{text}"
         );
     }
 }

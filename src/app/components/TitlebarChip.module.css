@@ -20,6 +20,7 @@
   font: inherit;
   font-size: 11px;
   line-height: 1;
+  white-space: nowrap; /* 胶囊就是一格：标题再长也不许折成两行 */
   cursor: pointer;
   transition:
     background-color 0.14s ease,

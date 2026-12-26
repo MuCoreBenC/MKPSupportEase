@@ -3,7 +3,7 @@
 //! # 三张牌照（`docs/RESOURCE-ADDRESSING-ROADMAP.md` §0）
 //!
 //! ```text
-//! 生成器：  "我把东西生产出来。"      → 唯一出口 presets/delivery/
+//! 生成器：  "我把东西生产出来。"      → 唯一出口 preset-data/production/delivery/
 //! Resolver："它在哪里？"             → 本模块
 //! 业务层：  "我要它。"               → 只说 ResourceRef，永不拼路径
 //! 下载器：  "好，我去拿。"（管道）    → Resolver 不管下载、缓存、重试、SHA
@@ -75,6 +75,13 @@ pub struct SourceManifest {
     /// 老客户端的二进制里也根本没有解析分支 —— 它们永远不会发起这次请求，
     /// 结构上就不会被预览版打扰。未声明 = 这个交付面不提供预览通道。
     pub release_preview: Option<String>,
+    /// **Windows 正式版发布信息**相对引用（每平台独立清单，可选格，加字段不升号）。
+    ///
+    /// macOS 端沿用 `release`；Windows 端只读这一格，缺它 = 当前平台暂无发布信息，
+    /// 绝不回退到 `release`（防止跨平台错配）。`sourceSchema` 仍为 2。
+    pub release_windows: Option<String>,
+    /// **Windows 预览版发布信息**相对引用（可选格，缺 = 该平台无预览通道）。
+    pub release_windows_preview: Option<String>,
     /// 目录类 JSON 的目录相对引用；未声明 = 客户端暂不读
     pub content: Option<String>,
     /// **全局锚点规则**：`catalog.files[].path` 的锚。只认 `"."`（交付根自己）
@@ -97,6 +104,10 @@ impl SourceManifest {
             release: Option<String>,
             #[serde(default)]
             release_preview: Option<String>,
+            #[serde(default)]
+            release_windows: Option<String>,
+            #[serde(default)]
+            release_windows_preview: Option<String>,
             #[serde(default)]
             content: Option<String>,
             files_root: String,
@@ -125,6 +136,8 @@ impl SourceManifest {
             ("manifest", &raw.manifest),
             ("release", &raw.release),
             ("releasePreview", &raw.release_preview),
+            ("releaseWindows", &raw.release_windows),
+            ("releaseWindowsPreview", &raw.release_windows_preview),
             ("content", &raw.content),
         ] {
             if let Some(rel) = opt {
@@ -143,10 +156,28 @@ impl SourceManifest {
             manifest: raw.manifest,
             release: raw.release,
             release_preview: raw.release_preview,
+            release_windows: raw.release_windows,
+            release_windows_preview: raw.release_windows_preview,
             content: raw.content,
             files_root: raw.files_root,
         })
     }
+}
+
+/**
+ * 交付文件在本机的**唯一落点**。
+ *
+ * `catalog.path` 同时是云端相对引用与本机相对落点；这里复用入口路径校验，
+ * 让下载端、读取端、恢复端都问同一处，不再各自 `root.join(file.path)`。
+ */
+pub fn local_path(root: &Path, file: &CatalogFile) -> Result<PathBuf, AppError> {
+    validate_entry_path(&file.path).map_err(|why| {
+        AppError::corrupted(messages::text(
+            "ui.runtime.resolver.440",
+            &[("v1", &why.to_string())],
+        ))
+    })?;
+    Ok(root.join(&file.path))
 }
 
 /// 业务层的**类型化请求** —— 业务层唯一能表达的东西。
@@ -159,10 +190,14 @@ pub enum ResourceRef<'a> {
     Catalog,
     /// 发布账本（manifest.json）
     Manifest,
-    /// 正式版软件发布信息（release.json）—— 自动通知只读这一份
+    /// 正式版软件发布信息（macOS 的 release.json）—— 自动通知只读这一份
     Release,
     /// 预览版软件发布信息（release-preview.json）—— **只在用户主动检查时**读
     ReleasePreview,
+    /// Windows 正式版软件发布信息（release-windows.json）
+    ReleaseWindows,
+    /// Windows 预览版软件发布信息（release-windows-preview.json）
+    ReleaseWindowsPreview,
     /// 目录类 JSON（content/ 下，如 `machine_catalog.json`）
     Content(&'a str),
     /// 一份交付文件（预设 / BBS / 图标 / 模型……全走这一支）
@@ -278,6 +313,22 @@ impl SourceResolver {
                     .ok_or_else(undeclared("releasePreview"))?;
                 Ok(self.answer(join(&self.delivery, rel), None))
             }
+            ResourceRef::ReleaseWindows => {
+                let rel = self
+                    .manifest
+                    .release_windows
+                    .as_deref()
+                    .ok_or_else(undeclared("releaseWindows"))?;
+                Ok(self.answer(join(&self.delivery, rel), None))
+            }
+            ResourceRef::ReleaseWindowsPreview => {
+                let rel = self
+                    .manifest
+                    .release_windows_preview
+                    .as_deref()
+                    .ok_or_else(undeclared("releaseWindowsPreview"))?;
+                Ok(self.answer(join(&self.delivery, rel), None))
+            }
             ResourceRef::Content(rel) => {
                 validate_rel_ref(rel).map_err(|_| {
                     invalid_rel(&messages::text("ui.runtime.resolver.sub_path", &[]), rel)
@@ -297,7 +348,15 @@ impl SourceResolver {
                         &[("v1", &why.to_string())],
                     ))
                 })?;
-                let remote = join(&self.files_root()?, &file.path);
+                let remote_path = file.remote_path.as_deref().unwrap_or(&file.path);
+                validate_rel_ref(remote_path).map_err(|_| {
+                    AppError::corrupted(messages::text("ui.runtime.resolver.sub_path", &[]))
+                })?;
+                let remote = if file.remote_root.as_deref() == Some("repo") {
+                    join(&self.repo_root()?, remote_path)
+                } else {
+                    join(&self.files_root()?, remote_path)
+                };
                 let local = self
                     .internal_root
                     .as_ref()
@@ -320,6 +379,18 @@ impl SourceResolver {
                 &[("other", other)],
             ))),
         }
+    }
+
+    /// 数据源 URL 里的仓库根：`<repo>/preset-data/<space>/delivery/…` → `<repo>`。
+    /// 只用于 `remoteRoot='repo'` 的共享资产；不从用户配置里猜路径。
+    fn repo_root(&self) -> Result<String, AppError> {
+        let at = self.delivery.find("/preset-data/").ok_or_else(|| {
+            AppError::invalid_argument(messages::text(
+                "ui.runtime.resolver.444",
+                &[("url", &self.delivery)],
+            ))
+        })?;
+        Ok(self.delivery[..at].to_owned())
     }
 
     fn catalog_local(&self) -> Option<PathBuf> {
@@ -448,9 +519,9 @@ mod tests {
     }"#;
 
     const GITHUB_DELIVERY: &str =
-        "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery";
+        "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery";
     const GITEE_DELIVERY: &str =
-        "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/presets/delivery";
+        "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery";
 
     fn resolver_for(delivery: &str) -> SourceResolver {
         SourceResolver::from_bootstrap(delivery, DELIVERY_MANIFEST.as_bytes())
@@ -463,11 +534,50 @@ mod tests {
             kind: kind.to_owned(),
             file_name: name.to_owned(),
             path: path.to_owned(),
+            remote_path: None,
+            remote_root: None,
             machine_id: String::new(),
             version_id: String::new(),
             sha256: None,
             size: None,
         }
+    }
+
+    #[test]
+    fn local_path_rejects_traversal_and_uses_catalog_path() {
+        let root = Path::new("/appdata");
+        let mut file = mk_entry("model", "assets/models/fixed.3mf", "fixed.3mf");
+        assert_eq!(
+            local_path(root, &file).unwrap(),
+            PathBuf::from("/appdata/assets/models/fixed.3mf")
+        );
+        file.path = "../outside".to_owned();
+        assert!(local_path(root, &file).is_err(), "路径穿越不能落盘");
+    }
+
+    #[test]
+    fn shared_repo_asset_uses_one_source_and_local_space_path() {
+        const DELIVERY: &str = "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fpreset-versioning-rework/preset-data/production/delivery";
+        let mut file = mk_entry(
+            "model",
+            "assets/models/MKP_support_test_models.3mf",
+            "MKP_support_test_models.3mf",
+        );
+        file.remote_path = Some("presets/assets/models/MKP_support_test_models.3mf".to_owned());
+        file.remote_root = Some("repo".to_owned());
+        let got = resolver_for(DELIVERY)
+            .resolve(ResourceRef::Entry(&file))
+            .expect("共享源该解析得动");
+        assert_eq!(
+            got.remote(),
+            Some("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/feat%2Fpreset-versioning-rework/presets/assets/models/MKP_support_test_models.3mf")
+        );
+        assert_eq!(
+            got.local(),
+            Some(std::path::Path::new(
+                "/appdata/assets/models/MKP_support_test_models.3mf"
+            ))
+        );
     }
 
     /// **Golden Fixture —— 地址一页纸**（`RESOURCE-ADDRESSING-ROADMAP.md` §6.2）。
@@ -477,6 +587,12 @@ mod tests {
     #[test]
     fn golden_addresses_match_the_address_table() {
         let r = resolver_for(GITHUB_DELIVERY);
+        let shared = |kind: &str, path: &str, name: &str| {
+            let mut e = mk_entry(kind, path, name);
+            e.remote_path = Some(format!("presets/{}", path));
+            e.remote_root = Some("repo".to_owned());
+            e
+        };
 
         // —— MKP 预设（B 类：delivery/ 里面）——
         let addr = r
@@ -488,7 +604,7 @@ mod tests {
             .expect("该解析得出");
         assert_eq!(
             addr.remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/mkp/presets/A1-fast.toml")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/mkp/presets/A1-fast.toml")
         );
         assert_eq!(
             addr.local(),
@@ -497,7 +613,7 @@ mod tests {
 
         // —— BBS / 图标 / 模型（A 类：assets/ 在 delivery 外面，filesRoot ".." 跳出去）——
         let bbs = r
-            .resolve(ResourceRef::Entry(&mk_entry(
+            .resolve(ResourceRef::Entry(&shared(
                 "bbs_config",
                 "assets/bbs/Process/0.2mm/MKPProcess A1 0.2 0.10.json",
                 "MKPProcess A1 0.2 0.10.json",
@@ -508,7 +624,7 @@ mod tests {
             Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/assets/bbs/Process/0.2mm/MKPProcess%20A1%200.2%200.10.json")
         );
         let icon = r
-            .resolve(ResourceRef::Entry(&mk_entry(
+            .resolve(ResourceRef::Entry(&shared(
                 "icon",
                 "assets/icons/a1.svg",
                 "a1.svg",
@@ -519,7 +635,7 @@ mod tests {
             Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/assets/icons/a1.svg")
         );
         let model = r
-            .resolve(ResourceRef::Entry(&mk_entry(
+            .resolve(ResourceRef::Entry(&shared(
                 "model",
                 "assets/models/Precise_Calibration.3mf",
                 "Precise_Calibration.3mf",
@@ -533,27 +649,27 @@ mod tests {
         // —— 交付元数据（锚 = 交付根自己）——
         assert_eq!(
             r.resolve(ResourceRef::Catalog).expect("该解析得出").remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/catalog.json")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/catalog.json")
         );
         assert_eq!(
             r.resolve(ResourceRef::Manifest).expect("该解析得出").remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/manifest.json")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/manifest.json")
         );
         assert_eq!(
             r.resolve(ResourceRef::Release).expect("该解析得出").remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/release.json")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/release.json")
         );
         assert_eq!(
             r.resolve(ResourceRef::ReleasePreview)
                 .expect("该解析得出")
                 .remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/release-preview.json")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/release-preview.json")
         );
         assert_eq!(
             r.resolve(ResourceRef::Content("machine_catalog.json"))
                 .expect("该解析得出")
                 .remote(),
-            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/content/machine_catalog.json")
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/content/machine_catalog.json")
         );
 
         // —— Gitee 镜像：同一份 Manifest，换 host 只换 host（相对引用的意义）——
@@ -566,11 +682,11 @@ mod tests {
             )))
             .expect("该解析得出")
             .remote(),
-            Some("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/presets/delivery/mkp/presets/A1-fast.toml")
+            Some("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery/mkp/presets/A1-fast.toml")
         );
         assert_eq!(
             g.resolve(ResourceRef::Release).expect("该解析得出").remote(),
-            Some("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/presets/delivery/release.json")
+            Some("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery/release.json")
         );
     }
 
@@ -684,6 +800,46 @@ mod tests {
             SourceResolver::from_bootstrap(GITHUB_DELIVERY, bad).is_err(),
             "预览声明也走同一套相对引用校验，不许跳目录"
         );
+    }
+
+    /// **每平台独立清单**：Windows 声明格按 Resolver 同一套规则解析；老档没有这两格
+    /// 时不猜默认文件名，路径穿越的坏声明照旧当场拒。
+    #[test]
+    fn windows_platform_manifests_follow_the_same_declaration_rules() {
+        let with = br#"{
+            "sourceSchema":2,"catalog":"catalog.json","release":"release.json",
+            "releaseWindows":"release-windows.json",
+            "releaseWindowsPreview":"release-windows-preview.json",
+            "filesRoot":".."
+        }"#;
+        let r = SourceResolver::from_bootstrap(GITHUB_DELIVERY, with).expect("声明了该解析得动");
+        assert_eq!(
+            r.resolve(ResourceRef::ReleaseWindows)
+                .expect("该解析得出")
+                .remote(),
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/release-windows.json")
+        );
+        assert_eq!(
+            r.resolve(ResourceRef::ReleaseWindowsPreview)
+                .expect("该解析得出")
+                .remote(),
+            Some("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/release-windows-preview.json")
+        );
+
+        let old = br#"{"sourceSchema":2,"catalog":"catalog.json","release":"release.json","filesRoot":".."}"#;
+        let r = SourceResolver::from_bootstrap(GITHUB_DELIVERY, old).expect("老档照样解析得动");
+        assert!(r.manifest().release_windows.is_none());
+        assert!(r.resolve(ResourceRef::ReleaseWindows).is_err());
+
+        for bad in [
+            r#"{"sourceSchema":2,"catalog":"catalog.json","releaseWindows":"../secrets.json","filesRoot":".."}"#,
+            r#"{"sourceSchema":2,"catalog":"catalog.json","releaseWindowsPreview":"https://evil/x.json","filesRoot":".."}"#,
+        ] {
+            assert!(
+                SourceResolver::from_bootstrap(GITHUB_DELIVERY, bad.as_bytes()).is_err(),
+                "平台声明也走同一套相对引用校验：{bad}"
+            );
+        }
     }
 
     /// 交付根没有上一层可退时（host 根）如实拒

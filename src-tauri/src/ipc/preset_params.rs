@@ -122,18 +122,23 @@ pub async fn save_preset_params(
         .to_owned();
 
     /*
-     * 先看有没有**另一份**的草稿开着：有就拒绝。
-     * 直接 begin 会把那份草稿换掉（`begin_preset_edit` 的实现就是"不是同一份就重开"），
-     * 用户会在完全不知情的情况下丢掉另一份的未保存改动。
+     * 另一份草稿只在**真有改动**时挡路：直接 begin 会换掉它，那时才会丢东西。
+     * 只是打开过、值一个没动的干净草稿没有可丢的，允许这次保存接手（begin 会覆盖它）。
+     * 改没改只认 `draft_edit_state` 那一处口径，不比字节 —— 字节陈旧不算用户改过。
      */
-    if let Some(existing) = runtime::app_state::draft(&root)? {
+    if let Some(existing) = super::local::live_draft(&app)? {
         let same = existing.origin == crate::runtime::state::ActiveOrigin::Local
             && existing.path.as_deref() == Some(path.as_str());
         if !same {
-            return Err(AppError::invalid_argument(messages::text(
-                "ui.ipc.local.151",
-                &[],
-            )));
+            let user_root = user_root(&app)?;
+            let catalog = runtime::load_released_catalog(&root)?;
+            let (state, _) = super::local::draft_edit_state(&root, &user_root, &catalog, &existing);
+            if state != crate::runtime::state::DraftEditState::Clean {
+                return Err(AppError::invalid_argument(messages::text(
+                    "ui.ipc.local.151",
+                    &[],
+                )));
+            }
         }
     }
 
@@ -142,9 +147,10 @@ pub async fn save_preset_params(
         file_name,
         Some(crate::runtime::state::ActiveOrigin::Local),
         Some(path.clone()),
+        None,
     )
     .await?;
-    super::local::patch_preset_draft_batch(app.clone(), edits).await?;
+    super::local::patch_preset_draft_batch(app.clone(), edits, None, None).await?;
     let _ = super::local::commit_preset_draft(app.clone()).await?;
     Ok(())
 }

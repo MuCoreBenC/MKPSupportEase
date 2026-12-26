@@ -43,6 +43,21 @@
   color: var(--ask-ink);
 }
 
+/*
+ * 危险档沿用失败卡的固定红（`--danger` + `--danger-soft`），与后处理 `.failWarn`
+ * 同一套色，不在这一层另调红。仍是可选择的一问，不是失败；卡高与骨架不变。
+ */
+.danger {
+  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.danger .badge {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
 .glyph {
   flex-shrink: 0;
   display: flex;

@@ -52,6 +52,10 @@ pub fn apply_to_ir(ir: &mut Ir, prefs: &ResolvedPostprocPrefs) {
     ir.prefs.under_support_enabled = prefs.under_support_enabled;
     ir.prefs.under_support_mm = prefs.under_support_mm;
     ir.prefs.skip_vibration_calibration = prefs.skip_vibration_calibration;
+    ir.prefs.suppress_ams_unload = prefs.suppress_ams_unload;
+    ir.prefs.direct_skip_load = prefs.direct_skip_load;
+    ir.prefs.direct_skip_bed_leveling = prefs.direct_skip_bed_leveling;
+    ir.prefs.end_stage_retract_enabled = prefs.end_stage_retract_enabled;
     ir.prefs.begin_stage_retract_enabled = prefs.begin_stage_retract_enabled;
     ir.prefs.begin_stage_retract_z_lift_mm = prefs.begin_stage_retract_z_lift_mm;
     /* 校准「切笔」的安全抬升量（mm）：内核那侧是 f64，这里一格整数偏好 */
@@ -60,7 +64,11 @@ pub fn apply_to_ir(ir: &mut Ir, prefs: &ResolvedPostprocPrefs) {
     ir.prefs.xy_calibration_dwell_sec = prefs.xy_calibration_dwell_sec;
     ir.prefs.bed_glue_enabled = prefs.bed_glue_enabled;
     ir.prefs.bed_glue_all_models = prefs.bed_glue_all_models;
+    ir.prefs.bed_glue_speed_mm_s = prefs.bed_glue_speed_mm_s;
+    ir.prefs.bed_glue_preheat_temp_c = prefs.bed_glue_preheat_temp_c;
+    ir.prefs.bed_glue_wait_seconds = prefs.bed_glue_wait_seconds;
     ir.prefs.auto_tower_position = tower_mode_to_ir(prefs.auto_tower_position);
+    ir.prefs.calibration_tower_wipe_enabled = prefs.calibration_tower_wipe_enabled;
 
     /* 底面涂胶实际生效的那一格在 `state`（见模块头那条"特例"） */
     ir.state.glue_bottom_enabled = prefs.glue_bottom_enabled;
@@ -102,10 +110,12 @@ pub fn apply_to_ir(ir: &mut Ir, prefs: &ResolvedPostprocPrefs) {
 mod tests {
     use super::*;
     use crate::runtime::app_state::{
-        PostprocPrefs, BEGIN_STAGE_RETRACT_Z_LIFT_DEFAULT, BEGIN_STAGE_RETRACT_Z_LIFT_MAX,
-        BEGIN_STAGE_RETRACT_Z_LIFT_MIN, CALIBRATION_SAFE_LIFT_MM_DEFAULT,
-        CALIBRATION_SAFE_LIFT_MM_MAX, CALIBRATION_SAFE_LIFT_MM_MIN, UNDER_SUPPORT_MM_DEFAULT,
-        XY_DWELL_DEFAULT, Z_DWELL_DEFAULT,
+        PostprocPrefs, BED_GLUE_PREHEAT_TEMP_C_DEFAULT, BED_GLUE_PREHEAT_TEMP_C_MAX,
+        BED_GLUE_PREHEAT_TEMP_C_MIN, BED_GLUE_SPEED_MM_S_DEFAULT, BED_GLUE_SPEED_MM_S_MAX,
+        BED_GLUE_SPEED_MM_S_MIN, BEGIN_STAGE_RETRACT_Z_LIFT_DEFAULT,
+        BEGIN_STAGE_RETRACT_Z_LIFT_MAX, BEGIN_STAGE_RETRACT_Z_LIFT_MIN,
+        CALIBRATION_SAFE_LIFT_MM_DEFAULT, CALIBRATION_SAFE_LIFT_MM_MAX,
+        CALIBRATION_SAFE_LIFT_MM_MIN, UNDER_SUPPORT_MM_DEFAULT, XY_DWELL_DEFAULT, Z_DWELL_DEFAULT,
     };
 
     /// ★★★ **两份出厂档必须一致**：两边现在都读 `presets/client-defaults.toml`，
@@ -150,9 +160,25 @@ mod tests {
         );
         assert_eq!(kernel.bed_glue_enabled, client.bed_glue_enabled);
         assert_eq!(kernel.bed_glue_all_models, client.bed_glue_all_models);
+        assert!(
+            (kernel.bed_glue_speed_mm_s - client.bed_glue_speed_mm_s).abs() < 1e-9,
+            "预涂胶速度出厂值两端不一致"
+        );
+        assert!(
+            (kernel.bed_glue_preheat_temp_c - client.bed_glue_preheat_temp_c).abs() < 1e-9,
+            "预热温度出厂值两端不一致"
+        );
+        assert!(
+            (kernel.bed_glue_wait_seconds - client.bed_glue_wait_seconds).abs() < 1e-9,
+            "预涂胶后等待出厂值两端不一致"
+        );
         assert_eq!(
             kernel.auto_tower_position,
             tower_mode_to_ir(client.auto_tower_position)
+        );
+        assert_eq!(
+            kernel.calibration_tower_wipe_enabled, client.calibration_tower_wipe_enabled,
+            "校准打擦料塔开关出厂值两端不一致"
         );
 
         /* 顺带把常量也咬住：镜像常量与 `client-defaults.toml` 漂了同样是红的 */
@@ -175,6 +201,56 @@ mod tests {
         assert_eq!(
             kernel.calibration_safe_lift_mm, CALIBRATION_SAFE_LIFT_MM_DEFAULT as f64,
             "校准抬升出厂值两端不一致"
+        );
+        assert_eq!(
+            kernel.bed_glue_speed_mm_s, BED_GLUE_SPEED_MM_S_DEFAULT,
+            "预涂胶速度出厂值与镜像常量不一致"
+        );
+        assert_eq!(
+            kernel.bed_glue_preheat_temp_c, BED_GLUE_PREHEAT_TEMP_C_DEFAULT,
+            "预热温度出厂值与镜像常量不一致"
+        );
+    }
+
+    /// 预热温度的量程也必须两端一致：界面画的是客户端这一份，内核夹的是它自己那份。
+    #[test]
+    fn the_glue_preheat_range_agrees_with_the_kernel() {
+        use postprocess::pipeline::bed_glue::{
+            BED_GLUE_PREHEAT_TEMP_MAX_C, BED_GLUE_PREHEAT_TEMP_MIN_C,
+        };
+
+        assert_eq!(
+            BED_GLUE_PREHEAT_TEMP_MIN_C, BED_GLUE_PREHEAT_TEMP_C_MIN,
+            "预热温度下限两端不一致"
+        );
+        assert_eq!(
+            BED_GLUE_PREHEAT_TEMP_MAX_C, BED_GLUE_PREHEAT_TEMP_C_MAX,
+            "预热温度上限两端不一致"
+        );
+        assert!(
+            (BED_GLUE_PREHEAT_TEMP_C_MIN..=BED_GLUE_PREHEAT_TEMP_C_MAX)
+                .contains(&BED_GLUE_PREHEAT_TEMP_C_DEFAULT),
+            "预热温度出厂值必须落在 1–70 里"
+        );
+    }
+
+    /// 预涂胶速度的量程也必须两端一致：界面画的是客户端这一份，内核夹的是它自己那份。
+    #[test]
+    fn the_glue_speed_range_agrees_with_the_kernel() {
+        use postprocess::pipeline::bed_glue::{BED_GLUE_SPEED_MAX_MM_S, BED_GLUE_SPEED_MIN_MM_S};
+
+        assert_eq!(
+            BED_GLUE_SPEED_MIN_MM_S, BED_GLUE_SPEED_MM_S_MIN,
+            "预涂胶速度下限两端不一致"
+        );
+        assert_eq!(
+            BED_GLUE_SPEED_MAX_MM_S, BED_GLUE_SPEED_MM_S_MAX,
+            "预涂胶速度上限两端不一致"
+        );
+        assert!(
+            (BED_GLUE_SPEED_MM_S_MIN..=BED_GLUE_SPEED_MM_S_MAX)
+                .contains(&BED_GLUE_SPEED_MM_S_DEFAULT),
+            "预涂胶速度出厂值必须落在 5–100 里"
         );
     }
 
@@ -236,6 +312,10 @@ mod tests {
             under_support_enabled: true,
             under_support_mm: 0.75,
             skip_vibration_calibration: true,
+            suppress_ams_unload: true,
+            direct_skip_load: true,
+            direct_skip_bed_leveling: true,
+            end_stage_retract_enabled: true,
             begin_stage_retract_enabled: false,
             begin_stage_retract_z_lift_mm: 42,
             calibration_safe_lift_mm: 14,
@@ -262,10 +342,14 @@ mod tests {
             xy_calibration_dwell_sec: 9,
             bed_glue_enabled: true,
             bed_glue_all_models: true,
+            bed_glue_speed_mm_s: 44.0,
+            bed_glue_preheat_temp_c: 38.0,
+            bed_glue_wait_seconds: 12.5,
             /* 强制校准模式**不进 IR**：它只在钩子那一步参与"这一盘是什么校准件"的定案
              * （`decide_calibration`），管线里没有对应的格 —— 写进来是给人看的。 */
             force_calibration_mode: false,
             auto_tower_position: TowerRelocateMode::Auto,
+            calibration_tower_wipe_enabled: true,
         };
         let mut ir = Ir::default();
         apply_to_ir(&mut ir, &prefs);
@@ -278,6 +362,18 @@ mod tests {
             "底面涂胶的实际开关在 `state` 这一格 —— 只写 `prefs` 等于没开"
         );
         assert!(ir.prefs.skip_vibration_calibration);
+        assert!(
+            ir.prefs.suppress_ams_unload,
+            "屏蔽退料那一格必须真的落到 IR —— 收尾钩子与校准插入点都读它"
+        );
+        assert!(
+            ir.prefs.direct_skip_load && ir.prefs.direct_skip_bed_leveling,
+            "直接校准那两格必须真的落到 IR —— 装料与调平都读它"
+        );
+        assert!(
+            ir.prefs.end_stage_retract_enabled,
+            "收尾收笔那一格必须真的落到 IR —— 收尾钩子读它"
+        );
         assert!(!ir.prefs.begin_stage_retract_enabled);
         assert_eq!(ir.prefs.begin_stage_retract_z_lift_mm, 42);
         assert_eq!(
@@ -288,10 +384,17 @@ mod tests {
         assert_eq!(ir.prefs.xy_calibration_dwell_sec, 9);
         assert!(ir.prefs.bed_glue_enabled);
         assert!(ir.prefs.bed_glue_all_models);
+        assert_eq!(ir.prefs.bed_glue_speed_mm_s, 44.0);
+        assert_eq!(ir.prefs.bed_glue_preheat_temp_c, 38.0);
+        assert_eq!(ir.prefs.bed_glue_wait_seconds, 12.5);
         assert_eq!(
             ir.prefs.auto_tower_position,
             TowerRelocateModeIr::Auto,
             "智能塔位置那一档必须真的落到 IR —— 管线读的就是它"
+        );
+        assert!(
+            ir.prefs.calibration_tower_wipe_enabled,
+            "校准打擦料塔开关必须真的落到 IR —— 管线读的就是它"
         );
     }
 

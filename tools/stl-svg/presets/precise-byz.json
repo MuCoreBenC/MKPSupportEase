@@ -1,0 +1,12 @@
+{
+  "geom": {
+    "byZ": true,
+    "zBucket": 0.05,
+    "minLoopArea": 0.02
+  },
+  "hit": {
+    "clickableRoles": ["mark"],
+    "hitShape": "rect",
+    "hitGrow": 0.6
+  }
+}

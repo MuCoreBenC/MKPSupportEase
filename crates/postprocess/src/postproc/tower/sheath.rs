@@ -69,6 +69,18 @@ pub fn generate_sheath_gcode(
     safe_z_offset: f64,
     bbox_min_x: f64,
     bbox_min_y: f64,
+    // 用户填的「擦料塔挤出倍率」：护套自己算 E，不走 `OffsetMode::Tower`，
+    // 不在这里乘就等于白填（「越大塔越硬」只硬一半）。
+    user_extrude_ratio: f64,
+    // 离塔前 wipe 段的进给（mm/min），与斜肋同一口径。
+    wipe_speed: f64,
+    // 离塔螺旋的进给（mm/min）。原版 5400；旧常量 42000。
+    spiral_lift_speed: f64,
+    // 离塔 wipe 回抽：`slicer2` 两段固定比例，`proportional` 按路径分摊。
+    wipe_retract_mode: &str,
+    wipe_retract_amount: f64,
+    // 螺旋前加速度（mm/s²）。切片器离塔用 10000。
+    swap_spiral_accel: f64,
 ) -> Option<Vec<String>> {
     let _ = sheath_wall_width; // 签名携带但生成路径未消费（逐字保持）
     let expansion = calculate_sheath_expansion(
@@ -168,7 +180,9 @@ pub fn generate_sheath_gcode(
         };
         for _ in 0..max_rings {
             let mut seg_length = right - left;
-            let mut seg_e = (seg_length * lh * spacing) / filament_area * first_layer_flow_ratio;
+            let mut seg_e = (seg_length * lh * spacing) / filament_area
+                * first_layer_flow_ratio
+                * user_extrude_ratio;
             last_x = right;
             lines.push(format!(
                 "G1 X{:.3} Y{:.3} E{seg_e:.5}",
@@ -180,7 +194,9 @@ pub fn generate_sheath_gcode(
 
             last_y = new_bottom;
             seg_length = top - new_bottom;
-            seg_e = (seg_length * lh * spacing) / filament_area * first_layer_flow_ratio;
+            seg_e = (seg_length * lh * spacing) / filament_area
+                * first_layer_flow_ratio
+                * user_extrude_ratio;
             lines.push(format!(
                 "G1 X{:.3} Y{:.3} E{seg_e:.5}",
                 last_x + x_off,
@@ -192,7 +208,9 @@ pub fn generate_sheath_gcode(
 
             last_x = new_right;
             seg_length = new_right - left;
-            seg_e = (seg_length * lh * spacing) / filament_area * first_layer_flow_ratio;
+            seg_e = (seg_length * lh * spacing) / filament_area
+                * first_layer_flow_ratio
+                * user_extrude_ratio;
             lines.push(format!(
                 "G1 X{:.3} Y{:.3} E{seg_e:.5}",
                 left + x_off,
@@ -204,7 +222,9 @@ pub fn generate_sheath_gcode(
 
             last_y = new_top;
             seg_length = new_top - new_bottom;
-            seg_e = (seg_length * lh * spacing) / filament_area * first_layer_flow_ratio;
+            seg_e = (seg_length * lh * spacing) / filament_area
+                * first_layer_flow_ratio
+                * user_extrude_ratio;
             lines.push(format!(
                 "G1 X{:.3} Y{:.3} E{seg_e:.5}",
                 last_x + x_off,
@@ -251,8 +271,8 @@ pub fn generate_sheath_gcode(
 
         let width = sheath_max_x - sheath_min_x;
         let height = sheath_max_y - sheath_min_y;
-        let width_e = (width * lh * spacing) / filament_area;
-        let height_e = (height * lh * spacing) / filament_area;
+        let width_e = (width * lh * spacing) / filament_area * user_extrude_ratio;
+        let height_e = (height * lh * spacing) / filament_area * user_extrude_ratio;
 
         last_x = sheath_max_x;
         lines.push(format!(
@@ -300,10 +320,16 @@ pub fn generate_sheath_gcode(
         start_idx = 3;
     }
 
-    let wipe_pts = polygon_walk(&outer_poly, start_idx, TOWER_WIPE_DISTANCE);
+    let mut wipe_pts = polygon_walk(&outer_poly, start_idx, TOWER_WIPE_DISTANCE);
+    if wipe_retract_mode == "slicer2" && wipe_pts.len() == 1 {
+        let s = Point::new(last_x, last_y);
+        let e = wipe_pts[0];
+        let t = 0.05967 / 0.38;
+        wipe_pts = vec![Point::new(s.x + (e.x - s.x) * t, s.y + (e.y - s.y) * t), e];
+    }
     if !wipe_pts.is_empty() {
         lines.push("; WIPE_START".to_string());
-        lines.push(format!("G1 F{TOWER_WIPE_SPEED}"));
+        lines.push(format!("G1 F{wipe_speed}"));
         lines.push(format!("M204 S{TOWER_WIPE_ACCEL}"));
         let mut total_wipe_len = 0.0;
         let mut prev_pt = Point::new(last_x, last_y);
@@ -317,12 +343,25 @@ pub fn generate_sheath_gcode(
             let mut cum_len = 0.0;
             let mut prev_pt = Point::new(last_x, last_y);
             let mut prev_e = 0.0;
-            for p in &wipe_pts {
+            for (idx, p) in wipe_pts.iter().enumerate() {
                 let dx = p.x - prev_pt.x;
                 let dy = p.y - prev_pt.y;
                 let seg_len = dx.hypot(dy);
                 cum_len += seg_len;
-                let cur_e = -retract_length * cum_len / total_wipe_len;
+                let cur_e = if wipe_retract_mode == "slicer2" {
+                    // 切片器两段：第一段 0.06，其后 0.32，合计 0.38（按 amount 缩放）。
+                    // 路径点多于两段时，E 只在第 1 点与末点各发一笔，中间点 E 为 0。
+                    let last = idx + 1 == wipe_pts.len();
+                    if idx == 0 {
+                        -wipe_retract_amount * (0.05967 / 0.38)
+                    } else if last {
+                        -wipe_retract_amount
+                    } else {
+                        prev_e
+                    }
+                } else {
+                    -retract_length * cum_len / total_wipe_len
+                };
                 let seg_e = cur_e - prev_e;
                 let mx = p.x + x_off;
                 let my = p.y + y_off;
@@ -339,11 +378,12 @@ pub fn generate_sheath_gcode(
     lines.push(format!(
         "G1 E-{TOWER_FINAL_RETRACT:.5} F{TOWER_FINAL_RETRACT_SPEED}"
     ));
-    lines.push("M204 S10000".to_string());
+    lines.push(format!("M204 S{}", swap_spiral_accel as i64));
     lines.push("G17".to_string());
     lines.push(format!(
-        "G3 Z{:.3} I{SPIRAL_LIFT_RADIUS:.3} J0 P1 F{SPIRAL_LIFT_SPEED}",
-        current_z_height + SPIRAL_LIFT_Z_HEIGHT
+        "G3 Z{:.3} I{SPIRAL_LIFT_RADIUS:.3} J0 P1 F{}",
+        current_z_height + SPIRAL_LIFT_Z_HEIGHT,
+        crate::gcode::format_speed_int(spiral_lift_speed)
     ));
 
     lines.push(format!(

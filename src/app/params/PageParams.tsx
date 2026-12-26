@@ -37,12 +37,14 @@ import { FieldLayer } from '../../components/field'
  * 保存回执（「已写回 xxx.toml」）走同一套机制的**回执槽**。
  */
 import { useModalHeadNoteSlot, useModalHeadSlot } from '../../components/modal'
+import { LOCATE_TOTAL_MS, locateIntoView } from '../../components/scroll/locate'
 import CategoryPills from './CategoryPills'
 import SyncBanner from './SyncBanner'
 import GcodeBlock from './GcodeBlock'
 import HistoryDrawer from './HistoryDrawer'
 import type { DrawerMode, HistoryView } from './HistoryDrawer'
 import { useDrawerWidth } from '../shared/useDrawerWidth'
+import { useClientVersion } from '../shared/clientVersion'
 import ParamCard from './ParamCard'
 import type { TowerSlot } from './ParamCard'
 import ResliceNotice from '../guide/ResliceNotice'
@@ -50,6 +52,9 @@ import ParamSyncModal from './ParamSyncModal'
 import PresetPickerDrawer from './PresetPickerDrawer'
 import { useLocalPickerRows } from '../presets/localPickerRows'
 import SearchField from './SearchField'
+import { DUAL_MIN_WIDTH, splitDualColumns, useWidth } from './cardLayout'
+import { ancestorsOf, descendantsOf } from './paramTreeSearch'
+import { paramFieldCapabilityOf } from './paramCapability'
 import Icon from '../shell/icons'
 import TowerMap from './TowerMap'
 import type { TowerCoreProps } from './TowerCoreSvg'
@@ -59,6 +64,13 @@ import type { HistoryEntry, ParamDef } from './useParams'
 import { EDIT_TEXT } from '../presets/presetTree'
 /* 云端发布时刻是 ISO/UTC —— 与「选择要更新的参数」副标题同一支格式化，两处念同一个时间 */
 import { instantText, longStatText } from '../store/package'
+import {
+  syncBannerAllowed,
+  syncDismissKey,
+  syncMoreRow,
+  syncUndecidedCount,
+  syncZeroPendingWaiting,
+} from './syncNotice'
 import s from './PageParams.module.css'
 
 interface Props {
@@ -80,9 +92,30 @@ interface Props {
    */
   embedded?: boolean
   /** 钉住编辑目标（嵌模态框时由调用方点名：改的就是这一份） */
-  target?: { path: string; fileName: string; machineId: string; versionId: string }
+  target?: {
+    path: string
+    fileName: string
+    machineId: string
+    versionId: string
+    contentId?: string | null
+    identityId?: string | null
+    releaseVersion?: string | null
+    fieldManifestPaths?: string[] | null
+    clientKnownFields?: string[] | null
+    /** 与预设详情卡同一派生：replaceLegacy 时按钮说「重建来源」并走替换流程 */
+    updateDecision?: import('../../api/contract').UpdateDecision | null
+    /** 每实例绑定：暂停 / 独立不显示云端更新横幅 */
+    updateBinding?: import('../../api/contract').PresetUpdateBinding | null
+    originDetached?: boolean | null
+  }
+  /** replaceLegacy 时点「重建来源」：关掉参数页，交给预设页走替换流程 */
+  onRebuild?: () => void
   /** 一进来就把「选择要跟随的更新」那一屏打开 */
   openSyncOnStart?: boolean
+  /** 从行上「未保存」徽章进来：打开后滚到第一条未保存的参数 */
+  locateUnsaved?: boolean
+  /** 修改历史抽屉开/关（外层模态框据此暂时隐藏自己的关闭 × 并让 Esc 先关抽屉） */
+  onHistoryOpenChange?: (open: boolean) => void
   /**
    * **编辑模式闸**（2026-10-16，作者：「不管是对比还是那个修改参数，他们的那个
    * 编辑模式布局几乎都要一样」）：true 时**打开先只读**（控件全体降成纯文本值，
@@ -206,110 +239,25 @@ function towerSlotOf(
   }
 }
 
-/** 双列：贪心按高度平衡，卡片高度用字段数近似 */
-function splitDualColumns(cards: ShownCard[]): [ShownCard[], ShownCard[]] {
-  const left: ShownCard[] = []
-  const right: ShownCard[] = []
-  let lh = 0
-  let rh = 0
-  for (const item of cards) {
-    const h = item.fields.length + 1
-    if (lh <= rh) {
-      left.push(item)
-      lh += h
-    } else {
-      right.push(item)
-      rh += h
-    }
-  }
-  return [left, right]
-}
+/**
+ * 快速档"塔层高与擦嘴"那四行：塔体打印速度 / 涂胶面层速度 / 塔层高策略 / 塔上空驶擦嘴策略。
+ *
+ * 它们在注册表里挂在 `wiping.fast_tower_mode = custom` 之下；选快速档时照常摊开显示
+ * （压暗只读），点一下就切自定义 —— 这条表只决定"哪几行算档位隐含值"。
+ */
+const TOWER_MODE_IMPLICIT_KEYS: ReadonlySet<string> = new Set([
+  'wiping.tower_print_speed',
+  'wiping.tower_glue_layer_speed',
+  'wiping.tower_custom_layer_height',
+  'wiping.tower_wipe_mode',
+])
 
 const MAX_CONFIRM_ITEMS = 8
-const DUAL_MIN_WIDTH = 1180
 
 /** 「最近搜索」留几条 —— 再多就把下拉变成一份清单了 */
 const HISTORY_MAX = 8
 /** 存的键收在 `src/api/storageKeys.ts`（值仍是试验场那个键名），刷新之后还在 */
 const HISTORY_KEY = STORAGE.clientParamsSearchHistory
-
-/**
- * 命中项的全部**受控参数**（顺着 `showWhen.key` 往下走，孙子也算）。
- *
- * 词先说清（作者：「不要叫他父级吧，叫做什么好呢」）：
- * **条件参数** = 它的值决定别人能不能用；**受控参数** = 被那个条件管着的那些。
- * 关系叫**条件依赖**，行为叫**条件显隐**（配置界面里的通用说法，英文 conditional
- * parameter / conditional visibility）。用户面上不需要名词 —— 那句
- * 「需先让『支撑面熨烫』等于 自动」已经把因果说完了。
- *
- * 作者搜「支」，结果里只有「支撑面熨烫」自己 —— 它下面那条受控参数
- * （熨烫挤出阈值）名字里不带「支」，没出来。他要的是「搜索到条件参数也要显示受控参数」。
- *
- * 关系只有一条：`meta.showWhen.key` 就是条件参数（`useParams` 的 `findBlocked`
- * 也是顺着它往上走的）。这里反过来用一遍：条件参数 key → 受控 keys，从命中项往下逐个收。
- * `out` 同时当访问标记，注册表里真有环也转不住。
- *
- * **`defs` 传一张卡的**：于是走到卡外的路自动断掉 ——
- * 「擦料方式」那种模式开关一命中，就不会把跨卡的两片互斥分支全拖出来。
- */
-function descendantsOf(defs: ParamDef[], roots: Set<string>): Set<string> {
-  const childrenByParent = new Map<string, string[]>()
-  for (const def of defs) {
-    const parent = def.meta?.showWhen?.key
-    if (parent === undefined) continue
-    const list = childrenByParent.get(parent)
-    if (list === undefined) childrenByParent.set(parent, [def.key])
-    else list.push(def.key)
-  }
-
-  const out = new Set<string>()
-  const queue = [...roots]
-  while (queue.length > 0) {
-    const at = queue.shift() as string
-    for (const child of childrenByParent.get(at) ?? []) {
-      if (out.has(child) || roots.has(child)) continue
-      out.add(child)
-      queue.push(child)
-    }
-  }
-  return out
-}
-
-/**
- * 命中项的**条件参数**（顺着 `showWhen.key` 往上走，爷爷也算）—— 上一段的另一半。
- *
- * 作者：「需要显示父参数」。命中一个受控参数时（比如直接搜「熨烫挤出阈值」），
- * 结果里只有它自己，还挂着一句「需先让『支撑面熨烫』等于 自动」—— 而**要开的那一项
- * 不在眼前**，那是一句没有主语的话。把条件行一起带出来，它就与分类里那一屏长得一样了
- * （条件行 + 灰底子块）。
- *
- * 两处「就停」：
- *   · 走到 `defs` 里没有的条件参数就停 —— 卡外的不带（见 `descendantsOf`）；
- *     顺带也管住了「被 machineFilter 排除的字段」（这台机型上无从满足、也无从开启，
- *     与 `useParams` 的 `findBlocked` 同一条规则，否则界面会写
- *     「需先开启 某个本机型根本没有的项」）。
- */
-function ancestorsOf(defs: ParamDef[], roots: Set<string>): Set<string> {
-  const parentByKey = new Map<string, string>()
-  const known = new Set<string>()
-  for (const def of defs) {
-    known.add(def.key)
-    const parent = def.meta?.showWhen?.key
-    if (parent !== undefined) parentByKey.set(def.key, parent)
-  }
-
-  const out = new Set<string>()
-  const queue = [...roots]
-  while (queue.length > 0) {
-    const at = queue.shift() as string
-    const parent = parentByKey.get(at)
-    if (parent === undefined || !known.has(parent)) continue
-    if (out.has(parent) || roots.has(parent)) continue
-    out.add(parent)
-    queue.push(parent)
-  }
-  return out
-}
 
 /**
  * 分类条那一行要同时装下「分类条 + 搜索框」需要多宽 —— 按档位三个**实测**常量。
@@ -338,61 +286,25 @@ function ancestorsOf(defs: ParamDef[], roots: Set<string>): Set<string> {
  * 实测扫描 400→1100 每 20px：分类条**一次都没有横滚**，就是靠这三个数兜住的。
  */
 const BAR_NEED: Record<Density, number> = {
-  ultra: 775,
   wide: 775,
-  compact: 558,
-  mini: 468,
-}
-
-/**
- * 量一个元素有多宽 —— 用**回调 ref**，不用 `useEffect + RefObject`。
- *
- * 为什么换写法（实测出来的，前后两版都栽在这上面）：
- * 原来是 `useEffect(..., [ref])` 里读 `ref.current` 再建 ResizeObserver。
- * 但这一页有一个早期 return：
- *
- *     if (u.loading) return <p>正在打开数据包…</p>
- *
- * 首次渲染走的是那一条，`.bodyWrap` 根本不在 DOM，effect 跑的时候 `ref.current === null`
- * 直接 return —— **RO 从来没被创建过**。等数据包读出来、元素真出现时，effect 的依赖
- * `[ref]`（ref 对象永远是同一个）没变，effect 不重跑，于是 RO 永远不会建立，
- * `width` 永远停在初始值 0 → `0 >= 1180` 恒假 → **双列永远不开**。
- *
- * 实测证据：`.bodyWrap` 的 `clientWidth = 1598`，而组件里的 `bodyWidth` state 是 `0`。
- *
- * 更早那一版的截图之所以是双列：它的参数数据来自手编表（同步，没有 loading 这一档），
- * 元素首帧就在 DOM 里，effect 一次就量到了。接真契约引入异步加载之后，
- * 顺手把双列关掉了，谁都没注意到。
- *
- * 回调 ref 由 React 在**元素每次挂载 / 卸载时**调用，晚出现也会被接上，
- * 不存在「跑太早、之后不再重试」这件事。
- */
-function useWidth(): [(el: HTMLElement | null) => void, number] {
-  const [width, setWidth] = useState(0)
-  const roRef = useRef<ResizeObserver | null>(null)
-
-  const attach = useCallback((el: HTMLElement | null) => {
-    /* 换元素（或卸载）时先断开上一个，免得留着观察一个已经不在的节点 */
-    roRef.current?.disconnect()
-    roRef.current = null
-    if (el === null) return
-    setWidth(el.getBoundingClientRect().width)
-    const ro = new ResizeObserver((entries) => setWidth(entries[0].contentRect.width))
-    ro.observe(el)
-    roRef.current = ro
-  }, [])
-
-  return [attach, width]
+  compact: 468,
 }
 
 export default function PageParams({
   density,
   embedded = false,
   target,
+  onRebuild,
   openSyncOnStart = false,
+  locateUnsaved = false,
+  onHistoryOpenChange,
   gateEdit = false,
 }: Props) {
   const tr = useT()
+  /* 按钮文案与动作的唯一判据：与预设详情卡读同一个 updateDecision */
+  const isRebuild = target?.updateDecision === 'replaceLegacy'
+  const rebuildOr = (key: Parameters<typeof tr>[0]) =>
+    isRebuild ? tr('presets.table.detail.rebuild') : tr(key)
   /* `savedNote` / `gateNote` 存的是键：抬头那一格在渲染时摊开（换语言就重翻） */
   const say = useText()
   /* 标题栏两个借位槽（只有挂在模态框里才有值）—— hook 必须在所有 early return 之前调 */
@@ -414,6 +326,8 @@ export default function PageParams({
    * 是白拦一道（那屏里的采用 / 保持本来就是写操作）。
    */
   const [editMode, setEditMode] = useState(gateEdit !== true || openSyncOnStart)
+  /* 当前客户端版本：新版字段按它决定灰显锁定；全站只读这一份快照 */
+  const clientVersion = useClientVersion()
   /*
    * **带着没保存的草稿重开 → 直接进编辑模式**（2026-10-19）。
    *
@@ -428,7 +342,7 @@ export default function PageParams({
   const autoEditConsumedRef = useRef(false)
   useEffect(() => {
     if (autoEditConsumedRef.current) return
-    if (gateEdit !== true || u.draftOnDisk !== true) return
+    if (gateEdit !== true || u.draftOnDisk.kind === 'clean') return
     autoEditConsumedRef.current = true
     setEditMode(true)
   }, [gateEdit, u.draftOnDisk])
@@ -437,8 +351,21 @@ export default function PageParams({
 
   const [categoryId, setCategoryId] = useState('')
   const [query, setQuery] = useState('')
+  /*
+   * 筛选用的词比输入框慢一拍（100ms）：打字本身不该被整张参数表的扫描拖住。
+   * 回车 / 离开框 / 从历史挑一条时立刻对齐（见 onSearchCommit / onPick）。
+   */
+  const [searchTerm, setSearchTerm] = useState('')
+  useEffect(() => {
+    const id = window.setTimeout(() => setSearchTerm(query), 100)
+    return () => window.clearTimeout(id)
+  }, [query])
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyMode, setHistoryMode] = useState<DrawerMode>('float')
+  /* 上报历史抽屉开关：外层模态框据此暂时隐藏自己的关闭 ×，Esc 先关抽屉 */
+  useEffect(() => {
+    onHistoryOpenChange?.(historyOpen)
+  }, [historyOpen, onHistoryOpenChange])
   /* 默认「逐项」（一项一行）；另一档「整批」是一次保存一行、一次退整段 */
   const [historyView, setHistoryView] = useState<HistoryView>('item')
   const [expandedDetailKey, setExpandedDetailKey] = useState<string | null>(null)
@@ -455,11 +382,13 @@ export default function PageParams({
    */
   const [syncOpen, setSyncOpen] = useState(openSyncOnStart)
   /**
-   * 「选择要更新的参数」那一屏的宿主层（2026-10-20）。
+   * 这一页所有"要盖住整块内容区"的弹层的宿主层：选择要更新的参数、保存确认、
+   * 恢复默认值确认、切机型 / 换文件确认、保存成功那一句。
    *
-   * 点 `.page` 的**父节点**（在「修改参数」模态框里就是 `.paramsLayer`）——
-   * 遮罩挂在那儿才铺满整块内容区、不被框的圆角裁掉；`fallback` 是独立页那一档
-   * （没有父层时退回 `.page` 自己，与原来是同一处）。
+   * 取 `.page` 的**父节点**：嵌在「修改参数」框里时是框的 `.body`（不是带 `position:relative`
+   * 的 `.page`）——幕挂在这儿，定位祖先就是外层框的 `.scrim`，`inset:0` 铺满顶栏以下整块，
+   * 不被参数框的圆角裁掉；`fallback` 是独立页那一档（没有父层时退回 `.page` 自己）。
+   * 首帧宿主未就绪时各弹层靠 `syncLayer !== null` 守卫。
    */
   const [syncLayer, setSyncLayer] = useState<HTMLElement | null>(null)
   const mountSyncLayer = useCallback((el: HTMLDivElement | null) => {
@@ -545,6 +474,8 @@ export default function PageParams({
     [setSearchHistory],
   )
 
+  const clearAllSearch = useCallback(() => setSearchHistory([]), [setSearchHistory])
+
   /* 当 tabs 到了但 categoryId 还没选（或选的那一项不在 tabs 里），落到第一个 */
   useEffect(() => {
     if (u.tabs.length > 0 && !u.tabs.some((t) => t.id === categoryId)) {
@@ -552,8 +483,23 @@ export default function PageParams({
     }
   }, [categoryId, u.tabs])
 
-  const searching = query.trim() !== ''
-  const canPin = density === 'ultra' || density === 'wide'
+  const searching = searchTerm.trim() !== ''
+  /** `/dev` 是开发者参数的唯一入口：普通搜索不列 internal 里那几项 */
+  const devMode = searchTerm.trim().toLowerCase() === '/dev'
+  /* 进出开发者模式时对齐当前分类：进入锁到 internal，退出不能停在已藏起来的 internal 上 */
+  useEffect(() => {
+    if (devMode) {
+      if (categoryId !== 'internal' && u.tabs.some((t) => t.id === 'internal')) {
+        setCategoryId('internal')
+      }
+      return
+    }
+    if (categoryId === 'internal') {
+      const first = u.tabs.find((t) => t.id !== 'internal')
+      if (first !== undefined) setCategoryId(first.id)
+    }
+  }, [devMode, categoryId, u.tabs])
+  const canPin = density === 'wide'
   const pinned = historyOpen && historyMode === 'pinned' && canPin
   /*
    * 悬浮抽屉的宽度状态：拖左缘改宽、三态吸附回 380、双击/Home 复位、
@@ -603,17 +549,34 @@ export default function PageParams({
    * （同卡的条件参数「擦料塔速度与质量」+ 它自己），擦料方式那张卡不再跟出来。
    * 上面那几个例子不受影响 —— 它们的条件关系本来就在同一张卡里。
    */
+  const searchTabs = u.tabs
+  const defsOfSection = u.defsOfSection
+  /** 记一份「零命中」的前缀：在它后面再加字只会更不可能命中，直接跳过整轮扫描 */
+  const noMatchRef = useRef<{ source: [unknown, unknown]; term: string } | null>(null)
+
   const shown = useMemo<ShownCard[]>(() => {
-    if (!searching) {
+    const q = searchTerm.trim().toLowerCase()
+    const source: [unknown, unknown] = [searchTabs, defsOfSection]
+    const noMatch = noMatchRef.current
+    if (
+      !devMode &&
+      noMatch !== null &&
+      noMatch.source[0] === source[0] &&
+      noMatch.source[1] === source[1] &&
+      q.startsWith(noMatch.term)
+    ) {
+      return []
+    }
+
+    if (q === '') {
+      noMatchRef.current = null
       if (currentTab === undefined) return []
       return currentTab.sections.map((sec) => ({
         id: `${currentTab.id}-${sec.id}`,
         title: sec.label,
-        fields: u.defsOfSection(sec.id),
+        fields: defsOfSection(sec.id),
       }))
     }
-
-    const q = query.trim().toLowerCase()
     /*
      * 匹配面（补了两个，作者：「可是我搜索圆盘搜不出」）：
      *   参数名 / 字段名 / TOML 键名  ← 原来就有的三样
@@ -629,9 +592,20 @@ export default function PageParams({
       (d.field.choices ?? []).some((c) => c.label.toLowerCase().includes(q))
 
     const cards: ShownCard[] = []
-    for (const tab of u.tabs) {
+    for (const tab of searchTabs) {
+      /* `/dev` 只看内部参数；普通搜索反过来不列它们（作者：藏起来不让一般用户调整） */
+      if (devMode ? tab.id !== 'internal' : tab.id === 'internal') continue
       for (const sec of tab.sections) {
-        const defs = u.defsOfSection(sec.id)
+        const defs = defsOfSection(sec.id)
+        if (devMode) {
+          cards.push({
+            id: `${tab.id}-${sec.id}`,
+            title: sec.label,
+            subtitle: tab.label,
+            fields: defs,
+          })
+          continue
+        }
         const hit = new Set(defs.filter(isMatch).map((d) => d.key))
         /*
          * 分组名命中 = 这一整张卡都算命中（他搜的是这张卡的名字）。
@@ -653,8 +627,9 @@ export default function PageParams({
         })
       }
     }
+    noMatchRef.current = cards.length === 0 ? { source, term: q } : null
     return cards
-  }, [currentTab, query, searching, u])
+  }, [currentTab, defsOfSection, searchTabs, searchTerm, devMode])
 
   const dualColumn = bodyWidth >= DUAL_MIN_WIDTH && shown.length > 1
 
@@ -666,14 +641,18 @@ export default function PageParams({
    * （`searchCollapsed`），点了才铺开 —— 于是头部不外借任何东西，
    * `[data-row='head']` 那一套在 mini 档不再出现。
    */
-  const searchInHead = density !== 'mini' && bodyWidth < BAR_NEED[density]
+  const searchInHead = density === 'wide' && bodyWidth < BAR_NEED[density]
 
   /**
    * mini 档搜索**是否收起**（作者：「这个搜索框还是不要这样子，它多占了位置」）——
    * 这一档它常驻就是整整一行（上面还带着头部内衬），收起之后只剩一颗放大镜图标
    * （28px），点开才在分类条那一行铺开输入框。
    */
-  const searchCollapsed = density === 'mini' && !searchOpen
+  /*
+   * 有词在筛的时候**不折回图标** —— 折的只是「最近搜索」那个下拉，不是搜索框本身。
+   * 框里空了、又离开了，才收成放大镜。
+   */
+  const searchCollapsed = density === 'compact' && !searchOpen && query.trim() === ''
 
   /*
    * mini 档点开那颗放大镜之后，焦点直接进输入框 —— 展开与聚焦是同一个动作的两半，
@@ -706,6 +685,135 @@ export default function PageParams({
   /* 超出取值范围的改动 —— 弹层里列出来、把「确认保存」灰掉（作者 2026-10-20） */
   const invalidEntries = changedEntries.filter((e) => e.bad !== null)
 
+  /*
+   * 从「未保存」徽章进来：自己找到第一条改动项，把分类 / 搜索对齐过去，
+   * 等行渲染出来再滚到它、闪一下。只做一次 —— 之后用户切分类或搜索不再被拽回去。
+   * 行锚是 ParamRow 的 `data-key`；卡片会按分类 / 搜索过滤，所以先对齐再审 DOM。
+   */
+  const unsavedKey = changedEntries[0]?.key
+  const unsavedTabId = useMemo(
+    () => (unsavedKey === undefined ? undefined : u.placeOf(unsavedKey)?.tabId),
+    [unsavedKey, u],
+  )
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  const attachBodyRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      bodyRef.current = el
+      attachBody(el)
+    },
+    [attachBody],
+  )
+  const locatedUnsaved = useRef(false)
+  useEffect(() => {
+    if (locateUnsaved !== true || locatedUnsaved.current) return
+    if (unsavedKey === undefined || unsavedTabId === undefined) return
+    if (categoryId !== unsavedTabId || query !== '') {
+      setCategoryId(unsavedTabId)
+      setQuery('')
+      return
+    }
+    let raf = 0
+    let tries = 0
+    let stop: (() => void) | undefined
+    const seek = () => {
+      const root = bodyRef.current
+      const row =
+        root === null
+          ? undefined
+          : Array.from(root.querySelectorAll<HTMLElement>('[data-key]')).find(
+              (el) => el.dataset.key === unsavedKey,
+            )
+      if (row !== undefined) {
+        locatedUnsaved.current = true
+        stop = locateIntoView(row, { align: 'center' })
+        return
+      }
+      if (tries++ < 60) raf = window.requestAnimationFrame(seek)
+    }
+    raf = window.requestAnimationFrame(seek)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      stop?.()
+    }
+  }, [locateUnsaved, unsavedKey, unsavedTabId, categoryId, query, attachBody])
+
+  /** 历史条目点击 / 还原后的参数定位请求：切分类、清搜索、强制展开折叠分支并滚动高亮 */
+  const [locateRequest, setLocateRequest] = useState<{
+    key: string
+    tabId: string
+    nonce: number
+  } | null>(null)
+  const locateSeq = useRef(0)
+  const locateLocated = useRef<number | null>(null)
+  const locateTimer = useRef<number | null>(null)
+  useEffect(
+    () => () => {
+      if (locateTimer.current !== null) window.clearTimeout(locateTimer.current)
+    },
+    [],
+  )
+
+  /** 请求定位某一个参数行；当前机型/版本里没有落点时什么都不做 */
+  const requestParamLocate = useCallback(
+    (key: string) => {
+      const place = u.placeOf(key)
+      if (place === undefined) return
+      setLocateRequest({ key, tabId: place.tabId, nonce: ++locateSeq.current })
+    },
+    [u],
+  )
+
+  /*
+   * 修改历史里点条目 / 点「还原」之后：切到目标参数所在的分类、清掉可能把目标筛掉的搜索词，
+   * 等行渲染出来后滚到它并高亮；同时由 `forceOpenKey` 把包含它的折叠分支临时展开
+   * （不改父级条件开关的值），与 15 秒呼吸高亮同寿。
+   */
+  useEffect(() => {
+    if (locateRequest === null) return
+    if (locateLocated.current === locateRequest.nonce) return
+    const target = locateRequest
+    if (locateTimer.current !== null) {
+      window.clearTimeout(locateTimer.current)
+      locateTimer.current = null
+    }
+    if (categoryId !== target.tabId || query !== '' || searchTerm !== '') {
+      if (categoryId !== target.tabId) setCategoryId(target.tabId)
+      if (query !== '') setQuery('')
+      if (searchTerm !== '') setSearchTerm('')
+      return
+    }
+    let cancelled = false
+    let raf = 0
+    let tries = 0
+    let stop: (() => void) | undefined
+    const seek = () => {
+      if (cancelled) return
+      const root = bodyRef.current
+      const row =
+        root === null
+          ? undefined
+          : Array.from(root.querySelectorAll<HTMLElement>('[data-key]')).find(
+              (el) => el.dataset.key === target.key,
+            )
+      if (row !== undefined) {
+        locateLocated.current = target.nonce
+        stop = locateIntoView(row, { align: 'center' })
+        locateTimer.current = window.setTimeout(() => {
+          locateTimer.current = null
+          setLocateRequest(null)
+        }, LOCATE_TOTAL_MS)
+        return
+      }
+      if (tries++ < 60) raf = window.requestAnimationFrame(seek)
+    }
+    raf = window.requestAnimationFrame(seek)
+    return () => {
+      cancelled = true
+      window.cancelAnimationFrame(raf)
+      stop?.()
+    }
+  }, [locateRequest, categoryId, query, searchTerm])
+
   /**
    * 恢复确认框要列的变化：只收「当前草稿值 ≠ 那一版值」的项（旧 → 新）。
    *
@@ -725,15 +833,40 @@ export default function PageParams({
     return out
   }, [restoreSnap, u, tr])
 
-  const confirmSave = () => {
-    /*
-     * 采用了任意一项并保存 ⇒ 这一版视为已处理：入口收进「更多」的「云端更新已忽略」，
-     * 横幅消失（作者 2026-11-13）。全部采用也一样 —— 入口留着，随时能回看。
-     */
-    if (u.syncDirty > 0) {
+  /** 表过态的这一版保存后即视为已处理：入口收进「更多」，横幅消失 */
+  const markSyncHandled = (force = false) => {
+    if (force || u.syncDirty > 0) {
       localStorage.setItem(syncDismissSig, '1')
       setSyncDismissTick((n) => n + 1)
     }
+  }
+
+  /** 横幅上那颗「保存」：与底栏同一条路 —— 有值改动先过确认弹层 */
+  const saveFromBanner = () => {
+    if (u.dirtyCount === 0) {
+      markSyncHandled()
+      u.save()
+    } else {
+      setAskSave(true)
+    }
+  }
+
+  /**
+   * 0 项待处理的「更新本版」：直接结清并落盘。
+   * 另有未保存参数值改动时先过既有保存确认，确认后一起写回；没有则当场直接保存。
+   */
+  const updateCurrentSync = () => {
+    u.settleSync()
+    if (u.dirtyCount > 0) {
+      setAskSave(true)
+      return
+    }
+    markSyncHandled(true)
+    u.save({ settle: true })
+  }
+
+  const confirmSave = () => {
+    markSyncHandled()
     u.save()
     setAskSave(false)
   }
@@ -745,7 +878,10 @@ export default function PageParams({
 
   /* 文件名从说明书里来：包里每个版本带着自己的文件清单（A1/STANDARD → A1.toml）；
      这个版本没配 MKP 文件（如 A2L）才退成「机型 · 版本」 */
-  const fileLabel = u.fileLabel ?? `${u.machineId} · ${u.versionId}`
+  /* 保存确认回答“写回哪份 / 改的哪份”，必须说**实际编辑目标**；combo 默认文件名
+     只是还没指定编辑目标时的兜底，不能拿它盖掉已选中的 compat 测试预设。 */
+  const fileLabel =
+    u.editingPreset?.fileName ?? u.fileLabel ?? `${u.machineId} · ${u.versionId}`
   /*
    * pill 说的是「**正在用哪份**」：底账命中当前 combo → 底账那份（作者 2026-10-06：
    * 应用的是云端件，pill 却说「（已修改）」，那是把编辑目标当成了正在用）；
@@ -774,8 +910,8 @@ export default function PageParams({
    * 完整的落点说明在保存确认弹层里，这里挂了 title，悬停看全。
    */
   const savingToLocal = u.editingPreset?.origin === 'local'
-  /** 云端更新里**还没表态**的项数（0 = 都选好了，只差保存） */
-  const syncUndecided = Math.max(0, u.pendingCount - u.syncDirty)
+  /** 云端更新里**还没表态**的项数（0 = 都选好了，只差保存；settle 不占待选名额） */
+  const syncUndecided = syncUndecidedCount(u.pendingCount, u.syncDecided)
   /**
    * 这一版**已经处理过**的项数（保存过的采用 / 保持）。
    *
@@ -792,27 +928,39 @@ export default function PageParams({
     u.sync?.currentReleaseTime != null
       ? (longStatText(u.sync.currentReleaseTime) ?? u.sync.currentReleaseTime)
       : ''
+  /**
+   * 横幅上「云端」那一截的标识：优先报预设版本号（`0.0.20.8`），
+   * 来源记录没记版本时才退回发布时刻。
+   */
+  const cloudReleaseText = u.sync?.currentReleaseVersion ?? cloudTimeText
   /** 我这份当初基于的那一版：同样只在这儿翻一次，别把原始 ISO 摆到界面 */
   const basedOnTimeText =
     u.sync?.basedOnReleaseTime != null
       ? (longStatText(u.sync.basedOnReleaseTime) ?? u.sync.basedOnReleaseTime)
       : ''
+  /** 本地 / 云端预设版本号（`0.0.20.7 → 0.0.20.8`）：两边都有才这么摆，缺任一边退回上面的时间句 */
+  const syncVersionLine =
+    u.sync?.basedOnReleaseVersion != null && u.sync?.currentReleaseVersion != null
+      ? tr('params.sync.versions', {
+          local: u.sync.basedOnReleaseVersion,
+          cloud: u.sync.currentReleaseVersion,
+        })
+      : null
 
   /*
-   * 「忽略这次的云端更新」—— **只藏横幅，不丢数据**。
-   *
-   * 签名用「待选几项 + 云端发布时刻」：这两个一变（云端真的发了新版），
-   * 忽略就自动失效、横幅自己回来。所以不需要用户手动解除，也不会漏掉新版本。
-   * 存在 localStorage：这是纯界面偏好，不该占 `app-state.json` 的位置，
-   * 更不该跟着预设文件走。
+   * 「忽略这次的云端更新」—— 只藏横幅，不丢数据。
+   * 签名按预设身份 + 云端发布标识生成：不同预设、不同云端版互不串；云端换版时忽略自动失效。
+   * 存在 localStorage：这是纯界面偏好，不占 `app-state.json`，也不跟着预设文件走。
    */
-  /*
-   * 签名只跟**云端当前这一版**走（2026-11-13）：用户点「忽略」或**采用了任意一项并保存**
-   * 之后都算"这一版已经看过"，入口留在「更多」里；云端真发新版时时刻一变，忽略自动失效。
-   * ★ 不再把 `pendingCount` 算进签名 —— 部分采用会把待选数从 3 变 0，
-   *   算进去的话保存完签名就变了，刚记的忽略等于没记（入口又不见了）。
-   */
-  const syncDismissSig = `mkp:sync-dismissed:${cloudTimeText}`
+  const syncNoticeTarget = {
+    identityId: target?.identityId ?? null,
+    contentId: target?.contentId ?? null,
+    path: target?.path ?? null,
+    updateBinding: target?.updateBinding ?? null,
+    originDetached: target?.originDetached ?? null,
+  }
+  const syncBannerAllowedHere = syncBannerAllowed(syncNoticeTarget)
+  const syncDismissSig = syncDismissKey(syncNoticeTarget, cloudReleaseText)
   const [syncDismissTick, setSyncDismissTick] = useState(0)
   const syncDismissed = useMemo(
     () => localStorage.getItem(syncDismissSig) === '1',
@@ -826,6 +974,14 @@ export default function PageParams({
     localStorage.removeItem(syncDismissSig)
     setSyncDismissTick((n) => n + 1)
   }
+  /** 云端正文已取回、0 项待选、版本前进且未结清：琥珀色待更新横幅（取消 / X 后仍在） */
+  const zeroPendingWaiting = syncZeroPendingWaiting({
+    pendingCount: u.pendingCount,
+    versionAdvanced: u.sync?.versionAdvanced === true,
+    cloudReady: u.sync?.cloudReady === true,
+    ownAttribution: u.sync?.ownAttribution === true,
+    settle: u.syncSettle,
+  })
   /*
    * 底栏那句状态：值改动与**云端更新的表态**分开数（2026-10-20）。
    * 只点了「用新值 / 保持原样」而没手改任何值时，`dirtyCount` 是 0 —— 但那一笔
@@ -833,14 +989,14 @@ export default function PageParams({
    */
   const stateText =
     u.dirtyCount === 0 && u.syncDirty === 0
-      ? density === 'mini'
+      ? density === 'compact'
         ? tr('params.noChange')
         : tr('params.noUnsaved')
       : u.dirtyCount === 0
-        ? density === 'mini'
+        ? density === 'compact'
           ? tr('params.syncDirty', { count: u.syncDirty })
           : tr('params.syncDirtyCloud', { count: u.syncDirty })
-        : density === 'mini'
+        : density === 'compact'
           ? tr('params.dirty', { count: u.dirtyCount })
           : savingToLocal
             ? tr('params.dirtyWriteBack', { count: u.dirtyCount, file: fileLabel })
@@ -873,6 +1029,9 @@ export default function PageParams({
   const onRevertHistory = useCallback(
     (entry: HistoryEntry) => {
       const result = u.revertEntry(entry)
+      /* 还原完滚到对应参数：优先第一个有位置的目标项（整批还原也能找到落点） */
+      const targetItem = entry.items.find((item) => u.placeOf(item.key) !== undefined)
+      if (targetItem !== undefined) requestParamLocate(targetItem.key)
       const first = entry.items[0]
       const many = entry.items.length > 1
       const target = first === undefined ? '' : valueText(u.defOf(first.key), first.from, tr)
@@ -903,7 +1062,7 @@ export default function PageParams({
       if (revertNoteTimer.current !== null) window.clearTimeout(revertNoteTimer.current)
       revertNoteTimer.current = window.setTimeout(() => setRevertNote(null), 3200)
     },
-    [u, tr],
+    [u, tr, requestParamLocate],
   )
 
   /**
@@ -931,6 +1090,78 @@ export default function PageParams({
       ? undefined
       : { [tower.xKey]: String(towerDrag.x), [tower.yKey]: String(towerDrag.y) }
 
+  /*
+   * 塔层高与擦嘴：快速档下的那四行是**档位隐含值**。
+   *
+   * 快速档并不是"没有这四项"，而是"这四项由档位定死"：塔层高按 0.7×喷嘴 合片、
+   * 擦嘴只在换笔那一片做。以前的画法是条件分支一收，用户以为参数不存在；
+   * 现在照常摆出来、压暗只读，点一下就把档位切成自定义（这一下不吃值）。
+   */
+  const towerModeFast = u.valueOf('wiping.fast_tower_mode') === 'fast'
+  const towerModeImplicitTexts = useMemo(
+    () =>
+      towerModeFast
+        ? /* 档位口径，不是注册表默认值（默认是 auto / off） */
+          { 'wiping.tower_custom_layer_height': 'max', 'wiping.tower_wipe_mode': 'auto' }
+        : undefined,
+    [towerModeFast],
+  )
+  const towerModeOpenKeys = useMemo(
+    () => (towerModeFast ? new Set(['wiping.fast_tower_mode']) : undefined),
+    [towerModeFast],
+  )
+  /** 切自定义：一并把两个隐含值落进草稿，免得"只改了模式却顺带改了别的" */
+  const unlockTowerMode = useCallback(() => {
+    const label = u.defOf('wiping.fast_tower_mode')?.label ?? ''
+    u.apply(tr('params.act.change', { label }), [
+      { key: 'wiping.fast_tower_mode', value: 'custom' },
+      { key: 'wiping.tower_custom_layer_height', value: 'max' },
+      { key: 'wiping.tower_wipe_mode', value: 'auto' },
+    ])
+  }, [u, tr])
+  const towerModeLockedOf = useCallback(
+    (key: string) => {
+      if (!towerModeFast || ro) return undefined
+      if (!TOWER_MODE_IMPLICIT_KEYS.has(key)) return undefined
+      return { hint: tr('params.row.modeLockHint'), onUnlock: unlockTowerMode }
+    },
+    [towerModeFast, ro, tr, unlockTowerMode],
+  )
+  const cardValueOverrides =
+    towerModeImplicitTexts === undefined && towerDragTexts === undefined
+      ? undefined
+      : { ...towerModeImplicitTexts, ...towerDragTexts }
+
+  /*
+   * 一行参数只问一次字段能力：发布字段表 / 客户端已知字段 / 最低客户端版本
+   * 三个事实在同一个纯函数里变成结论，徽章与控件锁定都只读它。
+   */
+  const fieldCapabilityOf = useCallback(
+    (key: string) =>
+      paramFieldCapabilityOf({
+        key,
+        tomlKey: u.defOf(key)?.meta?.tomlKey,
+        requiresClientVersion: u.defOf(key)?.requiresClientVersion,
+        currentVersion: clientVersion,
+        manifestPaths: target?.fieldManifestPaths ?? undefined,
+        clientKnownFields: target?.clientKnownFields ?? undefined,
+        inDraft: u.writableOf(key),
+      }),
+    [u, clientVersion, target?.fieldManifestPaths, target?.clientKnownFields],
+  )
+  const clientLockedOf = useCallback(
+    (key: string) => fieldCapabilityOf(key).clientLocked,
+    [fieldCapabilityOf],
+  )
+  const legacyFieldOf = useCallback(
+    (key: string) => fieldCapabilityOf(key).legacyField,
+    [fieldCapabilityOf],
+  )
+  const notInReleaseOf = useCallback(
+    (key: string) => !fieldCapabilityOf(key).inRelease,
+    [fieldCapabilityOf],
+  )
+
   const renderCards = (cards: ShownCard[]) => {
     const list = cards.map(({ id, title, subtitle, fields }) => (
       <ParamCard
@@ -939,8 +1170,8 @@ export default function PageParams({
         subtitle={subtitle}
         fields={fields}
         mode={searching ? 'search' : 'normal'}
-        /* 高亮只看词：不搜索时是空串，`Highlight` 原样返回 */
-        query={query}
+        /* 高亮跟着筛选用的那份词：不搜索时是空串，`Highlight` 原样返回 */
+        query={searchTerm}
         valueOf={u.valueOf}
         savedValueOf={u.savedValueOf}
         prevSavedOf={u.prevSavedOf}
@@ -950,10 +1181,20 @@ export default function PageParams({
         condOn={u.condOn}
         /* 擦料塔地图槽位：坐标两字段都在这张卡时才生效（见 ParamCard） */
         tower={tower}
-        /* 拖动擦料塔时 X/Y 两格显示的临时值（只喂显示，草稿不动 —— 见 Props.valueOverrides） */
-        valueOverrides={towerDragTexts}
+        /* 只喂显示：拖动塔时的临时坐标 + 快速档那两个隐含值（草稿一个字都不改） */
+        valueOverrides={cardValueOverrides}
+        /* 快速档：那四行常开（条件不成立也摊开），压暗只读，点一下转自定义 */
+        alwaysOpenCondKeys={towerModeOpenKeys}
+        modeLockedOf={towerModeLockedOf}
+        clientLockedOf={clientLockedOf}
+        legacyFieldOf={legacyFieldOf}
+        notInReleaseOf={notInReleaseOf}
+        valueMissingOf={(key) => !fieldCapabilityOf(key).writable}
+        failedKeysOf={(key) => u.failedKeys.includes(key)}
         expandedKey={expandedDetailKey}
         onToggleExpand={(key) => setExpandedDetailKey((prev) => (prev === key ? null : key))}
+        /* 历史条目点击 / 还原定位到被条件折叠的参数时：强制展开对应分支，父级开关值不动 */
+        forceOpenKey={locateRequest?.key ?? null}
         onEdit={u.edit}
         onRevertToSaved={u.revertToSaved}
         /* 只读态（编辑模式之外）：控件降成纯文本值、分支卡头点不动 */
@@ -998,33 +1239,46 @@ export default function PageParams({
     /*
      * 两件事共用这一行，**都不许因为待选归零就消失**；两颗按钮都**直接开那一屏**：
      *
-     *   · 被忽略、还有待选   ⇒「显示云端更新」：横幅亮回来（`restoreSync`）+ 开那一屏；
+     *   · 被忽略、还有待选 / 待取回   ⇒「显示云端更新」：横幅亮回来（`restoreSync`）+ 开那一屏；
      *   · 待选已经清零、但这一版处理过几项 ⇒「查看」：开那一屏（「上次已处理」就在里面，
      *     保持那几行还能「改用新值」）。处理完不等于再也看不到 —— 用户点「保持原样」
-     *     多半只是看着那几条不顺眼，不是"以后别让我看见"。
+     *     多半只是看着那几条不顺眼，不是"以后别让我看见"；
+     *   · 0 项待选、只改说明 / 新增字段，正文已取回但还没更新结清 ⇒ 待更新入口：
+     *     顶部横幅被忽略时这里仍能重新打开那一屏。
      *
      * 云端真发新版 ⇒ 签名变、`syncDismissed` 自己变 false；`entries` 重算，
      * `decided` 归空 ⇒ `syncHandled` 归零，这一行跟着走。
      */
-    const canRestore = syncDismissed && u.pendingCount > 0
-    const canReview = u.pendingCount === 0 && syncHandled > 0
-    if (categoryId === 'advanced' && (canRestore || canReview)) {
+    const moreRow = syncMoreRow({
+      dismissed: syncDismissed,
+      pendingCount: u.pendingCount,
+      syncNeedsFetch: u.syncNeedsFetch,
+      syncHandled,
+      versionAdvanced: u.sync?.versionAdvanced === true,
+      cloudReady: u.sync?.cloudReady === true,
+    })
+    if (categoryId === 'advanced' && moreRow !== null) {
       list.push(
         <div key="sync-handled" className={s.syncRestoreRow}>
           <span className={s.syncRestoreText}>
-            {canRestore ? tr('params.sync.dismissedHint') : tr('params.sync.handledHint')}
+            {moreRow === 'restore'
+              ? tr('params.sync.dismissedHint')
+              : moreRow === 'review-unsettled'
+                ? tr('params.sync.unsettledHint')
+                : tr('params.sync.handledHint')}
           </span>
           <button
             type="button"
             className={s.textBtn}
             onClick={() => {
               /* 点它两件事一起做：把横幅亮回来 + 直接把那一屏打开（不用再点第二下） */
-              if (canRestore) restoreSync()
+              if (moreRow === 'restore') restoreSync()
               if (ro) setEditMode(true)
-              setSyncOpen(true)
+              if (u.syncNeedsFetch) void u.fetchSync().then(() => setSyncOpen(true))
+              else setSyncOpen(true)
             }}
           >
-            {canRestore ? tr('params.sync.showDismissed') : tr('params.sync.view')}
+            {rebuildOr(moreRow === 'restore' ? 'params.sync.showDismissed' : 'params.sync.view')}
           </button>
         </div>,
       )
@@ -1134,10 +1388,13 @@ export default function PageParams({
   if (u.error !== null) {
     return (
       <div className={s.page} data-density={density}>
-        <div className={s.emptyBox}>
+        <div className={s.emptyWrap}>
+          <span className={s.emptyMark}>
+            <Icon name="params" size={26} />
+          </span>
           <h2 className={s.emptyTitle}>{tr('params.noCatalog.title')}</h2>
           <p className={s.emptyText}>{tr('params.noCatalog.body')}</p>
-          <p className={s.emptyText}>{say(u.error)}</p>
+          <p className={s.emptyReason}>{say(u.error)}</p>
         </div>
       </div>
     )
@@ -1171,15 +1428,13 @@ export default function PageParams({
   )
 
   /*
-   * ★ **离开就折回去**（作者：「我希望它自己折回去，就是我离开了之后，它又继续
-   *   自己变小，不要一直留在这个地方」）—— mini 档那颗放大镜展开出来的输入框一失焦
-   *   （或按回车）就收回成图标：它是**临时借来的位置**，不该常驻。
-   *   `onCommit` 正是「离开框 / 回车」那一下（见 SearchField 的文件头）。
-   *   搜过的字照旧留着（`query` 不变）—— 收回的是位置，不是筛选。
+   * 离开框 / 回车：把筛选词立刻对齐（不等那 100ms 的防抖），记一笔历史。
+   * 只有框里空了才收成放大镜 —— 有词在筛时框保持展开，收起的只是「最近搜索」下拉。
    */
   const onSearchCommit = (term: string) => {
     rememberSearch(term)
-    if (density === 'mini') setSearchOpen(false)
+    setSearchTerm(term)
+    if (density === 'compact' && term.trim() === '') setSearchOpen(false)
   }
 
   /*
@@ -1196,9 +1451,12 @@ export default function PageParams({
       onCommit={onSearchCommit}
       onPick={(term) => {
         setQuery(term)
+        setSearchTerm(term)
         rememberSearch(term)
       }}
       onForget={forgetSearch}
+      onClearAll={clearAllSearch}
+      devCommand
     />
   )
 
@@ -1331,9 +1589,10 @@ export default function PageParams({
 
             <div className={s.bar}>
               <CategoryPills
-                tabs={u.tabs}
+                tabs={devMode ? u.tabs : u.tabs.filter((t) => t.id !== 'internal')}
                 current={categoryId}
                 dirty={u.dirtyTabs}
+                lockedId={devMode ? 'internal' : undefined}
                 /*
                  * 点分类**不清搜索**（作者：「点击了 tab 之后，搜索就被清空了，
                  * 那我还需要搜索的记录」）。原来这里写的是 `setQuery(''); setCategoryId(id)`
@@ -1380,36 +1639,53 @@ export default function PageParams({
               云端更新（2026-10-09）：云端改过的项**不直接顶掉本地值**，
               它们先在这里等着 —— 一条，动作只有一个去处（那一个弹层）。
 
-              ★ **两档**（2026-10-20）：
-                · 取回了云端字节 ⇒ 「待选择 N 项」+ 逐项差异（点它直接进那一屏）；
+              ★ **三档**：
+                · 有参数待选 / 已表态待保存 ⇒ 「待选择 N 项」或「已选 N 项」；
+                · 正文已取回、0 项待选、版本前进且未结清 ⇒ 琥珀「有新版本待更新」，
+                  取消 / X 关掉弹窗后横幅仍留着，点它再开那一屏；
                 · 还没取回 ⇒ 只说"云端发了新版"这个**事实**，差异要用户点了才去取。
                   不自动取的理由：自动取会让"没点更新，本地怎么知道参数变了"成立，
                   而取回之后的「更新」会把我没改过的项悄悄改成云端新值。
 
-              ★ 又说清**选了几项**（同日）：表态只进草稿，不点保存一个字节都不写 ——
+              ★ 又说清**选了几项**：表态只进草稿，不点保存一个字节都不写 ——
                 横幅必须让人知道"选完了还要保存"，否则他会以为已经生效了。
             */}
-            {u.pendingCount > 0 && !syncDismissed && (
-              <SyncBanner onDismiss={dismissSync}>
+            {syncBannerAllowedHere && (u.pendingCount > 0 || u.syncSettle || zeroPendingWaiting) && !syncDismissed && (
+              <SyncBanner onDismiss={dismissSync} tone={u.syncDirty > 0 ? 'ok' : 'warn'}>
                 <span className={s.syncBarText}>
-                  {syncUndecided === 0 ? (
+                  {u.syncDirty > 0 ? (
+                    syncUndecided === 0 ? (
+                      <>
+                        {tr('params.sync.noticeDirty', { count: u.syncDirty })}
+                        {cloudReleaseText === ''
+                          ? ''
+                          : tr('params.sync.cloudRelease', { release: cloudReleaseText })}
+                      </>
+                    ) : (
+                      <>
+                        {tr('params.sync.noticePending', { count: syncUndecided })}
+                        {cloudReleaseText === ''
+                          ? ''
+                          : tr('params.sync.cloudRelease', { release: cloudReleaseText })}
+                        <span className={s.syncBarHint}>
+                          {tr('params.sync.noticeChosen', { count: u.syncDirty })}
+                        </span>
+                      </>
+                    )
+                  ) : zeroPendingWaiting ? (
                     <>
-                      {tr('params.sync.noticeDirty', { count: u.syncDirty })}
-                      {cloudTimeText === ''
+                      {tr('params.sync.noticeZeroPending')}
+                      {cloudReleaseText === ''
                         ? ''
-                        : tr('params.sync.cloudTime', { time: cloudTimeText })}
+                        : tr('params.sync.cloudRelease', { release: cloudReleaseText })}
+                      <span className={s.syncBarHint}>{tr('params.sync.noticeZeroPendingHint')}</span>
                     </>
                   ) : (
                     <>
                       {tr('params.sync.noticePending', { count: syncUndecided })}
-                      {cloudTimeText === ''
+                      {cloudReleaseText === ''
                         ? ''
-                        : tr('params.sync.cloudTime', { time: cloudTimeText })}
-                      {u.syncDirty > 0 && (
-                        <span className={s.syncBarHint}>
-                          {tr('params.sync.noticeChosen', { count: u.syncDirty })}
-                        </span>
-                      )}
+                        : tr('params.sync.cloudRelease', { release: cloudReleaseText })}
                     </>
                   )}
                   {syncUndecided > 0 && (
@@ -1424,14 +1700,36 @@ export default function PageParams({
                   /*
                    * 只读态点它 = 顺手进编辑模式再开面板 —— "处理更新"本来就是写操作，
                    * 用不着让用户先去找底栏那颗「进入编辑模式」。
+                   * replaceLegacy 走预设页那套替换流程，与详情卡那颗按钮同一个动作。
+                   * 表过态只换文案为「已选择」，零项待更新写「去更新」，点击开同一屏。
                    */
                   onClick={() => {
+                    if (isRebuild) {
+                      onRebuild?.()
+                      return
+                    }
                     if (ro) setEditMode(true)
                     setSyncOpen(true)
                   }}
                 >
-                  {tr('params.sync.title')}
+                  {rebuildOr(
+                    u.syncDirty > 0
+                      ? 'params.sync.titleChosen'
+                      : zeroPendingWaiting
+                        ? 'params.sync.goUpdate'
+                        : 'params.sync.title',
+                  )}
                 </button>
+                {u.syncDirty > 0 && !isRebuild && (
+                  <button
+                    type="button"
+                    className={s.syncBarSave}
+                    disabled={u.draftError !== null || u.failedKeys.length > 0}
+                    onClick={saveFromBanner}
+                  >
+                    {tr('common.save')}
+                  </button>
+                )}
               </SyncBanner>
             )}
             {/*
@@ -1439,26 +1737,40 @@ export default function PageParams({
               两件事分得开：云端有新版本（来源记录说的，本机就知道）与
               逐项改了什么（要拿到云端新版字节才比得出来）—— 后者要用户点了才去取。
             */}
-            {u.pendingCount === 0 && u.syncNeedsFetch && !syncDismissed && (
+            {syncBannerAllowedHere && u.pendingCount === 0 && u.syncNeedsFetch && !syncDismissed && (
               <SyncBanner onDismiss={dismissSync}>
                 <span className={s.syncBarText}>
-                  {tr('params.sync.newVersion')}
-                  {basedOnTimeText === ''
-                    ? ''
-                    : tr('params.sync.basedOn', { time: basedOnTimeText })}
+                  {syncVersionLine !== null ? (
+                    syncVersionLine
+                  ) : (
+                    <>
+                      {tr('params.sync.newVersion')}
+                      {basedOnTimeText === ''
+                        ? ''
+                        : tr('params.sync.basedOn', { time: basedOnTimeText })}
+                    </>
+                  )}
                   <span className={s.syncBarHint}>{tr('params.sync.peekHint')}</span>
                 </span>
                 <button
                   type="button"
                   className={s.syncBarBtn}
-                  disabled={u.syncFetching}
+                  disabled={u.syncFetching && !isRebuild}
                   onClick={() => {
+                    if (isRebuild) {
+                      onRebuild?.()
+                      return
+                    }
                     if (ro) setEditMode(true)
                     /* 这一下才是"拿云端新版字节"那个动作：取回来再开那一屏 */
                     void u.fetchSync().then(() => setSyncOpen(true))
                   }}
                 >
-                  {u.syncFetching ? tr('params.sync.fetching') : tr('params.sync.title')}
+                  {isRebuild
+                    ? tr('presets.table.detail.rebuild')
+                    : u.syncFetching
+                      ? tr('params.sync.fetching')
+                      : tr('params.sync.goUpdate')}
                 </button>
               </SyncBanner>
             )}
@@ -1489,7 +1801,7 @@ export default function PageParams({
                 · 回调 ref（见 useWidth 的注释）→ 元素在 loading 之后才出现也能接上，
                   这才是「双列一直没开」的真根因（RO 压根没被创建过）
             */}
-            <div className={s.bodyWrap} ref={attachBody}>
+            <div className={s.bodyWrap} ref={attachBodyRef}>
               <div className={dualColumn ? s.dual : s.scroll}>
                 {dualColumn ? (
                   <>
@@ -1521,6 +1833,8 @@ export default function PageParams({
               onMode={setHistoryMode}
               onClose={closeHistory}
               onRevert={onRevertHistory}
+              onLocate={(item) => requestParamLocate(item.key)}
+              canLocate={(key) => u.placeOf(key) !== undefined}
               /* 只读态抽屉里那颗「进入编辑模式」= 底栏同一颗（同一个 setEditMode） */
               onEnterEdit={() => setEditMode(true)}
               onClearHistory={u.clearHistory}
@@ -1655,7 +1969,7 @@ export default function PageParams({
                 <button
                   type="button"
                   className={s.primary}
-                  disabled={u.dirtyCount === 0 && u.syncDirty === 0}
+                  disabled={(u.dirtyCount === 0 && u.syncDirty === 0) || u.draftError !== null || u.failedKeys.length > 0}
                   data-tip={tr('presets.edit.saveTitle', { keys: comboOf('save') })}
                   aria-keyshortcuts={ariaOf('save')}
                   onClick={() => (u.dirtyCount === 0 ? u.save() : setAskSave(true))}
@@ -1667,79 +1981,84 @@ export default function PageParams({
           )}
         </footer>
 
-        {/* 切机型确认：有未保存改动时先问 */}
-        {u.pendingCombo !== null && (
-          <div className={s.scrim} role="presentation" onClick={u.cancelPending}>
-            <div
-              className={s.sheet}
-              role="dialog"
-              aria-label={tr('params.discard')}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 className={s.sheetTitle}>
-                {tr('params.switchCombo.title', {
-                  machine: u.pendingCombo.machineId,
-                  version: u.pendingCombo.versionId,
-                })}
-              </h3>
-              <p className={s.sheetText}>
-                {tr('params.switchCombo.bodyPre')}
-                <b>{tr('params.switchCombo.bodyCount', { count: u.dirtyCount })}</b>
-                {tr('params.switchCombo.bodyPost')}
-              </p>
-              <div className={s.sheetFoot}>
-                <button type="button" className={s.ghost} onClick={u.cancelPending}>
-                  {tr('common.cancel')}
-                </button>
-                <button type="button" className={s.danger} onClick={u.confirmPending}>
-                  {tr('params.switchCombo.discard')}
-                </button>
+        {/* 切机型确认：有未保存改动时先问。幕挂外层内容区，不嵌在参数框里。 */}
+        {u.pendingCombo !== null && syncLayer !== null &&
+          createPortal(
+            <div className={s.scrim} role="presentation" onClick={u.cancelPending}>
+              <div
+                className={s.sheet}
+                role="dialog"
+                aria-label={tr('params.discard')}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h3 className={s.sheetTitle}>
+                  {tr('params.switchCombo.title', {
+                    machine: u.pendingCombo.machineId,
+                    version: u.pendingCombo.versionId,
+                  })}
+                </h3>
+                <p className={s.sheetText}>
+                  {tr('params.switchCombo.bodyPre')}
+                  <b>{tr('params.switchCombo.bodyCount', { count: u.dirtyCount })}</b>
+                  {tr('params.switchCombo.bodyPost')}
+                </p>
+                <div className={s.sheetFoot}>
+                  <button type="button" className={s.ghost} onClick={u.cancelPending}>
+                    {tr('common.cancel')}
+                  </button>
+                  <button type="button" className={s.danger} onClick={u.confirmPending}>
+                    {tr('params.switchCombo.discard')}
+                  </button>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            syncLayer,
+          )}
 
         {/*
          * 换一份预设的确认（按文件那条路，2026-10-14）。
          * 与上面"切机型"那格分开：那个按 combo 说，这个说得清是**哪一份文件**
          *（同一 combo 下有几份时，只有这一格答得出用户点的是哪份）。
          */}
-        {u.pendingFile !== null && (
-          <div className={s.scrim} role="presentation" onClick={u.cancelPending}>
-            <div
-              className={s.sheet}
-              role="dialog"
-              aria-label={tr('params.discard')}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3 className={s.sheetTitle}>
-                {tr('params.switchFile.title', { file: u.pendingFile.fileName })}
-              </h3>
-              <p className={s.sheetText}>
-                {tr('params.switchCombo.bodyPre')}
-                <b>{tr('params.switchCombo.bodyCount', { count: u.dirtyCount })}</b>
-                {tr('params.switchCombo.bodyPost')}
-              </p>
-              <div className={s.sheetFoot}>
-                <button type="button" className={s.ghost} onClick={u.cancelPending}>
-                  {tr('common.cancel')}
-                </button>
-                <button type="button" className={s.danger} onClick={u.confirmPendingFile}>
-                  {tr('params.switchCombo.discard')}
-                </button>
+        {u.pendingFile !== null && syncLayer !== null &&
+          createPortal(
+            <div className={s.scrim} role="presentation" onClick={u.cancelPending}>
+              <div
+                className={s.sheet}
+                role="dialog"
+                aria-label={tr('params.discard')}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h3 className={s.sheetTitle}>
+                  {tr('params.switchFile.title', { file: u.pendingFile.fileName })}
+                </h3>
+                <p className={s.sheetText}>
+                  {tr('params.switchCombo.bodyPre')}
+                  <b>{tr('params.switchCombo.bodyCount', { count: u.dirtyCount })}</b>
+                  {tr('params.switchCombo.bodyPost')}
+                </p>
+                <div className={s.sheetFoot}>
+                  <button type="button" className={s.ghost} onClick={u.cancelPending}>
+                    {tr('common.cancel')}
+                  </button>
+                  <button type="button" className={s.danger} onClick={u.confirmPendingFile}>
+                    {tr('params.switchCombo.discard')}
+                  </button>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            syncLayer,
+          )}
 
-        {askRestore && (
-          <div className={s.scrim} role="presentation" onClick={() => setAskRestore(false)}>
-            <div
-              className={`${s.sheet} ${s.sheetWide}`}
-              role="dialog"
-              aria-label={tr('params.restoreDefaults')}
-              onClick={(e) => e.stopPropagation()}
-            >
+        {askRestore && syncLayer !== null &&
+          createPortal(
+            <div className={s.scrim} role="presentation" onClick={() => setAskRestore(false)}>
+              <div
+                className={`${s.sheet} ${s.sheetWide}`}
+                role="dialog"
+                aria-label={tr('params.restoreDefaults')}
+                onClick={(e) => e.stopPropagation()}
+              >
               <h3 className={s.sheetTitle}>{tr('params.restoreDefaults')}</h3>
               {restoreSnap === null ? (
                 <p className={s.sheetText}>{tr('params.restore.none')}</p>
@@ -1792,17 +2111,19 @@ export default function PageParams({
                 </button>
               </div>
             </div>
-          </div>
-        )}
+            </div>,
+            syncLayer,
+          )}
 
-        {askSave && (
-          <div className={s.scrim} role="presentation" onClick={() => setAskSave(false)}>
-            <div
-              className={s.sheet}
-              role="dialog"
-              aria-label={tr('params.save.aria')}
-              onClick={(e) => e.stopPropagation()}
-            >
+        {askSave && syncLayer !== null &&
+          createPortal(
+            <div className={s.scrim} role="presentation" onClick={() => setAskSave(false)}>
+              <div
+                className={s.sheet}
+                role="dialog"
+                aria-label={tr('params.save.aria')}
+                onClick={(e) => e.stopPropagation()}
+              >
               <h3 className={s.sheetTitle}>{tr('params.save.title')}</h3>
               {/*
                 落点按**编辑目标**说（A1 统一口径，与 Rust 侧 `commit_preset_draft` 的两条
@@ -1908,8 +2229,9 @@ export default function PageParams({
                 </button>
               </div>
             </div>
-          </div>
-        )}
+            </div>,
+            syncLayer,
+          )}
         {/*
           「选择要更新的参数」那一屏（原「选择要跟随的更新」）。
 
@@ -1935,6 +2257,8 @@ export default function PageParams({
               defOf={u.defOf}
               draftOf={u.syncDraftOf}
               onDecide={u.applySyncDecisions}
+              onUpdateCurrent={updateCurrentSync}
+              onIgnore={dismissSync}
               onClose={() => setSyncOpen(false)}
             />,
             syncLayer,
@@ -2000,6 +2324,8 @@ export default function PageParams({
           onMode={setHistoryMode}
           onClose={closeHistory}
           onRevert={onRevertHistory}
+          onLocate={(item) => requestParamLocate(item.key)}
+          canLocate={(key) => u.placeOf(key) !== undefined}
           /* 只读态抽屉里那颗「进入编辑模式」= 底栏同一颗（同一个 setEditMode） */
           onEnterEdit={() => setEditMode(true)}
           onClearHistory={u.clearHistory}
@@ -2010,8 +2336,11 @@ export default function PageParams({
       )}
 
       {/* 保存成功之后那一句提问（2026-10-15）：切片器不会自己知道参数变了，
-          要不要把"回它那边换一下板子类型"指给用户看。关掉只是这一次的决定。 */}
-      {u.resliceAsk && <ResliceNotice open onClose={u.dismissReslice} />}
+          要不要把"回它那边换一下板子类型"指给用户看。关掉只是这一次的决定。
+          宿主给外层内容区：幕铺满顶栏以下整块，不嵌在参数框里。 */}
+      {u.resliceAsk && (
+        <ResliceNotice open onClose={u.dismissReslice} host={syncLayer} />
+      )}
     </div>
   )
 }

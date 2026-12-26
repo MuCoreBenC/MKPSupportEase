@@ -69,14 +69,16 @@ interface Props {
   onPick?: (term: string) => void
   /** 把某一条从历史里删掉 */
   onForget?: (term: string) => void
+  /** 清空整份历史（下拉标题行那颗「清空全部」） */
+  onClearAll?: () => void
+  /** 输入 `/` 时是否展开开发者指令候选。工作台不传这一项。 */
+  devCommand?: boolean
 }
 
 /** placeholder 随宽度换文案：compact 档的框只有 132px，写全必然切在半个字上 */
 const PLACEHOLDER: Record<Density, StringKey> = {
-  ultra: 'params.search.ultra',
   wide: 'params.search.wide',
   compact: 'params.search.compact',
-  mini: 'params.search.mini',
 }
 
 export default function SearchField({
@@ -88,6 +90,8 @@ export default function SearchField({
   onCommit,
   onPick,
   onForget,
+  onClearAll,
+  devCommand = false,
 }: Props) {
   const tr = useT()
   /* 类型里带上 `| null` 才拿到可写的那个 ref 形态（`useRef<T>(null)` 给的是只读的） */
@@ -97,8 +101,10 @@ export default function SearchField({
   const [histOpen, setHistOpen] = useState(false)
 
   const hasHistory = history !== undefined && history.length > 0
+  /* 输入以 `/` 开头且还没敲空格 = 正在打指令；现在只有 `/dev` 一条 */
+  const commandDraft = devCommand && /^\/[^\s/]*$/.test(value)
   const openHist = () => {
-    if (hasHistory) setHistOpen(true)
+    if (commandDraft || hasHistory) setHistOpen(true)
   }
 
   /* 自己有那份，外面要的那份也给一份（两个 ref 指向同一个 input） */
@@ -143,9 +149,10 @@ export default function SearchField({
         onFocus={openHist}
         onBlur={() => onCommit?.(value)}
         onChange={(e) => {
-          /* 一开始打字就把下拉收起来，别压着结果 */
-          setHistOpen(false)
-          onChange(e.target.value)
+          /* 打指令时留着浮层（候选要跟着字过滤）；普通打字收起，别压着结果 */
+          const next = e.target.value
+          setHistOpen(devCommand && /^\/[^\s]*$/.test(next))
+          onChange(next)
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
@@ -174,6 +181,12 @@ export default function SearchField({
           type="button"
           className={s.clear}
           aria-label={tr('params.search.clear')}
+          /*
+           * 清空只擦字，不收起搜索框。mousedown 默认会把焦点从输入框挪到按钮上，
+           * 那一 blur 正好触发页面的「离开就折回去」（compact 档收成放大镜）——
+           * 拦掉焦点转移，框就还在，字没了。
+           */
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             onChange('')
             ownRef.current?.focus()
@@ -186,13 +199,64 @@ export default function SearchField({
 
       {/*
         最近搜索。挂在 FieldLayer 的浮层里（`FieldPopover`），所以窄窗那个
-        `max-width: 160px` 的槽裁不到它，位置也不用自己算。
+        `max-width: 160px` 的槽裁不到它，位置也不用自己算。右沿对齐搜索框。
       */}
-      {histOpen && hasHistory && (
-        <FieldPopover anchor={fieldRef.current} onClose={() => setHistOpen(false)}>
+      {histOpen && commandDraft && (
+        <FieldPopover
+          anchor={fieldRef.current}
+          align="end"
+          onClose={() => setHistOpen(false)}
+        >
           <ul className={s.hist}>
-            <li className={s.histHead} aria-hidden>
-              {tr('params.search.recent')}
+            <li className={s.histHead}>
+              <span>{tr('params.search.devCommand')}</span>
+            </li>
+            {'/dev'.startsWith(value) && (
+              <li className={s.histRow}>
+                <button
+                  type="button"
+                  className={s.histTerm}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onPick?.('/dev')
+                    setHistOpen(false)
+                  }}
+                >
+                  /dev
+                  <span className={s.histHint}>{tr('params.search.devHint')}</span>
+                </button>
+              </li>
+            )}
+          </ul>
+        </FieldPopover>
+      )}
+
+      {histOpen && !commandDraft && hasHistory && (
+        <FieldPopover
+          anchor={fieldRef.current}
+          align="end"
+          onClose={() => setHistOpen(false)}
+        >
+          <ul className={s.hist}>
+            <li className={s.histHead}>
+              <span>{tr('params.search.recent')}</span>
+              {onClearAll !== undefined && (
+                <button
+                  type="button"
+                  className={s.histClearAll}
+                  /*
+                   * 与「挑一条」同一条理由：按下不能把焦点从输入框挪走，
+                   * 否则 blur 先把正在打的半截词记回历史，清了又添一条。
+                   */
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onClearAll()
+                    setHistOpen(false)
+                  }}
+                >
+                  {tr('params.search.clearAll')}
+                </button>
+              )}
             </li>
             {history.map((term) => (
               <li key={term} className={s.histRow}>

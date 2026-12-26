@@ -134,9 +134,289 @@ pub struct TowerIr {
     pub rib_speed_mode: String,
     pub rib_speed_value: f64,
     pub custom_layer_height: String,
+    /// 离塔前 wipe 段的速度（mm/s）。这一段同时承担回抽，太快的话熔池来不及泄压，
+    /// 喷嘴抬走时会把最后一点料拖成一根丝。
+    pub leave_wipe_speed: f64,
     pub wipe_mode: String,
     pub first_layer_flow: f64,
     pub layer_count: i64,
+    /// 塔片层高逐级过渡（`wiping.tower_smooth_transition`）：相邻两片只差一档，
+    /// 见 `tower::plan::plan_smooth`。只在合片档（快速 / 自定义·自适应或最大）里生效。
+    pub smooth_transition: bool,
+    /// 擦料塔无稀疏层（`wiping.tower_no_sparse_layers`）：只在换笔/涂胶层打印塔片，
+    /// 塔高按保留层累加压缩；旧 IR 缺键 = 关。
+    #[serde(default)]
+    pub no_sparse_layers: bool,
+    /// 无稀疏层挪塔时模型四周统一安全余量（mm，`wiping.tower_no_sparse_clearance_margin`）。
+    /// 旧 IR 缺键 = 5.0。
+    #[serde(default = "default_no_sparse_clearance_margin")]
+    pub no_sparse_clearance_margin: f64,
+    /// 无稀疏层离塔落点优化（实验性，`wiping.tower_no_sparse_support_purge`）：
+    /// 离塔回模型前在当前层支撑体外缘做一段外伸回擦，清掉喷嘴残留；
+    /// 只在 `no_sparse_layers` 开启时生效，旧 IR 缺键 = 关。
+    #[serde(default)]
+    pub no_sparse_support_purge: bool,
+    /// 是否在离塔层下方叠小阳台（`wiping.tower_no_sparse_support_balcony`）；
+    /// 关闭时只保留离塔单线。旧 IR 缺键 = 开。
+    #[serde(default = "default_no_sparse_support_balcony")]
+    pub no_sparse_support_balcony: bool,
+    /// 小阳台向下叠的层数（2~5）。旧 IR 缺键 = 5。
+    #[serde(default = "default_no_sparse_support_balcony_layers")]
+    pub no_sparse_support_balcony_layers: i64,
+    /// 小阳台最顶层外伸长度（mm）。旧 IR 缺键 = 2.0。
+    #[serde(default = "default_no_sparse_support_balcony_length")]
+    pub no_sparse_support_balcony_length: f64,
+    /// 小阳台每条径向臂向支撑内起笔长度（mm）。旧 IR 缺键 = 0.3。
+    #[serde(default = "default_no_sparse_support_balcony_inside")]
+    pub no_sparse_support_balcony_inside: f64,
+    /// 离塔单条回擦线向外长度（mm）。旧 IR 缺键 = 2.0。
+    #[serde(default = "default_no_sparse_support_wipe_length")]
+    pub no_sparse_support_wipe_length: f64,
+    /// 离塔单条回擦线向支撑内起笔长度（mm）。旧 IR 缺键 = 0.3。
+    #[serde(default = "default_no_sparse_support_wipe_inside")]
+    pub no_sparse_support_wipe_inside: f64,
+    /// 目标层高出当前压缩擦料塔顶多少 mm 才插入（默认 20.0）。
+    #[serde(default = "default_no_sparse_support_min_height")]
+    pub no_sparse_support_min_height: f64,
+    /// 离塔回擦选点方式（`wiping.tower_no_sparse_support_wipe_pick`）：
+    /// `near_large`（默认）/ `largest_outer` / `nearest`；旧 IR 缺键 = 默认。
+    #[serde(default)]
+    pub no_sparse_support_wipe_pick: String,
+    /// 小阳台台阶的挤出速度（mm/s）。旧 IR 缺键 = 30.0。
+    #[serde(default = "default_no_sparse_support_balcony_speed")]
+    pub no_sparse_support_balcony_speed: f64,
+    /// 离塔擦料线的挤出速度（mm/s）。旧 IR 缺键 = 30.0。
+    #[serde(default = "default_no_sparse_support_wipe_speed")]
+    pub no_sparse_support_wipe_speed: f64,
+    /// 离塔擦料线形状：`i` 单线 / `u` 蛇形折返（W 形来回）。旧 IR 缺键 = `i`。
+    #[serde(default = "default_no_sparse_support_wipe_shape")]
+    pub no_sparse_support_wipe_shape: String,
+    /// U 型擦料线横向宽度（mm）。旧 IR 缺键 = 1.6。
+    #[serde(default = "default_no_sparse_support_wipe_width")]
+    pub no_sparse_support_wipe_width: f64,
+    /// 小阳台/擦料线并排线距（mm）。旧 IR 缺键 = 0.38。
+    #[serde(default = "default_no_sparse_support_line_spacing")]
+    pub no_sparse_support_line_spacing: f64,
+    /// 小阳台/擦料线的挤出量倍率（乘在自动支撑挤出 E/mm 上）。旧 IR 缺键 = 1.0。
+    #[serde(default = "default_no_sparse_support_extrude_scale")]
+    pub no_sparse_support_extrude_scale: f64,
+    /// 小面积涂胶不打塔：涂胶估算时长短于阈值的保留层跳过该层塔片。
+    /// 旧 IR 缺键 = 关。
+    #[serde(default)]
+    pub no_sparse_support_skip_tower: bool,
+    /// 小面积涂胶不打塔的时长阈值（秒）；0 表示不跳过。旧 IR 缺键 = 5.0。
+    #[serde(default = "default_no_sparse_support_skip_tower_seconds")]
+    pub no_sparse_support_skip_tower_seconds: f64,
+    /// 跳过塔时的回抽/回补口径：`follow` 跟随支撑接近段 / `custom` 用下面两项。
+    /// 旧 IR 缺键 = `follow`。
+    #[serde(default = "default_no_sparse_support_skip_retract_mode")]
+    pub no_sparse_support_skip_retract_mode: String,
+    /// 跳过塔时自定义回抽量（mm，负值回抽、越负抽得越多）。旧 IR 缺键 = -0.5。
+    #[serde(default = "default_no_sparse_support_skip_retract")]
+    pub no_sparse_support_skip_retract: f64,
+    /// 跳过塔时自定义回补量（mm）。旧 IR 缺键 = 1.0。
+    #[serde(default = "default_no_sparse_support_skip_prime")]
+    pub no_sparse_support_skip_prime: f64,
+    /// 离塔螺旋的进给（mm/s）。原版切片器是 90（F5400），本程序旧值 700（F42000）。
+    #[serde(default = "default_spiral_lift_speed")]
+    pub spiral_lift_speed: f64,
+    /// 离塔后横跨回模型的加速度下限（mm/s²）。低于此值抬到本值。
+    #[serde(default = "default_travel_accel_floor")]
+    pub travel_accel_floor: f64,
+    /// 离塔中转速度（mm/s）：螺旋抬升后、横跨模型前的那一段。
+    #[serde(default = "default_leave_transfer_speed")]
+    pub leave_transfer_speed: f64,
+    /// 到模型后的第一笔挤出（mm）。
+    #[serde(default = "default_return_prime")]
+    pub return_prime: f64,
+    /// 换笔 / 塔块小螺旋的加速度（mm/s²）。
+    #[serde(default = "default_swap_spiral_accel")]
+    pub swap_spiral_accel: f64,
+    /// 换笔小螺旋的弧几何（I/J）。只把数值暴露给开发者参数，普通用户不显示。
+    #[serde(default = "default_swap_spiral_i")]
+    pub swap_spiral_i: f64,
+    #[serde(default = "default_swap_spiral_j")]
+    pub swap_spiral_j: f64,
+    /// 离塔 wipe 回抽形态：`slicer2` 两段固定值（切片器口径），`proportional` 按路径长度分摊。
+    #[serde(default = "default_wipe_retract_mode")]
+    pub wipe_retract_mode: String,
+    /// `slicer2` 模式的总回抽量（mm）。切片器是 0.38。
+    #[serde(default = "default_wipe_retract_amount")]
+    pub wipe_retract_amount: f64,
+    /// 喷嘴 / 层高分档预留：键形如 `0.4@0.2`，值覆盖上面几项。查表顺序
+    /// 精确档 → 喷嘴档（`0.4@*`）→ 空档（`*`）→ 标量字段。现在只放空表。
+    #[serde(default)]
+    pub leave_profiles: std::collections::HashMap<String, LeaveProfile>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct LeaveProfile {
+    pub spiral_lift_speed: Option<f64>,
+    pub travel_accel_floor: Option<f64>,
+    pub leave_transfer_speed: Option<f64>,
+    pub return_prime: Option<f64>,
+    pub swap_spiral_accel: Option<f64>,
+    pub swap_spiral_i: Option<f64>,
+    pub swap_spiral_j: Option<f64>,
+    /// 塔模板里两条固定 E（小回抽 / 补回），原样 0.21 / 0.3。
+    pub tower_small_retract: Option<f64>,
+    pub tower_small_restore: Option<f64>,
+    /// 换笔后首片的额外挤出（`;MoreExtrusion`），原样 0.34。
+    pub more_extrude_e: Option<f64>,
+    /// 离塔 wipe 回抽形态与总量，见 `Tower.wipe_retract_mode`。
+    pub wipe_retract_mode: Option<String>,
+    pub wipe_retract_amount: Option<f64>,
+}
+
+/// 切片器原版离塔螺旋是 `F5400` = 90mm/s；离塔横跨后紧接的加速度原版就是 10000。
+fn default_spiral_lift_speed() -> f64 {
+    90.0
+}
+fn default_travel_accel_floor() -> f64 {
+    10000.0
+}
+fn default_leave_transfer_speed() -> f64 {
+    700.0
+}
+fn default_return_prime() -> f64 {
+    0.4
+}
+fn default_no_sparse_clearance_margin() -> f64 {
+    5.0
+}
+fn default_no_sparse_support_balcony() -> bool {
+    true
+}
+fn default_no_sparse_support_balcony_layers() -> i64 {
+    5
+}
+fn default_no_sparse_support_balcony_length() -> f64 {
+    2.0
+}
+fn default_no_sparse_support_balcony_inside() -> f64 {
+    0.3
+}
+fn default_no_sparse_support_wipe_length() -> f64 {
+    2.0
+}
+fn default_no_sparse_support_wipe_inside() -> f64 {
+    0.3
+}
+fn default_no_sparse_support_min_height() -> f64 {
+    20.0
+}
+fn default_no_sparse_support_balcony_speed() -> f64 {
+    30.0
+}
+fn default_no_sparse_support_wipe_speed() -> f64 {
+    30.0
+}
+fn default_no_sparse_support_wipe_shape() -> String {
+    "i".to_string()
+}
+fn default_no_sparse_support_wipe_width() -> f64 {
+    1.6
+}
+fn default_no_sparse_support_line_spacing() -> f64 {
+    0.38
+}
+fn default_no_sparse_support_extrude_scale() -> f64 {
+    1.0
+}
+fn default_no_sparse_support_skip_tower_seconds() -> f64 {
+    5.0
+}
+fn default_no_sparse_support_skip_retract_mode() -> String {
+    "follow".to_string()
+}
+fn default_no_sparse_support_skip_retract() -> f64 {
+    -0.5
+}
+fn default_no_sparse_support_skip_prime() -> f64 {
+    1.0
+}
+fn default_swap_spiral_accel() -> f64 {
+    10000.0
+}
+fn default_swap_spiral_i() -> f64 {
+    0.706
+}
+fn default_swap_spiral_j() -> f64 {
+    0.991
+}
+fn default_wipe_retract_mode() -> String {
+    "slicer2".to_string()
+}
+fn default_wipe_retract_amount() -> f64 {
+    0.38
+}
+
+impl TowerIr {
+    /// 按 `(喷嘴直径, 层高)` 取一档离塔参数：精确档 → 喷嘴档 → 空档 → 标量。
+    /// 三档都缺就用标量字段（它们已带原版默认值），不报错也不臆造。
+    pub fn leave(&self, nozzle: f64, layer: f64) -> LeaveProfile {
+        let exact = format!("{nozzle}@{layer}");
+        let nozzle_only = format!("{nozzle}@*");
+        let mut out = LeaveProfile {
+            spiral_lift_speed: Some(self.spiral_lift_speed),
+            travel_accel_floor: Some(self.travel_accel_floor),
+            leave_transfer_speed: Some(self.leave_transfer_speed),
+            return_prime: Some(self.return_prime),
+            swap_spiral_accel: Some(self.swap_spiral_accel),
+            swap_spiral_i: Some(self.swap_spiral_i),
+            swap_spiral_j: Some(self.swap_spiral_j),
+            tower_small_retract: Some(0.21),
+            tower_small_restore: Some(0.3),
+            more_extrude_e: Some(0.34),
+            wipe_retract_mode: Some(if self.wipe_retract_mode.is_empty() {
+                default_wipe_retract_mode()
+            } else {
+                self.wipe_retract_mode.clone()
+            }),
+            wipe_retract_amount: Some(if self.wipe_retract_amount == 0.0 {
+                default_wipe_retract_amount()
+            } else {
+                self.wipe_retract_amount
+            }),
+        };
+        // 老配置（还没有这些字段）反序列化得到 0 / 空串：这里兜到切片器口径，
+        // 不让 0 漏进 G3 的加速度或把回抽按比例算成天文数字。
+        if out.swap_spiral_accel == Some(0.0) {
+            out.swap_spiral_accel = Some(default_swap_spiral_accel());
+        }
+        if out.leave_transfer_speed == Some(0.0) {
+            out.leave_transfer_speed = Some(default_leave_transfer_speed());
+        }
+        if out.spiral_lift_speed == Some(0.0) {
+            out.spiral_lift_speed = Some(default_spiral_lift_speed());
+        }
+        for key in [&*exact, &*nozzle_only, "*"] {
+            let Some(p) = self.leave_profiles.get(key) else {
+                continue;
+            };
+            macro_rules! over {
+                ($f:ident) => {
+                    if let Some(v) = &p.$f {
+                        out.$f = Some(v.clone());
+                    }
+                };
+            }
+            over!(spiral_lift_speed);
+            over!(travel_accel_floor);
+            over!(leave_transfer_speed);
+            over!(return_prime);
+            over!(swap_spiral_accel);
+            over!(swap_spiral_i);
+            over!(swap_spiral_j);
+            over!(tower_small_retract);
+            over!(tower_small_restore);
+            over!(more_extrude_e);
+            over!(wipe_retract_mode);
+            over!(wipe_retract_amount);
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -172,6 +452,15 @@ pub struct ZCompCorners {
 
 /// 旧 IR / TOML 里没有 `SwapHopHeight` 时按 1.0 处理 —— 与加参数之前的硬编码一致，
 /// 这样用户手上那些老预设文件不会被判成 Corrupted。
+/// 小面积段低位长度上限默认值（mm）。
+fn default_small_area_dwell_max_length() -> f64 {
+    2.0
+}
+
+fn default_glue_z_lift_speed() -> f64 {
+    70.0
+}
+
 fn default_swap_hop_height() -> f64 {
     1.0
 }
@@ -180,24 +469,85 @@ fn default_swap_hop_height() -> f64 {
 #[serde(rename_all = "PascalCase")]
 pub struct GlueIr {
     pub z_offset: f64,
-    /// **边缘带**的宽度：这张涂胶面里**最靠外的几条**涂胶线。`0` = 关。
+    /// **边缘带**的宽度：这张涂胶面里**最靠外的几圈**涂胶线。`0` = 不抬。
     ///
-    /// 带宽 = 条数 × **这一层实测的线距**（并排涂胶线的垂直间距），最多半张面。
-    /// 用条数而不是面尺寸的百分比：要防的是 XY/Z 偏差，那是绝对量，跟面多大无关；
-    /// 而线距会随喷嘴与稀疏比变，所以换机器靠各自的预设给条数。
+    /// 带宽 = 圈数 × **这一层实测的线距**（并排涂胶线的垂直间距），最多半张面。
+    /// 用圈数而不是面尺寸的百分比：要防的是 XY/Z 偏差，那是绝对量，跟面多大无关；
+    /// 而线距会随喷嘴与稀疏比变，所以换机器靠各自的预设给圈数。
     #[serde(default)]
     pub edge_lines: i64,
-    /// 边缘带上那条涂胶段的**落笔抬高**（mm）。`0` = 关（不抬）。
+    /// 边缘抬笔的**有效落笔高度**（mm，比涂胶高度高多少）。`0` = 不抬。
     ///
-    /// 作用不是"少涂"，而是让笔在贴近边界时离面更高 —— XY/Z 校准有偏差时，
-    /// 笔跑出支撑面再回来不会刮到模型。见 `postproc::pass1::edge_band`。
+    /// 由预设的 `glue_edge_enabled` / `glue_edge_lift_height` 解析得到；旧预设没有新开关时
+    /// 有圈数就沿用中间抬升高度。作用不是"少涂"，而是让笔在贴近边界时离面更高 —— XY/Z
+    /// 校准有偏差时，笔跑出支撑面再回来不会刮到模型。见 `postproc::pass1::edge_band`。
     #[serde(default)]
     pub edge_lift: f64,
+    /// 边缘带支撑免抬开关：新预设随「边缘抬笔：启用」同开同关（`Some(enabled)`）；
+    /// 旧预设没有新开关时沿用旧字段，`None` 由旧设置推导（见 `pass1::edge_skip_params`）。
+    #[serde(default)]
+    pub edge_skip_enabled: Option<bool>,
+    /// 边缘抬笔：最小余量（mm），仅在边缘抬笔启用时生效；`0` 是合法值（全部不抬）。
+    #[serde(default)]
+    pub edge_skip_margin: f64,
+    /// 仅在模型接触区域涂胶。开启后以支撑面层为基准向上找第一个有材料的层（逐点）：
+    /// 模型→按带线宽接触区保留，支撑（支撑叠支撑）或无材料→不涂（模型与支撑两侧都含
+    /// G2/G3 圆弧）；关闭时涂胶段原样输出。
+    #[serde(default)]
+    pub contact_region_only: bool,
     pub sparse_ratio: f64,
     pub pass_count: i64,
+    /// 涂胶段分组模式：`global`（默认，组 bbox 迭代）/ `kernel`（顺序合并）。
+    #[serde(default)]
+    pub group_mode: String,
+    /// 全局聚类的 bbox 间隙阈值（mm）；`0` 在 `build` 里已折回注册表默认。
+    #[serde(default)]
+    pub group_gap: f64,
+    /// 组速度模式：`off` / `threshold` / `linear`。
+    #[serde(default)]
+    pub group_speed_mode: String,
+    /// 组速度的两档阈值与线性起点（mm）。
+    #[serde(default)]
+    pub group_speed_threshold: f64,
+    /// 线性满速长度（mm）。
+    #[serde(default)]
+    pub group_speed_linear_end: f64,
+    /// 长组速度（mm/s），允许高于基础涂胶速度。
+    #[serde(default)]
+    pub group_speed_long: f64,
+    /// 组等待模式：`off` / `on` / `auto`。
+    #[serde(default)]
+    pub group_wait_mode: String,
+    /// `on` 档的固定秒数。
+    #[serde(default)]
+    pub group_wait_seconds: f64,
+    /// `auto` 档的算法：`threshold` / `linear`。
+    #[serde(default)]
+    pub group_wait_by_length_mode: String,
+    /// 等待阈值与线性起点（mm）。
+    #[serde(default)]
+    pub group_wait_threshold: f64,
+    /// 线性满等待长度（mm）。
+    #[serde(default)]
+    pub group_wait_linear_end: f64,
+    /// 长组等待与线性最大值（s）。
+    #[serde(default)]
+    pub group_wait_long_seconds: f64,
+    /// 小面积涂胶段在低位（正常落笔高度）停留的秒数；`0` = 关（不输出 G4）。
+    #[serde(default)]
+    pub small_area_dwell_seconds: f64,
+    /// 判「小面积段」的低位涂胶长度上限（mm）；`0` 按默认 2.0 处理。
+    #[serde(default = "default_small_area_dwell_max_length")]
+    pub small_area_dwell_max_length: f64,
     pub z_lift_height: f64,
     pub z_lift_height_first_layers: f64,
     pub inter_model_lift_height: f64,
+    /// 向上抬升（离开支撑面）的 Z 速度（mm/s）；`0` 回落默认 70。
+    #[serde(default = "default_glue_z_lift_speed")]
+    pub z_lift_speed: f64,
+    /// 下降到支撑面的 Z 速度（mm/s）；`0` = 跟随涂胶速度（兼容老 IR）。
+    #[serde(default)]
+    pub z_descend_speed: f64,
     /* ---- 预涂胶（2026-11-05）---- */
     /// 预涂胶速度档：`follow` / `glue` / `custom`（空串按 `follow`，见 `bed_glue::glue_feed_of`）。
     #[serde(default)]
@@ -364,6 +714,12 @@ pub struct SafetyIr {
     pub z_calibration: String,
     pub calibration_execution_mode: String,
     pub is_calibration_mode: bool,
+    /// **校准件按普通模型生成擦料塔**（2026-12-25）：这一趟是「中途插入」的一次性校准
+    /// （`insertBeforeZ` 非空：`zoffset-ease` / `zoffset-ease2` / `xy-ease`）且开关
+    /// `PrefsIr::calibration_tower_wipe_enabled` 开着时由 pipeline 置位 —— pass2 据此把
+    /// 校准件当成普通模型走塔的生成链路（首层塔底 + 每层塔片）；常规校准恒为 `false`。
+    #[serde(default)]
+    pub calibration_tower: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -551,6 +907,28 @@ pub struct PrefsIr {
     pub under_support_mm: f64,
     /// 跳过 G-code 里的震动补偿校准检测（M970/M974）。
     pub skip_vibration_calibration: bool,
+    /// **是否屏蔽收尾退料**（AMS / AMS lite / BMCU）：`true`（出厂）时收尾的退料与切丝段整段不写。
+    ///
+    /// 退料那一段是「切料 → 挤出 → 回抽」，要在热态喷嘴下才走得完。校准件为了不让
+    /// 喷嘴滴料，会先把目标温度压到 30 °C，紧接着机器自己那段退料就会卡在加热等待上；
+    /// 所以这一格为 `false` 时，校准块会被挪到退料之后，让退料趁热先跑完。
+    pub suppress_ams_unload: bool,
+    /// **直接校准不装料**：`direct_calibrate` 那一趟不打模型、校准全程不出料，
+    /// 起始段那段「从 AMS 装料」（`M620 S<n>A` ~ `M621 S<n>A`）整段不写。
+    ///
+    /// 那一段含耗材判断、切料换号、加热到 250 与两次 50 mm 挤料，一到两分钟；
+    /// 关掉这一档就按切片器原样装料。
+    pub direct_skip_load: bool,
+    /// **直接校准跳过调平**：`direct_calibrate` 时删掉起始段的 `;===== bed leveling =====`。
+    ///
+    /// 校准靠归零定位（`G28` / `G380` 一律保留），不用热床网格；省一次触板扫描。
+    /// 关掉就保留调平。
+    pub direct_skip_bed_leveling: bool,
+    /// **收尾再收一次笔**：全部动作、打印、校准都做完，关电机之前把笔送回笔架。
+    ///
+    /// 复用开头那一块的机型表，只横移、**不归零、不碰 Z** —— 那时 Z 已在校准收尾的
+    /// 高处，再动 Z 没有意义。另有一处抬 Z 在收尾最前（横移之前），见 `hooks`。
+    pub end_stage_retract_enabled: bool,
     /// 开头插入收笔序列。
     pub begin_stage_retract_enabled: bool,
     /// 收笔时在原版抬 Z 之上再补抬的相对高度（mm）。
@@ -569,6 +947,15 @@ pub struct PrefsIr {
     pub bed_glue_enabled: bool,
     /// 热床涂胶是只涂擦料塔位置（false）还是所有模型首层（true）。
     pub bed_glue_all_models: bool,
+    /// 预涂胶走笔速度（mm/s，量程 5–100、出厂 30），始终生效。
+    #[serde(default)]
+    pub bed_glue_speed_mm_s: f64,
+    /// 涂胶前热床预热温度（°C，量程 1–70、出厂 30），始终生效。
+    #[serde(default)]
+    pub bed_glue_preheat_temp_c: f64,
+    /// 预涂胶完成后等待多久再开始第一层（秒）；0 = 不等待。
+    #[serde(default)]
+    pub bed_glue_wait_seconds: f64,
     /// **智能塔位置**（2026-11-04 换成三档）：模型与擦料塔相撞时怎么办。
     ///
     /// - [`TowerRelocateModeIr::Ask`]（**出厂档**，2026-11-04 作者定：软件装好就是"问"）：
@@ -585,6 +972,23 @@ pub struct PrefsIr {
     ///   不在这里另写一份字面量）。
     #[serde(default)]
     pub auto_tower_position: TowerRelocateModeIr,
+    /// **校准打擦料塔**：中途插入式一次性校准（`insertBeforeZ` 档：`zoffset-ease` /
+    /// `zoffset-ease2` / `xy-ease`）是否照普通模型从第一层起生成擦料塔（塔底 + 各层塔片）。
+    /// 出厂 `true`（`presets/client-defaults.toml` 的 `CalibrationTowerWipeEnabled`）；
+    /// 常规独立校准档（无 `insertBeforeZ`）不受这一格影响。
+    ///
+    /// ★ `#[serde(default = "default_calibration_tower_wipe_enabled")]`：这一格是
+    ///   客户端偏好，不是预设 `.toml` 结构的一部分 —— 旧 IR 夹具 / 手写配置不带这一格时
+    ///   按出厂（开）解析，缺键不许当关。
+    #[serde(default = "default_calibration_tower_wipe_enabled")]
+    pub calibration_tower_wipe_enabled: bool,
+}
+
+/// `PrefsIr::calibration_tower_wipe_enabled` 的缺键缺省：出厂**开**
+/// （与 `presets/client-defaults.toml` 的 `CalibrationTowerWipeEnabled = true` 同值，
+/// 判据 `postproc_prefs::tests::the_two_default_sets_agree` 咬着两边）。
+fn default_calibration_tower_wipe_enabled() -> bool {
+    true
 }
 
 impl Default for PrefsIr {

@@ -83,9 +83,28 @@ pub fn copy_from_cloud(src_text: &str, origin: SourceRef, version: SourceRef) ->
     preset::provenance::copy_with_provenance(src_text, origin, version)
 }
 
+/// 同 [`copy_from_cloud`]，另把这一份字节的下载事务写进尾部。
+/// 客户端版本 / 构建类型 / 流水 id 都跟着字节走，账本丢了也读得到。
+pub fn copy_with_download(
+    src_text: &str,
+    origin: SourceRef,
+    version: SourceRef,
+    download: Option<preset::model::DownloadStamp>,
+) -> String {
+    preset::provenance::copy_with_download(src_text, origin, version, download)
+}
+
 /// 接受了一版新云端的履历：**只追加一条**，旧条目一个字不改。
 pub fn record_version(text: &str, version: SourceRef) -> String {
     preset::provenance::append_version(text, version)
+}
+
+/// 把稳定身份锚点写进文件尾 `[mkp_source]`（已有块则合并，不丢其它字段）。
+pub fn with_identity_id(text: &str, identity_id: &str) -> String {
+    let mut prov = preset::provenance::parse(text).unwrap_or_default();
+    prov.schema = prov.schema.max(1);
+    prov.identity_id = Some(identity_id.to_owned());
+    preset::provenance::write(text, &prov)
 }
 
 /// 用户手动**复制**：新文件记母本，来源退回「未知」之外的那部分照实继承。
@@ -110,8 +129,20 @@ pub fn imported_at(text: &str, at: &str) -> String {
             schema: 1,
             origin: Some(origin),
             history: Vec::new(),
+            ..SourceProvenance::default()
         },
     )
+}
+
+/// 改归属时写入**永久脱离标记**与原始云端归属两格（只改尾部 `[mkp_source]`）。
+///
+/// 头两行的改写走 [`rewrite_machine_variant`]；这一笔只负责"从此不再跟云端比"。
+pub fn mark_own_attribution(
+    text: &str,
+    source_machine: Option<&str>,
+    source_variant: Option<&str>,
+) -> String {
+    preset::provenance::mark_own_attribution(text, source_machine, source_variant)
 }
 
 /// **这一版云端是什么时候发的**（文件头 `# release_time` 的原样值）。
@@ -320,8 +351,8 @@ offset_z = 4 # 笔尖偏移
             at: Some("2026-10-31T00:00:00Z".to_owned()),
             sha256: Some(sha256_hex(SRC)),
             catalog: Some("support-ease".to_owned()),
-            serial: Some(5),
             revision: Some("f09e".to_owned()),
+            release_tag: Some("preset-v0.0.1.5".to_owned()),
             ..SourceRef::default()
         }
     }
@@ -351,20 +382,23 @@ offset_z = 4 # 笔尖偏移
             &first,
             SourceRef {
                 at: Some("2026-11-02T00:00:00Z".to_owned()),
-                serial: Some(6),
                 sha256: Some("b".repeat(64)),
+                release_tag: Some("preset-v0.0.1.6".to_owned()),
                 ..origin()
             },
         );
         let prov = parse(&second).expect("两版都在");
         assert_eq!(prov.history.len(), 2, "追加一版 = 两条履历");
         assert_eq!(
-            prov.history[0].serial,
-            Some(5),
-            "旧条目一个字不改（序号仍是 5）"
+            prov.history[0].release_tag.as_deref(),
+            Some("preset-v0.0.1.5"),
+            "旧条目一个字不改"
         );
         assert_eq!(prov.history[0].at.as_deref(), Some("2026-10-31T00:00:00Z"));
-        assert_eq!(prov.history[1].serial, Some(6));
+        assert_eq!(
+            prov.history[1].release_tag.as_deref(),
+            Some("preset-v0.0.1.6")
+        );
         assert_eq!(strip_for_compare(&second), SRC, "正文仍逐字节相同");
     }
 
@@ -376,7 +410,6 @@ offset_z = 4 # 笔尖偏移
             &first,
             SourceRef {
                 at: Some("2026-11-02T00:00:00Z".to_owned()),
-                serial: Some(6),
                 ..origin()
             },
         );
@@ -432,7 +465,7 @@ offset_z = 4 # 笔尖偏移
         assert_eq!(o.kind.as_deref(), Some("import"));
         assert_eq!(o.at.as_deref(), Some("2026-11-04T09:00:00+08:00"));
         assert_eq!(
-            (o.file, o.platform, o.branch, o.serial),
+            (o.file, o.platform, o.branch, o.release_tag),
             (None, None, None, None),
             "没有可追溯来源就得留空 —— 不许编"
         );
@@ -452,6 +485,44 @@ offset_z = 4 # 笔尖偏移
             "出处没变，摘要不该被重算成编辑后的字节"
         );
         assert!(out.contains("offset_z = 5"));
+    }
+
+    /// 永久脱离标记必须扛住所有会重写 `[mkp_source]` 的路：
+    /// 编辑保存、追加履历、复制；而**新下载 / 新建**的那一份不能凭空继承它。
+    #[test]
+    fn detached_marker_survives_all_rewrites() {
+        let marked = mark_own_attribution(SRC, Some("A1_MINI"), Some("FAST260326"));
+        let prov = parse(&marked).unwrap();
+        assert!(prov.own_attribution);
+        assert_eq!(prov.source_machine.as_deref(), Some("A1_MINI"));
+        assert_eq!(prov.source_variant.as_deref(), Some("FAST260326"));
+
+        for (why, next) in [
+            ("编辑保存", rewrite_keeping_provenance(&marked, Some(&prov))),
+            ("追加履历", record_version(&marked, origin())),
+            (
+                "复制",
+                duplicate_from_local(&marked, "presets-local/A1.toml"),
+            ),
+        ] {
+            let p = parse(&next).unwrap_or_else(|| panic!("{why} 后记录读不回来"));
+            assert!(p.own_attribution, "{why} 不能丢脱离标记");
+            assert_eq!(p.source_machine.as_deref(), Some("A1_MINI"));
+            assert_eq!(p.source_variant.as_deref(), Some("FAST260326"));
+        }
+
+        assert!(
+            !parse(&commit_text(SRC, "mkp/presets/A1.toml"))
+                .unwrap()
+                .own_attribution,
+            "另存 / 新建出来的没有改过归属，不写标记"
+        );
+        assert!(
+            !parse(&copy_from_cloud(SRC, origin(), origin()))
+                .unwrap()
+                .own_attribution,
+            "新下载的那一份不带标记"
+        );
     }
 
     /// 本来没有记录的：写回**不许编一个出处**。

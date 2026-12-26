@@ -32,27 +32,33 @@ import type { CSSProperties, ReactNode } from 'react'
 
 /* 气泡层：全站唯一一份（客户端 `src/app/App.tsx` 早就挂了，工作台一直漏着） */
 import { TipLayer } from '../components/tooltip'
+import { listen } from '@tauri-apps/api/event'
 import { FieldLayer } from './components/field'
 import PageSkeleton from './components/Skeleton'
 import { modalShortcutGate } from './components/modal'
+import { ModalOwnerContext } from '../components/modal/modalSession'
 import { editQueue, settleAll } from './editQueue'
 /* 撤销的作用域：当前这一屏认哪几份（2026-11-14，见那个文件的头注） */
+import { annotateBus } from './annotateBus'
 import { scopeOf } from './scopeState'
 import { useDensity } from './useDensity'
 import {
   isAppError,
+  WB_CLOSE_EVENT,
   wb,
   type BookView,
   type Boot,
+  type CloudTagView,
   type IssueReport,
   type MetaApplied,
   type Patch,
-  type PublishSerialView,
   type Refresh,
+  type TagStripView,
   type TxnState,
   type Words,
 } from './api'
 import { toasts } from './c14/toast'
+import ModalC14 from './c14/ModalC14'
 import { OverlayHostCtx } from './c14/overlayHost'
 import type { GotoFocus, PageId } from './c14/types'
 import HistoryModal from './c14/HistoryModal'
@@ -64,6 +70,8 @@ import { sheetWrites } from './sheet/writeQueue'
 import BundlesPage from './views/BundlesPage'
 import AssetsPage from './views/AssetsPage'
 import AnnotatePage from './views/AnnotatePage'
+import CalibPathPage from './views/CalibPathPage'
+import TutorialsPage from './views/TutorialsPage'
 import BuildPage from './views/BuildPage'
 import DefaultsPage from './views/DefaultsPage'
 import SettingsPage from './views/SettingsPage'
@@ -151,6 +159,30 @@ const NAV: NavItem[] = [
       </>
     ),
   },
+  /* 折线 + 端点圆 = 校准路径编辑器（直接读资产库 3MF 网格，拖线/导出） */
+  {
+    id: 'calibPath',
+    label: '校准路径',
+    icon: (
+      <>
+        <path d="M4 17l5-10 5 6 6-9" />
+        <circle cx="4" cy="17" r="1.7" />
+        <circle cx="20" cy="4" r="1.7" />
+      </>
+    ),
+  },
+  /* 图片 + 文字行 = 模态框图片教程（标题 / 步骤 / 有序图片页，四语文案） */
+  {
+    id: 'tutorials',
+    label: '图片教程',
+    icon: (
+      <>
+        <rect x="3.5" y="5" width="17" height="14" rx="1.5" />
+        <path d="M7.5 9.5h9M7.5 13h6M7.5 16h4" />
+        <circle cx="17" cy="8.5" r="1" />
+      </>
+    ),
+  },
   /* 盾牌 + 勾：检查 → 生成 → 发布按顺序走的一页（C14 合并了发布中心）。
      2026-10-19：作者把它挪到资产库 / 标注台之后、设置之前 —— 日常是"改数据"，
      生成发布是最后一站；跟设置那种低频页挨着更顺。 */
@@ -220,6 +252,7 @@ type NavId = NavItem['id']
 const DRAFT_PAGES: ReadonlySet<NavId> = new Set<NavId>([
   'machines',
   'params',
+  'bundles',
   'assets',
   'build',
   /* 默认配置：改的是 `presets/client-defaults.toml`，写入走 `with_struct_ctx`
@@ -253,6 +286,89 @@ interface Focus {
 const shortRoot = (p: string): string => {
   const parts = p.split(/[/\\]/).filter((s) => s !== '')
   return parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : p
+}
+
+/** 页头那行序号的云端两格（数组次序就是显示次序） */
+const CLOUD_PLATFORMS = ['gitee', 'github'] as const
+type CloudPlatform = (typeof CLOUD_PLATFORMS)[number]
+type CloudTags = Record<CloudPlatform, CloudTagView | null>
+const NO_CLOUD_TAGS: CloudTags = { gitee: null, github: null }
+
+const CLOUD_LABEL: Record<CloudPlatform, string> = { gitee: 'Gitee', github: 'GitHub' }
+
+/**
+ * 页头那行序号：**开发中 / Gitee / GitHub / 本机**。
+ *
+ * 四格各读各的：读不到的那一格写「读不到」并把自己的原因放进 tooltip，
+ * 另外三格照常出数 —— 一格连不上不许把整行变成问号。
+ * 号是 `null` 时写「未发布 / 未下载」，**不写 0**：0 是个合法的号，
+ * 摆上去等于说"发过第 0 号"。
+ */
+function TagStrip({
+  strip,
+  error,
+  cloud,
+}: {
+  strip: TagStripView | null
+  error: string | null
+  cloud: CloudTags
+}) {
+  const digits = `${s.tnum} ${s.serialNum}`
+  if (error !== null) {
+    return (
+      <span className={`${s.tag} ${s.tagGhost}`} data-tip={error}>
+        序号读不到
+      </span>
+    )
+  }
+  if (strip === null) {
+    return <span className={`${s.tag} ${s.tagGhost}`}>序号…</span>
+  }
+  return (
+    <>
+      <span
+        className={s.tag}
+        data-tip={
+          strip.devTag === null
+            ? '这条线还没发过正式预设。'
+            : '显示这条线最新的正式预设 Tag。'
+        }
+      >
+        <span className={s.serialKey}>开发中</span>
+        <span className={digits}>{strip.devTag ?? '未发布'}</span>
+      </span>
+      {CLOUD_PLATFORMS.map((p) => {
+        const cell = cloud[p]
+        const state = cell?.state ?? null
+        return (
+          <span
+            key={p}
+            className={`${s.tag} ${state === 'ok' ? '' : s.tagGhost}`}
+            data-tip={state === 'unreachable' ? (cell?.detail ?? undefined) : undefined}
+          >
+            <span className={s.serialKey}>{CLOUD_LABEL[p]}</span>
+            <span className={digits}>
+              {state === null ? '…' : null}
+              {state === 'ok' ? (cell?.serial ?? '未发布') : null}
+              {state === 'unconfigured' ? '未配置' : null}
+              {state === 'unreachable' ? '读不到' : null}
+            </span>
+          </span>
+        )
+      })}
+      <span
+        className={`${s.tag} ${strip.localTag === null ? s.tagGhost : ''}`}
+        data-tip={
+          strip.localTag === null
+            ? '本机还没有下载过带来源记录的预设。'
+            : `本机下载记录里最新的 Tag 是 ${strip.localTag}（${strip.localFiles} 份）。`
+        }
+      >
+        <span className={s.serialKey}>本机</span>
+        <span className={digits}>{strip.localTag ?? '未下载'}</span>
+      </span>
+    </>
+  )
 }
 
 export function WorkbenchApp() {
@@ -391,6 +507,10 @@ export function WorkbenchApp() {
     /* 拖到最窄：容器查询已经把它画成图标列了 —— 不论哪一档，把手都得跟着翻 */
     navW <= NAVW.min + 24
   const [historyOpen, setHistoryOpen] = useState(false)
+  /** 关窗框点「保存」后借「未保存改动」框做确认；确认保存完就退 */
+  const [closeThroughHistory, setCloseThroughHistory] = useState(false)
+  /** 后端把关窗拦下来了，正等着人回答（见 `workbench::guard_close`） */
+  const [closeAsk, setCloseAsk] = useState(false)
 
   /** 模态框遮罩宿主（`.shellBody`）与当前页滚动区（页头按钮靠它对齐 `--sbw`） */
   const [overlayEl, setOverlayEl] = useState<HTMLDivElement | null>(null)
@@ -400,25 +520,49 @@ export function WorkbenchApp() {
   const [tick, setTick] = useState(0)
 
   /**
-   * **页头那枚「第几号」**：进生成页就摆出来，不用点进发布闸才看得到。
+   * **页头那行序号**：开发中 / Gitee / GitHub / 本机（见 [`TagStrip`]）。
    *
-   * 只在生成页取（其它页不亮这枚 chip），每次 `tick` 与进页各取一次；只读命令，
-   * 不写盘、不分配号。读不出来就照实说读不出来 —— 不摆一个 0 冒充第零号。
+   * 只在生成页取，每次 `tick` 与进页各取一次：
+   * - 盘上与本机那两格读盘，进页就有；
+   * - 云端两格现拉远端目录 —— 慢，回来一格填一格，读不到只脏自己那一格。
+   * 全是只读命令：不写盘、不分配号。
    */
-  const [publishSerial, setPublishSerial] = useState<PublishSerialView | null>(null)
-  const [publishSerialError, setPublishSerialError] = useState<string | null>(null)
+  const [tagStrip, setTagStrip] = useState<TagStripView | null>(null)
+  const [tagStripError, setTagStripError] = useState<string | null>(null)
+  const [cloudTags, setCloudTags] = useState<CloudTags>(NO_CLOUD_TAGS)
   useEffect(() => {
     if (page !== 'build') return
     let alive = true
-    wb.publishSerial()
+    /* 换过页再回来先清空：别拿上一轮的云端号冒充这一次的 */
+    setCloudTags(NO_CLOUD_TAGS)
+    wb.serialStrip()
       .then((v) => {
         if (!alive) return
-        setPublishSerial(v)
-        setPublishSerialError(null)
+        setTagStrip(v)
+        setTagStripError(null)
       })
       .catch((e: unknown) => {
-        if (alive) setPublishSerialError(isAppError(e) ? e.message : String(e))
+        if (alive) setTagStripError(isAppError(e) ? e.message : String(e))
       })
+    for (const platform of CLOUD_PLATFORMS) {
+      wb.cloudTag(platform)
+        .then((v) => {
+          if (alive) setCloudTags((prev) => ({ ...prev, [platform]: v }))
+        })
+        .catch((e: unknown) => {
+          if (!alive) return
+          setCloudTags((prev) => ({
+            ...prev,
+            [platform]: {
+              platform,
+              state: 'unreachable',
+              serial: null,
+              publishedAt: null,
+              detail: isAppError(e) ? e.message : String(e),
+            },
+          }))
+        })
+    }
     return () => {
       alive = false
     }
@@ -763,6 +907,40 @@ export function WorkbenchApp() {
     }
   }, [applyTxn, fail, refreshBook, refreshReport])
 
+  /**
+   * 「改了什么」每行右侧那颗「撤销」：只把这一格写回旧值。
+   *
+   * 走的不是栈 —— 后端按 `(level, owner, key)` 找这一格的反向值写回去，
+   * 同笔里别的格子不受影响、也不需要按撤销栈的顺序来。外壳这边照旧排空在飞的写、
+   * 重取整本并重画参数台那一屏，否则状态栏的数和界面会说两套话。
+   */
+  const revertField = useCallback(
+    async (level: string | null, owner: string, key: string): Promise<boolean> => {
+      if (txnFlight.current) return false
+      txnFlight.current = true
+      await settleAll()
+      await sheetWrites.settle().catch(() => undefined)
+      editQueue.clear()
+      setBusy(true)
+      try {
+        const out = await wb.revertField(level, owner, key)
+        applyTxn(out.state)
+        sheetWrites.drop()
+        await refreshBook()
+        setTick((n) => n + 1)
+        refreshReport()
+        return true
+      } catch (e) {
+        fail(e)
+        return false
+      } finally {
+        setBusy(false)
+        txnFlight.current = false
+      }
+    },
+    [applyTxn, fail, refreshBook, refreshReport],
+  )
+
   const redo = useCallback(async (): Promise<boolean> => {
     if (txnFlight.current) return false
     txnFlight.current = true
@@ -816,6 +994,8 @@ export function WorkbenchApp() {
     applyTxn(fresh)
     const cur = bookRef.current
     if (!fresh.dirty && (cur?.dirtyCount ?? 0) === 0) return false
+    /** 这一次落盘带走了几处改动（回执里说清，不然"点了没反应"） */
+    const was = cur?.dirtyCount ?? 0
     /* 保存 = 提交点：本地草稿层整层丢掉，显示交回写进仓库的那份 */
     editQueue.clear()
     setBusy(true)
@@ -827,7 +1007,7 @@ export function WorkbenchApp() {
       applyTxn(await wb.txnState())
       setTick((n) => n + 1)
       refreshReport()
-      toasts.push('已保存到仓库。')
+      toasts.push(was > 0 ? `已保存到仓库（${was} 处改动）。` : '已保存到仓库。')
       return true
     } catch (e) {
       fail(e)
@@ -863,6 +1043,18 @@ export function WorkbenchApp() {
     }
   }, [applyTxn, busy, fail, refreshReport])
 
+  /**
+   * 关窗框的「强制关闭」：先走 `discard()` 把草稿丢掉（下次打开没有记录），
+   * 但**不再等 `fresh.dirty` 变干净** —— 磁盘外部改动认出来的脏会一直挂着，
+   * 让它卡在关窗框里没有意义。草稿不跨重启，关掉就是真没了。
+   */
+  const forceClose = useCallback(async () => {
+    setCloseAsk(false)
+    await discard()
+    /* 退出时这一条 IPC 常常收不到回执（进程先没了）—— 那不是错 */
+    await wb.closeNow().catch(() => undefined)
+  }, [discard])
+
   /** 跨页定位（C14 语义）：跳过去并落上主选中；那一页重挂一次去读它 */
   const goto = useCallback((view: string, foc?: GotoFocus) => {
     const next = view as NavId
@@ -880,10 +1072,14 @@ export function WorkbenchApp() {
         setAssetAssign(foc.key === 'optional' ? 'optional' : null)
         setAssetSel(foc.key === 'optional' ? null : (foc.key ?? null))
         setFocusGen((g) => g + 1)
+      } else if (next === 'annotate' && foc.key) {
+        /* 资产库「去标注台」：key = 资产 id。标注台是常驻页（节点被缓存），
+           新 props 进不去 ⇒ 走总线让它自己换图（见 `annotateBus.ts`） */
+        annotateBus.open(foc.key)
       }
     }
     setPage(next)
-  }, [])
+  }, [setPage])
 
   /* 撤销 / 重做 / 保存的键盘入口装在外壳上 —— 撤销不是某几个页面的小功能。
      模态框开着（且没让路）就不穿透：框里的事框里自己管（G-code 框让路），
@@ -962,15 +1158,33 @@ export function WorkbenchApp() {
     pageSlot !== null
       ? '没有要保存的改动。'
       : (words?.disabled.nothingToSave ?? '没有未保存的改动')
+  /*
+   * 关窗 / Cmd+Q 被后端拦下时会发这一条（`workbench::guard_close`）——
+   * 弹一次「还有 N 处没保存」。**N 现取一次**：拦下的那一刻草稿可能刚变过，
+   * 状态栏那个数还是上一轮的。
+   *
+   * 浏览器里没有 Tauri（探针 / 试验场）⇒ `listen` 会拒，静默咽掉即可。
+   */
   useEffect(() => {
-    if (!dirty) return
-    const guard = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
+    let alive = true
+    let off: (() => void) | undefined
+    void listen(WB_CLOSE_EVENT, () => {
+      setCloseAsk(true)
+      void wb
+        .txnState()
+        .then((fresh) => applyTxn(fresh))
+        .catch(() => undefined)
+    })
+      .then((fn) => {
+        if (alive) off = fn
+        else fn()
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+      off?.()
     }
-    window.addEventListener('beforeunload', guard)
-    return () => window.removeEventListener('beforeunload', guard)
-  }, [dirty])
+  }, [applyTxn])
 
   /* 页头按钮与页面内容的右缘对齐：滚动条占的宽度量一次写进变量，不让页头去猜 */
   useEffect(() => {
@@ -1022,7 +1236,11 @@ export function WorkbenchApp() {
       case 'assets':
         return '文件登记、被谁引用；改动先进草稿。'
       case 'annotate':
-        return '在图上拖框，浅深两张共用一份标注。'
+        return '在图上拖框，每张图各存一份标注。'
+      case 'calibPath':
+        return '直接读资产库 3MF 网格：拖线、改长度、看 3D 走法并导出。'
+      case 'tutorials':
+        return '客户端弹窗教程：标题、步骤、每页图与四语文案。'
       case 'defaults':
         return '改新装默认值；重新构建客户端后才生效。'
       case 'settings':
@@ -1058,6 +1276,11 @@ export function WorkbenchApp() {
       case 'annotate':
         /* 这一页不读整本 / 词表，骨架基本见不到；给一具形状对得上的占位（见 renderPage 的门） */
         return <PageSkeleton layout="cols" cards={2} rows={6} label="标注台正在加载" />
+      case 'calibPath':
+        /* 与标注台同理：不读整本 / 词表，骨架基本见不到 */
+        return <PageSkeleton layout="cols" cards={3} rows={6} label="校准路径正在加载" />
+      case 'tutorials':
+        return <PageSkeleton layout="cols" cards={2} rows={6} label="图片教程正在加载" />
       case 'defaults':
         return <PageSkeleton layout="flow" cards={3} rows={5} label="默认配置正在加载" />
       case 'settings':
@@ -1075,6 +1298,12 @@ export function WorkbenchApp() {
        ★ 它自己往页头登记那一槽（`usePageActions('annotate', …)`）—— 外壳按"页对不对得上"筛，
          非激活页即使被冻结复用也不会污染页头。 */
     if (id === 'annotate') return <AnnotatePage />
+    /* 校准路径同理：读资产清单 + `/assets/...` 里的 3MF 网格，不读整本 / 词表。
+       `tick` 由外壳在窗口回焦 / 资产刷新时递增，页面据此自动重拉资源（联动 3MF）。 */
+    if (id === 'calibPath') return <CalibPathPage tick={tick} />
+    /* 图片教程同理：读 `presets/tutorials.toml` 与资产清单（两条独立命令），
+       切图 / 保存由页面自己登记页头那一槽（`usePageActions('tutorials', …)`） */
+    if (id === 'tutorials') return <TutorialsPage onGoto={goto} />
     /* 数据没到先给骨架（不再黑屏）—— 见 skeletonFor 的注 */
     if (!book || !words) return skeletonFor(id)
     switch (id) {
@@ -1407,26 +1636,12 @@ export function WorkbenchApp() {
                         账本与目录不同代时补「待核对」（不弹窗 —— 它只是"这一页看到的号
                         可能与下一代接不上"，点进发布闸才谈得上处理）。
                       */}
-                      {page === 'build' && publishSerialError !== null && (
-                        <span className={`${s.tag} ${s.tagGhost}`} data-tip={publishSerialError}>
-                          序号读不到
-                        </span>
-                      )}
-                      {page === 'build' && publishSerial !== null && (
-                        <span
-                          className={s.tag}
-                          data-tip={
-                            publishSerial.serial === null
-                              ? '还没发布过，第一次是第 1 号。'
-                              : '正式发布才推进这个号。'
-                          }
-                        >
-                          {publishSerial.serial === null
-                            ? `${publishSerial.catalogId} · 还没发过`
-                            : `${publishSerial.catalogId} · 第 ${publishSerial.serial} 号${
-                                publishSerial.inSync ? '' : ' · 待核对'
-                              }`}
-                        </span>
+                      {page === 'build' && (
+                        <TagStrip
+                          strip={tagStrip}
+                          error={tagStripError}
+                          cloud={cloudTags}
+                        />
                       )}
                       {pageSlot !== null ? (
                         <>
@@ -1566,14 +1781,15 @@ export function WorkbenchApp() {
                   {visited.map((id) => {
                     const active = id === page
                     return (
-                      <div
-                        key={id}
-                        className={s.pageSlot}
-                        hidden={!active}
-                        ref={active ? setSlotEl : undefined}
-                      >
-                        {active ? nowNode : held.current[id]}
-                      </div>
+                      <ModalOwnerContext.Provider key={id} value={{ owner: id, active }}>
+                        <div
+                          className={s.pageSlot}
+                          hidden={!active}
+                          ref={active ? setSlotEl : undefined}
+                        >
+                          {active ? nowNode : held.current[id]}
+                        </div>
+                      </ModalOwnerContext.Provider>
                     )
                   })}
                 </div>
@@ -1635,7 +1851,10 @@ export function WorkbenchApp() {
                   title="看每一格从什么值改成什么值。"
                   onClick={() => setHistoryOpen(true)}
                 >
-                  未保存改动（{book?.dirtyCount ?? 0}）
+                  {/* 数的是「改了几格字段」：切同族变体这类结构编辑没有字段可数，
+                      这时别写「（0）」—— 它明明有改动，写 0 只会让人以为没生效 */}
+                  未保存改动
+                  {(book?.dirtyCount ?? 0) > 0 ? `（${book?.dirtyCount ?? 0}）` : ''}
                 </button>
               </span>
               {/*
@@ -1663,13 +1882,15 @@ export function WorkbenchApp() {
             </div>
 
             {/*
-              框里给「放弃改动 / 保存」：这两颗调的就是外壳这条 `save()` / `discard()`，
-              落盘边界仍然只有一处。保存成功后把框关掉（改完了、也没什么可看的了）；
-              放弃同理 —— 留在框里只会显示一堆已经不存在的变化。
+              框里给「放弃改动 / 保存」：落盘边界仍然只有外壳这一处。
+              关窗框点过「保存」时，这里保存成功后顺手退；中途关掉 / 放弃就只复位。
             */}
             <HistoryModal
               open={historyOpen}
-              onClose={() => setHistoryOpen(false)}
+              onClose={() => {
+                setHistoryOpen(false)
+                setCloseThroughHistory(false)
+              }}
               canSave={saveOn}
               canDiscard={dirty && !busy}
               busy={busy}
@@ -1677,11 +1898,16 @@ export function WorkbenchApp() {
               dirtyCount={book?.dirtyCount ?? 0}
               onDiscard={() => {
                 setHistoryOpen(false)
+                setCloseThroughHistory(false)
                 void discard()
               }}
               onSave={() => {
                 void save().then((ok) => {
-                  if (ok) setHistoryOpen(false)
+                  if (!ok) return
+                  setHistoryOpen(false)
+                  if (!closeThroughHistory) return
+                  setCloseThroughHistory(false)
+                  void wb.closeNow().catch(() => undefined)
                 })
               }}
               /* 撤销/重做走外壳这一条 —— 框里发完还要让外壳重取整本，状态栏才不会说谎 */
@@ -1689,9 +1915,61 @@ export function WorkbenchApp() {
               canRedo={txn?.canRedo === true}
               onUndo={undo}
               onRedo={redo}
+              onRevertField={revertField}
               /* 撤销栈顶那一条：字段表那颗「撤销这一笔（N 处）」与 undo 弹的是同一条 */
               topOp={txn?.topOp ?? null}
             />
+
+            {/*
+              关窗 / Cmd+Q 被后端拦下时问这一句（`workbench::guard_close`）。
+              取消 = 停在原处；强制关闭 = 丢草稿直接退（外部改动认出的脏也不卡）；
+              保存 = 先去「未保存改动」框看清楚，确认后才写盘并退。
+            */}
+            <ModalC14
+              open={closeAsk}
+              size="sm"
+              title={`还有 ${Math.max(book?.dirtyCount ?? 0, 1)} 处没保存`}
+              onClose={() => {
+                if (!busy) setCloseAsk(false)
+              }}
+              footer={
+                <>
+                  <span className={s.grow} />
+                  <button
+                    type="button"
+                    className={s.btn}
+                    disabled={busy}
+                    onClick={() => setCloseAsk(false)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className={s.btn}
+                    disabled={busy}
+                    onClick={() => void forceClose()}
+                  >
+                    强制关闭
+                  </button>
+                  <button
+                    type="button"
+                    className={`${s.btn} ${s.btnPrimary}`}
+                    disabled={busy}
+                    onClick={() => {
+                      setCloseAsk(false)
+                      setCloseThroughHistory(true)
+                      setHistoryOpen(true)
+                    }}
+                  >
+                    保存
+                  </button>
+                </>
+              }
+            >
+              <p className={s.cardNote} style={{ margin: 0 }}>
+                关掉工作台，这些改动就没了。
+              </p>
+            </ModalC14>
 
             {/* Toast：右下角，压在模态遮罩之上（遮罩开着时「已撤销」这类提示还得看得见） */}
             <div
@@ -1699,7 +1977,9 @@ export function WorkbenchApp() {
                 position: 'absolute',
                 right: 14,
                 bottom: 42,
-                zIndex: 50,
+                /* 60 = 模态遮罩那一层（`Modal.module.css`）—— 提示要压在它上面，
+                   否则框开着的时候「已保存 / 已撤销」全被遮罩吃掉（2026-12-07 作者报的就是这个） */
+                zIndex: 80,
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,

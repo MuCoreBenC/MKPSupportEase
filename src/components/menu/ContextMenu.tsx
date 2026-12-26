@@ -1,52 +1,34 @@
 /*
- * 通用右键菜单（A34）。任何列表都能用，这一轮先用在用户端的预设页。
+ * 通用右键菜单（A34）。菜单的无障碍交互全部交给 Radix UI 的 Menu 原语
+ * （`@radix-ui/react-menu`，与 Radix 的 ContextMenu / DropdownMenu 同一套实现）：
+ * 键盘导航（上下左右 / Home / End / Enter / Esc）、roving focus、typeahead、
+ * 子菜单悬停、焦点管理与碰撞翻转都由它负责。这里只做两件事：
+ *   1. 把 `ContextMenuEntry[]` 渲染成 Radix 的 Item / Sub / Separator；
+ *   2. 把调用方给的视口坐标 `at` 变成虚拟锚点，菜单仍 portal 到 FieldLayer。
  *
- * # 一律 absolute，绝不用 fixed
+ * # 定位
  *
- * 预览外壳 `src/App.module.css` 的 `.window` 上有一个永不为 none 的 transform，
- * 它让 `.window` 成了 fixed 的包含块 —— #33 那两个「点了没反应」的浮层就栽在这上面：
- * 量的是视口坐标、被当成局部坐标用，偏移一百多像素之后再被 overflow 裁掉。
- * 所以坐标一律换算成**层内坐标**：`left = point.x - layer.left`。
+ * Radix Popper 默认用 `position: fixed` 相对视口定位；客户端外壳 `.shell` 自己没有
+ * transform（只有 `::before/::after` 有，不建立 fixed 包含块），所以 fixed 坐标正确。
+ * 锚点是 `at` 处的 0×0 虚拟矩形（`Menu.Anchor virtualRef`）。
  *
- * # 复用 FieldLayer，不自己造一个层
+ * # 默认不高亮、键盘与鼠标共用一份高亮
  *
- * `components/field` 的 `FieldLayer` 已经解决了三件事：portal 的落点、同层只留一个浮层、
- * 层自己的尺寸（翻边的判据）。再写一个层就等于同一件事有两套实现 ——
- * #33 定的「控件只能一套」对浮层同样成立。代价是宿主要包一层 `<FieldLayer>`，它本来就包了。
- *
- * # 量完才显形
- *
- * 翻边要先知道菜单自己多高，所以第一帧画在 (0,0) 且 visibility: hidden，量完再定位。
- *
- * # 二次确认**不**长在菜单里（2026-10-20 改判）
- *
- * 原来确认层替换掉列表、就摆在鼠标落点上，理由是"删除发生在某一行上"。
- * 作者用下来否掉了：「这个点开了之后，我右键在哪里，它就跟随在哪里了，
- * 就点不出右键菜单了」—— 那个位置恰好压着鼠标，而它又"点外面不关"。
- * 现在不可逆的确认由**调用方用居中模态框**问（预设页的 `removeAsk`）：
- * 位置固定、遮罩铺满内容区、Esc / 取消能退；菜单点完就关，不再挡路。
- * 这一层只负责"列动作 + 交出去"，不替调用方留任何确认态。
- *
- * # 图标悬停放大（2026-10-16 作者：「要那种悬停缩放 103% 的那种」→ 之后「放大一点」）
- *
- * ① 用 **WAAPI**（`el.animate`）而不是 CSS `transition` —— 这台机器的 WKWebView 上
- *    CSS 动画/过渡那条管线就是不播（MEMORY 有案，`transition` 会一帧内跳变）；
- * ② 放大的**只有图标**，不是整行（整行动会让 8 项一起晃，读起来像列表在抖）；
- * ③ 只动 `transform`，**绝不动 `opacity`**（`fill: 'forwards'` 会把元素永久按在末态）；
- * ④ 从哪放大就从哪缩回：起始值取自 `dataset.scale`，否则 `cancel()` 一撤，
- *    元素瞬间回 1，再补一段 1→1 的空动画（看着像"缩不回去"）。
- *
- * ★ 倍数与会话档：103%（第一版，作者看完说"大一点"）→ **118%**（现行）。
- *   这个数要跟 `ICON_MS` 一起看：幅度大了，时长就得跟着长一点，否则是"啪"地一跳
- *   而不是"涨"一下。**再往上就会顶到相邻行的字**（行高 30、图标 16），到头了。
+ * Radix 打开时把焦点放在菜单容器上，不选中任何项；方向键或鼠标移到某项才移动焦点。
+ * 高亮由 `data-highlighted` 驱动，键盘移动焦点后鼠标悬停那一项自然失去高亮 ——
+ * 不再需要自己维护 activeId / 悬停变量。
  */
-
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from 'react'
+import * as Menu from '@radix-ui/react-menu'
 import Icon from '../Icon'
 import { useFieldLayer } from '../field'
-import { useT } from '../../i18n'
 import { isSeparator } from './types'
 import type { ContextMenuEntry, ContextMenuItem, ContextMenuPoint } from './types'
 import s from './ContextMenu.module.css'
@@ -58,20 +40,144 @@ interface Props {
   onClose: () => void
 }
 
-/** 贴边的安全边距。和 FieldPopover 用同一个数 */
+/** 贴边的安全边距 */
 const EDGE = 6
 
-/** 图标悬停的放大倍数与时长（见文件头 ★ 那条：103% 是初版，作者要更大 ⇒ 118%） */
+/** 菜单与鼠标点之间留的空隙：不贴着光标，避免松手/微动就误触第一项 */
+const MENU_GAP = 4
+
+/** 二级菜单与父菜单的横向重叠（压进父菜单约 10px） */
+const SUBMENU_SIDE_OFFSET = -10
+
+type Place = { side: 'bottom' | 'top'; align: 'start' | 'end' }
+
+/**
+ * 只认「同一项上先 pointerdown、再 pointerup」。
+ *
+ * Radix 的 MenuItem 在 pointerup 时，如果发现该项没有收到 pointerdown，会主动补一次
+ * click（node_modules/@radix-ui/react-menu/dist/index.mjs:438-440）。右键在行上按下、
+ * 菜单随后出现在光标附近时，抬起那一下会命中这条 fallback，变成「只有抬起也算点击」。
+ */
+function armPointerDown(e: ReactPointerEvent<HTMLElement>): void {
+  if (e.button === 0) e.currentTarget.dataset.pressArmed = '1'
+}
+
+function disarmPointer(e: ReactPointerEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>): void {
+  delete e.currentTarget.dataset.pressArmed
+}
+
+/** Enter/Space 在 Radix 里也是 currentTarget.click()，给它补一次 armed，别被 pointerup 守卫误伤 */
+function armKeyboard(e: ReactKeyboardEvent<HTMLElement>): void {
+  if (e.key === 'Enter' || e.key === ' ') e.currentTarget.dataset.pressArmed = '1'
+  else disarmPointer(e)
+}
+
+function guardPointerUp(e: ReactPointerEvent<HTMLElement>): void {
+  const armed = e.currentTarget.dataset.pressArmed === '1'
+  if (!armed || e.button !== 0) {
+    disarmPointer(e)
+    e.preventDefault() // 拦住 Radix 的 pointerup → click 补偿
+    return
+  }
+  // 按下/抬起成对：保留 armed 给随后的 click；click 里再清掉
+}
+
+function guardClick(e: ReactMouseEvent<HTMLElement>): void {
+  // Enter/Space 由 armKeyboard 打标；pointerup-only 没有标记，在这里拦掉
+  const armed = e.currentTarget.dataset.pressArmed === '1'
+  delete e.currentTarget.dataset.pressArmed
+  if (!armed) e.preventDefault()
+}
+
+/** 按条目数预估菜单尺寸：只为在挂载前定方向，不参与绘制 */
+function estimatedMenuSize(entries: ContextMenuEntry[]): { w: number; h: number } {
+  let h = 8 // .scroll 的上下 padding
+  let labels = 0
+  for (const entry of entries) {
+    if (isSeparator(entry)) {
+      h += 9 // 1px 分隔线 + 上下各 4px margin
+      continue
+    }
+    h += 30
+    for (const ch of entry.label) labels += ch.charCodeAt(0) < 128 ? 7 : 14
+  }
+  const w = Math.max(168, Math.min(284, 8 + 20 + 24 + labels))
+  return { w, h }
+}
+
+/** 在菜单落盘前算出方向：初始渲染就带着最终 side/align，不让 Radix 先摆错再跳 */
+function initialPlace(at: ContextMenuPoint | null, host: HTMLElement | null, entries: ContextMenuEntry[]): Place {
+  if (at === null || host === null) return { side: 'bottom', align: 'start' }
+  const r = host.getBoundingClientRect()
+  const zoom = host.offsetWidth > 0 && r.width / host.offsetWidth > 0
+    ? r.width / host.offsetWidth
+    : 1
+  const size = estimatedMenuSize(entries)
+  const maxHView = Math.max(120, host.clientHeight - EDGE * 2) * zoom
+  const menuW = size.w * zoom
+  const menuH = Math.min(size.h * zoom, maxHView)
+  const gap = MENU_GAP * zoom
+  const topEdge = r.top + EDGE * zoom
+  const bottomEdge = r.bottom - EDGE * zoom
+  const leftEdge = r.left + EDGE * zoom
+  const rightEdge = r.right - EDGE * zoom
+  const below = bottomEdge - at.y - gap
+  const above = at.y - topEdge - gap
+  const fitsBelow = menuH <= below
+  const fitsAbove = menuH <= above
+  const side: Place['side'] = fitsBelow
+    ? 'bottom'
+    : fitsAbove
+      ? 'top'
+      : above > below
+        ? 'top'
+        : 'bottom'
+  const right = rightEdge - at.x - gap
+  const left = at.x - leftEdge - gap
+  const verticalFits = fitsBelow || fitsAbove
+  const startOk = menuW <= right
+  const endOk = menuW <= left
+  const align: Place['align'] = !verticalFits
+    ? endOk || left >= right
+      ? 'end'
+      : 'start'
+    : startOk
+      ? 'start'
+      : endOk
+        ? 'end'
+        : left > right
+          ? 'end'
+          : 'start'
+  return { side, align }
+}
+
+/** 浮层内容自己的滚轮不穿透到页面：能滚就滚自己，到头或不能滚就吞掉 */
+function useWheelGuard(ref: { current: HTMLElement | null }, active: boolean): void {
+  useEffect(() => {
+    if (!active) return
+    const el = ref.current
+    if (el === null) return
+    const onWheel = (e: WheelEvent) => {
+      e.stopPropagation()
+      const canScroll = el.scrollHeight > el.clientHeight + 1
+      if (!canScroll) {
+        e.preventDefault()
+        return
+      }
+      const atTop = el.scrollTop <= 0 && e.deltaY < 0
+      const atBottom =
+        el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && e.deltaY > 0
+      if (atTop || atBottom) e.preventDefault()
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [ref, active])
+}
+
+/** 图标悬停的放大倍数与时长 */
 const ICON_HOVER = 1.18
 const ICON_MS = 160
 
-/**
- * 把某一行里的图标缩到 `to`（见文件头「图标悬停放大」）。
- *
- * 之所以要 `dataset.scale` 记账：动画是 `fill: 'forwards'` 挂在元素上的，
- * 下一次进来先把上一段 `cancel()` 掉 —— 若不记账，起始值就只能读到样式表里的 1，
- * 于是"缩回去"永远是一段 1→1 的空转（图标啪地跳回原位）。
- */
 function scaleIcon(row: HTMLElement | null, to: number): void {
   const el = row?.querySelector<HTMLElement>('[data-ico]')
   if (el === null || el === undefined) return
@@ -86,20 +192,111 @@ function scaleIcon(row: HTMLElement | null, to: number): void {
   })
 }
 
-export default function ContextMenu({ at, entries, onClose }: Props) {
-  const tr = useT()
-  const layer = useFieldLayer()
-  const ref = useRef<HTMLDivElement>(null)
-  const [box, setBox] = useState<{ left: number; top: number } | null>(null)
+function itemLabel(item: ContextMenuItem): ReactNode {
+  return (
+    <>
+      <span className={s.ico} data-ico={item.icon === undefined ? undefined : '1'}>
+        {item.icon !== undefined && <Icon name={item.icon} />}
+      </span>
+      <span className={s.label}>{item.label}</span>
+    </>
+  )
+}
 
-  /* onClose 每帧都是新函数，登记/卸载不该跟着重跑 */
+/*
+ * 底层 `Menu.Sub` 是受控组件，这里补一份自己的 open 状态；
+ * 悬停、点击、方向键/回车打开新的一层都由 Radix 的 SubTrigger / SubContent 负责。
+ */
+function SubMenu({
+  item,
+  container,
+  collisionPadding,
+  maxH,
+  renderEntries,
+}: {
+  item: ContextMenuItem
+  container: HTMLElement | null
+  collisionPadding: { top: number; right: number; bottom: number; left: number }
+  /** 整层可用高度（CSS 像素）—— 二级菜单同样不超过内容区，放不下才滚 */
+  maxH: number
+  renderEntries: (list: ContextMenuEntry[]) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const subRef = useRef<HTMLDivElement>(null)
+  useWheelGuard(subRef, open)
+  const className = item.danger === true ? s.danger : s.item
+  return (
+    <Menu.Sub open={open} onOpenChange={setOpen}>
+      <Menu.SubTrigger
+        className={className}
+        data-menu-id={item.id}
+        disabled={item.disabled !== undefined}
+        data-tip={item.disabled}
+        onFocus={(e) => scaleIcon(e.currentTarget, ICON_HOVER)}
+        onBlur={(e) => scaleIcon(e.currentTarget, 1)}
+      >
+        {itemLabel(item)}
+        <span className={s.chev} aria-hidden="true">
+          ›
+        </span>
+      </Menu.SubTrigger>
+      <Menu.Portal container={container}>
+        <Menu.SubContent
+          ref={subRef}
+          className={`${s.pop} ${s.sub}`}
+          sideOffset={SUBMENU_SIDE_OFFSET}
+          collisionPadding={collisionPadding}
+          /* 二级菜单是左右侧放置：默认 flip 管左右，mainAxis shift 管上下；
+             只去掉 partial 的位移上限（sticky=always），放不下时整块挪进内容区 */
+          sticky="always"
+          style={
+            maxH > 0
+              ? ({ '--ctx-menu-max-h': `${maxH}px` } as CSSProperties)
+              : undefined
+          }
+        >
+          <div className={s.scroll}>{renderEntries(item.submenu ?? [])}</div>
+        </Menu.SubContent>
+      </Menu.Portal>
+    </Menu.Sub>
+  )
+}
+
+export default function ContextMenu({ at, entries, onClose }: Props) {
+  const layer = useFieldLayer()
+  const open = at !== null
   const closeRef = useRef(onClose)
   closeRef.current = onClose
-
-  /* 关掉之后焦点要还回去，不然键盘用户会掉到文档开头 */
-  const returnTo = useRef<HTMLElement | null>(null)
-
-  const open = at !== null
+  const contentRef = useRef<HTMLDivElement>(null)
+  useWheelGuard(contentRef, open)
+  /* 菜单的安全区域是 FieldLayer 所在的内容区（标题栏以下），不是整扇窗：
+     collisionPadding 把安全边距换算成相对视口的四边内缩，Radix 的翻边与
+     平移都据此计算，菜单不会压到标题栏或窗口边。
+     几何只在一次打开时算一次；父页重渲染换掉 entries 数组也不能改已落盘的方向。 */
+  const entriesRef = useRef(entries)
+  entriesRef.current = entries
+  const geometry = useMemo(() => {
+    const host = layer.el
+    if (!open || at === null || host === null) {
+      return {
+        pad: { top: EDGE, right: EDGE, bottom: EDGE, left: EDGE },
+        boundH: 0,
+        place: { side: 'bottom', align: 'start' } as Place,
+      }
+    }
+    const r = host.getBoundingClientRect()
+    return {
+      pad: {
+        top: r.top + EDGE,
+        right: window.innerWidth - r.right + EDGE,
+        bottom: window.innerHeight - r.bottom + EDGE,
+        left: r.left + EDGE,
+      },
+      boundH: host.clientHeight,
+      place: initialPlace(at, host, entriesRef.current),
+    }
+  }, [open, at, layer.el])
+  const { pad, boundH, place } = geometry
 
   /* 同层只留一个浮层：登记自己，顺手关掉上一个（下拉开着时右键，下拉该消失） */
   useEffect(() => {
@@ -107,140 +304,140 @@ export default function ContextMenu({ at, entries, onClose }: Props) {
     return layer.open(() => closeRef.current())
   }, [layer, open])
 
-  useEffect(() => {
-    if (!open) {
-      setBox(null)
-      const back = returnTo.current
-      returnTo.current = null
-      /* 元素可能已经不在了（切了机型、列表重画），所以要判一下 */
-      if (back !== null && document.body.contains(back)) back.focus()
-      return
-    }
-    const active = document.activeElement
-    returnTo.current = active instanceof HTMLElement ? active : null
-  }, [open])
-
-  const items = entries.filter((e): e is ContextMenuItem => !isSeparator(e))
-  const enabled = items.filter((i) => i.disabled === undefined)
-
-  useLayoutEffect(() => {
-    const el = ref.current
-    const host = layer.el
-    if (el === null || host === null || at === null) return
-    const l = host.getBoundingClientRect()
-    const w = el.offsetWidth
-    const h = el.offsetHeight
-
-    /* 右边放不下就往左开，下面放不下就往上开 —— 翻边的判据是**层**的尺寸，不是视口 */
-    let left = at.x - l.left
-    if (left + w > l.width - EDGE) left = at.x - l.left - w
-    left = Math.max(EDGE, Math.min(left, Math.max(EDGE, l.width - EDGE - w)))
-
-    let top = at.y - l.top
-    if (top + h > l.height - EDGE) top = at.y - l.top - h
-    top = Math.max(EDGE, Math.min(top, Math.max(EDGE, l.height - EDGE - h)))
-
-    setBox({ left, top })
-  }, [at, layer.el, entries])
-
-  /* 开着的时候滚动就关掉（跟着走要每帧重算，而停在错的位置是撒谎） */
+  /* 页面滚动/窗口缩放时收起：锚点是固定视口坐标，滚动后会错位。
+     菜单自己的内容滚动不算（否则窗口太矮时一滚就关） */
   useEffect(() => {
     if (!open) return
-    const onDown = (e: globalThis.MouseEvent) => {
-      if (ref.current?.contains(e.target as Node) === true) return
-      closeRef.current()
+    const close = () => closeRef.current()
+    const onScroll = (e: Event) => {
+      const target = e.target
+      if (target instanceof Element && target.closest('[data-radix-menu-content]') !== null) return
+      close()
     }
-    const onScroll = () => closeRef.current()
-    window.addEventListener('mousedown', onDown)
     window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', onScroll)
+    window.addEventListener('resize', close)
     return () => {
-      window.removeEventListener('mousedown', onDown)
       window.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('resize', onScroll)
+      window.removeEventListener('resize', close)
     }
   }, [open])
 
-  /* 开了就把焦点放到第一个能点的项上 —— 键盘用户打开菜单是为了马上用键盘选 */
-  useEffect(() => {
-    if (!open || box === null) return
-    const first = ref.current?.querySelector<HTMLButtonElement>('button[data-on="1"]')
-    first?.focus()
-  }, [box, open])
+  const anchorRef = useMemo(
+    () => ({
+      current: {
+        getBoundingClientRect: () =>
+          DOMRect.fromRect({ width: 0, height: 0, x: at?.x ?? 0, y: at?.y ?? 0 }),
+      },
+    }),
+    [at],
+  )
 
-  if (!open || layer.el === null) return null
+  const renderEntries = (list: ContextMenuEntry[]): ReactNode =>
+    list.map((entry, i) => {
+      if (isSeparator(entry)) {
+        return <Menu.Separator key={`sep-${String(i)}`} className={s.sep} />
+      }
+      const item: ContextMenuItem = entry
+      if (item.submenu !== undefined && item.submenu.length > 0) {
+        return (
+          <SubMenu
+            key={item.id}
+            item={item}
+            container={layer.el}
+            collisionPadding={pad}
+            maxH={boundH > 0 ? Math.max(120, boundH - EDGE * 2) : 0}
+            renderEntries={renderEntries}
+          />
+        )
+      }
+      const className = item.danger === true ? s.danger : s.item
+      return (
+        <Menu.Item
+          key={item.id}
+          className={className}
+          data-menu-id={item.id}
+          disabled={item.disabled !== undefined}
+          data-tip={item.disabled}
+          onPointerDown={armPointerDown}
+          onPointerUp={guardPointerUp}
+          onPointerCancel={disarmPointer}
+          onPointerLeave={disarmPointer}
+          onKeyDown={armKeyboard}
+          onKeyUp={disarmPointer}
+          onClick={guardClick}
+          onSelect={() => {
+            onClose()
+            item.onSelect()
+          }}
+          onFocus={(e) => scaleIcon(e.currentTarget, ICON_HOVER)}
+          onBlur={(e) => scaleIcon(e.currentTarget, 1)}
+        >
+          {itemLabel(item)}
+        </Menu.Item>
+      )
+    })
 
-  const pick = (item: ContextMenuItem) => {
-    if (item.disabled !== undefined) return
-    onClose()
-    item.onSelect()
-  }
+  if (layer.el === null) return null
 
-  /** ↑↓ 在能点的项之间走（禁用项和分隔线都跳过），Esc 关，Tab 不陷进去 */
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      onClose()
-      return
-    }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    e.preventDefault()
-    const btns = [...(ref.current?.querySelectorAll<HTMLButtonElement>('button[data-on="1"]') ?? [])]
-    if (btns.length === 0) return
-    const now = btns.findIndex((b) => b === document.activeElement)
-    const step = e.key === 'ArrowDown' ? 1 : -1
-    const next = now === -1 ? 0 : (now + step + btns.length) % btns.length
-    btns[next]?.focus()
-  }
-
-  return createPortal(
-    <div
-      ref={ref}
-      className={s.pop}
-      data-ready={box !== null}
-      style={box === null ? undefined : { left: box.left, top: box.top }}
-      onKeyDown={onKeyDown}
+  return (
+    <Menu.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
     >
-      {/* 一个能点的都没有时说一句，别给一个空框 */}
-      {enabled.length === 0 && items.length > 0 && (
-        <p className={s.none}>{tr('menu.noActions')}</p>
-      )}
-      <ul className={s.list} role="menu">
-        {entries.map((entry, i) =>
-          isSeparator(entry) ? (
-            /* 分隔线没有 id，位置就是它的身份 */
-            <li key={`sep-${String(i)}`} className={s.sep} role="separator" />
-          ) : (
-            <li key={entry.id} className={s.row} role="none">
-              <button
-                type="button"
-                role="menuitem"
-                className={entry.danger === true ? s.danger : s.item}
-                data-on={entry.disabled === undefined ? '1' : '0'}
-                disabled={entry.disabled !== undefined}
-                data-tip={entry.disabled}
-                tabIndex={-1}
-                onClick={() => pick(entry)}
-                /* 悬停/键盘聚焦都放大 —— 键盘走到哪一项，那一项的图标也"亮"到 103% */
-                onMouseEnter={(e) => scaleIcon(e.currentTarget, ICON_HOVER)}
-                onMouseLeave={(e) => scaleIcon(e.currentTarget, 1)}
-                onFocus={(e) => scaleIcon(e.currentTarget, ICON_HOVER)}
-                onBlur={(e) => scaleIcon(e.currentTarget, 1)}
-              >
-                {/*
-                  图标槽**无差别占位**：没挂图标的项也留同样宽的一条，
-                  否则"挂了图标"与"没挂"的行左缘会参差（作者要求只给高频项挂 ⇒ 混排是常态）。
-                */}
-                <span className={s.ico} data-ico={entry.icon === undefined ? undefined : '1'}>
-                  {entry.icon !== undefined && <Icon name={entry.icon} />}
-                </span>
-                <span className={s.label}>{entry.label}</span>
-              </button>
-            </li>
-          ),
-        )}
-      </ul>
-    </div>,
-    layer.el,
+      <Menu.Anchor virtualRef={anchorRef} />
+      <Menu.Portal container={layer.el}>
+        <Menu.Content
+          ref={contentRef}
+          className={s.pop}
+          /*
+           * 成熟的定位交给 Radix/Floating UI 做：
+           *   · 固定锚在鼠标点（bottom 优先），放不下它自己翻到上面；
+           *   · `sticky="always"` 去掉默认 partial 的位移上限 —— 鼠标在很靠下/靠上时，
+           *     菜单可以整体挪进内容区，而不是「以鼠标为顶边/底边」被截断或顶出窗口；
+           *   · 安全边距见 `pad`：内容区四周各留 EDGE，不压标题栏；
+           *   · 只有内容区本身比菜单还矮时，才用 `--ctx-menu-max-h` 限高滚动兜底。
+           */
+          side={place.side}
+          align={place.align}
+          /*
+           * 菜单项刚打开了模态框（重命名 / 编辑 / 删除确认……）时，不要把焦点拉回背后的行：
+           * Radix 关菜单会在 `setTimeout(0)` 里恢复「打开前的焦点」，晚于新框自己的聚焦，
+           * 等于把输入框里刚拿到的光标抢走。焦点已经落进某个对话框就不回收。
+           */
+          onCloseAutoFocus={(event) => {
+            const active = document.activeElement
+            if (active instanceof HTMLElement && active.closest('[role="dialog"]') !== null) {
+              event.preventDefault()
+            }
+          }}
+          /* 与鼠标上下留 `MENU_GAP`、左右也留同样的空隙。
+             Radix/Floating UI 的 alignmentAxis 偏移对 start 往右加、对 end 自动反向（往左让），
+             所以两种对齐都给同一个正值即可。 */
+          sideOffset={MENU_GAP}
+          alignOffset={MENU_GAP}
+          collisionPadding={pad}
+          /*
+           * `collisionStrategy="shift"`：这个版本的 Radix/Floating UI 里，默认的 flip 方案
+           * 只对主侧轴翻边，`sticky="always"` 的平移只作用在另一条轴上 —— 竖向压根不挪。
+           * 改用 shift 策略：菜单永远从鼠标下方出发，上下（和左右）自动平移到可见内容区内，
+           * 放不下就整体往上/下挪，不再贴着鼠标被截断。
+           */
+          collisionStrategy="shift"
+          sticky="always"
+          /* 圆角 / 投影只走 .pop 的 CSS；不再先藏后显、不再内联覆盖（见 ContextMenu.module.css） */
+          style={
+            (boundH > 0
+              ? { '--ctx-menu-max-h': `${Math.max(120, boundH - EDGE * 2)}px` }
+              : undefined) as CSSProperties | undefined
+          }
+        >
+          {/* 滚动放在内层：外框只负责圆角 / 投影 / 背景，不再和 `overflow-y:auto` 同一个元素
+              （WebKit 下滚动容器 + 圆角 + 投影在变换层里会偶发只画直角、不画投影） */}
+          <div className={s.scroll}>{renderEntries(entries)}</div>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   )
 }

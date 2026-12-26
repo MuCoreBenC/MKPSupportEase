@@ -894,13 +894,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 「应用」按钮的失败说明（作者：不编成功）：errorText 的人话 + traceId，与项目红同值 */
+/* 「使用」按钮的失败说明（作者：不编成功）：errorText 的人话 + traceId，与全站失败同一档红 */
 .applyError {
   margin: 10px 0 0;
   font-size: 11.5px;
   line-height: 1.7;
-  color: #d13438;
+  color: var(--danger);
   font-variant-numeric: tabular-nums;
+  /* 错误原文里可能带长 URL：任意断点换行，不撑破内容区 */
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /*
@@ -1090,11 +1093,30 @@
 }
 .welcomeCopy {
   flex: 1 1 auto;
-  min-width: 0;
+  /* 标题断行点固定在 214px 宽上，这一列就不能被压得比它还窄 ——
+     实测 600 宽时若不给下限它只剩 155px，标题会临时多折一行、拖窗口时闪一下。
+     214 + 插画卡舞台 250 + gap 16 = 480，正好是最小窗口的内容宽 */
+  min-width: 214px;
+  /*
+   * 消闪靠固定整个文案列的高，不靠在标题内部塞空白：
+   * 标题/副标题/按钮各自保持自然间距（14/18px）贴顶排成一组，
+   * 多出的空间落在按钮下方 —— 留白在「组外」，不在元素内部。
+   * 157px = 旧版标题 min-height:2lh 时这一列的高；五步条位置不变。
+   */
+  min-height: 157px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 14px;
+}
+
+/*
+ * 标题到副标题的间距随窗口连续变化：宽窗 14px（紧凑成组），
+ * 收窄时逐渐拉开到 24px。行数突变时 .welcomeCopy 的固定高吸收掉跳动，
+ * 看到的就是这段间距随窗口平滑变大 —— 和五步条随宽错开是同一种自然感。
+ */
+.heroTitle + .heroLead {
+  margin-top: clamp(0px, calc(20.2px - 2.12cqw), 10px);
 }
 
 .welcomeArt {
@@ -1113,11 +1135,12 @@
 
 .heroTitle {
   margin: 0;
-  font-size: clamp(22px, 3vw, 40px);
+  font-size: 25.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.25;
   color: var(--text-1);
+  /* 高度自然：标题、副标题、按钮贴顶排成一组，空白交给 .welcomeCopy 在组外留 */
 }
 
 .heroLead {
@@ -1160,7 +1183,7 @@
    用 vw 时它跟的是真实视口，模拟窗里字号根本不变（实测三档都是 40px） */
 @supports (width: 1cqw) {
   .heroTitle {
-    font-size: clamp(20px, 3.2cqw, 40px);
+    font-size: 25.5px;
   }
 
   .welcomeTop {
@@ -1221,52 +1244,18 @@
  * 615/619/621/625 四档：文字列的 x / y / 宽一个像素都不动（181 / 31 / 300）。
  * `--home-lift` 也照旧 —— 上下都居中，没有"要不要贴顶"的分叉。
  *
- * 欢迎页那格插图仍然收掉：它是另一个东西（`HomeGuide` 的插图在窄窗里自身高度
- * 就是 0，留着只会白占宽），照旧由下面 `.welcomeArt` 那条管。
  */
-@container home (max-width: 620px) {
+/*
+ * compact 档只让读数让开；欢迎页的插画与文案固定用宽版，不随密度档收起。
+ */
 
-  /*
-   * 欢迎页同一件事（第三十二轮）。
-   *
-   * HomeGuideA44 里那条同值断点已经把插图本体（`.stage`）收掉了，但**插图那一格
-   * 没跟着收** —— `.welcomeArt` 还按 `flex: 1 1 320px` 占着 250px 宽的空位，
-   * 于是欢迎文案被挤成 147px 的一小条贴在左上角（实测 456×420：welcome 409 /
-   * copy 147 / art 250 且高 0）。作者：「它为什么现在靠到左上角了」。
-   *
-   * 整格去掉，文案列占满并居中 —— 与上面 `.info` 同一套。
-   */
-  .welcomeArt {
-    display: none;
-  }
+[data-density='compact'] .axes {
+  max-width: 100%;
+  gap: clamp(6px, 1.2cqh, 16px) clamp(8px, 1.6cqw, 44px);
+}
 
-  .welcomeCopy {
-    width: 100%;
-    max-width: 560px;
-    margin-inline: auto;
-  }
-
-  /* 三轴读数：480px 的上限在这一档比列宽还大，最右那一列的「mm」会顶出卡片被切。
-     放开上限、横向 gap 一起压 —— 三个数各自留够 nowrap 的宽度 */
-  .axes {
-    max-width: 100%;
-    gap: clamp(6px, 1.2cqh, 16px) clamp(8px, 1.6cqw, 44px);
-  }
-
-  /*
-   * 第四页在这一档不回退成上下排。
-   *
-   * 原来这里把它收回单列（读数回到板上方），实测就是那一级台阶：容器宽跨过 620
-   * （模拟窗约 625）的一瞬间，读数 x 从 289 跳到 387、框宽从 556 跳到 260 —— 屏幕上
-   * 就是"读数忽然换了个位置又窄一次"。两列在这一档明明放得下：左列有
-   * minmax(min(100%, …), …) 兜底、右列按内容宽，窄下去两边一起让，不需要换版式。
-   */
-
-  /* 这一档没有露出卡（density mini 不渲染它），缝里那份预设块就不存在了。
-     选择机型页把它内联到列尾，否则"选完之后看不到选中了哪一份预设" */
-  .pickerPreset {
-    display: block;
-  }
+[data-density='compact'] .pickerPreset {
+  display: block;
 }
 
 /*
@@ -1280,7 +1269,8 @@
  * 断点取 519 而不是 455：读数横排自己也要放得下（三列实测约 300px），留一段余量；
  * 也与 620 / 640 两档拉开距离，缩窗时不会连着跳两次。
  */
-@container home (max-width: 519px) {
+/* 2026-12-06：窄版常驻（全站固定一套） */
+@container home (max-width: 99999px) {
   /*
    * 单列，并且同时把板子的固定扣减量抬上来。
    *
@@ -1449,7 +1439,7 @@
  */
 .name {
   margin: 0;
-  font-size: clamp(26px, 3.6vw, 48px);
+  font-size: 27.5px;
   font-weight: 300;
   letter-spacing: -0.02em;
   line-height: 1;
@@ -1458,7 +1448,7 @@
 
 @supports (width: 1cqw) {
   .name {
-    font-size: clamp(26px, 3.6cqw, 48px);
+    font-size: 27.5px;
   }
 }
 
@@ -1518,33 +1508,30 @@
  */
 .rows {
   margin: 14px 0 0;
-  display: grid;
-  /*
-   * ★ 2026-10-31 第二遍（作者：「我是希望……中间留的那个空位不是固定的，整个容器差不多
-   *   是固定的」）：**整块宽度定下来**（216，四行共用一条底线），
-   *   **轴名与数值之间那段留白不固定** —— 第一列吃掉剩下的空间（`max-content` 托底，
-   *   长轴名也不会折行），数值贴着右缘。
-   *
-   *   于是：中文短轴名中间空得多、日语长轴名空得少，而四条线与数值右缘始终在同一个位置。
-   */
-  grid-template-columns: minmax(max-content, 1fr) 6em;
+  /* 每行自己是网格容器，分隔线只由它画一次，见 `.row`。 */
   width: 216px;
   max-width: 100%;
-  align-items: baseline;
 }
 
-/* 不生成盒子，只做 dt/dd 的分组（见上面 `.rows` 那条） */
+/*
+ * 一行 = 一个盒子 + 一条贯通底线。
+ * 原来这里用 `display: contents`，让 dt / dd 各自成为 `.rows` 的网格项并各自画
+ * `border-bottom`：轴名 11.5px、数值 14px 又按基线对齐，两个盒子的下缘就差几像素，
+ * 界面上变成"左边一条线、数字一条线"。现在盒子真实存在，底线只画一次，
+ * 两列文字仍按基线对齐，宽度口径不变。
+ */
 .row {
-  display: contents;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) 6em;
+  align-items: baseline;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .label {
-  /* 与数值之间留一点点**最小**间距（12px）；剩下的留白由第一列自己吃掉，
-     见上面 `.rows` 那条。这条 padding 也算进 `max-content`，所以长轴名不会贴上去。 */
+  /* 与数值之间留一点点**最小**间距（12px）；剩下的留白由第一列自己吃掉。 */
   padding: 7px 12px 7px 0;
   font-size: 11.5px;
   color: var(--text-3);
-  border-bottom: 1px solid var(--hairline);
 }
 
 /*
@@ -1569,7 +1556,7 @@
      `margin: 0` 是必须的 —— `dd` 自带 40px 缩进，留着会从这一格里再咬掉 40px */
   margin: 0;
   padding: 7px 0;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 0;
   font-size: 14px;
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
@@ -1615,3 +1602,9 @@
 
 /* （`.cta`（首页唯一那颗强按钮）原来也有一条"深色里换中性亮面"的补丁 —— 已删：
    它现在自己就是**反色配对**（`--text-1` 底 + `--bg-1` 字），深浅一条规则全成立。） */
+
+
+/* 首页欢迎页大标题固定 25.5px，不随密度档变 */
+[data-density='compact'] .name {
+  font-size: 26px;
+}

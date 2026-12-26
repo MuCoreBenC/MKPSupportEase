@@ -23,6 +23,7 @@ const REQUIRED_CHECKS = ['web', 'rust-windows']
 
 const MAIN_RULESET = 'main-pr-only'
 const TAG_RULESET = 'tags-v-no-delete'
+const PRESET_TAG_RULESET = 'tags-preset-no-delete'
 
 const ok = (m) => console.log(`  ok    ${m}`)
 const info = (m) => console.log(`        ${m}`)
@@ -121,6 +122,19 @@ const tagBody = {
   rules: [{ type: 'deletion' }],
 }
 
+/* 预设 Tag（preset-v* / slicer-v*）：与软件 v* 分命名空间、分保护规则。
+   同样只挡删除；annotated / 指向 main 的判据留在本地闸⑤。 */
+const presetTagBody = {
+  name: PRESET_TAG_RULESET,
+  target: 'tag',
+  enforcement: 'active',
+  bypass_actors: [],
+  conditions: {
+    ref_name: { include: ['refs/tags/preset-v*', 'refs/tags/slicer-v*'], exclude: [] },
+  },
+  rules: [{ type: 'deletion' }],
+}
+
 const existing = api(`/repos/${slug}/rulesets`) ?? []
 
 const upsert = (body) => {
@@ -134,10 +148,11 @@ const upsert = (body) => {
 
 const mainId = upsert(mainBody)
 const tagId = upsert(tagBody)
+const presetTagId = upsert(presetTagBody)
 
 /* 回读确认 —— 写完就当成功是另一种"规则没落到机器上" */
 console.log('\n回读确认：')
-for (const id of [mainId, tagId]) {
+for (const id of [mainId, tagId, presetTagId]) {
   const r = api(`/repos/${slug}/rulesets/${id}`)
   const types = r.rules.map((x) => x.type).join('、')
   info(`${r.name}  target=${r.target}  ${r.enforcement}  bypass_actors=${r.bypass_actors?.length ?? 0}`)

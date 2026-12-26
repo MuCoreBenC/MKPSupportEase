@@ -34,38 +34,60 @@
  * 所以成功那一刻它常常先空着；跑着 / 问句那两扇只有开场事实里有的那几格。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 
 
 import { api, errorText } from '../../api'
 import { t, useT, type StringKey, type Tr } from '../../i18n'
 import type {
+  CompactTowerCollisionFacts,
   DebugPlan,
+  MaterialFacts,
   PostProcessFacts,
   PostProcessFinished,
   PostProcessResult,
   RelocationRecord,
   ReportBoundary,
 } from '../../api/contract'
+import CalibOldNote from './CalibOldNote'
 import BoundaryPlate from '../report/BoundaryPlate'
 import { boundaryNumbering, moveDistanceMm } from '../report/boundaryNumbering'
-import { detectPlatform } from '../../hooks/usePlatform'
 import { Btn } from '../ui/Controls'
+import UiIcon from '../../components/Icon'
+import TitlebarChip from '../components/TitlebarChip'
 import { HeadNote, Modal, NoticeHero, PageToggle } from '../../components/modal'
-import { useTitlebarDrag } from '../useTitlebarDrag'
+import { captureMark, runMorph } from '../../components/modal/morph'
+import {
+  getModalSessionVersion,
+  hasPageModalOpen,
+  MODAL_PRIORITY_POSTPROCESS,
+  subscribeModalSession,
+} from '../../components/modal/modalSession'
 import { questionUiState } from './questionUi'
-import { estimatedPrintTimeSeconds } from './facts'
+import { canCollapsePostProcess, estimatedPrintTimeSeconds } from './facts'
+import type { CollapseTarget } from './displayState'
 import { FAIL_FIX_TARGETS, SETTINGS_TARGET_TOWER } from '../settings/targets'
 import type { SettingsTargetId } from '../settings/targets'
 import { percentOf, stepName } from './steps'
+import { forgetChip, getChipRect, hasChipRect } from './morph'
+import { Dots, OutcomeGlyph } from './PostProcessChip'
 import { SETTLE_MS, useSmoothPercent } from './useSmoothPercent'
+import {
+  PROGRESS_IDLE_MS,
+  PROGRESS_STALL_MS,
+  estimateProgress,
+  formatSecondsParts,
+  recordProgressPoint,
+} from './progressEstimate'
+import type { ProgressEstimate, ProgressPoint } from './progressEstimate'
 import type { PostProcessRunView } from './usePostProcessRun'
-import { RelocateMaps, RelocateNote } from './RelocatePanel'
+import { CompactRelocateMaps, RelocateMaps, RelocateNote } from './RelocatePanel'
+import CompactTowerBoards from '../report/CompactTowerBoards'
+import { compactRelocatePairOf, towerTxnViewOf } from '../report/towerTxn'
+import CompactTowerNote, { CompactClearance, CompactTowerZ } from './CompactTowerPanel'
+import MaterialMismatchNote from './MaterialMismatchNote'
 import s from './PostProcessModal.module.css'
-
-/* 顶栏那一条的高度按平台来（与 `TopTabs` 同一对 token）：拖窗带要正好铺在它上面 */
-const PLATFORM = detectPlatform()
 
 /**
  * 这一屏"整段演示"的最短时长（ms）—— **从窗口打开算**（`view.sinceMs`）。
@@ -86,11 +108,18 @@ const SETTLE_MAX_MS = 8000
  */
 const LEAD_FADE_MS = 160
 
+/** 统一收起入口 */
+export type PostProcessCollapse = () => void
+
 export interface PostProcessModalProps {
   /** 那一趟的现况（`usePostProcessRun` 给的那一份；App 拿着它，后台那条窄条也要） */
   view: PostProcessRunView
   /** 「查看详情」：跨页跳转的出口由外壳给（页面 / 浮层不该伸手改页签） */
   onOpenReport: () => void
+  /** 外壳注册统一收起入口：页签 / 设置折叠都走这一条 morph */
+  onRegisterCollapse?: (collapse: PostProcessCollapse | null) => void
+  /** 任何一条收起路径起手时通知外壳，取消页签错峰定时器 */
+  onCollapseStart?: () => void
   /**
    * 「去设置里打开智能塔位置」的出口（2026-11-04）：碰撞失败那一页给用户一条明路。
    * 同样由外壳给 —— 这一屏不伸手改页签；不给就不摆那颗钮（只剩句子）。
@@ -100,6 +129,19 @@ export interface PostProcessModalProps {
    *   除了跳过去，这一下还要把本屏**停驻**成右上角胶囊（见 `view.park`）。
    */
   onOpenSettings?: (target: SettingsTargetId) => void
+  /**
+   * 「去校准页」的出口（2026-12-24）：命中历史/出厂旧档表时，后处理模态框 hero 下面
+   * 提示「校准件较旧，建议关切片器从云端重新获取新 3MF」，并给一颗跳转校准页的按钮。
+   * 同样由外壳给 —— 这一屏不伸手改页签；不给就不摆那颗钮（只剩句子）。
+   */
+  onOpenCalib?: () => void
+  /**
+   * **长按结果四格 hero 满格**（2026-12-26）：把这一屏停驻成胶囊、跳到预设页并打开
+   * **这一趟所用预设**的「修改参数」模态框。`path` 是 `facts.presetPath`（钩子报的
+   * 那一份 `--Toml` 落点，通常相对用户根 `presets-local/…`），`fileName` 兜底认。
+   * 外壳不给 ⇒ 不长按（也不播那条动效）；预览 / 回放 / 老钩子没带落点时同样不接。
+   */
+  onOpenPresetParams?: (req: { path: string | null; fileName: string }) => void
 }
 
 /* ---- 小工具 ---- */
@@ -113,6 +155,21 @@ const DOUBLE_TAP_MS = 600
 const DOUBLE_TAP_SLOP = 24
 
 /**
+ * **长按结果四格 hero**（2026-12-26，原型 04「压深 + 底边进度线」）：
+ *   · `LONG_PRESS_MS`  按住满这么久才算长按 —— 之前只有原本的按压回弹（`--lp` 恒为 0）；
+ *   · `LONG_PRESS_FILL_MS` 到阈值后内窗压深 + 底边绿线从左填到右，填满才算成；
+ *   · `LONG_PRESS_SLOP` 按住期间位移超过这个距离算拖开，取消（不打开）；
+ *   · 填满后定格 `LONG_PRESS_CONFIRM_MS`（让满格看得见）再打开预设的「修改参数」。
+ * 提前松手 = 普通单击/双击，一点长按动效都不出现。
+ */
+const LONG_PRESS_MS = 420
+const LONG_PRESS_FILL_MS = 580
+const LONG_PRESS_CONFIRM_MS = 140
+const LONG_PRESS_SLOP = 10
+/** 长按没满格就松手 / 拖开时，进度退回 0 的时长（ms） */
+const LONG_PRESS_RELEASE_MS = 220
+
+/**
  * "弹上来"那套关键帧（先陷下去 → 弹过头一点 → 落位）—— 作者 2026-10-15：
  * 「我双击切换的时候，那个新的应该也弹上来的感觉」→「没有被按压下去跳动上来的」。
  * 与 `usePressFlash` 一个路子：**JS 驱动**（`element.animate()`），不走 CSS 级联。
@@ -124,6 +181,20 @@ const POP_KEYS: Keyframe[] = [
 ]
 /** 收尾切换的淡入（作者要的"渐隐渐现"） */
 const FADE_KEYS: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }]
+
+/**
+ * 可选的长按配置（`usePressFlash` 的第二参；只有结果四格 hero 挂）：
+ * 按住满 `thresholdMs` 才算长按、才开始播「压深 + 底边进度线」（进度直写元素上的
+ * `--lp` 0→1），再按 `fillMs` 从 0 填到 1；填满后定格 `confirmMs` 再回调 `onComplete`。
+ * 提前松手 / 位移超过 `slopPx` 都取消这次长按 —— 一点长按动效都不会出现。
+ */
+interface PressLongPress {
+  thresholdMs: number
+  fillMs: number
+  confirmMs?: number
+  slopPx?: number
+  onComplete: () => void
+}
 
 /**
  * 按一下的交互（作者三轮说到位：「点击或者连击也有按压效果」+「按下不松手不抬起的都需要」
@@ -140,30 +211,153 @@ const FADE_KEYS: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }]
  * 换 `element.animate()`：它是 JS 调用，**不过 CSS 级联**，那条降级规则管不到它。
  *
  * 三件事：
- *   ① **按住中**：`pointerdown` 起一个 130ms 的 WAAPI 动画压到 scale 0.972 + 暗 0.97，
- *      `fill: 'forwards'` 保持住；松手（`pointerup` / `cancel` / 离开）再起一个回到原状的。
- *   ② **弹一下**：`onClick` 起一个三段动画（1 → 0.975 → 1）。连击每次都重放（先 cancel 旧的）。
- *   ③ **双击**：自己数（`DOUBLE_TAP_MS` / `DOUBLE_TAP_SLOP`），`pointerup` 里判。
+ *   ① **按住 → 松手回弹**：`pointerdown` 起一个 130ms 的 WAAPI 动画压到 scale 0.972
+ *      + 暗 0.97（`fill: 'forwards'` 保持住）；松手（`pointerup` / `cancel` / 离开）
+ *      从当前这一档起一段 110ms 回弹。**一次点击只播这一条** —— 不再在 `click` 上
+ *      另加一段，否则单击看着像连点两三次。
+ *   ② **双击**：自己数（`DOUBLE_TAP_MS` / `DOUBLE_TAP_SLOP`），`pointerup` 里判。
+ *   ③ **长按**（可选，2026-12-26）：按下不立刻动手 —— 记候选、进度恒 0；满阈值才进
+ *      长按（`--lp` 从 0 填到 1，由 CSS 画压深 + 底边进度线；WAAPI 不碰这一层，所以和
+ *      ① 的 transform 不打架）；填满才回调。长按触发过的这一下松手不计入双击
+ *      （长按 + 紧接一下点击 ≠ 双击），并清掉双击落点。
  *
- * 纯观感：不碰任何状态、不拦点击。
+ * 纯观感：不碰业务状态、不拦点击。
  */
-function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void) {
+function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void, longPress?: PressLongPress) {
   const ref = useRef<T>(null)
   /* 回调用 ref 承接：事件处理器本身随渲染更新，但"上一次落点"要跨渲染留着 */
   const doubleTapRef = useRef(onDoubleTap)
   doubleTapRef.current = onDoubleTap
+  const longPressRef = useRef(longPress)
+  longPressRef.current = longPress
   const lastUpRef = useRef({ at: 0, x: 0, y: 0 })
   /** 进行中的"按住"动画（松手时要把它 cancel 掉，否则 forwards 会一直压着） */
   const holdRef = useRef<Animation | null>(null)
+  /**
+   * 长按这一层：进度只直写元素上的 `--lp`（CSS 变量驱动描述在 `PostProcessModal.module.css`
+   * 的 `.stripShade` / `.stripLine`）；不建 WAAPI 动画，免得和按压那条抢 transform。
+   */
+  const lpRef = useRef({
+    pointerId: -1,
+    phase: 'idle' as 'idle' | 'pressed' | 'hold' | 'release' | 'done',
+    progress: 0,
+    from: 0,
+    at: 0,
+    downAt: 0,
+    downX: 0,
+    downY: 0,
+    raf: 0,
+    confirm: 0,
+    /** 这一次手势已进入长按（或拖开）—— 松手不再计入双击 */
+    fired: false,
+  })
+
+  const writeLp = (v: number) => {
+    const el = ref.current
+    if (el !== null) el.style.setProperty('--lp', v.toFixed(4))
+  }
+
+  const clearLpTimers = () => {
+    const st = lpRef.current
+    if (st.raf !== 0) {
+      cancelAnimationFrame(st.raf)
+      st.raf = 0
+    }
+    if (st.confirm !== 0) {
+      window.clearTimeout(st.confirm)
+      st.confirm = 0
+    }
+  }
+
+  const lpLoop = (ts: number) => {
+    const st = lpRef.current
+    st.raf = 0
+    const opt = longPressRef.current
+    if (
+      opt === undefined ||
+      (st.phase !== 'pressed' && st.phase !== 'hold' && st.phase !== 'release')
+    ) {
+      return
+    }
+    if (st.phase === 'pressed') {
+      if (ts - st.downAt < opt.thresholdMs) {
+        st.raf = requestAnimationFrame(lpLoop)
+        return
+      }
+      /* 到阈值：此前 `--lp` 一直是 0（画面上只有原有按压），此刻才进入长按动效 */
+      st.phase = 'hold'
+      st.from = 0
+      st.at = ts
+      st.fired = true
+      /* 已进入长按 → 这一次松手不再参与双击配对（长按 + 紧接着点击 ≠ 双击） */
+      lastUpRef.current = { at: 0, x: 0, y: 0 }
+    }
+    if (st.phase !== 'hold' && st.phase !== 'release') return
+    const dur = st.phase === 'hold' ? opt.fillMs : LONG_PRESS_RELEASE_MS
+    const t = Math.min(1, Math.max(0, (ts - st.at) / dur))
+    const ease = 1 - (1 - t) * (1 - t)
+    st.progress = st.phase === 'hold' ? st.from + (1 - st.from) * ease : st.from * (1 - ease)
+    writeLp(st.progress)
+    if (t < 1) {
+      st.raf = requestAnimationFrame(lpLoop)
+      return
+    }
+    if (st.phase === 'hold') {
+      st.progress = 1
+      writeLp(1)
+      st.phase = 'done'
+      /* 满格：先让满格底边/压深定格一下（看得见），再回调（停驻本屏 + 打开预设修改参数） */
+      st.confirm = window.setTimeout(() => {
+        st.confirm = 0
+        if (st.phase !== 'done') return
+        st.phase = 'idle'
+        st.progress = 0
+        st.pointerId = -1
+        writeLp(0)
+        /* 指针可能还按着：把按压也收掉，免得返回这一屏时还停在按下的缩放上 */
+        endPress()
+        opt.onComplete()
+      }, opt.confirmMs ?? LONG_PRESS_CONFIRM_MS)
+      return
+    }
+    st.progress = 0
+    writeLp(0)
+    st.phase = 'idle'
+  }
+
+  const kickLp = () => {
+    const st = lpRef.current
+    if (st.raf === 0) st.raf = requestAnimationFrame(lpLoop)
+  }
+
+  /** 进度退回 0（pressed 直接清、hold 用一段衰减；done 不在这里撤，交给 confirm 回调） */
+  const decayLp = () => {
+    const st = lpRef.current
+    if (st.phase === 'pressed') {
+      clearLpTimers()
+      st.phase = 'idle'
+      st.progress = 0
+      writeLp(0)
+      return
+    }
+    if (st.phase !== 'hold') return
+    clearLpTimers()
+    st.phase = 'release'
+    st.from = st.progress
+    st.at = performance.now()
+    kickLp()
+  }
 
   const animate = (keyframes: Keyframe[], options: KeyframeAnimationOptions): Animation | null => {
     const el = ref.current
     /* 老引擎没有 WAAPI 就什么都不做（宁可没动效，也不能抛错挡了点击） */
     if (el === null || typeof el.animate !== 'function') return null
+    /* 同一元素上只留一条按压 / 回弹：连击时先把上一轮撤掉，别让几条动画叠着播 */
+    el.getAnimations().forEach((a) => a.cancel())
     return el.animate(keyframes, options)
   }
 
-  const onPointerDown = () => {
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     holdRef.current?.cancel()
     holdRef.current = animate(
       [
@@ -172,6 +366,32 @@ function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void) {
       ],
       { duration: 130, easing: 'ease-out', fill: 'forwards' },
     )
+    if (longPressRef.current === undefined) return
+    const st = lpRef.current
+    clearLpTimers()
+    st.pointerId = e.pointerId
+    st.phase = 'pressed'
+    st.progress = 0
+    st.from = 0
+    st.downAt = performance.now()
+    st.at = st.downAt
+    st.downX = e.clientX
+    st.downY = e.clientY
+    st.fired = false
+    writeLp(0)
+    kickLp()
+  }
+  /** 按住期间拖开超过 slop：取消这次长按候选 / 让已冒头的进度退回（不打开） */
+  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const opt = longPressRef.current
+    const st = lpRef.current
+    if (opt === undefined || st.pointerId !== e.pointerId) return
+    if (st.phase !== 'pressed' && st.phase !== 'hold') return
+    if (Math.hypot(e.clientX - st.downX, e.clientY - st.downY) <= (opt.slopPx ?? LONG_PRESS_SLOP)) {
+      return
+    }
+    if (st.phase === 'hold') st.fired = true
+    decayLp()
   }
   /** 结束"按住中"（松手 / 取消 / 指针跑出去）—— 三个事件共用 */
   const endPress = () => {
@@ -188,6 +408,22 @@ function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void) {
   }
   const onPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
     endPress()
+    const opt = longPressRef.current
+    const st = lpRef.current
+    if (opt !== undefined) {
+      const fired = st.fired
+      st.fired = false
+      if (st.pointerId === e.pointerId) {
+        st.pointerId = -1
+        /* pressed（没到阈值）/ hold（没填满）松手 ⇒ 退回；done 已满格 ⇒ 等 confirm 回调 */
+        decayLp()
+      }
+      if (fired) {
+        /* 长按已触发过（或拖开）→ 这一下松手不计入双击 */
+        lastUpRef.current = { at: 0, x: 0, y: 0 }
+        return
+      }
+    }
     if (doubleTapRef.current === undefined) return
     const now = performance.now()
     const last = lastUpRef.current
@@ -200,20 +436,59 @@ function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void) {
     }
     lastUpRef.current = { at: now, x: e.clientX, y: e.clientY }
   }
-  const onPointerCancel = endPress
-  const onPointerLeave = endPress
-  /** 弹一下：挂在 `onClick` 上（不是 pointerdown —— 那样按着不放会先弹一次，重复） */
-  const onClick = () => {
-    animate(
-      [
-        { transform: 'scale(1)', filter: 'none' },
-        { transform: 'scale(0.975)', filter: 'brightness(0.97)', offset: 0.35 },
-        { transform: 'scale(1)', filter: 'none' },
-      ],
-      { duration: 190, easing: 'ease' },
-    )
+  /** 取消 / 离开：长按未满格就退回；done 只在 cancel 里撤（touch 松手后的 leave 不能撤掉要打开的那一下） */
+  const abortLp = (alsoDone: boolean) => {
+    const st = lpRef.current
+    if (st.phase === 'idle' && st.pointerId === -1) return
+    if (st.phase === 'hold' || st.phase === 'done') st.fired = true
+    st.pointerId = -1
+    if (st.phase === 'done') {
+      if (!alsoDone) return
+      clearLpTimers()
+      st.phase = 'idle'
+      st.progress = 0
+      writeLp(0)
+      return
+    }
+    decayLp()
   }
-  return { ref, onPointerDown, onPointerUp, onPointerCancel, onPointerLeave, onClick }
+  const onPointerCancel = () => {
+    endPress()
+    abortLp(true)
+  }
+  const onPointerLeave = () => {
+    endPress()
+    abortLp(false)
+  }
+  /**
+   * 收尾只走「按住 → 松手回弹」这一条路（见 `endPress`）。
+   *
+   * `click` 不再另起一段动画 —— 原来 pointerdown / pointerup / click 各播一段，
+   * 一次点击看着像连点两三次。这里只补一种漏网：pointerup 没送达（焦点被别的层拿走）。
+   */
+  const onClick = () => {
+    if (holdRef.current !== null) endPress()
+  }
+  /* 组件卸载（翻面 / 关掉这一屏）时收掉长按的 rAF 与定格计时，别让回调落在已经没了的那一屏上 */
+  useEffect(
+    () => () => {
+      const st = lpRef.current
+      if (st.raf !== 0) cancelAnimationFrame(st.raf)
+      if (st.confirm !== 0) window.clearTimeout(st.confirm)
+      st.raf = 0
+      st.confirm = 0
+    },
+    [],
+  )
+  return {
+    ref,
+    onPointerDown,
+    onPointerUp,
+    onPointerCancel,
+    onPointerLeave,
+    onPointerMove,
+    onClick,
+  }
 }
 
 /** 文件大小：MB 两位小数（与报告页那份口径一致） */
@@ -248,9 +523,14 @@ function mm2(v: number): string {
   return `${v.toFixed(2)} mm`
 }
 
-/** 涂胶速度（mm/s 两位小数）—— 换算在 Rust 侧做过一次（`archive::glue_speed_of`） */
+/**
+ * 涂胶速度：整数原样，真有小数才留（与报告页 `fmtNum` 同一口径）。
+ *
+ * 参数表里 `toolhead.speed_limit` 的 step=5、`wiping.bed_glue_speed` 的 step=1，
+ * 都没有小数位；参数页对 mm/s 也不补零（`70 mm/s`）—— 这里不另造精度。
+ */
 function speedText(v: number): string {
-  return `${v.toFixed(2)} mm/s`
+  return `${Number.isInteger(v) ? v : Number(v.toFixed(2))} mm/s`
 }
 
 /**
@@ -265,19 +545,29 @@ function printTimeText(sec: number): string {
 }
 
 /**
- * 「预计还需」：拿**已经跑了多久**按全局完成度外推。
- *
- * 起点只有"这一趟的开场事件被这一侧看见过"时才准（窗口开在半路 ⇒ 没有起点 ⇒ 不摆这一格，
- * 编一个比空着糟）；完成度太低时外推值会离谱（1% 时乘以 99），所以低于 5% 也不摆。
+ * 进度右侧那句话（2026-12-20 改版）：
+ * - 正常用**近期真实速率**估算「还需」；
+ * - 连续 15 秒没有新进度 → 改说「当前步骤已用时」，不再让剩余时间越等越长；
+ * - 连续 2 分钟没有新进度 → 说「仍在处理当前步骤，已等待 …」（不打断，看门狗 10 分钟才兜底取消）。
  */
-function etaText(sinceMs: number | null, percent: number): string | null {
-  if (sinceMs === null || percent < 5) return null
-  const left = ((Date.now() - sinceMs) * (100 - percent)) / percent
-  if (!Number.isFinite(left) || left <= 0) return null
-  const sec = Math.round(left / 1000)
+function progressStatusText(percent: number, est: ProgressEstimate): string | null {
+  const parts = formatSecondsParts
+  if (est.stalledMs >= PROGRESS_STALL_MS) {
+    const { m, s, sec } = parts(est.stalledMs)
+    return m > 0
+      ? t('postproc.progress.stalledMin', { m, s })
+      : t('postproc.progress.stalledSec', { n: sec })
+  }
+  if (est.stalledMs >= PROGRESS_IDLE_MS) {
+    const { m, s, sec } = parts(est.stepElapsedMs)
+    return m > 0
+      ? t('postproc.progress.stepElapsedMin', { m, s })
+      : t('postproc.progress.stepElapsedSec', { n: sec })
+  }
+  if (est.etaMs === null || percent < 5) return null
+  const { m, s, sec } = parts(est.etaMs)
   if (sec < 60) return t('postproc.eta.sec', { n: sec })
-  const m = Math.floor(sec / 60)
-  return t('postproc.eta.minSec', { m, s: sec - m * 60 })
+  return t('postproc.eta.minSec', { m, s: m > 0 ? s : 0 })
 }
 
 /* ---- 两组带题 facts（定稿的读数区：题名行 = 色点 + 题 + 发丝线） ---- */
@@ -626,12 +916,18 @@ function MetricsStrip({
   res,
   debug,
   onDoubleTap,
+  onLongPress,
 }: {
   res: Required<Pick<PostProcessResult, 'penX' | 'penY' | 'penZ' | 'glueSpeed'>>
   /** 调试那一趟**不涂胶**：涂胶速度那格是预设值，摆出来等于编 ⇒ 「—」 */
   debug?: boolean
   /** 双击这一条：翻回 100% 那个 hero（"看一眼刚才走过去的那根条"） */
   onDoubleTap: () => void
+  /**
+   * 长按满格（2026-12-26）：按住满阈值后播「压深 + 底边进度线」，填满并定格一下再回调。
+   * 不给就不接长按（也不挂那层动效）—— 预览 / 回放 / 老钩子没有预设落点时不接。
+   */
+  onLongPress?: () => void
 }) {
   const cells: Array<[string, string, boolean?]> = [
     [t('report.glue.offsetX'), mm2(res.penX)],
@@ -639,13 +935,31 @@ function MetricsStrip({
     [t('report.glue.offsetZ'), mm2(res.penZ)],
     [t('report.glue.speed'), debug === true ? '—' : speedText(res.glueSpeed), true],
   ]
-  /* 按一下弹一下（等结果时也能解压）+ 双击翻回 hero —— 见 `usePressFlash` */
-  const press = usePressFlash<HTMLDivElement>(onDoubleTap)
+  /* 按一下弹一下（等结果时也能解压）+ 双击翻回 hero + 长按打开预设参数 —— 见 `usePressFlash` */
+  const press = usePressFlash<HTMLDivElement>(
+    onDoubleTap,
+    onLongPress === undefined
+      ? undefined
+      : {
+          thresholdMs: LONG_PRESS_MS,
+          fillMs: LONG_PRESS_FILL_MS,
+          confirmMs: LONG_PRESS_CONFIRM_MS,
+          slopPx: LONG_PRESS_SLOP,
+          onComplete: onLongPress,
+        },
+  )
+  const tip =
+    onLongPress === undefined
+      ? t('postproc.dbl.toProgress')
+      : `${t('postproc.dbl.toProgress')} · ${t('postproc.longpress.edit')}`
   return (
     /*
      * ⚠️ 这里**只有按压这一个 animation**：淡入（`.leadIn`）/弹上来（`.popIn`）由调用处外面包的那一层负责 ——
      * 同一个元素上挂两个 `animation` 会互相覆盖（`animation` 是同一个属性），
      * 四格当初就是这么"点了没效果"的（见 CSS 里 `.press` 那条说明）。
+     *
+     * 长按那层（`.stripShade` / `.stripLine`）不是 CSS animation —— 它读元素上的 `--lp`
+     * 变量（JS 逐帧直写），所以跟按压的 WAAPI 不抢同一个属性。
      */
     <div
       ref={press.ref}
@@ -655,9 +969,12 @@ function MetricsStrip({
       onPointerUp={press.onPointerUp}
       onPointerCancel={press.onPointerCancel}
       onPointerLeave={press.onPointerLeave}
+      onPointerMove={press.onPointerMove}
       onClick={press.onClick}
-      data-tip={t('postproc.dbl.toProgress')}
+      data-tip={tip}
     >
+      <span className={s.stripShade} aria-hidden="true" />
+      <span className={s.stripLine} aria-hidden="true" />
       {cells.map(([label, value, hot]) => (
         <span className={s.stripCell} key={label}>
           <span className={s.stripLabel}>{label}</span>
@@ -698,7 +1015,7 @@ function SquareMark() {
  *   下面仍是那两栏事实 —— 作者 2026-11-08：「出错的就显示在 HERO 里面……
  *   下面的那些内容不用变，变的是上面的 hero 那一个卡片」
  */
-type PageTab = 'note' | 'fail' | 'facts' | 'warn'
+type PageTab = 'note' | 'materialNote' | 'calibOld' | 'fail' | 'facts' | 'warn'
 
 /**
  * 每一页在**左下角那颗钮**上怎么写（钮上写的是**点它会去哪一页**）。
@@ -721,6 +1038,17 @@ const TAB_META: Record<
     toAria: 'postproc.relocate.toNote',
     toTip: 'postproc.relocate.toNoteTitle',
   },
+  materialNote: {
+    label: 'postproc.material.tab1',
+    toAria: 'postproc.material.tab1Aria',
+    toTip: 'postproc.material.tab1Aria',
+  },
+  /* 校准件较旧那一屏：默认信息，点这颗钮翻到「说明」看纯文字 */
+  calibOld: {
+    label: 'postproc.relocate.note',
+    toAria: 'postproc.calibOld.toNote',
+    toTip: 'postproc.calibOld.toNote',
+  },
   /* 失败那屏的默认页 = 那两栏事实（红卡不参与翻页）⇒ 词与 `facts` 同一套 */
   fail: {
     label: 'postproc.relocate.facts',
@@ -732,6 +1060,16 @@ const TAB_META: Record<
     label: 'postproc.warn.tab',
     toAria: 'postproc.warn.toTab',
     toTip: 'postproc.warn.toTabTitle',
+  },
+}
+
+/** 两张说明同时在场时，原失败说明叫「说明 2」，与耗材说明成对 */
+const TAB_META_TWO_NOTES: Record<PageTab, (typeof TAB_META)[PageTab]> = {
+  ...TAB_META,
+  note: {
+    label: 'postproc.material.tab2',
+    toAria: 'postproc.material.tab2Aria',
+    toTip: 'postproc.material.tab2Aria',
   },
 }
 
@@ -851,8 +1189,11 @@ function BoundaryNote({
   machineType: string | null
 }) {
   const tr = useT()
-  /* 与图上徽标**同一份排序**（`boundaryNumbering`）：1 号对 1 号，不会错位 */
-  const items = boundaryNumbering(boundary.pieces ?? [])
+  /* 与图上徽标**同一份排序**（`boundaryNumbering`）：1 号对 1 号，不会错位。
+     没有位移的块不列 —— 内核只标真正越界那一笔，其余块不该有"移动 0 mm"那行。 */
+  const items = boundaryNumbering(boundary.pieces ?? []).filter(
+    ({ piece }) => moveDistanceMm(piece) > 0,
+  )
   return (
     <div className={s.boundaryNote}>
       <BoundaryPlate
@@ -897,9 +1238,14 @@ function BoundaryNote({
 function RelocateDoneNote({
   record,
   ok,
+  facts,
+  compactedTopZ,
   onGoSettings,
 }: {
   record: RelocationRecord | null
+  /** 压缩塔事实（已自动挪塔那一趟）：给说明页补上塔顶高度与净空四格，与问句/失败屏一致 */
+  facts?: CompactTowerCollisionFacts | null
+  compactedTopZ?: number | null
   /**
    * 这一趟最后成没成。
    *
@@ -939,31 +1285,57 @@ function RelocateDoneNote({
    * ★ 摊成"原位置 / 新位置 / 移动距离"三行会把槽撑过信息页（这一页不参与定高，
    *   见 `.relocatePage:nth-child(2)`）—— 那两句说明就会被挤进滚动区里看不见。
    */
-  const rows: FactRow[] = [
-    {
-      label: tr('postproc.relocate.posLabel'),
-      value: `(${record.from[0].toFixed(1)}, ${record.from[1].toFixed(1)}) → (${to[0].toFixed(1)}, ${to[1].toFixed(1)})`,
-    },
-    {
-      label: tr('postproc.relocate.movedLabel'),
-      value: `${(record.movedMm ?? 0).toFixed(1)} mm`,
-    },
-  ]
   return (
-    <div className={s.collisionNote}>
-      <FactsGroups
-        groups={[
-          {
-            title: tr(ok ? 'postproc.relocate.doneTitle' : 'postproc.collision.triedTitle'),
-            rows,
-          },
-        ]}
-        single
-      />
-      <p className={ok ? s.collisionNoteBody : `${s.collisionNoteBody} ${s.noteFail}`}>
-        {tr(ok ? 'postproc.relocate.doneBody' : 'postproc.relocate.doneBodyFail')}
-      </p>
-      <p className={s.collisionNoteBody}>
+    <div className={s.relocateDoneNote}>
+      <div className={s.groupHead}>
+        <span className={s.groupDot} aria-hidden="true" />
+        <span className={s.groupTitle}>
+          {tr(ok ? 'postproc.relocate.doneTitle' : 'postproc.collision.triedTitle')}
+        </span>
+        {facts != null && (
+          <CompactTowerZ
+            topZ={compactedTopZ ?? facts.compactedTopZ}
+            originalZ={facts.modelMaxZ}
+          />
+        )}
+      </div>
+      <div className={s.relocateDoneRows}>
+        <p className={`${s.relocateDoneRow} ${s.relocateDonePosRow}`} data-fail={!ok ? 'true' : undefined}>
+          <span className={s.relocateDoneLabel}>{tr('postproc.relocate.posLabel')}</span>
+          <b className={s.relocateDonePos}>
+            ({record.from[0].toFixed(1)}, {record.from[1].toFixed(1)}) → ({to[0].toFixed(1)},{' '}
+            {to[1].toFixed(1)})
+          </b>
+        </p>
+        {/* 移动距离 / 塔高只在普通挪塔那一屏摆；无稀疏层压缩塔屏组头已有「压缩塔顶」，
+            下方又有净空四格，内容够多，不再重复这一行 */}
+        {facts === null && (
+          <p className={s.relocateDoneRow}>
+            <span className={s.relocateDoneLabel}>{tr('postproc.relocate.movedLabel')}</span>
+            <b className={s.relocateDoneMoved}>{(record.movedMm ?? 0).toFixed(1)} mm</b>
+            {record.towerHeightMm > 0 && (
+              <>
+                <span className={s.relocateDoneSep} aria-hidden="true" />
+                <span className={s.relocateDoneLabel}>{tr('postproc.relocate.towerHeightLabel')}</span>
+                <b className={s.relocateDoneMoved}>{record.towerHeightMm.toFixed(1)} mm</b>
+              </>
+            )}
+          </p>
+        )}
+      </div>
+      {record.afterConflictCount !== undefined && record.afterConflictCount !== null && (
+        <p className={ok ? s.relocateDoneRecheck : `${s.relocateDoneRecheck} ${s.noteFail}`}>
+          <UiIcon name={ok ? 'check' : 'close'} size={13} />
+          <span>
+            {tr(ok ? 'postproc.relocate.recheckPass' : 'postproc.relocate.recheckFail', {
+              before: String(record.beforeConflictCount),
+              after: String(record.afterConflictCount),
+            })}
+          </span>
+        </p>
+      )}
+      {facts != null && <CompactClearance facts={facts} />}
+      <p className={s.relocateDoneTip}>
         {tr('postproc.relocate.doneTip')}
         {goSettings}
       </p>
@@ -1086,14 +1458,169 @@ export default function PostProcessModal({
   view,
   onOpenReport,
   onOpenSettings,
+  onOpenCalib,
+  onOpenPresetParams,
+  onRegisterCollapse,
+  onCollapseStart,
 }: PostProcessModalProps) {
   const tr = useT()
   const { run, dismiss } = view
+  const collapsingRef = useRef(false)
+  /* 当前这一实例的层：scrim 在这里面；morph 外壳在 body portal 里 */
+  const layerRef = useRef<HTMLDivElement>(null)
+  /* 收起起手就交出遮罩，让底下还开着的页面框立刻拿回自己的幕 */
+  const [scrimActive, setScrimActive] = useState(true)
+  /*
+   * **收起过程中要给"马上才挂上来"的页面框让幕**（2026-12-26，长按结果四格 → 预设的修改参数）：
+   * 那种页面框是切页之后才挂载的，`hasPageModalOpen()` 在收起起手那一刻还量不到它。
+   * 如果起手就让出遮罩：这 540ms 里后处理这屏没人画幕（它的 morph 幕又几帧就淡没了），
+   * 底下先亮/发白半秒，等 morph 落位页面框才拿到幕「啪」地变深（作者录屏）。
+   * 现在改成：起手先留住后处理的幕（满档 `--scrim`，不让 morph 淡掉），并订阅
+   * modalSession —— 页面框一注册进来（下一两帧的事）立刻 `setScrimActive(false)` 交幕。
+   * 两边幕同色同档，交接不闪；页面框迟迟不出现（这份预设找不到）就保持原收起渐出。
+   */
+  const handOverForPageModalRef = useRef(false)
+  const modalSessionVersion = useSyncExternalStore(
+    subscribeModalSession,
+    getModalSessionVersion,
+    getModalSessionVersion,
+  )
+  const pageModalOpen = hasPageModalOpen()
+  useEffect(() => {
+    if (!handOverForPageModalRef.current || !pageModalOpen) return
+    handOverForPageModalRef.current = false
+    setScrimActive(false)
+  }, [pageModalOpen, modalSessionVersion])
+  useEffect(() => {
+    /* 收起交出去之后，下一次真展开要把幕拿回来；settle 后这一屏已卸载，state 自然归真 */
+    if (!collapsingRef.current && run !== null && !view.dismissed) {
+      handOverForPageModalRef.current = false
+      setScrimActive(true)
+    }
+  }, [run, view.dismissed])
   /*
    * 「关闭」= 真的收场（2026-11-04）：模态框与右上角那枚停驻胶囊一起撤。
    * 回放 / 预览是手写的 view 字面量（没有这套状态机），那时退回原来的 `dismiss`。
    */
-  const finishForGood = view.close ?? dismiss
+  /**
+   * 收起过场：把已经挂在 body 的那套 frame/box 交给通用控制器。
+   * 量不到胶囊 / 节点不在了就直落 —— 动画永远不许挡住关闭。
+   *
+   * `forPageModal`（2026-12-26）：这一收完马上要开一扇**页面框**（长按结果四格 → 预设的
+   * 修改参数）。它此刻还没挂载 ⇒ `hasPageModalOpen()` 量不到它，所以起手先不让幕，
+   * 等订阅看到它注册进 modalSession 再交（见上面 `handOverForPageModalRef`）。
+   */
+  const closeWithMorph = (target: CollapseTarget, fallback: () => void, forPageModal = false) => {
+    /* 页签切换会和设置页折叠同一帧打到这儿；同一趟只允许起手一次 */
+    if (collapsingRef.current) return
+    collapsingRef.current = true
+    /* 底下有页面框才让幕；单独收起仍由 morph 渐出，保持原来的自然感 */
+    const pageBehind = hasPageModalOpen()
+    /* 起手先留住幕、等页面框挂上来再交（页面框已在后面时直接交） */
+    const holdForPageModal = forPageModal && !pageBehind
+    handOverForPageModalRef.current = holdForPageModal
+    if (pageBehind) setScrimActive(false)
+    onCollapseStart?.()
+    /*
+     * ★ 起手就把业务状态推进 collapsing：胶囊立刻出现，morph 只负责画面。
+     * 等 onDone 才写 dismiss/park 是旧口径 —— 结果事件若落在这 540ms 里，
+     * 旧 ref 还以为屏在前台，胶囊就会被丢掉。
+     */
+    view.beginCollapse?.(target)
+    /* 采集起点落在用户动作这一刻，不是等 runMorph 起手 */
+    captureMark('collapse.click')
+    const chip = getChipRect()
+    /*
+     * frame/box/cap 在 body portal 的 morph 外壳里；scrim 留在当前实例的 layer 里。
+     * 两边不能混着找：frame 不在 layer 内，scrim 又不能全局 querySelector
+     * （隐藏的页面框也会留下同名 testid，先前就是抓错幕导致收起没动画）。
+     */
+    const frame = document.querySelector<HTMLElement>('[data-testid="postprocess-morph-frame"]')
+    const box = frame?.querySelector<HTMLElement>('[data-testid="postprocess-dialog"]') ?? null
+    if (chip === null || frame === null || box === null) {
+      collapsingRef.current = false
+      handOverForPageModalRef.current = false
+      forgetChip()
+      if (view.settleCollapse !== undefined) view.settleCollapse()
+      else fallback()
+      return
+    }
+    const from = frame.getBoundingClientRect()
+    const settleNow = () => {
+      if (!collapsingRef.current) return
+      collapsingRef.current = false
+      handOverForPageModalRef.current = false
+      forgetChip()
+      if (view.settleCollapse !== undefined) view.settleCollapse()
+      else fallback()
+    }
+    /* 底下已有页面框 / 马上要挂页面框：morph 期间幕保持 --scrim 满档，避免 0.42→0.6 的浓度跳变
+       （也避免收起的 morph 把幕淡掉、底下先亮） */
+    const keepScrim = pageBehind || holdForPageModal
+    runMorph({
+      frame,
+      box,
+      cardBg: frame.querySelector<HTMLElement>('[data-testid="postprocess-morph-bg"]'),
+      /* 只在这里按实例取，避免抓到隐藏页面框的同名节点 */
+      scrimBg: layerRef.current?.querySelector<HTMLElement>('[data-testid="postprocess-scrim-bg"]') ?? null,
+      cap: frame.querySelector<HTMLElement>('[data-testid="postprocess-morph-cap"]'),
+      from: { x: from.left, y: from.top, w: from.width, h: from.height },
+      to: chip,
+      dir: 'close',
+      /* 底下有页面框时，让位前这一屏的幕也保持 --scrim 满档，避免 0.42→0.6 的浓度跳变 */
+      scrimFloor: keepScrim ? 1 : 0,
+      scrimColor: keepScrim ? 'var(--scrim)' : undefined,
+      onDone: () => {
+        collapsingRef.current = false
+        handOverForPageModalRef.current = false
+        forgetChip()
+        if (view.settleCollapse !== undefined) view.settleCollapse()
+        else fallback()
+      },
+    })
+    /* 收起兜底：过场回调被节流 / 丢掉时也要落位成标题栏胶囊，不许卡在半路 */
+    window.setTimeout(settleNow, 900)
+  }
+
+  /** 页脚「关闭」= 真收场：播完过场再撤胶囊 */
+  const closeRaw = view.close ?? dismiss
+  const finishForGood = () => closeWithMorph('closed', closeRaw)
+  /**
+   * 点空白 / Esc 收成标题栏胶囊。
+   *
+   * ★ 结果态不能用 `dismiss`：它不设 `quietUntil`，跑完那一趟再 dismiss 胶囊就不会出现
+   * （框直接没了）。`park` 才是「停驻成一枚能再点开的胶囊、不过期」—— 正是这里要的。
+   * 跑着那一趟没有 `park` 语义，退回 `dismiss`。
+   */
+  const backgroundRun: PostProcessCollapse = () => {
+    if (!canCollapsePostProcess(run)) return
+    const target: CollapseTarget = run !== null && run.finished !== null ? 'parked' : 'background'
+    const fallback = run !== null && run.finished !== null ? (view.park ?? dismiss) : dismiss
+    closeWithMorph(target, fallback)
+  }
+  /**
+   * 收起并把这一屏让给**马上才挂上来的页面框**（2026-12-26：长按结果四格 → 预设的修改参数）。
+   * 与 `backgroundRun` 的唯一差别：`forPageModal` —— 起手先留住满档的幕，等页面框注册进
+   * modalSession 再交（避免 morph 把幕淡掉、底下先发白半秒，参数框的幕才突然变深）。
+   * 返回是否真的起手了收起（收起起手被挡 / 不能收时，调用方别再去开页面框）。
+   */
+  const collapseForPageModal = (): boolean => {
+    if (!canCollapsePostProcess(run)) return false
+    const target: CollapseTarget = run !== null && run.finished !== null ? 'parked' : 'background'
+    const fallback = run !== null && run.finished !== null ? (view.park ?? dismiss) : dismiss
+    closeWithMorph(target, fallback, true)
+    return true
+  }
+  /*
+   * 统一收起入口：点空白 / Esc / 顶栏页签 / 设置页自动折叠都叫这一支。
+   * ref 包一层是为了让 App 只注册一次，不会因每次渲染换函数。
+   */
+  const collapseRef = useRef(backgroundRun)
+  collapseRef.current = backgroundRun
+  useEffect(() => {
+    onRegisterCollapse?.(() => collapseRef.current())
+    return () => onRegisterCollapse?.(null)
+  }, [onRegisterCollapse])
   /*
    * 「去设置」= 跳到「智能塔位置」那一行 **+ 把本屏停驻成后台胶囊**。
    *
@@ -1104,9 +1631,14 @@ export default function PostProcessModal({
    */
   const goTowerSettings = () => {
     if (onOpenSettings === undefined) return
-    const parkAway = view.park ?? dismiss
-    parkAway()
+    backgroundRun()
     onOpenSettings(SETTINGS_TARGET_TOWER)
+  }
+  /* 「去校准页」= 跳到校准页重新从云端取最新 3MF + 把本屏停驻成后台胶囊 */
+  const goCalib = () => {
+    if (onOpenCalib === undefined) return
+    backgroundRun()
+    onOpenCalib()
   }
   const [busy, setBusy] = useState(false)
   /*
@@ -1132,8 +1664,6 @@ export default function PostProcessModal({
   const [err, setErr] = useState<string | null>(null)
   /* 「预计还需」每秒重算一次（这个表只在跑着的时候挂着） */
   const [, setTick] = useState(0)
-  /* 跑着的时候顶上那条拖窗带用它（与标题栏同一条动作，见文件头第 1 条下面那段） */
-  const drag = useTitlebarDrag()
 
   /*
    * ★★ 2026-10-19：**撤掉两处开发台钩子**（作者：「把预览全部取消吧」）。
@@ -1152,7 +1682,65 @@ export default function PostProcessModal({
    */
 
   const finished = run?.finished ?? null
+  const txnView = towerTxnViewOf({
+    geo: run?.question?.geo ?? finished?.geo ?? null,
+    towerTxn: finished?.towerTxn ?? null,
+    noSparseTower: finished?.noSparseTower ?? null,
+    relocation: finished?.relocation ?? null,
+    collision: null,
+  })
+  const txnRecord = txnView?.record ?? null
+  const txnCompactFacts =
+    txnView?.compactFacts ?? run?.question?.compact?.collision ?? null
+  const txnCompactRecord = txnView?.compactRecord ?? null
+  const txnCandidate =
+    txnView?.candidate ??
+    run?.question?.compact?.candidate ??
+    run?.question?.geo?.candidate ??
+    null
+  const txnCompactMoved =
+    txnRecord?.compression === true &&
+    txnRecord.relocation?.to != null &&
+    txnCompactFacts != null
+  const compactRelocatePair =
+    txnCompactMoved && txnView !== null ? compactRelocatePairOf(txnView) : null
   const running = run !== null && finished === null
+  const progressPercent =
+    run?.progress == null ? 0 : percentOf(run.progress.step, run.progress.fractionInStep)
+
+  /* 进度时间线：只在真实百分比/步骤变化时记点；每秒 tick 用最新时间算 ETA 与停滞时长。 */
+  const paceRef = useRef<{
+    runKey: number | null
+    step: string | null
+    stepStartedAt: number
+    lastProgressAt: number | null
+    points: ProgressPoint[]
+  }>({ runKey: null, step: null, stepStartedAt: 0, lastProgressAt: null, points: [] })
+  useEffect(() => {
+    if (!running) return
+    const now = Date.now()
+    const step = run?.progress?.step ?? null
+    const p = paceRef.current
+    if (p.runKey !== view.sinceMs) {
+      p.runKey = view.sinceMs
+      p.step = step
+      p.stepStartedAt = now
+      p.lastProgressAt = now
+      p.points = recordProgressPoint([], now, progressPercent)
+      return
+    }
+    if (p.step !== step) {
+      p.step = step
+      p.stepStartedAt = now
+      /* 换步本身就是一次真实进展（哪怕边界处百分比相同，例如 54→54） */
+      p.lastProgressAt = now
+    }
+    const last = p.points[p.points.length - 1]
+    if (last === undefined || Math.abs(last.percent - progressPercent) > 1e-9) {
+      p.points = recordProgressPoint(p.points, now, progressPercent)
+      p.lastProgressAt = now
+    }
+  }, [running, progressPercent, run?.progress?.step, view.sinceMs])
   /**
    * 内核留下的警告（这一趟跑完才有）。
    *
@@ -1209,7 +1797,7 @@ export default function PostProcessModal({
       setAnswering(null)
       return
     }
-    /* 兜底：那一问的自动终止是 118 秒，走完必然换屏；这里只是防"永远" */
+    /* 兜底：那一问的自动终止是 120 秒，走完必然换屏；这里只是防"永远" */
     const t = window.setTimeout(() => setAnswering(null), 130_000)
     return () => window.clearTimeout(t)
   }, [answering, run?.question])
@@ -1431,7 +2019,7 @@ export default function PostProcessModal({
    *   `fail`  = 「处理失败」那张红卡 + 两栏事实（碰撞失败那一屏的默认页）
    *   `warn`  = **警告卡** + 两栏事实（在有内核警告或开了热床预涂胶的结果屏有）
    *
-   * 几页**叠在同一格里**（`.relocateSlot`），页高 = 较高那一页 ⇒ 翻页不跳、框不变大。
+   * 页表按顺序轮转，**只挂当前页**（`.relocateSlot`），页数可增，不叠页、不叠字。
    * 左下角那颗小钮切（共用件 `PageToggle`，挂在页脚那块 `footLead` 上）。
    *
    * ★ 2026-11-04 作者：「我点击这个信息，又切换回原本的那一个，然后点击了说明就切换成
@@ -1456,7 +2044,7 @@ export default function PostProcessModal({
   useEffect(() => {
     /* 换一问（或这一问结束）就翻回"说明"那页（问句正文住那儿），
        点位测试那两屏同时回到"信息"页 —— 别把上一轮的翻页状态带过来 */
-    setPageTab('note')
+    setPageTab(questionKind === 'material-notice' ? 'materialNote' : 'note')
     setDebugFactsOpen(true)
   }, [questionKind])
   /*
@@ -1474,14 +2062,34 @@ export default function PostProcessModal({
     finished?.ok === true
       ? [...(glueCaution ? ['glue'] : []), ...warnings].join('\u0000')
       : ''
+  /* 校准件较旧：成功、命中历史/出厂旧档表、又没别的警告时，默认直接落在「说明」页 ——
+   * 作者 2026-12-24：「默认显示这个说明」。依赖取 sha 字符串本身，理由同 noticeKey。 */
+  const calibOldKey =
+    finished?.ok === true &&
+    finished.calibTableNotice != null &&
+    !finished.calibTableNotice.isLatest
+      ? finished.calibTableNotice.matchedSha256
+      : ''
   useEffect(() => {
-    setPageTab(noticeKey === '' ? 'facts' : 'warn')
-  }, [noticeKey])
+    setPageTab(noticeKey !== '' ? 'warn' : calibOldKey !== '' ? 'calibOld' : 'facts')
+  }, [noticeKey, calibOldKey])
+
+  /* 耗材那一问已答完、却因别的原因失败 ⇒ 默认回到失败说明（说明 2） */
+  const tabFinished = run?.finished ?? null
+  const tabMaterialNotice = run?.facts?.materialFacts?.notice ?? 'None'
+  useEffect(() => {
+    const boundary =
+      tabFinished !== null &&
+      !tabFinished.ok &&
+      !tabFinished.cancelled &&
+      tabFinished.boundary != null &&
+      (tabFinished.boundary.pieces?.length ?? 0) > 0
+    if (tabMaterialNotice !== 'None' && boundary) setPageTab('note')
+  }, [tabFinished, tabMaterialNotice])
 
   if (run === null || view.dismissed) return null
 
-  const percent =
-    run.progress === null ? 0 : percentOf(run.progress.step, run.progress.fractionInStep)
+  const percent = progressPercent
   /*
    * **条子不往回跳**（2026-10-18 作者：「我点击之后它又从 0% 开始了，没有从中断的
    * 百分比继续」）。
@@ -1493,8 +2101,21 @@ export default function PostProcessModal({
    * `max`，不是伪造）。
    */
   const shownPercent = answering === null ? percent : Math.max(percent, answering.from)
-  const eta = running ? etaText(view.sinceMs, percent) : null
+  const nowForPace = Date.now()
+  const paceEstimate = estimateProgress(
+    paceRef.current.points,
+    nowForPace,
+    percent,
+    paceRef.current.lastProgressAt,
+    paceRef.current.stepStartedAt === 0 ? nowForPace : paceRef.current.stepStartedAt,
+  )
+  const eta = running ? progressStatusText(percent, paceEstimate) : null
   const facts = run.facts
+  /** 耗材情形那一问 / 那份归档（显示层只消费内核事实） */
+  const materialFacts: MaterialFacts | null = facts?.materialFacts ?? null
+  const isMaterialAsking = run.question?.questionKind === 'material-notice'
+  const hasMaterialNotice =
+    isMaterialAsking || (materialFacts !== null && materialFacts.notice !== 'None')
 
   /**
    * **调试那一屏**（`debug-plan`）：这一趟只走路、不打印模型。
@@ -1520,7 +2141,16 @@ export default function PostProcessModal({
     showAsk &&
     run.question !== null &&
     run.question.questionKind === 'tower-relocation' &&
-    run.question.geo?.collision != null
+    (run.question.geo?.collision != null ||
+      txnView?.record.collision?.legacy != null ||
+      txnView?.record.collision?.compact != null)
+
+  /** **无稀疏层 / 统一事务碰撞那一问**：压缩档图示与问句共用同一份记录 */
+  const isAskingCompact = showAsk && run.question !== null && txnCompactFacts != null
+
+  /** **无稀疏层碰撞失败**：记录里带着碰撞事实（与旧 `E_GCODE_COLLISION_001` 分开） */
+  const isCompactFail =
+    finished !== null && !finished.ok && !finished.cancelled && txnCompactFacts != null
 
   /**
    * **这一趟挪塔的账**（2026-11-04）：问句带着的那份，或者结算消息带回来的那份。
@@ -1529,11 +2159,15 @@ export default function PostProcessModal({
    *   板上摆不下时，塔没动，摆一幅"现在 / 挪后"只会让人以为它挪了。
    */
   const movedRelocation: RelocationRecord | null =
-    run.question?.geo?.relocation?.to != null
-      ? run.question.geo.relocation
-      : finished?.relocation?.to != null
-        ? finished.relocation
-        : null
+    run.question?.geo?.txn?.compression === true
+      ? null
+      : txnView?.relocationRecord?.to != null && txnRecord?.compression !== true
+        ? txnView.relocationRecord
+        : run.question?.geo?.relocation?.to != null
+          ? run.question.geo.relocation
+          : finished?.relocation?.to != null
+            ? finished.relocation
+            : null
 
   /**
    * **要摆"现在 / 挪后"两幅图**：问句那一档，或者**已经挪过塔**（`auto` 档走这条）。
@@ -1541,7 +2175,7 @@ export default function PostProcessModal({
    * ★ 上一版判据是 `isRelocate`（必须"有问句"）—— 于是「自动挪塔」档永远走不到这条
    *   版式，作者看到的只有一句"已挪到 …"，看不到塔到底挪到哪（2026-11-04）。
    */
-  const showsRelocateMaps = isAskingRelocate || movedRelocation !== null
+  const showsRelocateMaps = isAskingRelocate || movedRelocation !== null || txnCompactMoved
 
   /**
    * **碰撞失败**这一屏（2026-11-04）：`E_GCODE_COLLISION_001` 那一条。
@@ -1615,19 +2249,34 @@ export default function PostProcessModal({
    *   红卡仍钉在上面那张 hero，默认落到说明页 = 板子 + 箭头；信息退到第二页由钮翻。
    *   碰撞失败那一屏的顺序不动（作者 2026-11-04 定过：默认就是信息）。
    */
+  /* 耗材说明插在原有说明**前面**：说明 1 = 耗材，说明 2 = 这一趟原本的失败说明 */
+  const materialPages: PageTab[] = hasMaterialNotice ? ['materialNote'] : []
+  const warnPages: PageTab[] = hasNotice ? ['warn'] : []
+  /* 成功但命中历史 / 出厂旧档表：默认信息页，多挂一页「说明」放纯文字提示，
+   * 由左下角那颗钮切换（不再用琥珀色卡片，免得误以为这一趟失败了）。 */
+  const hasCalibOldNotice =
+    finished !== null &&
+    finished.ok &&
+    finished.calibTableNotice != null &&
+    !finished.calibTableNotice.isLatest
+  const calibOldPages: PageTab[] = hasCalibOldNotice ? ['calibOld'] : []
   const pages: PageTab[] = isBoundaryFail
-    ? hasNotice ? ['note', 'fail', 'warn'] : ['note', 'fail']
-    : isCollisionFail
-      ? hasNotice ? ['fail', 'note', 'warn'] : ['fail', 'note']
-      : isDebugResult
-      ? hasNotice ? ['note', 'facts', 'warn'] : ['note', 'facts']
-      : showsRelocateMaps
-      ? hasNotice ? ['facts', 'note', 'warn'] : ['facts', 'note']
-      : finished !== null && !finished.ok
-        ? hasNotice ? ['facts', 'warn'] : []
-        : hasNotice
-          ? ['warn', 'facts']
-          : []
+    ? [...materialPages, 'note', 'fail', ...warnPages]
+    : isCompactFail
+      ? [...materialPages, 'note', 'fail', ...warnPages]
+      : isCollisionFail
+        ? [...materialPages, 'fail', 'note', ...warnPages]
+        : isDebugResult
+          ? [...materialPages, 'note', 'facts', ...warnPages]
+          : showsRelocateMaps || isAskingCompact
+            ? [...materialPages, 'facts', 'note', ...warnPages]
+            : hasMaterialNotice
+              ? ['facts', 'materialNote', ...warnPages]
+              : finished !== null && !finished.ok
+                ? warnPages.length > 0 ? ['facts', ...warnPages] : []
+                : warnPages.length > 0
+                  ? ['warn', 'facts', ...calibOldPages]
+                  : ['facts', ...calibOldPages]
 
   /** 当前这一页不在这一屏的页表里（换了屏）⇒ 落回第一页，别停在空白页上 */
   /*
@@ -1636,7 +2285,7 @@ export default function PostProcessModal({
    *   那一屏因此**不摆翻页钮**（摆了也翻不动，见页脚那段）。
    *   别的屏一律按 `pageTab`（默认 `facts` = 信息）。
    */
-  const wantTab: PageTab = isAskingRelocate
+  const wantTab: PageTab = isAskingRelocate || isAskingCompact
     ? 'note'
     : isDebug
       ? debugFactsOpen ? 'facts' : 'note'
@@ -1644,26 +2293,23 @@ export default function PostProcessModal({
   const activeTab: PageTab = pages.includes(wantTab) ? wantTab : (pages[0] ?? 'facts')
 
   /** 下一颗钮转到哪一页（按 `pages` 轮转） */
+  /** 左下角钮按 `pages` 顺序轮转，几页都接得住 */
   const nextTab: PageTab | null =
     pages.length < 2
       ? null
       : pages[(pages.indexOf(activeTab) + 1) % pages.length] ?? null
 
-  /**
-   * 调试那两屏的左下角那颗钮：**钮面写"点它会去哪"** ——
-   * 信息页上写「说明」，说明页上写「信息」（问句屏与结果屏同一套词）。
-   */
-  const debugToggle: { label: StringKey; aria: StringKey } = debugFactsOpen
-    ? { label: 'postproc.relocate.note', aria: 'postproc.debug.backAria' }
-    : { label: 'postproc.relocate.facts', aria: 'postproc.debug.factsAria' }
+  /** 调试那两屏的左下角钮：钮面写**当前这一页**，点击才翻到另一页 */
+  const debugToggle: { label: StringKey } = debugFactsOpen
+    ? { label: 'postproc.relocate.facts' }
+    : { label: 'postproc.relocate.note' }
 
   /**
-   * 钮上的词（`TAB_META` 一张表）：默认页写「说明」，说明页写「信息」。
-   *
-   * ★ 挪塔那屏与失败那屏的词**一样**了（2026-11-04）：失败页的红卡不参与翻页，
-   *   翻的只是"两栏事实 ↔ 说明"，与挪塔那屏同构 ⇒ 不必再分两张表。
+   * 钮上的词（`TAB_META` 一张表）：写**当前这一页**的名字，点击翻到下一页。
    */
-  const tabMeta = TAB_META
+  const tabMeta = pages.includes('materialNote') && pages.includes('note')
+    ? TAB_META_TWO_NOTES
+    : TAB_META
 
   /**
    * 红卡那两行（原因 + 码/退出码）—— 失败那几页共用一份。
@@ -1781,7 +2427,17 @@ export default function PostProcessModal({
      * 容器、高度跟 hero 那一带对齐），文案挪到下面"原本两栏事实"的位置（可翻页，
      * 见下面的 `pageTab`）。几何没带出来（旧钩子 / 解析丢格）就退回三行字。
      */
-    lead = isAskingRelocate ? (
+    lead = isAskingCompact ? (
+      <div className={s.compactMapsLead} key="compactAskMaps">
+        <CompactTowerBoards
+          facts={txnCompactFacts!}
+          machineType={run.facts?.presetMachine ?? null}
+          candidate={txnCandidate}
+          record={txnCompactRecord}
+          compact
+        />
+      </div>
+    ) : isAskingRelocate ? (
       <RelocateMaps
         question={run.question}
         record={movedRelocation}
@@ -1794,7 +2450,8 @@ export default function PostProcessModal({
        * - `machine-mismatch` / `debug-plan` = 警告橙：前者是"结果可能出错"，
        *   后者是"接下来笔会真动、不是打印" —— 两种都要先拦住看一眼；
        * - `calibration-mode` = 中性绿：**不是出错**，是"这一盘怎么跑"的流程选择，
-       *   拿警告色去说它会让用户以为出了问题。
+       *   拿警告色去说它会让用户以为出了问题；
+       * - `calibration-not-a-model` = 警告橙：3MF 带校准身份，但这一盘不是任何一块校准板。
        *
        * ★ 种类串必须与后端常量**逐字一致**（`hook_ipc::QKIND_*`）：对不上就落到兜底
        *   那条橙框（校准那一问曾经被套上"预设与机型不匹配 · 等你决定"，2026-10-17）。
@@ -1802,19 +2459,33 @@ export default function PostProcessModal({
        */
       <NoticeHero
         /* 只有校准那问用中性绿；调试那一趟是真动笔，绿卡会被读成"正常后处理" */
-        tone={run.question.questionKind === 'calibration-mode' ? 'ask' : 'warn'}
+        tone={
+          run.question.questionKind === 'calibration-mode'
+            ? 'ask'
+            : run.question.questionKind === 'material-notice'
+              ? materialFacts?.notice === 'RaftMismatch' ? 'danger' : 'warn'
+              : 'warn'
+        }
+        role={run.question.questionKind === 'material-notice' && materialFacts?.notice === 'RaftMismatch' ? 'alert' : 'status'}
         title={tr(
           run.question.questionKind === 'debug-plan'
             ? 'postproc.ask.debugTitle'
-            : run.question.questionKind === 'calibration-mode'
-              ? 'postproc.ask.calibTitle'
-              : 'postproc.ask.machineTitle',
+            : run.question.questionKind === 'calibration-not-a-model'
+              ? 'postproc.ask.calibNotModelTitle'
+              : run.question.questionKind === 'calibration-mode'
+                ? 'postproc.ask.calibTitle'
+                : run.question.questionKind === 'material-notice'
+                  ? 'postproc.ask.materialTitle'
+                  : 'postproc.ask.machineTitle',
         )}
         lines={run.question.text.split('\n')}
         hint={countdownText(run.question.deadlineUnixMs) ?? undefined}
         /* 圈里那枚 `✦` 是**画出来的 SVG**：字体符号自带基线偏移，几何坐标不会 */
         glyph={
-          run.question.questionKind === 'machine-mismatch' ? undefined : <SparkMark />
+          run.question.questionKind === 'machine-mismatch' ||
+          run.question.questionKind === 'material-notice'
+            ? undefined
+            : <SparkMark />
         }
       />
     )
@@ -1826,7 +2497,7 @@ export default function PostProcessModal({
        * **复用同一个 div** —— 于是"旧块滑出"与"新块弹入"作用在**同一个元素**上互相打断
        * （滑一半突然换内容）。key 不同 ⇒ React 强制"卸载旧的、新建新的"，各演各的。
        */
-      <div ref={heroBoxRef} key="heroBox">
+      <div ref={heroBoxRef} key="heroBox" className={s.leadSlot}>
         <ProgressHero
           /* 收尾窗口里目标直接给 100：让条子走完那最后几个点，而不是停在 95% 被切走 */
           percent={running ? shownPercent : 100}
@@ -1859,7 +2530,7 @@ export default function PostProcessModal({
      */
     if (activeTab === 'warn') {
       lead = (
-        <div ref={leadBoxRef} key="leadWarn">
+        <div ref={leadBoxRef} className={s.leadSlot} key="leadWarn">
           <NoticeHero
             tone="warn"
             /* 内核警告**不顶题目**：那几句原话本身就是全部（「警告 · 1」只是重复一遍） */
@@ -1876,8 +2547,20 @@ export default function PostProcessModal({
        * ★ 与「每次提问」那一屏**同一套高地、同一套画法**：那一屏答完也走这里
        *   （它的 `relocation` 同样由结算消息带回），所以两种档位看到的图一模一样。
        */
-      lead = showsRelocateMaps ? (
-        <div ref={leadBoxRef} key="relocateLead">
+      lead = txnCompactMoved ? (
+        compactRelocatePair !== null ? (
+          <div ref={leadBoxRef} className={s.leadSlot} key="compactLead">
+            <div className={s.compactMapsLead}>
+              <CompactRelocateMaps
+                before={compactRelocatePair.before}
+                after={compactRelocatePair.after}
+                machineType={run.facts?.presetMachine ?? null}
+              />
+            </div>
+          </div>
+        ) : null
+      ) : showsRelocateMaps ? (
+        <div ref={leadBoxRef} className={s.leadSlot} key="relocateLead">
           <RelocateMaps
             record={movedRelocation}
             question={run.question}
@@ -1888,11 +2571,31 @@ export default function PostProcessModal({
         /* 双击四格 ⇒ 翻回 100% 的 hero（作者：「双击之后显示 100% 那个 hero」）。
            出场（淡入 / 弹上来）由主件那个 effect 用 WAAPI 驱动 —— 同上；
            `key` 与 hero 那一层必须不同（见那边注释） */
-        <div ref={leadBoxRef} key="leadBox">
+        <div ref={leadBoxRef} className={s.leadSlot} key="leadBox">
           <MetricsStrip
             res={finished.result}
             debug={isDebugResult}
             onDoubleTap={() => startFlip('hero')}
+            /*
+             * 长按满格 → 停驻本屏成胶囊 + 打开**这一趟所用预设**的「修改参数」（外壳出口）。
+             * 预览 / 回放 / 老钩子（没有 `presetPath`）不接：猜一份预设去改比不给更糟。
+             */
+            onLongPress={
+              onOpenPresetParams === undefined ||
+              preview ||
+              replay ||
+              facts?.presetPath === undefined ||
+              facts.presetPath === ''
+                ? undefined
+                : () => {
+                    /* 停驻成胶囊 + 打开参数框；收起起手先留住幕、等参数框挂上来再交（不和它抢幕） */
+                    if (!collapseForPageModal()) return
+                    onOpenPresetParams({
+                      path: facts.presetPath ?? null,
+                      fileName: run.presetName,
+                    })
+                  }
+            }
           />
           {/*
             校准件那一趟：**两种跑法都是成功**，同一屏，只有这一句按选择分开说
@@ -1923,8 +2626,19 @@ export default function PostProcessModal({
        * ★ 没有几何（不是撞塔 / 老回执）⇒ 说明页仍是红卡，不许摆两张空板。
        */
       lead =
-        activeTab === 'note' && finished.geo != null ? (
-          <div ref={leadBoxRef} key="leadFailMaps">
+        activeTab === 'note' && txnCompactFacts != null ? (
+          <div ref={leadBoxRef} className={s.leadSlot} key="leadCompactMaps">
+            <div className={s.compactMapsLead}>
+              <CompactTowerBoards
+                facts={txnCompactFacts}
+                machineType={run.facts?.presetMachine ?? null}
+                record={txnCompactRecord}
+                compact
+              />
+            </div>
+          </div>
+        ) : activeTab === 'note' && (finished.geo != null || txnView?.geo != null) ? (
+          <div ref={leadBoxRef} className={s.leadSlot} key="leadFailMaps">
             <RelocateMaps
               question={null}
               record={movedRelocation}
@@ -1933,7 +2647,7 @@ export default function PostProcessModal({
             />
           </div>
         ) : (
-          <div ref={leadBoxRef} key="leadFail">
+          <div ref={leadBoxRef} className={s.leadSlot} key="leadFail">
             <ResultHero
               cancelled={finished.cancelled}
               title={
@@ -1945,6 +2659,92 @@ export default function PostProcessModal({
         )
     }
   }
+
+  /* 替身和真胶囊同款：跑着是三颗点 + 百分比，跑完是结论。
+     跑着没有替身时，卡片内容淡出后只剩空壳在缩，看着像没有收起动画。 */
+  const morphCapNode =
+    run.finished === null ? (
+      <TitlebarChip
+        icon={<Dots />}
+        label={`${Math.round(
+          run.progress === null ? 0 : percentOf(run.progress.step, run.progress.fractionInStep),
+        )}%`}
+        title=""
+        ariaLabel=""
+        tabIndex={-1}
+      />
+    ) : (
+      <TitlebarChip
+        icon={<OutcomeGlyph ok={run.finished.ok} />}
+        label={tr(run.finished.ok ? 'postproc.chip.done' : 'postproc.chip.notDone')}
+        tone={run.finished.ok ? 'accent' : 'danger'}
+        title=""
+        ariaLabel=""
+        tabIndex={-1}
+      />
+    )
+
+  /* 一页一个正文，页表决定翻页顺序；新增页只在 pageBodies 里加一条 */
+  const failureNote: ReactNode = isAskingCompact && run.question !== null ? (
+    <CompactTowerNote
+      question={run.question}
+      txn={txnRecord}
+      record={txnCompactRecord}
+      countdown={countdownText(run.question.deadlineUnixMs)}
+    />
+  ) : isCompactFail && finished != null ? (
+    <CompactTowerNote
+      record={txnCompactRecord}
+      txn={txnRecord}
+      failureMessage={
+        finished.code === null
+          ? finished.message
+          : stripTrailingCode(finished.message, finished.code)
+      }
+    />
+  ) : isAskingRelocate && run.question !== null ? (
+    <RelocateNote
+      question={run.question}
+      countdown={countdownText(run.question.deadlineUnixMs)}
+    />
+  ) : isBoundaryFail && finished != null && finished.boundary != null ? (
+    <BoundaryNote boundary={finished.boundary} machineType={facts?.presetMachine ?? null} />
+  ) : isCollisionFail ? (
+    <CollisionNote
+      relocated={finished?.relocation?.to != null}
+      conflictCount={finished?.geo?.collision?.conflictCount ?? null}
+      towerAt={finished?.geo?.current ?? null}
+      onGoSettings={onOpenSettings !== undefined ? goTowerSettings : undefined}
+    />
+  ) : (
+    <RelocateDoneNote
+      record={
+        txnCompactMoved && txnView?.relocationRecord != null
+          ? txnView.relocationRecord
+          : (finished?.relocation ?? null)
+      }
+      ok={finished?.ok === true}
+      facts={txnCompactMoved ? (compactRelocatePair?.before ?? txnCompactFacts) : null}
+      compactedTopZ={txnCompactRecord?.compactedTopZ ?? null}
+      onGoSettings={onOpenSettings !== undefined ? goTowerSettings : undefined}
+    />
+  )
+  const factsBody = <FactsGroups groups={factsPageGroups} />
+  const pageBodies: Partial<Record<PageTab, ReactNode>> = {
+    facts: factsBody,
+    fail: factsBody,
+    warn: factsBody,
+    note: failureNote,
+    materialNote: materialFacts !== null ? <MaterialMismatchNote facts={materialFacts} /> : null,
+    calibOld:
+      hasCalibOldNotice && finished?.calibTableNotice != null ? (
+        <CalibOldNote
+          notice={finished.calibTableNotice}
+          onGoCalib={onOpenCalib !== undefined ? goCalib : undefined}
+        />
+      ) : null,
+  }
+  const shownPage: PageTab = activeTab === 'fail' || activeTab === 'warn' ? 'facts' : activeTab
 
   const screen = (
     <Modal
@@ -1960,13 +2760,30 @@ export default function PostProcessModal({
             ? tr('postproc.preview.subtitle', { name: run.gcodeName })
             : run.gcodeName
       }
+      /* 文件名挪到标题那一行右侧，标题栏只占一行 */
+      subtitleInline
       /* 点遮罩不关（全站口径 2026-10-15；跑着的时候更是如此）—— 收起来请按 Esc 或「后台运行」 */
       /* 跑着的时候连 × 都不摆 —— 那一刻没有"关掉"这个动作。
          结果那几扇也不摆（第 16~17 轮定的）：收窗走页脚「关闭」那一条明路 */
       hideClose
-      /* Esc 也一样收进那条口径：跑着的时候"收起来"只有「后台运行」这一条明路 */
-      closeOnEsc={!running}
-      onClose={finishForGood}
+      /* 这一屏从标题栏胶囊长出来 / 缩回去；量不到胶囊时 morph 自己会退化为直落 */
+      morph={hasChipRect()}
+      morphScrimSeamless={hasPageModalOpen()}
+      morphFrom={getChipRect()}
+      /* 替身直接复用真胶囊的组件与样式，避免另写一套像素漂移 */
+      morphCap={morphCapNode}
+      bodyClass={s.scrollBody}
+      boxClass={s.fixedBox}
+      boxTestId="postprocess-dialog"
+      scrimTestId="postprocess-scrim-bg"
+      scrimActive={scrimActive}
+      modalPriority={MODAL_PRIORITY_POSTPROCESS}
+      /* 跑着 / 结果都能点空白收成胶囊；问句 / 需要选择的不收 */
+      closeOnScrim={canCollapsePostProcess(run)}
+      /* Esc 与空白同一条口径 */
+      closeOnEsc={canCollapsePostProcess(run)}
+      /* 点空白 / Esc = 收进标题栏胶囊（后台运行）；真收场走页脚「关闭」 */
+      onClose={backgroundRun}
       footer={
         /*
          * 页脚 = **[靠左那一排] + [靠右的动作按钮]**（2026-11-04）。
@@ -1989,15 +2806,15 @@ export default function PostProcessModal({
             {isDebug ? (
               <PageToggle
                 label={tr(debugToggle.label)}
-                ariaLabel={tr(debugToggle.aria)}
-                tip={tr(debugToggle.aria)}
+                ariaLabel={tr('postproc.page.current', { page: tr(debugToggle.label) })}
+                tip={tr('postproc.page.current', { page: tr(debugToggle.label) })}
                 onClick={() => setDebugFactsOpen((open) => !open)}
               />
-            ) : pages.length > 1 && nextTab !== null && !isAskingRelocate ? (
+            ) : pages.length > 1 && nextTab !== null && !isAskingRelocate && !isAskingCompact ? (
               <PageToggle
-                label={tr(tabMeta[nextTab].label)}
-                ariaLabel={tr(tabMeta[nextTab].toAria)}
-                tip={tr(tabMeta[nextTab].toTip)}
+                label={tr(tabMeta[activeTab].label)}
+                ariaLabel={tr('postproc.page.current', { page: tr(tabMeta[activeTab].label) })}
+                tip={tr('postproc.page.current', { page: tr(tabMeta[activeTab].label) })}
                 onClick={() => {
                   /* 翻页 = 看这一页的 hero：先把"双击翻回 100%"那一态收掉，
                      否则进度 hero 会压着新页的 hero 不放 */
@@ -2008,9 +2825,6 @@ export default function PostProcessModal({
             ) : null}
             {replay && (
               <span className={s.previewTag}>{tr('postproc.replay.tag')}</span>
-            )}
-            {!replay && preview && (
-              <span className={s.previewTag}>{tr('postproc.preview.tag')}</span>
             )}
             {!replay && !preview && offerStopAndClose && (
               <span className={s.previewTag}>{tr('postproc.mismatch.tag')}</span>
@@ -2100,7 +2914,7 @@ export default function PostProcessModal({
               <Btn disabled={busy} onClick={() => act(() => api.cancelPostProcess())}>
                 {tr('postproc.stop')}
               </Btn>
-              <Btn variant="accent" onClick={dismiss}>
+              <Btn variant="accent" onClick={backgroundRun}>
                 {tr('postproc.background')}
               </Btn>
             </>
@@ -2110,7 +2924,8 @@ export default function PostProcessModal({
               <Btn
                 variant={canFixSetting ? 'default' : 'accent'}
                 onClick={() => {
-                  finishForGood()
+                  /* 收成左上角那枚「已完成」再跳报告页 —— 这一趟不真关，点胶囊能翻回来 */
+                  backgroundRun()
                   onOpenReport()
                 }}
               >
@@ -2126,7 +2941,11 @@ export default function PostProcessModal({
         </>
       }
     >
-      <div className={s.body}>
+      <div
+        className={s.body}
+        data-fail={finished !== null && !finished.ok ? 'true' : undefined}
+        data-boundary={isBoundaryFail && activeTab === 'note' ? 'true' : undefined}
+      >
         {lead}
         {/*
          * 事实表**从开场就在**（2026-10-14 作者截图：「下面的内容那些字段它可以显示出来呀，
@@ -2149,70 +2968,12 @@ export default function PostProcessModal({
             <FactsGroups groups={debugPageGroups} />
           ) : null
         ) : pages.length > 1 ? (
-          /*
-           * 下面这块**几页叠在同一格**（见上面 `pages` 那段）。
-           *
-           * ★ **都挂着、叠在同一格里**（2026-10-18 第三次修）：前一版给槽写死一个
-           *   高度，可"四行两栏"的真实高度随主题/字体变 ⇒ 要么底下留一大片空、要么
-           *   撑高框。叠起来之后槽高 = **较高的那一页**（就是两栏事实），于是：
-           *     · 信息页零留空（它就是定高的那一页）；
-           *     · 翻页不跳（藏起来的那页被 `visibility: hidden` 藏住，但**仍占格**）。
-           *
-           * ★ 失败那屏的默认页 = **就是那两栏事实**（红卡不动，仍钉在顶部 hero 槽）——
-           *   翻页只翻"事实 ↔ 说明"，红卡不参与翻页（2026-11-04 作者：失败页不用动）。
-           * ★ 警告页与信息页**共用这两栏事实**：翻到警告只是上面那张 hero 换了
-           *   （2026-11-08 作者：「下面的那些内容不用变」），所以没有第三块内容。
-           */
-          /* ★ 说明页排第一时（越界那一屏，2026-11-19），**槽高要按它撑** ——
-             否则板子被信息页那两栏的高度切掉半块。哪一页在流里由 `data-note-first` 说，
-             见 `.relocateSlot[data-note-first]` 那三条规则。 */
-          <div className={s.relocateSlot} data-note-first={pages[0] === 'note' || undefined}>
-            <div
-              className={`${s.relocatePage} ${activeTab !== 'note' ? '' : s.relocatePageOff}`}
-              aria-hidden={activeTab === 'note'}
-            >
-              <FactsGroups groups={factsPageGroups} />
-            </div>
-            {/* 没有"说明"这一页的屏（只有警告 ↔ 信息）：这一格都不摆，别白占一层 */}
-            {pages.includes('note') && (
-              <div
-                className={`${s.relocatePage} ${activeTab === 'note' ? '' : s.relocatePageOff}`}
-                aria-hidden={activeTab !== 'note'}
-              >
-                {isAskingRelocate && run.question !== null ? (
-                  <RelocateNote
-                    question={run.question}
-                    countdown={countdownText(run.question.deadlineUnixMs)}
-                  />
-                ) : isBoundaryFail && finished != null && finished.boundary != null ? (
-                  /* 越界那一屏：同一张俯视图（报告页那份），越界那块标红 + 每块一支箭头 */
-                  <BoundaryNote
-                    boundary={finished.boundary}
-                    machineType={facts?.presetMachine ?? null}
-                  />
-                ) : isCollisionFail ? (
-                  /* **只有失败那屏**才说"撞了、下次怎么办" —— 2026-11-04 作者截图：
-                     成功那一趟也摆出了这句，因为说明页原来只看"有没有挪过塔" */
-                  <CollisionNote
-                    relocated={finished?.relocation?.to != null}
-                    conflictCount={finished?.geo?.collision?.conflictCount ?? null}
-                    towerAt={finished?.geo?.current ?? null}
-                    onGoSettings={onOpenSettings !== undefined ? goTowerSettings : undefined}
-                  />
-                ) : (
-                  /*           成功且挪过塔：说明页说的是**这一趟挪了塔**，不是"撞了" */
-                  <RelocateDoneNote
-                    record={finished?.relocation ?? null}
-                    ok={finished?.ok === true}
-                    onGoSettings={onOpenSettings !== undefined ? goTowerSettings : undefined}
-                  />
-                )}
-              </div>
-            )}
+          /* 只渲染当前页：几页叠着时隐藏页仍可能被子元素自己的样式翻出来，直接不挂最稳 */
+          <div className={s.relocateSlot} data-page={shownPage}>
+            {pageBodies[shownPage] ?? null}
           </div>
         ) : (
-          /* 只有一页（跑着 / 普通成功）：不摆翻页槽，直接一组事实 */
-          <FactsGroups groups={factsPageGroups} />
+          pageBodies[shownPage] ?? null
         )}
         {/*
          * 内核那几条警告**不在这儿**：它们住在上面那张 hero 卡里（`NoticeHero`，警告页）——
@@ -2226,41 +2987,16 @@ export default function PostProcessModal({
   )
 
   /*
-   * 跑着的那一态：**内容区全归这一屏**，标题栏交给一条拖窗带。
+   * 这一屏只铺**内容区**（`.stage`），标题栏不归它管 —— 标题栏是 99999，永远最上，
+   * 拖窗 / 页签 / 窗控键都照旧。
    *
-   * 通用模态框的遮罩是 `z-index: 40`，而这一层跑着的时候抬到 92（标题栏之下、
-   * 拖窗带之上）—— 于是"框开着、标题栏照样能拖"。
-   *
-   * 顶上那条拖窗带是这一层的**兄弟**（不在里面）：它要压过窗口内侧那圈 resize
-   * 命中条（93）里落在标题栏上的那几条，标题栏才整条都是窗口把手。
-   * ★ Windows 上它**只铺到窗控键左边**（右边让出三颗键那一格）：作者 2026-11-18
-   *   「后处理的时候这三个按钮还是能按的好吧，因为我在 macOS 上都可以按」——
-   *   macOS 那三颗在系统图层上，DOM 盖不着；Windows 这三颗是标题栏里的按钮，
-   *   压在拖窗带下面就点不着了。于是现在两边观感一致：能拖窗，也能按那三颗键。
-   *
-   * **窗口大小仍然改得动**（作者 2026-10-11 明确要的）：左右两条边（标题栏以下）、
-   * 下边一条与下面两个角那几块命中条（93）都在拖窗带之外，跑着的时候照旧能拖。
-   *
-   * 不跑的那一态（结论留在屏上）**层高不降**（2026-10-18：结果框要压过参数弹窗，
-   * 它是这一屏的头等事），但仍低于窗控键（94）—— 看完结果顺手关窗照旧。
+   * 内容区这一层两态都是 92：压过普通模态框（40）、参数弹窗（70）与页面里点开的
+   * 放大层（91）；模态框里点开的放大层（95）压过它，但同样盖不到标题栏。
+   * 窗口四边那圈命中条（93）在它之上，跑着的时候窗口大小照旧改得动。
    */
   return (
-    <>
-      <div className={s.layer}>
-        {screen}
-      </div>
-      {running && (
-        <div
-          className={s.dragShield}
-          data-platform={PLATFORM}
-          /* 探针认它：标题栏被这一层接管时，**它就是窗口把手**（拖窗照旧）
-             —— `scripts/probes/pp-modal-height.mjs` 的命中测试认这两个之一 */
-          data-drag-handle="true"
-          aria-hidden="true"
-          onMouseDown={drag.onMouseDown}
-          onDoubleClick={drag.onDoubleClick}
-        />
-      )}
-    </>
+    <div ref={layerRef} className={s.layer} data-testid="postprocess-layer">
+      {screen}
+    </div>
   )
 }

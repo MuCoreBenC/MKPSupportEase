@@ -1,0 +1,59 @@
+/* 标注池：一行一份标注 —— 名字/元信息在左，动作用在右。 */
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 220px;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid var(--w-line);
+  border-radius: var(--w-r-btn);
+  background: var(--w-card);
+}
+
+/* 当前这张图用的那一份：整行淡色底（与列表选中态同一条口径） */
+.rowOn {
+  border-color: var(--w-primary);
+  background: var(--w-hover-1);
+}
+
+.main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--w-t1);
+}
+
+.meta {
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+.ops {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--w-primary);
+  color: #fff;
+  font-size: var(--w-fs-xs);
+}

@@ -12,8 +12,16 @@ import { unzipSync } from 'fflate'
 import { findMetaName, findOriginalName, isOriginalName, pairsWith, pairsWithOriginal } from '../../src/app/glueLab/files'
 import { EdgeField } from '../../src/app/glueLab/band'
 import type { EdgeRule } from '../../src/app/glueLab/band'
-import { countLevels, landedMoves, parseBlocksFromLines, parsePrintFromLines, shiftBlocks } from '../../src/app/glueLab/parse'
-import type { LabBlock, LabMove, PrintModel } from '../../src/app/glueLab/parse'
+import { PRINT_KINDS, countLevels, landedMoves, parseBlocksFromLines, parsePrintFromLines, shiftBlocks } from '../../src/app/glueLab/parse'
+import type { BBox, LabBlock, LabMove, PrintKind, PrintModel } from '../../src/app/glueLab/parse'
+import {
+  groupOfSegments,
+  groupSegmentsBySurface,
+  groupSegmentsGlobal,
+  parseGroupMarks,
+  segmentInfos,
+} from '../../src/app/glueLab/groups'
+import type { GroupParseIssue, SegGroup, SegInfo, SurfaceBox } from '../../src/app/glueLab/groups'
 import { alignLines } from '../../src/app/glueLab/diff'
 import type { LineAlignment } from '../../src/app/glueLab/diff'
 import { indexLines, splitLines } from '../../src/app/glueLab/lines'
@@ -30,12 +38,21 @@ import { estimatePitch } from '../../src/app/glueLab/pitch'
 import type { PitchEstimate } from '../../src/app/glueLab/pitch'
 import { UNDER_KINDS, UNDER_MATERIAL_KINDS, buildUnder, layerIndexBelow, layerStrokes, minMarginOfMove } from '../../src/app/glueLab/under'
 import type { UnderCoverage } from '../../src/app/glueLab/under'
+import { classifySupportLayer } from '../../src/app/glueLab/projection'
+import type { ProjectionResult } from '../../src/app/glueLab/projection'
+import { heightPieces, heightStats } from '../../src/app/glueLab/height'
+import { diagForMoveLine, movesByOutputLine, parseDiag } from '../../src/app/glueLab/diag'
+import type { DiagMove, GlueDiagDoc } from '../../src/app/glueLab/diag'
+import { buildLayerFaces } from '../../src/app/glueLab/faces'
+import type { FaceAssignment } from '../../src/app/glueLab/faces'
 import { CodePanel } from './code'
 import type { CodeAction } from './code'
 import { onThemeChange, palette } from './theme'
 import { View2d } from './view2d'
 import { ViewCube } from './viewcube'
 import { View3d } from './view3d'
+import { GROUP_COLORS, ViewLayer } from './view-layer'
+import type { LayerColorMode } from './view-layer'
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id)
@@ -48,7 +65,7 @@ const state = {
   blocks: [] as LabBlock[],
   index: 0,
   lines: 2,
-  view: '2d' as '2d' | '3d',
+  view: '2d' as '2d' | '3d' | 'layer',
   selected: null as number | null,
   field: null as EdgeField | null,
   pitch: { mm: 0.4, samples: 0, fallback: true } as PitchEstimate,
@@ -75,11 +92,45 @@ const state = {
   underCache: new Map<number, UnderCoverage | null>(),
   /** 这次运行实际生效的偏移（读不到 meta 时全是 0） */
   actualOffsets: { ...ZERO_OFFSETS } as GlueOffsets,
+  /** 有没有读到 meta：面归属要靠 meta 里的笔偏移把涂胶贴回模型 */
+  hasMeta: false,
   /** 界面上填的偏移：与 `actualOffsets` 相等 = 照原样显示 */
   offsets: { ...ZERO_OFFSETS } as GlueOffsets,
   /** 层滑块指向第几层（`state.print.layers` 的下标） */
   layerIndex: 0,
   layerMode: 'all' as 'all' | 'current',
+  /** 层视图的着色：原始路径块 / 内核分组 */
+  layerColor: 'raw' as LayerColorMode,
+  /** 层视图只在有涂胶的层之间跳 */
+  glueOnly: false,
+  /** 层视图的「投影对照」开关：当前层支撑面正上方的第一材料层是模型还是支撑 */
+  projection: false,
+  /** 投影对照按层缓存（换文件时清） */
+  projectionCache: new Map<number, ProjectionResult | null>(),
+  /** 高度着色：按低/中/高三档显示，并统计低位涂胶占比 */
+  heightMode: false,
+  /** 隐藏抬高：只显示低位（正常落笔）涂胶 */
+  hideRaised: false,
+  /** 支撑面面片标识叠加 */
+  faceView: false,
+  /** 面片按层缓存（换文件时清） */
+  faceCache: new Map<number, FaceAssignment | null>(),
+  /** 层视图里选中的段（块内下标）；与 `layerPickGroup` 二选一 */
+  layerPick: null as number | null,
+  /** 层视图里选中的整组（组下标）：点组头时整组一起亮 */
+  layerPickGroup: null as number | null,
+  /** 层视图可见的模型类别（与 3D 的「显示」面板共用同一份） */
+  visibleKinds: new Set<PrintKind>(['outer', 'inner', 'fill', 'support', 'supportFace', 'ironing']),
+  /** 分组规则：产物注释（默认）/ 按支撑面归属 / 全局聚类 */
+  groupRule: 'annotation' as 'annotation' | 'surface' | 'global',
+  /** 全局聚类的 bbox 间隙阈值（mm） */
+  groupGap: 1,
+  /** 每块的段，按 `LabBlock.index` 缓存 */
+  segCache: new Map<number, SegInfo[]>(),
+  /** 每块按「规则 + 间隙」缓存的组与段→组 */
+  groupCache: new Map<string, { groups: SegGroup[]; groupOf: Int32Array; issues: GroupParseIssue[] }>(),
+  /** 涂胶偏移卡开着没有（层视图强制收起，不看这一位） */
+  offsetOpen: true,
   /** 正拖着缩放滑杆：这期间别让视图把值写回来 */
   zoomBusy: false,
   /** 产物全文（切好的行）：代码面板与逐行索引共用这一份 */
@@ -90,6 +141,10 @@ const state = {
   originalLines: null as string[] | null,
   originalIndex: null as LineIndex | null,
   diff: null as LineAlignment | null,
+  /** 涂胶高度判定诊断（`_diag.json`）；没有就是 `null` */
+  diagDoc: null as GlueDiagDoc | null,
+  /** 输出行号（1 基）→ 诊断移动 */
+  diagByLine: new Map<number, DiagMove>(),
 }
 
 const el = {
@@ -120,6 +175,7 @@ const el = {
   real: $('real'),
   object: $<HTMLSelectElement>('object'),
   offset: $('offset'),
+  offtoggle: $('offtoggle'),
   offNote: $('off-note'),
   offX: $<HTMLInputElement>('off-x'),
   offY: $<HTMLInputElement>('off-y'),
@@ -137,11 +193,31 @@ const el = {
   cube: $<HTMLCanvasElement>('cube'),
   c2d: $<HTMLCanvasElement>('c2d'),
   c3d: $<HTMLCanvasElement>('c3d'),
+  clayer: $<HTMLCanvasElement>('clayer'),
   cz: $<HTMLCanvasElement>('cz'),
   busy: $('busy'),
   busyText: $('busy-text'),
+  strip: $('strip'),
   stripTitle: $('strip-title'),
   code: $('code'),
+  layerctl: $('layerctl'),
+  lmode: $('lmode'),
+  lrule: $('lrule'),
+  lgap: $<HTMLInputElement>('lgap'),
+  lgapWrap: $('lgapwrap'),
+  lgapVal: $('lgap-val'),
+  llayer: $<HTMLInputElement>('llayer'),
+  llayerVal: $('llayer-val'),
+  lprev: $('lprev'),
+  lnext: $('lnext'),
+  lglue: $('lglue'),
+  lproj: $('lproj'),
+  lheight: $('lheight'),
+  lhide: $('lhide'),
+  lface: $('lface'),
+  groups: $('groups'),
+  groupsSum: $('groups-sum'),
+  groupsList: $('groups-list'),
 }
 
 const view2d = new View2d(
@@ -158,6 +234,33 @@ const view2d = new View2d(
   (index) => selectMove(index, { center: false }),
 )
 const view3d = new View3d(el.c3d)
+const viewLayer = new ViewLayer(
+  el.clayer,
+  () => {
+    /* 层视图的比例尺画在画布右下角，这里不重复写 */
+  },
+  (index) => {
+    state.layerPick = index
+    renderGroups()
+  },
+)
+function syncViewButtons(): void {
+  el.view.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+    const on = b.dataset.view === state.view
+    b.classList.toggle('on', on)
+    b.setAttribute('aria-pressed', String(on))
+  })
+}
+
+function syncRightPanel(): void {
+  const stageOnly = state.view === 'layer'
+  el.faces.classList.toggle('hidden', stageOnly)
+  el.detail.classList.toggle('hidden', stageOnly)
+  el.code.classList.toggle('hidden', stageOnly)
+  el.groups.classList.toggle('hidden', state.view !== 'layer')
+  el.detailTitle.textContent = state.view === 'layer' ? '层分组' : '逐条诊断'
+}
+
 const viewCube = new ViewCube(el.cube)
 viewCube.onPick = (dir) => view3d.setDirection(dir)
 const code = new CodePanel(el.code)
@@ -212,12 +315,7 @@ function nextPaint(): Promise<void> {
  * 直接同步 parse 的话，浏览器一帧都拿不到 —— 转圈根本来不及画出来。
  * 让一帧再干活，至少用户看得见"在忙"；结束再让一帧，免得模态与结果同帧闪一下。
  */
-async function loadText(
-  name: string,
-  text: string,
-  meta?: unknown,
-  original?: OriginalPiece,
-): Promise<void> {
+async function loadText(name: string, text: string, meta?: unknown, original?: OriginalPiece): Promise<void> {
   const began = performance.now()
   el.busyText.textContent = '解析中…'
   el.busy.classList.remove('hidden')
@@ -235,9 +333,12 @@ async function loadText(
 }
 
 function loadTextSync(name: string, text: string, meta?: unknown, original?: OriginalPiece): void {
+  state.diagDoc = null
+  state.diagByLine = new Map()
   state.textLines = splitLines(text)
   state.rawBlocks = parseBlocksFromLines(state.textLines)
   state.lineIndex = indexLines(state.textLines, state.rawBlocks)
+  state.hasMeta = meta !== undefined
   state.actualOffsets = (meta === undefined ? null : readGlueOffsets(meta)) ?? { ...ZERO_OFFSETS }
   /* 一开始按「真实生效的那一套」显示：偏移与产物里的一模一样 */
   state.offsets = { ...state.actualOffsets }
@@ -255,13 +356,17 @@ function loadTextSync(name: string, text: string, meta?: unknown, original?: Ori
       : edgeLines === null
         ? '已读 meta · 无「边缘带条数」'
         : '已读 meta'
-  el.offset.classList.remove('hidden')
+  applyOffsetVisibility()
   layoutOverlays()
   const blocks = shiftBlocks(state.rawBlocks, offsetShift())
   state.fileName = name
   state.blocks = blocks
   state.index = 0
   state.selected = null
+  state.segCache.clear()
+  state.groupCache.clear()
+  state.layerPick = null
+  state.layerPickGroup = null
   /*
    * 原件：显式带来的优先；否则看之前是不是先拖了一份同名的。
    * 配不上就留在 pending 里等它的产物，别拿别的记录的原件来对比。
@@ -286,6 +391,8 @@ function loadTextSync(name: string, text: string, meta?: unknown, original?: Ori
   renderBlocks()
   const print = parsePrintFromLines(state.textLines)
   state.print = print
+  state.projectionCache.clear()
+  state.faceCache.clear()
   /* 认不出的 `; FEATURE:` 不给它单开一格，折进「其它」那张；一格都没有就不显示 */
   el.layerOther.classList.toggle('hidden', print.unknown.length === 0)
   /* 对象下拉：全部 + 每个 `label id`；只有 0 号（不属于任何模型的移动）时不显示 */
@@ -307,7 +414,10 @@ function loadTextSync(name: string, text: string, meta?: unknown, original?: Ori
   const top = Math.max(0, print.layers.length - 1)
   el.layer.max = String(top)
   el.layer.value = String(top)
+  el.llayer.max = String(top)
+  el.llayer.value = String(top)
   setLayer(top)
+  if (state.view === 'layer') refreshLayerView(true)
   scanNarrow()
 }
 
@@ -315,6 +425,9 @@ function loadBlock(index: number, opts: { refit?: boolean; fromLayer?: boolean }
   const block = state.blocks[index]
   if (!block) return
   state.index = index
+  /* 换块了：层视图里选中的段/组都是上一块的，作废 */
+  state.layerPick = null
+  state.layerPickGroup = null
   /* 从左边列表点进来的：层跟着这一块走；从层滑块来的就别再回写，否则会互相拽 */
   if (opts.fromLayer !== true) syncLayerFromBlock(index)
   state.selected = null
@@ -657,7 +770,22 @@ function renderFaces(): void {
   el.faces.innerHTML = rows.join('') || '<div class="empty">这一块没有落笔面</div>'
 }
 
+function applyDiagText(text: string): void {
+  try {
+    state.diagDoc = parseDiag(text)
+    state.diagByLine = movesByOutputLine(state.diagDoc)
+    el.offNote.textContent = `已读诊断 · ${state.diagDoc.totals.moves} 条移动`
+  } catch (err) {
+    state.diagDoc = null
+    state.diagByLine = new Map()
+    el.offNote.textContent = `诊断读不出来：${String(err)}`
+  }
+  renderDetail()
+}
+
 function renderDetail(): void {
+  /* 层视图的右栏归组清单 */
+  if (state.view === 'layer') return
   const block = state.blocks[state.index]
   if (!block) {
     el.detailTitle.textContent = '逐条诊断'
@@ -668,6 +796,16 @@ function renderDetail(): void {
   const counts = countLevels(block)
   el.detailTitle.textContent = `逐条诊断 · #${state.index}`
   el.detailSub.textContent = `${block.segments.length} 段`
+  const diagBlockMoves = state.diagDoc
+    ? state.diagDoc.blocks
+        .flatMap((b) => b.moves)
+        .filter((m) => m.outputLines.some((ln) => ln >= block.beginLine + 1 && ln <= block.endLine + 1))
+    : []
+  const diagLine = state.diagDoc
+    ? diagBlockMoves.length > 0
+      ? `诊断记录 <b>${diagBlockMoves.length}</b> 条 · Middle ${diagBlockMoves.filter((m) => m.target === 'Middle').length}<br />`
+      : `诊断记录：本块没有对应条目<br />`
+    : ''
   const bad = mismatchCount(block)
   const under = underCounts(block)
   const underLine = !underOn()
@@ -678,6 +816,7 @@ function renderDetail(): void {
   let html = `<div class="summary">
     落笔 <b>${counts.normal + counts.raised}</b> 条（正常 ${counts.normal} · 抬 ${counts.raised}）<br />
     判定不一致 <b>${bad}</b> 条<br />
+    ${diagLine}
     ${underLine}
     ${block.note ? `<span style="color:#d29922">${block.note}</span>` : ''}
   </div>`
@@ -759,6 +898,21 @@ function moveRows(m: LabMove, index: number): string {
    */
   const suggest = !pred ? '正常' : state.trustUnder && enough ? '不必抬' : '抬起'
   const enoughTone = !underOn() ? 'muted' : enough ? '' : 'bad'
+  const dm = state.diagDoc ? diagForMoveLine(state.diagByLine, m.line) : undefined
+  const diagRows = dm
+    ? `<dt>诊断目标</dt><dd class="${dm.target === 'Middle' ? 'bad' : ''}">${dm.target} · ${escapeHtml(dm.reason)}</dd>
+    <dt>诊断来源</dt><dd>${escapeHtml(dm.source)}${dm.split ? ' · 拆分' : ''}${dm.origLine !== null ? ` · 原行 ${dm.origLine}` : ''}</dd>
+    <dt>局部判定</dt><dd>${dm.localRuns
+      .map((r) => {
+        const hit = r.nearestModel
+          ? `模型 ${r.nearestModel.feature}#${r.nearestModel.sourceLine} @${r.nearestModel.distanceMm.toFixed(3)}mm`
+          : r.nearestSupport
+            ? `支撑 ${r.nearestSupport.feature}#${r.nearestSupport.sourceLine}`
+            : '无材料'
+        return `${r.t0.toFixed(2)}–${r.t1.toFixed(2)} ${r.target} ${escapeHtml(r.reason)}（${hit}）`
+      })
+      .join('<br />')}</dd>`
+    : ''
   return `<dl class="kv">
     <dt>行号</dt><dd>${m.line + 1}</dd>
     <dt>起点</dt><dd>${fmt(m.from.x)}, ${fmt(m.from.y)}</dd>
@@ -771,7 +925,12 @@ function moveRows(m: LabMove, index: number): string {
     <dt>距边界</dt><dd>${fmt(d)}mm</dd>
     <dt>面短边</dt><dd>#${field ? field.faceId(m.from) : 0} ${fmt(short)}mm</dd>
     <dt>带宽</dt><dd>${fmt(band)}mm</dd>
+    ${diagRows}
   </dl>`
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
 /* ---------------- 底部 Z 阶梯 ---------------- */
@@ -943,6 +1102,8 @@ view3d.onExaggeration = (z) => {
 }
 
 function syncZoomReadout(): void {
+  /* 层视图没有缩放滑杆（滚轮直接改画布） */
+  if (state.view === 'layer') return
   /* 两把尺子不是同一个量，切过去先把滑杆摆到当前视图的位置 */
   if (state.view === '3d') {
     const d = view3d.distance()
@@ -954,18 +1115,55 @@ function syncZoomReadout(): void {
   }
 }
 
-function applyView(next: '2d' | '3d'): void {
+/** 涂胶偏移卡的显隐：层视图强制收起，2D/3D 看用户按过的那个状态 */
+function applyOffsetVisibility(): void {
+  const shown = state.offsetOpen && state.view !== 'layer'
+  el.offset.classList.toggle('hidden', !shown)
+  el.offtoggle.setAttribute('aria-pressed', String(shown))
+}
+
+function applyView(next: '2d' | '3d' | 'layer'): void {
   state.view = next
-  el.view.querySelectorAll('button').forEach((b) => {
-    b.classList.toggle('on', b.dataset.view === next)
-  })
+  document.body.dataset.view = next
+  syncViewButtons()
   el.c2d.classList.toggle('hidden', next !== '2d')
+  el.clayer.classList.toggle('hidden', next !== 'layer')
   el.scale.classList.toggle('hidden', next !== '2d')
-  el.layers.classList.toggle('hidden', next !== '3d')
+  /* 「显示」眼睛（模型类别）在 3D 与层视图都用 */
+  el.layers.classList.toggle('hidden', next !== '3d' && next !== 'layer')
   el.cube.classList.toggle('hidden', next !== '3d')
+  el.layerctl.classList.toggle('hidden', next !== 'layer')
+  el.lgapWrap.classList.toggle('hidden', state.groupRule !== 'global')
+  el.side.classList.toggle('hidden', next === 'layer')
+  applyOffsetVisibility()
+  el.strip.classList.toggle('hidden', next === 'layer')
+  syncRightPanel()
+  for (const node of document.querySelectorAll<HTMLElement>('[data-hide-in-layer]')) {
+    node.classList.toggle('hidden', next === 'layer')
+  }
+
   if (next === '3d') viewCube.resize()
   view3d.setVisible(next === '3d')
   if (next === '2d') view2d.resize()
+  /* 从层视图回来：右栏与色带被跳过了，重新写一遍 */
+  if (next !== 'layer') {
+    renderFaces()
+    renderDetail()
+    renderStrip()
+  }
+  if (next === 'layer') {
+    viewLayer.resize()
+    /*
+     * 第一次切过来时如果当前层没有涂胶（默认停最顶层，指针常落在没有涂胶的地方），
+     * 跳到最后一个涂胶块所在的那一层 —— 层视图是来看涂胶的，不是来看空层的。
+     */
+    const last = state.blocks[state.blocks.length - 1]
+    if (last !== undefined && last.layerZ !== null && state.print !== null && blockAtLayer(state.layerIndex) === null) {
+      const below = layerIndexBelow(state.print, last.layerZ)
+      if (below >= 0 && below !== state.layerIndex) setLayer(below)
+    }
+    refreshLayerView(true)
+  }
   layoutOverlays()
   syncZoomReadout()
 }
@@ -1012,11 +1210,22 @@ function layoutOverlays(): void {
   }
 }
 
+el.offtoggle.addEventListener('click', () => {
+  state.offsetOpen = !state.offsetOpen
+  applyOffsetVisibility()
+  layoutOverlays()
+})
+
 el.view.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button')
   if (!btn) return
-  const next = btn.dataset.view === '3d' ? '3d' : '2d'
+  const next = btn.dataset.view === '3d' ? '3d' : btn.dataset.view === 'layer' ? 'layer' : '2d'
   if (next === state.view) return
+  /* 进出层视图直接换；不做 3D 伪顶视那套过渡 */
+  if (next === 'layer' || state.view === 'layer') {
+    applyView(next)
+    return
+  }
   if (next === '2d') {
     /*
      * 伪 2D：3D 先翻到与 2D 同朝向、同取景的顶视；末帧画完的那一帧直接切画布，
@@ -1038,6 +1247,7 @@ el.view.addEventListener('click', (e) => {
 el.object.addEventListener('change', () => {
   const v = el.object.value
   view3d.setObjectFilter(v === '' ? null : Number(v))
+  if (state.view === 'layer') refreshLayerView()
 })
 
 /* 「视角」= 当前视图的还原：2D 回到铺满那一块，3D 回到默认机位 */
@@ -1158,7 +1368,12 @@ function applyMeta(name: string, meta: unknown): void {
 /** 从 zip 里读 gcode 与配对的 meta / 原件；没有 gcode 就返回 null */
 async function readZip(
   file: File,
-): Promise<{ name: string; text: string; meta?: unknown; original?: OriginalPiece } | null> {
+): Promise<{
+  name: string
+  text: string
+  meta?: unknown
+  original?: OriginalPiece
+} | null> {
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()))
   const names = Object.keys(entries).filter((n) => !n.endsWith('/'))
   const gcodeName = names.find((n) => /\.gcode$/i.test(n) && !isOriginalName(n))
@@ -1196,12 +1411,363 @@ function blockLayer(block: LabBlock): number {
   return block.layerZ ?? block.normalZ ?? 0
 }
 
+/* ---- 层视图 ---- */
+
+/**
+ * 这一层的涂胶块：涂胶块写在层开头，笔落下去托着它的是**下面那一层**
+ * （与 `refreshUnder` 同一口径）。
+ */
+function blockAtLayer(layerIndex: number): LabBlock | null {
+  const print = state.print
+  if (print === null) return null
+  for (const block of state.blocks) {
+    if (block.layerZ === null) continue
+    if (layerIndexBelow(print, block.layerZ) === layerIndex) return block
+  }
+  return null
+}
+
+/**
+ * 当前层每片支撑面的范围（按模型对象）。
+ *
+ * 先取 `supportFace` + `ironing`（涂胶真正落上去的那一面）；这一层两者都没有
+ * 才退回 `support`。一片都没有 ⇒ 空数组，按面归属会把所有段标成面外。
+ */
+function surfaceBoxes(layerIndex: number): SurfaceBox[] {
+  const print = state.print
+  if (print === null || layerIndex < 0) return []
+  /*
+   * 模型是模型坐标，涂胶块是**喷嘴坐标**（产物里已经加过笔偏移）。
+   * 偏移卡上那个值就是两者的差：`显示涂胶 = 模型 + offsets`。
+   * 所以给模型 bbox 加上 offsets，两边就落在同一个坐标系里。
+   */
+  const ox = state.offsets.x
+  const oy = state.offsets.y
+  const out: SurfaceBox[] = []
+  for (const obj of print.objects) {
+    let b: BBox | null = null
+    for (const kinds of [
+      ['supportFace', 'ironing', 'support'] as const,
+    ]) {
+      for (const kind of kinds) {
+        const arr = obj.kinds[kind]
+        const from = (obj.bounds[kind][layerIndex] ?? 0) * 6
+        const to = (obj.bounds[kind][layerIndex + 1] ?? 0) * 6
+        for (let k = from; k < to; k += 6) {
+          const x1 = arr[k] as number
+          const y1 = arr[k + 1] as number
+          const x2 = arr[k + 3] as number
+          const y2 = arr[k + 4] as number
+          if (!Number.isFinite(x1) || !Number.isFinite(y1)) continue
+          if (b === null) {
+            b = { minX: Math.min(x1, x2), minY: Math.min(y1, y2), maxX: Math.max(x1, x2), maxY: Math.max(y1, y2) }
+          } else {
+            b.minX = Math.min(b.minX, x1, x2)
+            b.minY = Math.min(b.minY, y1, y2)
+            b.maxX = Math.max(b.maxX, x1, x2)
+            b.maxY = Math.max(b.maxY, y1, y2)
+          }
+        }
+        /* supportFace / ironing 有就不用再退到支撑体 */
+        if (b !== null) break
+      }
+      if (b !== null) break
+    }
+    if (b !== null) {
+      out.push({
+        id: obj.id,
+        bbox: { minX: b.minX + ox, minY: b.minY + oy, maxX: b.maxX + ox, maxY: b.maxY + oy },
+      })
+    }
+  }
+  return out
+}
+
+/** 涂胶段从喷嘴坐标换回模型坐标：减去偏移卡上那个值（0 时原样返回） */
+function shiftSegToModel(seg: SegInfo): SegInfo {
+  const ox = -state.offsets.x
+  const oy = -state.offsets.y
+  if (Math.abs(ox) < 1e-9 && Math.abs(oy) < 1e-9) return seg
+  return {
+    ...seg,
+    points: seg.points.map((p) => ({ x: p.x + ox, y: p.y + oy })),
+    bbox: {
+      minX: seg.bbox.minX + ox,
+      minY: seg.bbox.minY + oy,
+      maxX: seg.bbox.maxX + ox,
+      maxY: seg.bbox.maxY + oy,
+    },
+  }
+}
+
+/** 一块的段 / 组 / 段→组；切层不重算，换规则或换文件才重算 */
+function layerCacheOf(block: LabBlock): {
+  segs: SegInfo[]
+  groups: SegGroup[]
+  groupOf: Int32Array
+  issues: GroupParseIssue[]
+} {
+  let segs = state.segCache.get(block.index)
+  if (segs === undefined) {
+    segs = segmentInfos(block)
+    state.segCache.set(block.index, segs)
+  }
+  /* 面归属看的是「这一层」，缓存键要把层带进来 */
+  const key =
+    state.groupRule === 'annotation'
+      ? `${block.index}|annotation|${block.groupMarks.length}`
+      : state.groupRule === 'surface'
+        ? `${block.index}|surface|${state.layerIndex}`
+        : `${block.index}|${state.groupRule}|${state.groupGap}`
+  const hit = state.groupCache.get(key)
+  if (hit !== undefined) return { segs, ...hit }
+  /*
+   * 面归属靠 meta 里的笔偏移把涂胶贴回模型；没有 meta 或这一层没有支撑面数据时
+   * 退回全局聚类 —— 不许拿对不齐的坐标硬判「面外」。
+   */
+  const surfaces = state.groupRule === 'surface' && state.hasMeta ? surfaceBoxes(state.layerIndex) : []
+  const parsed =
+    state.groupRule === 'annotation'
+      ? parseGroupMarks(segs, block.groupMarks)
+      : { groups: [] as SegGroup[], issues: [] as GroupParseIssue[] }
+  let groups: SegGroup[]
+  if (state.groupRule === 'annotation' && parsed.groups.length > 0) {
+    groups = parsed.groups
+  } else if (state.groupRule === 'surface' && surfaces.length > 0) {
+    groups = groupSegmentsBySurface(segs, surfaces)
+  } else {
+    groups = groupSegmentsGlobal(segs, { gapMm: state.groupGap })
+  }
+  const groupOf = groupOfSegments(groups, segs.length)
+  const entry = { groups, groupOf, issues: parsed.issues }
+  state.groupCache.set(key, entry)
+  return { segs, ...entry }
+}
+
+function layerIndexOfSlider(): number {
+  const layers = state.print?.layers ?? []
+  if (layers.length === 0) return -1
+  return Math.max(0, Math.min(state.layerIndex, layers.length - 1))
+}
+
+/** 把当前层交给层视图；refit = 换文件时重新铺满 */
+function refreshLayerView(refit = false): void {
+  if (state.view !== 'layer') return
+  const print = state.print
+  const layers = print?.layers ?? []
+  const index = layerIndexOfSlider()
+  const layerZ = index >= 0 ? (layers[index] as number) : 0
+  const block = index >= 0 ? blockAtLayer(index) : null
+  const entry = block === null ? null : layerCacheOf(block)
+  const objectValue = el.object.value
+  /*
+   * 层视图里涂胶要贴回模型：产物是喷嘴坐标（已经加过笔偏移），减掉偏移卡上
+   * 那个值就是模型坐标。只在展示时平移，缓存与分组仍按原坐标算。
+   */
+  const segs = entry === null ? [] : entry.segs.map(shiftSegToModel)
+  /* 投影对照：当前层（支撑面层）按正上方第一材料层分类；纯函数 + 按层缓存 */
+  let projection: ProjectionResult | null = null
+  if (state.projection && print !== null && index >= 0) {
+    if (state.projectionCache.has(index)) {
+      projection = state.projectionCache.get(index) ?? null
+    } else {
+      projection = classifySupportLayer(print, index)
+      state.projectionCache.set(index, projection)
+    }
+  }
+  /* 高度着色：按低/中/高三档给当前块的移动分色；隐藏抬高时只留低位 */
+  const height =
+    state.heightMode && block !== null
+      ? {
+          pieces: heightPieces(block, state.hideRaised),
+          stats: heightStats(block),
+          hideRaised: state.hideRaised,
+        }
+      : null
+  /* 支撑面面片：当前层支撑材料连通面片，按层缓存 */
+  let faces: FaceAssignment | null = null
+  if (state.faceView && print !== null && index >= 0) {
+    if (state.faceCache.has(index)) {
+      faces = state.faceCache.get(index) ?? null
+    } else {
+      faces = buildLayerFaces(print, index)
+      state.faceCache.set(index, faces)
+    }
+  }
+
+  if (state.layerPick !== null && (entry === null || state.layerPick >= entry.segs.length)) {
+    state.layerPick = null
+  }
+  if (state.layerPickGroup !== null && (entry === null || state.layerPickGroup >= entry.groups.length)) {
+    state.layerPickGroup = null
+  }
+  viewLayer.setData(
+    {
+      layerIndex: index,
+      layerCount: layers.length,
+      layerZ,
+      print,
+      objectFilter: objectValue === '' ? null : Number(objectValue),
+      kinds: state.visibleKinds,
+      segs,
+      groups: entry?.groups ?? [],
+      groupOf: entry?.groupOf ?? new Int32Array(0),
+      mode: state.layerColor,
+      hasBlock: block !== null,
+      projectionActive: state.projection,
+      projection,
+      height,
+      faces,
+    },
+    refit,
+  )
+  if (state.layerPickGroup !== null) viewLayer.selectGroup(state.layerPickGroup)
+  else viewLayer.select(state.layerPick)
+  renderGroups()
+}
+
+/** 右栏：当前层的组清单（组 → 块），点组或点块都会在画布上选中 */
+function renderGroups(): void {
+  if (state.view !== 'layer') return
+  el.groupsList.innerHTML = ''
+  const index = layerIndexOfSlider()
+  const block = index >= 0 ? blockAtLayer(index) : null
+  const entry = block === null ? null : layerCacheOf(block)
+  if (entry === null || entry.segs.length === 0) {
+    el.groupsSum.textContent = state.print === null ? '还没有打开文件' : '这一层没有涂胶面'
+    return
+  }
+
+  const total = entry.segs.reduce((sum, seg) => sum + seg.lengthMm, 0)
+  const pick = state.layerPick
+  /* 块上的 z 是「涂胶写在层开头」的层高，跟当前显示层的 z 差一层，写出来免得对不上 */
+  const blockZ = block === null || block.layerZ === null ? '—' : block.layerZ.toFixed(2)
+  /* 选的是「注释」但这块没有组标记：说清楚现在是按全局聚类顶上的 */
+  const fallbackNote =
+    state.groupRule === 'annotation' && (block?.groupMarks.length ?? 0) === 0
+      ? ' · 无组注释，按全局聚类'
+      : ''
+  const issueNote =
+    state.groupRule === 'annotation' && entry.issues.length > 0
+      ? ` · 注释异常 ${entry.issues.length}`
+      : ''
+  el.groupsSum.textContent = `块 Z${blockZ} · ${entry.segs.length} 段 · ${entry.groups.length} 组 · ${total.toFixed(2)} mm${fallbackNote}${issueNote}`
+  el.groupsSum.title =
+    state.groupRule === 'annotation' && entry.issues.length > 0
+      ? entry.issues.slice(0, 8).map((x) => `${x.code}: ${x.message}`).join('\n')
+      : ''
+
+  for (const group of entry.groups) {
+    const header = document.createElement('button')
+    header.type = 'button'
+    header.className = 'grp'
+    header.dataset.group = String(group.index)
+
+    const swatch = document.createElement('i')
+    swatch.className = 'grp-sw'
+    swatch.style.background =
+      group.outside === true
+        ? '#9aa4b0'
+        : (GROUP_COLORS[group.index % GROUP_COLORS.length] ?? '#888888')
+    const name = document.createElement('span')
+    name.className = 'grp-name'
+    name.textContent = group.outside === true ? '面外' : `组 ${group.index + 1}`
+    const meta = document.createElement('span')
+    meta.className = 'grp-meta'
+    meta.textContent = `${group.members.length} 块 · ${group.lengthMm.toFixed(2)} mm${
+      group.face != null ? ` · 面 ${group.face + 1}` : ''
+    }`
+    header.append(swatch, name, meta)
+    /* 注释档才有速度和停留；速度和组末 G4 都从产物里读 */
+    const pace: string[] = []
+    if (group.feedMmMin !== undefined && group.feedMmMin !== null) {
+      pace.push(`${Math.round(group.feedMmMin / 60)} mm/s`)
+    }
+    if (group.waitMs !== undefined && group.waitMs > 0) {
+      pace.push(`停 ${(group.waitMs / 1000).toFixed(1)}s`)
+    }
+    if (pace.length > 0) {
+      const paceNode = document.createElement('span')
+      paceNode.className = 'grp-pace'
+      paceNode.textContent = pace.join(' · ')
+      header.append(paceNode)
+    }
+    if (state.layerPickGroup === group.index) header.classList.add('on')
+    header.addEventListener('click', () => {
+      /* 点组头：整组一起亮，不挑代表块 */
+      state.layerPick = null
+      state.layerPickGroup = group.index
+      viewLayer.selectGroup(group.index)
+      renderGroups()
+    })
+    el.groupsList.appendChild(header)
+
+    for (let k = 0; k < group.members.length; k += 1) {
+      const member = group.members[k]
+      if (member === undefined) continue
+      const seg = entry.segs[member]
+      if (seg === undefined) continue
+      const reason = group.reasons[k]
+      const why =
+        reason === undefined || reason.kind === 'first'
+          ? '首块'
+          : reason.kind === 'iou'
+            ? '重叠'
+            : reason.kind === 'surface'
+              ? '同面'
+              : reason.kind === 'outside'
+                ? '面外'
+                : reason.kind === 'gap'
+                  ? `间隙 ${reason.mm.toFixed(2)}mm`
+                  : '同组'
+
+      const row = document.createElement('button')
+      row.type = 'button'
+      row.className = 'grp-row'
+      if (pick === member) row.classList.add('on')
+      row.textContent = `#${member + 1} · 行 ${seg.firstLine + 1} · ${seg.lengthMm.toFixed(2)}mm · ${why}`
+      row.addEventListener('click', () => {
+        state.layerPick = member
+        state.layerPickGroup = group.index
+        viewLayer.select(member)
+        renderGroups()
+      })
+      el.groupsList.appendChild(row)
+    }
+  }
+}
+
+/** 上一层 / 下一层；`glueOnly` 时只落在有涂胶的层 */
+function stepLayer(dir: number): void {
+  const layers = state.print?.layers ?? []
+  if (layers.length === 0) return
+  let i = state.layerIndex + dir
+  if (state.glueOnly) {
+    while (i >= 0 && i < layers.length && blockAtLayer(i) === null) i += dir
+  }
+  if (i < 0 || i >= layers.length) return
+  state.layerPick = null
+  setLayer(i)
+}
+
+function syncLayerSlider(index: number): void {
+  const layers = state.print?.layers ?? []
+  if (layers.length === 0) {
+    el.llayerVal.textContent = '—'
+    return
+  }
+  el.llayer.value = String(index)
+  const z = layers[index] as number
+  el.llayerVal.textContent = `${index + 1}/${layers.length} Z${z.toFixed(2)}`
+}
+
 function updateLayerLabel(): void {
   const layers = state.print?.layers ?? []
   if (layers.length === 0) return
   const i = Math.min(state.layerIndex, layers.length - 1)
   const z = layers[i] as number
   el.layerVal.textContent = `${i + 1}/${layers.length} Z${z.toFixed(2)}`
+  syncLayerSlider(i)
 }
 
 /**
@@ -1215,13 +1781,24 @@ function syncLayerFromBlock(index: number): void {
   const block = state.blocks[index]
   if (layers.length === 0 || block === undefined) return
   const z = blockLayer(block)
-  let i = layers.findIndex((v) => v >= z - 1e-9)
-  if (i < 0) i = layers.length - 1
+  /*
+   * 层视图看的是「这张胶涂在哪一层」—— 涂胶块写在层开头，托着它的是下面那一层；
+   * 2D/3D 看的是「这一块属于哪一层」，取第一个不低于它的层。
+   */
+  let i =
+    state.view === 'layer' && state.print !== null
+      ? layerIndexBelow(state.print, z)
+      : layers.findIndex((v) => v >= z - 1e-9)
+  if (i < 0) i = state.view === 'layer' ? 0 : layers.length - 1
   if (i === state.layerIndex) return
   state.layerIndex = i
+  state.layerPick = null
+  state.layerPickGroup = null
   el.layer.value = String(i)
   updateLayerLabel()
   view3d.setLayer(i, state.layerMode)
+  /* 从左侧列表点块进来时，层视图要跟着换到这张胶所在的那一层 */
+  if (state.view === 'layer') refreshLayerView()
 }
 
 function setLayer(index: number): void {
@@ -1229,8 +1806,19 @@ function setLayer(index: number): void {
   if (layers.length === 0) return
   const i = Math.max(0, Math.min(index, layers.length - 1))
   state.layerIndex = i
+  state.layerPick = null
+  state.layerPickGroup = null
   updateLayerLabel()
   view3d.setLayer(i, state.layerMode)
+  if (state.view === 'layer') {
+    refreshLayerView()
+    /* 层视图的「当前块」= 涂在这层上的那一块，不是不高于这层的最后一块 */
+    const here = blockAtLayer(i)
+    const picked = here === null ? -1 : state.blocks.findIndex((b) => b.index === here.index)
+    if (picked >= 0 && picked !== state.index) loadBlock(picked, { fromLayer: true })
+    else if (picked < 0 && state.index >= 0) clearBlock()
+    return
+  }
   /*
    * 涂胶块跟着层走：取**不高于这一层的最后一块**。
    * 不用「最近的一块」—— 那样在两条涂胶层之间来回拖会前后跳（作者报的「位置总在变化」），
@@ -1275,6 +1863,85 @@ function clearBlock(): void {
 }
 
 el.layer.addEventListener('input', () => setLayer(Number(el.layer.value)))
+
+/* ---- 层视图控件 ---- */
+
+el.llayer.addEventListener('input', () => setLayer(Number(el.llayer.value)))
+el.lprev.addEventListener('click', () => stepLayer(-1))
+el.lnext.addEventListener('click', () => stepLayer(1))
+el.lglue.addEventListener('click', () => {
+  state.glueOnly = !state.glueOnly
+  el.lglue.setAttribute('aria-pressed', state.glueOnly ? 'true' : 'false')
+  el.lglue.classList.toggle('on', state.glueOnly)
+})
+el.lproj.addEventListener('click', () => {
+  state.projection = !state.projection
+  el.lproj.setAttribute('aria-pressed', state.projection ? 'true' : 'false')
+  el.lproj.classList.toggle('on', state.projection)
+  refreshLayerView()
+})
+el.lheight.addEventListener('click', () => {
+  state.heightMode = !state.heightMode
+  el.lheight.setAttribute('aria-pressed', state.heightMode ? 'true' : 'false')
+  el.lheight.classList.toggle('on', state.heightMode)
+  refreshLayerView()
+})
+el.lhide.addEventListener('click', () => {
+  state.hideRaised = !state.hideRaised
+  el.lhide.setAttribute('aria-pressed', state.hideRaised ? 'true' : 'false')
+  el.lhide.classList.toggle('on', state.hideRaised)
+  if (!state.heightMode) {
+    state.heightMode = true
+    el.lheight.setAttribute('aria-pressed', 'true')
+    el.lheight.classList.add('on')
+  }
+  refreshLayerView()
+})
+el.lface.addEventListener('click', () => {
+  state.faceView = !state.faceView
+  el.lface.setAttribute('aria-pressed', state.faceView ? 'true' : 'false')
+  el.lface.classList.toggle('on', state.faceView)
+  refreshLayerView()
+})
+el.lmode.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button')
+  if (!btn) return
+  const mode: LayerColorMode = btn.dataset.mode === 'group' ? 'group' : 'raw'
+  if (mode === state.layerColor) return
+  state.layerColor = mode
+  el.lmode.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.mode === mode)
+  })
+  refreshLayerView()
+})
+
+el.lrule.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-rule]')
+  if (btn === null) return
+  const rule = btn.dataset.rule
+  if (rule !== 'annotation' && rule !== 'surface' && rule !== 'global') return
+  if (rule === state.groupRule) return
+  state.groupRule = rule
+  el.lrule.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('on', (b as HTMLElement).dataset.rule === rule)
+  })
+  el.lgapWrap.classList.toggle('hidden', rule !== 'global')
+  /* 组号变了：上一套选中作废 */
+  state.layerPick = null
+  state.layerPickGroup = null
+  refreshLayerView()
+})
+
+el.lgap.addEventListener('input', () => {
+  const gap = Number(el.lgap.value)
+  el.lgapVal.textContent = `${gap}mm`
+  if (gap === state.groupGap) return
+  state.groupGap = gap
+  if (state.groupRule !== 'global') return
+  state.layerPick = null
+  state.layerPickGroup = null
+  refreshLayerView()
+})
 
 el.layermode.addEventListener('click', () => {
   state.layerMode = state.layerMode === 'all' ? 'current' : 'all'
@@ -1326,11 +1993,20 @@ view3d.onFrame = (d) => {
  */
 let paintOn: boolean | null = null
 
+function isPrintKind(value: string): value is PrintKind {
+  return (PRINT_KINDS as readonly string[]).includes(value)
+}
+
 function setKindRow(row: HTMLElement, on: boolean): void {
   row.setAttribute('aria-pressed', on ? 'true' : 'false')
   row.querySelector('use')?.setAttribute('href', on ? '#eye-on' : '#eye-off')
   const kind = row.dataset.kind
-  if (kind) view3d.setKindVisible(kind, on)
+  if (kind === undefined) return
+  view3d.setKindVisible(kind, on)
+  if (!isPrintKind(kind)) return
+  if (on) state.visibleKinds.add(kind)
+  else state.visibleKinds.delete(kind)
+  if (state.view === 'layer') refreshLayerView()
 }
 
 /** 光标底下是哪一行（拖拽期间指针被捕获在面板上，只能靠坐标找） */
@@ -1392,6 +2068,7 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('resize', () => {
   view2d.resize()
+  viewLayer.resize()
   view3d.resize()
   viewCube.resize()
   renderStrip()
@@ -1401,6 +2078,7 @@ window.addEventListener('resize', () => {
 /* 系统换深浅色：canvas 的颜色是从 CSS 变量读的，缓存清了就得整张重画 */
 onThemeChange(() => {
   view2d.resize()
+  viewLayer.resize()
   view3d.refreshTheme()
   viewCube.refreshTheme()
   renderStrip()
@@ -1416,7 +2094,6 @@ window.addEventListener('drop', async (e) => {
   const files = [...(e.dataTransfer?.files ?? [])]
   if (files.length === 0) return
 
-  /* zip：gcode + meta + 原件打在一个包里 */
   const zip = files.find((f) => /\.zip$/i.test(f.name))
   if (zip) {
     const inside = await readZip(zip)
@@ -1435,8 +2112,8 @@ window.addEventListener('drop', async (e) => {
       ? files.find((f) => isOriginalName(f.name))
       : files.find((f) => pairsWithOriginal(gcode.name, f.name))
   const metaFile = files.find((f) => /_meta\.json$/i.test(f.name))
+  const diagFile = files.find((f) => /_diag\.json$/i.test(f.name))
 
-  /* 产物（三份一起拖、或只带 meta）：按同名配对，别把别的记录的文件拿过来 */
   if (gcode) {
     let meta: unknown
     if (metaFile !== undefined && pairsWith(gcode.name, metaFile.name)) {
@@ -1449,10 +2126,15 @@ window.addEventListener('drop', async (e) => {
     const original =
       originalFile === undefined ? undefined : { name: originalFile.name, text: await originalFile.text() }
     await loadText(gcode.name, await gcode.text(), meta, original)
+    if (diagFile !== undefined) applyDiagText(await diagFile.text())
     return
   }
 
-  /* 先拖原件：产物已经开着就立刻补对比，否则等下一份同名产物 */
+  if (diagFile !== undefined && originalFile === undefined && metaFile === undefined) {
+    applyDiagText(await diagFile.text())
+    return
+  }
+
   if (originalFile) {
     const text = await originalFile.text()
     if (state.fileName !== '' && pairsWithOriginal(state.fileName, originalFile.name)) {
@@ -1464,7 +2146,6 @@ window.addEventListener('drop', async (e) => {
     return
   }
 
-  /* 先拖 meta：如果 gcode 已经开着就立刻补上，否则等下一份 gcode */
   if (metaFile) {
     const meta = await readMeta(metaFile)
     if (state.fileName !== '' && pairsWith(state.fileName, metaFile.name)) {
@@ -1515,14 +2196,38 @@ if (preset) {
       const meta = await fetchMeta(metaPathOf(preset))
       const original = await fetchOriginal(originalPathOf(preset))
       await loadText(preset.split('/').pop() ?? preset, text, meta, original)
+      try {
+        const diagPath = preset.replace(/\.gcode$/i, '_diag.json')
+        const r = await fetch(diagPath)
+        if (r.ok) applyDiagText(await r.text())
+      } catch {
+        /* 没有侧车诊断也能正常看 G-code */
+      }
     })
     .catch((err: unknown) => {
       el.file.textContent = `读不到 ${preset}：${String(err)}`
     })
 }
 
+syncViewButtons()
+syncRightPanel()
 view2d.resize()
+viewLayer.resize()
 renderStrip()
 
 /* 排查探针：自动化验与临时查数从这里读内部状态，界面不依赖它 */
-Object.assign(window, { __lab: { state, view2d, view3d, code } })
+Object.assign(window, {
+  __lab: {
+    state,
+    view2d,
+    viewLayer,
+    view3d,
+    code,
+    applyView,
+    blockAtLayer,
+    layerCacheOf,
+    refreshLayerView,
+    renderGroups,
+    setLayer,
+  },
+})

@@ -1,0 +1,115 @@
+{
+  "tagSchema": 2,
+  "catalogId": "support-ease",
+  "latestTag": "preset-v0.0.20.14",
+  "entries": [
+    {
+      "tag": "preset-v0.0.1.0",
+      "contentDigest": "f24bfdd7d7c0e3186a5c2d56964cf4d98291fdcfa6a5ff266e65539dc41412bd",
+      "publishedAt": "2026-12-18T13:37:02Z"
+    },
+    {
+      "tag": "preset-v0.0.20.0",
+      "contentDigest": "aa95b66d1664ea9c0f1d76cc790b142b5f5dc806b4c8cb79a8c6f875990f9f34",
+      "publishedAt": "2026-12-19T03:47:31Z"
+    },
+    {
+      "tag": "preset-v0.0.20.1",
+      "contentDigest": "54a3d3797020c58c7e8ed2bcbd6809a5e849210ef0db44cf24d35c4c18485a16",
+      "publishedAt": "2026-12-19T04:36:11Z"
+    },
+    {
+      "tag": "preset-v0.0.20.2",
+      "contentDigest": "750fefcf49d148cb2ed63da09029e215fec25ad5820787377a3f69bc33bb11a5",
+      "publishedAt": "2026-12-19T12:51:34Z"
+    },
+    {
+      "tag": "preset-v0.0.20.3",
+      "contentDigest": "d1746d9ae9f5bde379c23cca47a200fbc8b8908790f2b29b2c2b162be837cdc4",
+      "publishedAt": "2026-12-20T07:36:51Z"
+    },
+    {
+      "tag": "preset-v0.0.20.4",
+      "contentDigest": "bb79ab3ea985b684c2dc89467c9b00a6f9447c2b007f59f1975f38fbfa2acb48",
+      "publishedAt": "2026-12-20T08:55:14Z"
+    },
+    {
+      "tag": "preset-v0.0.20.5",
+      "contentDigest": "1135de979e2cb01638ae69f45412364091a6f842c52eba9462fd2f94edd32b86",
+      "publishedAt": "2026-12-20T16:47:34Z"
+    },
+    {
+      "tag": "preset-v0.0.20.6",
+      "contentDigest": "010afa47ba357eefe6ac1b684d00b2d46bc71ba12e62fdc2e9627733f3979442",
+      "publishedAt": "2026-12-21T02:50:19Z"
+    },
+    {
+      "tag": "preset-v0.0.20.7",
+      "contentDigest": "8a14f633e8944666b266709a6dcc8553e19686e16f7f164bf05eab7ef4b87898",
+      "publishedAt": "2026-12-21T10:17:30Z"
+    },
+    {
+      "tag": "preset-v0.0.20.8",
+      "contentDigest": "b7bafc250df79019f3b246296f788666617e3883e17cd4b295820966a0bde805",
+      "publishedAt": "2026-12-21T17:35:16Z"
+    },
+    {
+      "tag": "preset-v0.0.20.9",
+      "contentDigest": "946e46d1511b70e496e1bfb4a1086e949b368e912173ba6d3cb04f34b114f3d8",
+      "publishedAt": "2026-12-21T18:23:14Z"
+    },
+    {
+      "tag": "preset-v0.0.20.10",
+      "contentDigest": "95178d650af1e3c2f7c4ab183dd683ff1749c11b3b0dd31605d7284390bbd180",
+      "publishedAt": "2026-12-21T19:18:19Z"
+    },
+    {
+      "tag": "preset-v0.0.20.11",
+      "contentDigest": "ca0f315a90d3533da2a6a91af16bf623bc2a6a5e99b3b7c426d54dc8134dc313",
+      "publishedAt": "2026-12-22T04:55:31Z"
+    },
+    {
+      "tag": "preset-v0.0.20.12",
+      "contentDigest": "aac02d368e0e30f7bcfa01495c66633e0df4ab306a810b7fdc6b1892ad2bf23c",
+      "publishedAt": "2026-12-23T03:56:38Z"
+    },
+    {
+      "tag": "preset-v0.0.20.13",
+      "contentDigest": "24d65b69afb84d496f7db754ac913748c022cf33d0baf808b8390c401389d1d4",
+      "publishedAt": "2026-12-23T06:34:12Z"
+    },
+    {
+      "tag": "preset-v0.0.20.14",
+      "contentDigest": "561d576bb3907f87ca635056a6dd2fe74830c18c5b876cf92221a322492ec512",
+      "publishedAt": "2026-12-26T07:07:47Z"
+    }
+  ],
+  "resourceRevisions": [
+    {
+      "contentDigest": "b6119209f91a8ea640f69651bd6a08037c43b840eea25edce320296142ccd1ba",
+      "publishedAt": "2026-12-24T09:26:22Z"
+    },
+    {
+      "contentDigest": "7ab84afbfc93e200f8b3255240640b42a303959ba736e097a42d58d2b36d9104",
+      "publishedAt": "2026-12-24T11:18:00Z"
+    },
+    {
+      "contentDigest": "3fc9356195650646b3f052d3a59b84b0265b5d826c6ccfd3a50ba613dba7cf77",
+      "publishedAt": "2026-12-25T04:13:08Z"
+    },
+    {
+      "contentDigest": "eb7f6ee396a6307d57f69cbc3dda0e9c41edcf643ed224c2015fe1e058725e7f",
+      "publishedAt": "2026-12-25T07:16:42Z"
+    },
+    {
+      "contentDigest": "7d068e9dea195b55722ecdb09c2ab883783e93801d4b60fb641e20384c2d3a4e",
+      "publishedAt": "2026-12-25T07:22:54Z"
+    },
+    {
+      "contentDigest": "2df3151bb9bdb9d1f233f5d36646d9c302380cfafcfae70c77c16d407ad6421f",
+      "publishedAt": "2026-12-25T13:09:24Z"
+    }
+  ],
+  "catalogHash": "561d576bb3907f87ca635056a6dd2fe74830c18c5b876cf92221a322492ec512",
+  "commitSha": "d456378d994d2197af58446f81da06b4fa9bae7e"
+}

@@ -128,7 +128,7 @@ export interface Roots {
   workbench: string
   /** 预设真相源（仓库里的 `presets/`） */
   presets: string
-  /** 交付产物目录（仓库里的 `presets/delivery/`） */
+  /** 交付产物目录（仓库里的 `preset-data/production/delivery/`） */
   delivery: string
 }
 
@@ -140,17 +140,7 @@ export interface Boot {
   detail: string | null
   /** 工作台子目录的职责（14.7）—— 谁写谁读、能不能当编辑对象，后端一句话说清 */
   storeDirs: { name: string; role: string }[]
-  /**
-   * 云端源（Bootstrap）地址：**发布产物发到哪**（`workbench/bootstrap.json`，入库）。
-   * null = 还没配 —— 客户端构建时就不会注入默认源（见 `src-tauri/build.rs`）。
-   * 改了要**重新构建客户端**才生效（编译期注入）；`wb_set_bootstrap` 写它
-   */
-  bootstrapUrl: string | null
-  /**
-   * 第二云端源（Gitee 镜像，国内直连）：与 `bootstrapUrl` 指向**同一份交付**的另一个仓库。
-   * null = 没配 —— 客户端构建不注入这一档，客户端界面也不出现它。各读各的，互不兜底
-   */
-  giteeBootstrapUrl: string | null
+
 }
 
 /* ---------- 整本 ---------- */
@@ -1138,18 +1128,43 @@ export interface GenerationReceipt {
   /** 生成时**沿用**的发布线（`null` = 账本读不出来 / 老回执） */
   catalogId?: string | null
   /** 生成时**沿用**的序号 —— 生成不分配号（`null` = 同上） */
-  publishSerial?: number | null
+  publishTag?: string | null
 }
 
-/** `build::PublishSerialView` —— 当前发布序号（只读，不分配） */
-export interface PublishSerialView {
+/** `build::PublishTagView` —— 当前发布 Tag（只读，不分配） */
+export interface PublishTagView {
   catalogId: string
-  /** 已经发出去的号；`null` = 这条线还没发布过 */
-  serial: number | null
-  /** 下一次发布会拿到的号 */
-  nextSerial: number
+  /** 已经发出去的 Tag；`null` = 这条线还没发布过 */
+  serial: string | null
+  /** 下一次发布会拿到的 Tag；`null` = 没有任何目录/账本信号 */
+  nextTag: string | null
   /** 账本与盘上目录是不是同一代 */
   inSync: boolean
+}
+
+/**
+ * `serial_strip::TagStripView` —— 页头那行里不用联网的两格。
+ * 目录已无序号：显示的是正式 Tag（如 `preset-v0.19.1.8`），没发过就是 `null`。
+ */
+export interface TagStripView {
+  /** 盘上最新 Tag；`null` = 还没发布过 */
+  devTag: string | null
+  /** 本机下载记录里最新 Tag；`null` = 一份带 Tag 来源记录的下载都没有 */
+  localTag: string | null
+  /** 认出来几份带来源记录的下载 */
+  localFiles: number
+}
+
+/** `serial_strip::CloudTagView` —— 云端一格 */
+export interface CloudTagView {
+  platform: string
+  /** `ok` / `unconfigured` / `unreachable` */
+  state: 'ok' | 'unconfigured' | 'unreachable'
+  /** 远端最新 Tag；`null` = 没发过 */
+  serial: string | null
+  publishedAt: string | null
+  /** 读不到时的原因（只做 tooltip） */
+  detail: string | null
 }
 
 /** `build::GenerateReport` */
@@ -1314,6 +1329,8 @@ export interface AuditItem {
   affectedFiles: string[]
   /** 界面上那颗「去修」的入口 */
   fixHint: string
+  /** 兼容详情（结构签名、范围、字段级判定理由） */
+  compatDetail?: string[]
 }
 
 /**
@@ -1333,16 +1350,18 @@ export interface PublishAudit {
   filesAdded: number
   filesChanged: number
   filesRemoved: number
-  /** 这一代要写的发布线（`support-ease`）。空串 = 账本读不出来，说不出第几号 */
+  /** 这一代要写的发布线（`support-ease`）。空串 = 账本读不出来，说不出 Tag */
   catalogId: string
-  /** 这一代要写的序号（第几号）。0 = 读不出来 */
-  publishSerial: number
+  /** 这一代要写的正式 Tag；`null` = 读不出来（资源类发布不分配新预设批次号） */
+  publishTag: string | null
+  /** 统一派生出的本次发布类别：`params` / `resources` / `none` */
+  releaseKind?: 'params' | 'resources' | 'none' | null
   /** 发布账本现在存在吗 —— `false` = 首次发布，会新建一本 */
   ledgerExists: boolean
   /** 目录现在的发布线（`null` = 老目录 / 还没发过，这次会从"无"变成"有"） */
   identityNow: string | null
-  /** 目录现在的序号 */
-  serialNow: number | null
+  /** 目录现在的正式 Tag */
+  tagNow: string | null
   /**
    * **什么都不用发**：盘上这一代与已发布的那一号完全相同（账本说"同一代"）。
    *
@@ -1455,8 +1474,12 @@ export interface PublishTxReport {
   summary: string
   /** 本次发布时刻（= 写进目录 `publishedAt` 的那一个）。审计没过 = null */
   publishedAt?: string | null
-  /** **这一代是第几号**（`catalog.publishSerial`）。审计没过 / 预演前可能没有 */
-  publishSerial?: number | null
+  /** **这一代是第几号**（`catalog.publishTag`）。审计没过 / 预演前可能没有；资源类发布为 null */
+  publishTag?: string | null
+  /** 本次发布的机械分类：`params` / `resources` / `none` */
+  releaseKind?: 'params' | 'resources' | 'none' | null
+  /** 本次发布之后的预设批次号（资源类发布保持上一个批次号） */
+  presetTag?: string | null
   /** 这条发布线是谁（`catalogId`） */
   catalogId?: string | null
   /** 本次发布的目录指纹（交付面 catalog 的 `revision`）。没走到生成 = null */
@@ -1517,7 +1540,7 @@ export interface PublishRecord {
    * 翻历史时少了它就答不出"上一版是几号"。老记录没有这两格 ⇒ `null`，不编。
    */
   catalogId?: string | null
-  publishSerial?: number | null
+  publishTag?: string | null
   /**
    * 合并之后「把主线同步到第二个云端源」的结论。
    *
@@ -2090,7 +2113,7 @@ export interface DeliveryDiskFile {
 /**
  * `dev_source::SourceKind` —— 测试源端哪一份。
  *
- * - `delivery`：**当前交付**（`presets/delivery/`）—— 演"云端发了新**预设**"
+ * - `delivery`：**当前交付**（`preset-data/production/delivery/`）—— 演"云端发了新**预设**"
  * - `local-release`：**本地发布**（叠上 `target/local-release/` 里那份软件清单）——
  *   演"云端发了新**软件**"，客户端「检查更新」看到的就是那一版（2026-11-06 加）
  *
@@ -2390,7 +2413,237 @@ export interface VersionAssetRef {
  * 与 AssetsPage 都加了，**漏了这里** —— `tsc -b` 撞在 `cur.kind === 'guide'` 上
  * （TS2367 零交集），顺手补齐。
  */
-export type AssetKind = 'image' | 'icon' | 'model' | 'slicerProfile' | 'mkPreset' | 'guide'
+export type AssetKind = 'image' | 'icon' | 'model' | 'slicerProfile' | 'mkPreset' | 'guide' | 'calibrationTable'
+
+/**
+ * **加投影的旋钮**（`frame.rs` 的 `FrameParams`）。
+ *
+ * 四边留白各占一格：**左右各自独立**、上下各自独立（早先左右共用一个 `insetX`，
+ * 拖动时必然联动）。上下两格在"锁定画布"那条路里只表示"余量怎么分"的比值。
+ *
+ * 后端会再夹一次范围 —— 这里给的范围只是"输得进去"，安全边界在后端。
+ */
+export interface FrameParams {
+  /** **左**留白比例，0~0.45（占画布宽） */
+  insetX: number
+  /** **右**留白比例，0~0.45（占画布宽） */
+  insetRight: number
+  /** 上留白比例，0~0.45（一般比 `insetBottom` 小） */
+  insetTop: number
+  /** 下留白比例，0~0.45（阴影落在这边） */
+  insetBottom: number
+  /** 内容圆角（像素） */
+  radius: number
+  /**
+   * 圆角平滑度 0~1：`n = 2 + 4*smooth`。
+   * 0 = 纯圆弧（Figma 普通圆角），0.5 = 苹果那种连续曲率，1 更鼓
+   */
+  smooth: number
+  /**
+   * **自由画布**：画布 = 内容 + 四边留白（内容 1:1 不缩放，输出比例不跟原图绑）。
+   * 关掉则画布锁成原图尺寸，四边只能"钉住一边、另一边吃余量"。
+   */
+  freeCanvas: boolean
+  /** 阴影模糊半径（像素） */
+  blur: number
+  /** 阴影向下偏移（像素，可为负） */
+  offsetY: number
+  /** 阴影浓度 0~1（接触阴影那一层） */
+  alpha: number
+  /** 环境光（大而淡的那一层）：模糊半径 */
+  blurAmbient: number
+  /** 环境光：向下偏移 */
+  offsetAmbientY: number
+  /** 环境光：浓度 0~1 */
+  alphaAmbient: number
+}
+
+/** 出厂那套观感（与 `FrameParams::default()` 同一个数） */
+export const FRAME_PARAMS_DEFAULT: FrameParams = {
+  insetX: 0.07,
+  insetRight: 0.07,
+  insetTop: 0.04,
+  insetBottom: 0.13,
+  radius: 12,
+  smooth: 0.5,
+  freeCanvas: true,
+  blur: 12,
+  offsetY: 4,
+  alpha: 0.34,
+  blurAmbient: 40,
+  offsetAmbientY: 18,
+  alphaAmbient: 0.2,
+}
+
+/**
+ * 把一份**可能来自旧版**的参数补齐成当前形状。
+ *
+ * 调参台那套预设存在 `localStorage`，字段可能是旧版写下的（只有 `insetY`、
+ * 或者左右共用一个 `insetX`、没有 `smooth` / `freeCanvas`）。
+ * 后端 `deny_unknown_fields`，多一个少一个都拒 —— 所以在界面上就归一，
+ * 别让"点一条旧预设"变成一次报错。
+ *
+ * - 旧 `insetY` → 上下两格（老观感就是均分）
+ * - 旧 `insetX`（左右共用）→ 右边跟着左边，原来是对称的
+ * - 没有 `smooth` → 0.5（n=4，与旧渲染逐像素一致）
+ * - 没有 `freeCanvas` → 打开（这是现在的默认观感）
+ */
+export function normalizeFrameParams(raw: unknown): FrameParams {
+  const src = (raw ?? {}) as Record<string, unknown>
+  const num = (v: unknown, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? v : fallback
+  const legacyY = num(src.insetY, Number.NaN)
+  const insetX = num(src.insetX, FRAME_PARAMS_DEFAULT.insetX)
+  return {
+    insetX,
+    insetRight: num(src.insetRight, insetX),
+    insetTop: num(src.insetTop, Number.isFinite(legacyY) ? legacyY : FRAME_PARAMS_DEFAULT.insetTop),
+    insetBottom: num(
+      src.insetBottom,
+      Number.isFinite(legacyY) ? legacyY : FRAME_PARAMS_DEFAULT.insetBottom,
+    ),
+    radius: num(src.radius, FRAME_PARAMS_DEFAULT.radius),
+    smooth: num(src.smooth, FRAME_PARAMS_DEFAULT.smooth),
+    freeCanvas: src.freeCanvas === false ? false : FRAME_PARAMS_DEFAULT.freeCanvas,
+    blur: num(src.blur, FRAME_PARAMS_DEFAULT.blur),
+    offsetY: num(src.offsetY, FRAME_PARAMS_DEFAULT.offsetY),
+    alpha: num(src.alpha, FRAME_PARAMS_DEFAULT.alpha),
+    blurAmbient: num(src.blurAmbient, FRAME_PARAMS_DEFAULT.blurAmbient),
+    offsetAmbientY: num(src.offsetAmbientY, FRAME_PARAMS_DEFAULT.offsetAmbientY),
+    alphaAmbient: num(src.alphaAmbient, FRAME_PARAMS_DEFAULT.alphaAmbient),
+  }
+}
+
+/** 加投影那条链的进度事件名（`frame.rs` 的 `FRAME_PROGRESS_EVENT`） */
+export const FRAME_PROGRESS_EVENT = 'frame-progress'
+
+/** 一条加投影进度：`fraction` 已经是 0~1 的全局值 */
+export interface FrameProgress {
+  /** `decode` / `resize` / `mask` / `shadow` / `compose` / `encode` / `done` */
+  step: string
+  fraction: number
+}
+
+/**
+ * 这次渲染的**几何**（`frame.rs` 的 `FrameLayout`）。
+ *
+ * 四边留白是**实际值**（像素），不是参数里那四个百分比 —— 取整与余量都在后端落定。
+ * `width/height` 是**画布**：自由画布时它比原图大（`srcWidth/srcHeight` 才是原图），
+ * 锁定时两者相等。
+ */
+export interface FrameLayout {
+  /** 画布像素 */
+  width: number
+  height: number
+  /** 原图像素（自由画布时画布比它大） */
+  srcWidth: number
+  srcHeight: number
+  contentWidth: number
+  contentHeight: number
+  left: number
+  right: number
+  top: number
+  bottom: number
+  /** 内容相对原图的缩放（自由画布恒为 1） */
+  scale: number
+  /** 画到内容框上的圆角（内容坐标，已乘 scale）与平滑度 —— 参考线照着它画 */
+  radius: number
+  smooth: number
+}
+
+/** 预览的返回：图 + 几何 */
+export interface FramePreview {
+  /** base64 无损 WebP（不带 `data:` 前缀） */
+  image: string
+  layout: FrameLayout
+}
+
+/**
+ * **量留白**的返回（`frame.rs` 的 `FrameMeasure`）：从一张已经带好留白的图
+ * 反推四边边距与圆角。四个 `inset*` 是**占画布**的比例，可直接套进 `FrameParams`。
+ *
+ * 只量留白与圆角，不推阴影 —— 两层模糊 + 偏移 + 浓度从一张成品图反解是欠定的。
+ */
+export interface FrameMeasure {
+  width: number
+  height: number
+  left: number
+  top: number
+  right: number
+  bottom: number
+  insetX: number
+  insetRight: number
+  insetTop: number
+  insetBottom: number
+  /** 圆角像素 */
+  radiusPx: number
+  /** 圆角占**内容短边**的比例（跨尺寸套用要用它） */
+  radiusRatio: number
+  /** 平滑度 0~1 */
+  smooth: number
+  /** 四角拟合的半径分歧（像素）；大了说明量不准 */
+  cornerDev: number
+  /**
+   * **反推出来的阴影**（两层：接触 + 环境）。
+   *
+   * 只在我们这套两层高斯模型内最像 —— macOS 原生窗口阴影是系统多层合成，
+   * 所以一定要看 `dev`（残差），大了就是"不像，别全信"。
+   */
+  shadow: {
+    blur: number
+    offsetY: number
+    alpha: number
+    blurAmbient: number
+    offsetAmbientY: number
+    alphaAmbient: number
+    /** 拟合残差（阴影不透明度尺度上的 RMSE）；> 0.05 就该标"不像" */
+    dev: number
+  }
+  /** 内容按什么认出来的：`alpha`（透明边）/ `color`（同色底） */
+  basis: 'alpha' | 'color'
+}
+
+/** `assets::CompressOptions` —— 预览与落盘共用同一套 */
+export interface CompressOptions {
+  /** `png` / `webp`（有损）/ `webp-lossless` / `jpg` */
+  format: string
+  /** `keep` 不动尺寸 · `scale` 按长边 · `exact` 指定宽高 */
+  mode: string
+  maxSide: number | null
+  width: number | null
+  height: number | null
+  lockRatio: boolean
+  /** 有损编码的质量 1~100（jpg / 有损 webp）；无损格式传 null */
+  quality: number | null
+  /** **目标最大体积（KB）**；null = 不限 */
+  targetKb: number | null
+  /** **压到源文件的百分之几**（1~100）；与 `targetKb` 同时给时取更严的那个 */
+  targetPercent: number | null
+}
+
+/** `assets::CompressPreview` —— 预览那张图 + 它压完的真实像素与体积 */
+export interface CompressPreview {
+  /** base64（前端拼 `data:` 用） */
+  data: string
+  width: number
+  height: number
+  bytes: number
+}
+
+/** `assets::FamilyEntry` —— 同族里的一张（带尺寸 / 体积 / 格式 / 时间） */
+export interface FamilyEntry {
+  rel: string
+  url: string
+  /** `原图` / `当前` / `派生` */
+  tag: string
+  width: number
+  height: number
+  bytes: number
+  /** `png` / `webp` / `jpg` / `gif` */
+  format: string
+  /** 落盘时间（Unix 毫秒） */
+  modified: number
+}
 
 /** `assets::AssetView` —— 资产域①层的一条定义（`presets/assets.toml`） */
 export interface AssetView {
@@ -2443,6 +2696,12 @@ export interface AssetView {
   groupName: string | null
   /** 它在这个组里演什么（`light` / `dark` / …）。没进组或没写角色 ⇒ null */
   role: string | null
+  /**
+   * **同族的其它版本**（2026-12-02）：加投影 / 标注派生出来的那几张，相对资产根。
+   *
+   * `path` 是**当前选用的那张**；这里只留档，切换只是把两者对调，不动任何文件。
+   */
+  variants: string[]
   /**
    * **校准身份状态**（2026-10-19）。只有模型类、且台账声明了预期或文件里真带标记时才有；
    * 图 / 图标 / 切片器预设一律 `null`。
@@ -2527,10 +2786,30 @@ export interface AnnoBox {
 }
 
 /** 一条标注画出来什么样（全可选；一个都不写 = 站点缺省：圆角 8 / 线宽 2 / 编号 18） */
+export type AnnoLabelPos = 'top' | 'right' | 'bottom' | 'left'
+
 export interface AnnoStyle {
   radius?: number
   stroke?: number
   badge?: number
+  /** 框旁标签的字号（屏幕 px） */
+  labelSize?: number
+  /** 框旁标签贴在框的哪一侧（缺省 top） */
+  labelPos?: AnnoLabelPos
+}
+
+/** 独立文字在图上左上角的位置（百分比） */
+export interface AnnoPoint {
+  left: number
+  top: number
+}
+
+/** 图上独立的一段文字（不绑框；左上角定位，可换行） */
+export interface AnnoText {
+  text: string
+  at: AnnoPoint
+  /** 字号（屏幕 px）；缺省 16 */
+  size?: number
 }
 
 /** 图上的一块标注（`step` = 框角上那颗编号，一份里不许重号） */
@@ -2539,40 +2818,327 @@ export interface AnnoMark {
   at: AnnoBox
   /** 给自己看的名字（只进导出那行注释，不进客户端契约） */
   note?: string
+  /** 烧进成品图的框文字（贴在编号右边；空 = 只有编号） */
+  label?: string
   style?: AnnoStyle
 }
 
 /**
- * 这份标注画在**哪几张图上**（路径 = **资产根**里的相对路径）＋ 当时的图尺寸。
+ * **池子里的一份标注**（2026-12-06 作者：「有一个池子放所有标注」）。
  *
- * ★ 2026-10-16 泛化：原来是 `light` / `dark` 两个字段（浅 / 深一对），改成**一个路径列表** ——
- * 一份源稿＝一组，`images` 就是这一组的全部成员；浅 / 深那一对只是"现在恰好两个成员"的特例。
- * 将来一组三张以上（macOS + Windows 同一套引导）不用再动 schema。
+ * 标注不隶属某张图：**谁在用**记在 `assetIds` 里（资产 id，不是路径）。
+ * 一张图当前用的就是"`assetIds` 里有它的那一份"；同一份可被多张引用（跨组也行）。
+ *
+ * ★ **改动即新份**：被多张共用的这份一被编辑，保存时后端会另存一份新的（只挂当前这张），
+ * 原来那份照旧给其它图用 —— 见 `wb_anno_write`。
  */
-export interface AnnoSource {
-  /** 这一组图（同一份标注画上去的那些）—— 顺序就是"组内次序" */
-  images: string[]
-  size: { w: number; h: number }
-}
-
-/** 一份标注**源稿**（入库的那一份，`presets/assets/…/<对>.anno.json`） */
 export interface AnnoDoc {
   annoSchema: number
-  source: AnnoSource
+  /** 池子里的主键，同时是文件名（`annotations/<id>.anno.json`） */
+  id: string
+  /** 给人看的名字；可重命名（不动 id、不动文件名） */
+  name: string
+  /** **谁在用**（资产 id；空 = 没人用，可清理） */
+  assetIds: string[]
+  /** 量这份标注时图的原生尺寸 —— 换图 / 重裁之后对一下就知道"框会飘" */
+  size: { w: number; h: number }
   marks: AnnoMark[]
+  /** 图上独立文字（旧源稿没有这一格 ⇒ 空） */
+  texts?: AnnoText[]
   /** 后端盖的时间（前端不造时间） */
   updatedAt: string
+}
+
+/** `annotation::AnnoPoolEntry` —— 标注池里的一条（界面列的） */
+export interface AnnoPoolEntry {
+  id: string
+  name: string
+  /** 这份标注量在多大的图上 —— 复用到别的图之前先对一下（不一样框会飘） */
+  size: { w: number; h: number }
+  markCount: number
+  updatedAt: string
+  /** 引用它的资产（只列台账里**还在**的） */
+  assets: AnnoUse[]
+  /** 台账里**不在了**的引用条数（删图片留下的痕迹） */
+  missing: number
+  /** **没人用**：没有任何还活着的资产引用它 —— 可以清理 */
+  orphan: boolean
+}
+
+/** 谁在用：一张引用某份标注的图 */
+export interface AnnoUse {
+  id: string
+  display: string
 }
 
 /** `annotation::AnnoView` —— 读回来的样子：源稿 + 它在资产根里的落点 */
 export interface AnnoView {
   /** **没有源稿是合法状态**（还没拖过）⇒ `null` */
   doc: AnnoDoc | null
-  /** 相对资产根的落点，例如 `guides/open-with.anno.json` */
+  /** 相对资产根的落点，例如 `annotations/open-with.anno.json`（没有标注时为空串） */
   path: string
   /** **标注台该显示的那张图**（相对资产根）= **原图**，不是台账那条成品图。
    *  台账 `path` 指成品 `.rendered.webp`（框已烧进像素），在它上面再画框就是"框上叠框" */
   sourceImage: string
+  /** **客户视角该看的那张**（相对资产根）—— 这份标注烧出来的成品落点。
+   *  与台账那条不是一回事：台账可能指着原图，那条客户端拿到的是没框的原图 */
+  renderedImage: string
+}
+
+/** `presetdata::tutorials::TutorialPage` —— 图片教程的一页（序号 = 数组位置 + 1） */
+export interface TutorialPage {
+  /** 台账里 `type = 'guide'` 的资产 id */
+  asset: string
+  /** 对应第几步（1 起，指向 steps）；缺省 = 没有对应步骤 */
+  step?: number
+  caption: string
+  captionEn?: string
+  captionJa?: string
+  captionTw?: string
+}
+
+/** `presetdata::tutorials::TutorialStep` —— 编号步骤（正文 + 可选小字） */
+export interface TutorialStep {
+  text: string
+  textEn?: string
+  textJa?: string
+  textTw?: string
+  note?: string
+  noteEn?: string
+  noteJa?: string
+  noteTw?: string
+}
+
+/** `presetdata::tutorials::Tutorial` —— 一扇模态框图片教程（四语文案） */
+export interface Tutorial {
+  id: string
+  /** 工作台里显示的名字 */
+  name: string
+  /** 只在对应平台露图：`macos` / `windows`；缺省 = 所有平台 */
+  platform?: string
+  title: string
+  titleEn?: string
+  titleJa?: string
+  titleTw?: string
+  lead: string
+  leadEn?: string
+  leadJa?: string
+  leadTw?: string
+  note?: string
+  noteEn?: string
+  noteJa?: string
+  noteTw?: string
+  steps: TutorialStep[]
+  pages: TutorialPage[]
+}
+
+/** `workbench::app::tutorials::TutorialsView` */
+export interface TutorialsView {
+  path: string
+  tutorials: Tutorial[]
+}
+
+/** `workbench::app::calib_strokes::CalibStroke` */
+export interface CalibStroke {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+/** `workbench::app::calib_strokes::CalibWalkOptDoc` */
+export interface CalibWalkOptDoc {
+  roundTrip: boolean
+  rightAngle: boolean
+  noDwell: boolean
+  showPath: boolean
+  strokeSpeed: number
+  travelSpeed: number
+  firstLayer: number
+  strokeZ: number
+  liftZ: number
+  dwell: number
+  order: 'seq' | 'hfirst' | 'vfirst'
+  strokeOffsets?: number[]
+}
+
+/** `workbench::app::calib_strokes::CalibBoardDoc` —— 按盘存的一份线条 */
+export interface CalibBoardDoc {
+  key: string
+  strokes: CalibStroke[]
+}
+
+/** `workbench::app::calib_strokes::CalibStrokesDoc` */
+export interface CalibStrokesDoc {
+  opt: CalibWalkOptDoc
+  boards: CalibBoardDoc[]
+}
+
+/** `workbench::app::calib_strokes::CalibStrokesView` */
+export interface CalibStrokesView {
+  path: string
+  doc: CalibStrokesDoc
+}
+
+/** 正式档表里被后处理消费的走法字段（`workbench::app::calib_apply::WalkFields`） */
+export interface CalibWalkFields {
+  roundTrip: boolean
+  rightAngle: boolean
+  noDwell: boolean
+  liftZ: number
+  strokeOffsets: number[]
+}
+
+/** 一条线的差异（`Option` 缺省不序列化） */
+export interface CalibStrokeChange {
+  index: number
+  before?: CalibStroke
+  after?: CalibStroke
+}
+
+export interface CalibWalkChange {
+  key: string
+  before: string
+  after: string
+}
+
+export interface CalibApplySource {
+  draftPath: string
+  draftSha256: string
+  assetId: string
+  plate: string
+  profileId: string
+}
+
+export interface CalibApplyTarget {
+  formalPath: string
+  previousSha256?: string
+  sha256: string
+  otaPath: string
+  otaSha256: string
+}
+
+/** 台账里的一次正式应用（只含元数据与变更摘要；完整版本在 git） */
+export interface CalibApplyRecord {
+  appliedAt: string
+  source: CalibApplySource
+  target: CalibApplyTarget
+  strokeCount: number
+  changedStrokeCount: number
+  changes: CalibStrokeChange[]
+  walkChanges: CalibWalkChange[]
+}
+
+export interface CalibRuntimeInfo {
+  source: string
+  sha256: string
+  matchesFormal: boolean
+  fallbackReason: string | null
+}
+
+export interface CalibDeliveredInfo {
+  catalogPath: string
+  expectedSha256: string | null
+  matchesFormal: boolean
+}
+
+export interface CalibState {
+  formalPath: string
+  formalExists: boolean
+  formalSha256: string | null
+  formalValid: boolean
+  formalError: string | null
+  formalStrokeCount: number
+  formalMatchesOta: boolean
+  otaPath: string
+  otaExists: boolean
+  otaSha256: string | null
+  draftPath: string
+  draftExists: boolean
+  draftSha256: string | null
+  draftError: string | null
+  draftEase1Exists: boolean
+  draftStrokeCount: number
+  draftDiffersFromFormal: boolean
+  draftChangedStrokeCount: number
+  draftWalkDiffers: boolean
+  mappedBoardKey: string
+  profileId: string
+  runtime: CalibRuntimeInfo
+  delivered: CalibDeliveredInfo
+  historyCount: number
+  canApply: boolean
+  warnings: string[]
+}
+
+export interface CalibApplyPreview {
+  boardKey: string
+  profileId: string
+  draftPath: string
+  draftSha256: string
+  formalPath: string
+  formalSha256: string
+  otaPath: string
+  otaSha256: string | null
+  candidateFormalSha256: string | null
+  candidateOtaSha256: string | null
+  strokeCountBefore: number
+  strokeCountAfter: number
+  currentStrokes: CalibStroke[]
+  nextStrokes: CalibStroke[]
+  currentWalk: CalibWalkFields
+  nextWalk: CalibWalkFields
+  changes: CalibStrokeChange[]
+  walkChanges: CalibWalkChange[]
+  changedStrokeCount: number
+  valid: boolean
+  validationError: string | null
+  unchanged: boolean
+  formalMatchesOta: boolean
+  runtime: CalibRuntimeInfo
+  runtimeMatchesCandidate: boolean
+  delivered: CalibDeliveredInfo
+  deliveredMatchesCandidate: boolean
+  warnings: string[]
+}
+
+export interface CalibApplyResult {
+  recordIndex: number
+  appliedAt: string
+  draftSha256: string
+  previousFormalSha256: string | null
+  formalSha256: string
+  otaSha256: string
+  changes: CalibStrokeChange[]
+  walkChanges: CalibWalkChange[]
+  warnings: string[]
+  state: CalibState
+}
+
+export interface CalibHistoryEntry {
+  index: number
+  isCurrent: boolean
+  inGit: boolean
+  gitCommit: string | null
+  record: CalibApplyRecord
+}
+
+export interface CalibHistoryView {
+  formalPath: string
+  currentFormalSha256: string | null
+  entries: CalibHistoryEntry[]
+}
+
+export interface CalibHistoryVersion {
+  index: number
+  formalSha256: string
+  found: boolean
+  inGit: boolean
+  fromWorkingTree: boolean
+  gitCommit: string | null
+  strokes: CalibStroke[]
+  walk: CalibWalkFields | null
+  note: string | null
 }
 
 /** `annotation::RenderedShot` —— 「生成预览」烘出来的一张（**没落盘**，只回字节） */
@@ -2617,7 +3183,7 @@ export interface AssetUsageView {
 /**
  * `assets::HashCheck` —— 盘上字节与**交付目录登记**的核对结果。
  *
- * 登记值只有一处：`presets/delivery/catalog.json` 的 `files[]`（发布 / 生成时对真字节
+ * 登记值只有一处：`preset-data/production/delivery/catalog.json` 的 `files[]`（发布 / 生成时对真字节
  * 算的那一份）。台账 `presets/assets.toml` 不存哈希 —— 那不是第二份真相，是没有。
  *
  * - `notInDelivery`：随包 / 图片类，目录不会登记它；
@@ -2649,7 +3215,7 @@ export interface AssetInspectView {
   created: string | null
   /** 文件最后修改时间（同上）。改了文件这一格会变，sha256 也跟着变 */
   modified: string | null
-  /** 交付目录 `presets/delivery/catalog.json` 登记的 SHA-256；没登记 = null */
+  /** 交付目录 `preset-data/production/delivery/catalog.json` 登记的 SHA-256；没登记 = null */
   registeredSha256: string | null
   /** 同上：登记的大小（字节） */
   registeredSize: number | null
@@ -2670,10 +3236,37 @@ export interface AssetInspectView {
   height: number | null
   /** 格式（小写扩展名：`webp` / `svg` / `3mf` / `json` / `toml`…） */
   format: string | null
-  /** 产物**相对仓库根**的一段（仅 `mkPreset`）：`presets/delivery/mkp/presets/<产物名>` */
+  /** 产物**相对仓库根**的一段（仅 `mkPreset`）：`preset-data/production/delivery/mkp/presets/<产物名>` */
   productPath: string | null
   /** **校准身份**（2026-10-19）：3MF 才有，其余 null。写完身份后重新拉一次就是最新值 */
   calibration: CalibrationStatus | null
+  /** 生成时的 Git 来源快照；不在 git 仓库或算不出路径时为 null */
+  sourceSnapshot: AssetSourceSnapshot | null
+  /** 校准档表 ↔ 3MF 只读关联（2026-12-24）：3MF 列配套档表，档表列配套 3MF */
+  calibrationTableLinks: CalibTableLink[]
+}
+
+/** 一条「3MF ↔ 校准档表」只读关联 */
+export interface CalibTableLink {
+  assetId: string
+  name: string
+  sha256: string | null
+  dateLabel: string | null
+  via: string
+  isCurrent: boolean
+}
+
+/** 一份资产的 Git 来源快照（与后端 `runtime::source_snapshot::AssetSourceSnapshot` 同形） */
+export interface AssetSourceSnapshot {
+  assetId: string | null
+  logicalKey: string | null
+  repository: string | null
+  platform: string | null
+  gitRef: string | null
+  commit: string | null
+  dirty: boolean
+  repoPath: string
+  sha256: string | null
 }
 
 /** `bundles::BundleRefView` —— 套餐里一个 `assetRef`，join 资产域后的解析结果（P4） */
@@ -2929,7 +3522,7 @@ export interface FinalizeIssue {
 
 /**
  * `build::FinalizePreview` —— 交付检查的返回值。**命令本身只读**：
- * 不写盘、不分配序号、不碰账本。`serialNextPublish` 只是算术，不是分配结果。
+ * 不写盘、不分配序号、不碰账本。`tagNextPublish` 只是算术，不是分配结果。
  */
 export interface FinalizePreview {
   state: FinalizeState
@@ -2943,9 +3536,9 @@ export interface FinalizePreview {
   checks: AuditItem[]
   catalogId: string
   /** 盘上这一代目录的号（null = 还没发过） */
-  serialOnDisk: number | null
+  tagOnDisk: string | null
   /** 下一次正式发布会拿到的号（纯算术） */
-  serialNextPublish: number
+  tagNextPublish: string | null
   /** 定稿后的 manifest（算不出来 = null，原因在 planError） */
   manifest: FinalizeManifest | null
   planError: string | null
@@ -2970,8 +3563,23 @@ export interface BaselineDiffEntry {
   baselineSha: string | null
 }
 
+/**
+ * 关窗 / 退出时的确认请求（后端 `workbench::CLOSE_REQUEST_EVENT`，同一串）。
+ *
+ * 有没保存的改动时，红叉与 Cmd+Q 都会被后端拦下并发这一条 —— 前端弹一次
+ * 「还有 N 处没保存」，问完再走 [`wb.closeNow`]。
+ */
+export const WB_CLOSE_EVENT = 'wb://close-requested'
+
 export const wb = {
   open: () => invoke<void>('wb_open'),
+  /**
+   * 「关窗那件事问完了」——保存或放弃之后由它收尾。
+   *
+   * 必须先立牌再退：`app.exit(0)` 会再触发一次 `ExitRequested`，后端凭这块牌子放行，
+   * 不会再问一遍。
+   */
+  closeNow: () => invoke<void>('wb_close_now'),
   boot: () => invoke<Boot>('wb_boot'),
   /**
    * 盘上的 `presets/` 跟这个会话手里那一份对不上了吗（外部改过 / 别处写过）。
@@ -3001,16 +3609,6 @@ export const wb = {
    * 缺回执 / 缺 tag 的行由后端给 `status`，前端不重算
    */
   releaseLedger: () => invoke<ReleaseLedger>('wb_release_ledger'),
-  /**
-   * 写云端源（Bootstrap）**双源**；返回存下去的规范化形状（仓库地址 → 默认发布入口的
-   * raw；blob 页转 raw；Gitee 是同一座桥）。`giteeUrl` 传 null / 空串 = 清除 Gitee 档。
-   * 两格一笔写全 —— 这一笔就是配置的全部真值
-   */
-  setBootstrap: (url: string, giteeUrl: string | null) =>
-    invoke<{ bootstrapUrl: string; giteeBootstrapUrl?: string | null }>('wb_set_bootstrap', {
-      url,
-      giteeUrl,
-    }),
   words: () => invoke<Words>('wb_words'),
 
   /** 默认配置：读 `presets/client-defaults.toml` 的两段（`[Prefs]` + `[Client]`，影子树优先） */
@@ -3169,14 +3767,62 @@ export const wb = {
     invoke<AssetList>('wb_set_asset_delivery', { assetId, delivery }),
 
   /**
+   * **加投影的预览**：后端算出带圆角 / 留白 / 阴影的那张图，回 base64 + 几何。
+   * 一个盘都不写 —— 与标注台「拍照不存相册」同一档。
+   */
+  framePreview: (assetId: string, params: FrameParams, maxDim?: number) =>
+    invoke<FramePreview>('wb_frame_preview', { assetId, params, maxDim }),
+
+  /** **这一族里有哪几张、各多大**（族员按文件名约定现算，不写台账） */
+  assetFamily: (assetId: string) => invoke<FamilyEntry[]>('wb_asset_family', { assetId }),
+
+  /** **压缩/换格式**：`srcRel` 为空表示用当前那张；`useAfter` 为真才把台账指过去 */
+  assetCompress: (assetId: string, srcRel: string, opts: CompressOptions, useAfter: boolean) =>
+    invoke<AssetList>('wb_asset_compress', { assetId, srcRel, opts, useAfter }),
+
+  /** **不落盘的预览**：只在内存里出图，关掉弹窗丢掉即可 */
+  assetCompressPreview: (assetId: string, srcRel: string, opts: CompressOptions) =>
+    invoke<CompressPreview>('wb_asset_compress_preview', { assetId, srcRel, opts }),
+
+  /** **删一个派生件**（原图与当前那张后端会拒） */
+  variantDelete: (assetId: string, rel: string) =>
+    invoke<AssetList>('wb_asset_variant_delete', { assetId, rel }),
+
+  /** **任意字节的预览**（调参台用）：`data` 是 base64 原图字节 */
+  framePreviewBytes: (data: string, params: FrameParams, maxDim?: number) =>
+    invoke<FramePreview>('wb_frame_preview_bytes', { data, params, maxDim }),
+
+  /** **量留白**（台账里那条资产）：回四边像素与三个比例，不写盘 */
+  frameMeasure: (assetId: string) => invoke<FrameMeasure>('wb_frame_measure', { assetId }),
+
+  /** **量留白**（任意字节，调参台用） */
+  frameMeasureBytes: (data: string) =>
+    invoke<FrameMeasure>('wb_frame_measure_bytes', { data }),
+
+  /** **加投影并采用**：写 `<干名>.frame.webp`，旧图进同族，`path` 指向新图 */
+  frameApply: (assetId: string, params: FrameParams) =>
+    invoke<AssetList>('wb_frame_apply', { assetId, params }),
+
+  /** **切换同族里当前选用的那张**：只改台账那一格，文件一个都不动 */
+  setAssetVariant: (assetId: string, rel: string) =>
+    invoke<AssetList>('wb_set_asset_variant', { assetId, rel }),
+
+  /**
    * **新建或改写一个分组**（2026-10-16）。走草稿（保存后写入），回一份新清单。
    *
-   * 分组 = "哪几张图共用同一份标注源稿"，登记在台账 `[[groups]]` 里 ——
+   * 分组 = "哪几张图归在一起"（各自一份标注），登记在台账 `[[groups]]` 里 ——
    * 跟资产一起入库、跟仓库走、编进 catalog（客户端按 `role` 挑图，不认文件名）。
    * 坏值（跨目录 / 一图两组 / id 不能当文件名）后端整次拒绝。
+   *
+   * `order` = 这一组在列表里排第几位（0 起）：**`[[groups]]` 的数组位置就是界面上的序号**。
+   * 不给就是"改写留在原位、新建接末尾"。
    */
-  setGroup: (id: string, name: string, members: { asset: string; role: string }[]) =>
-    invoke<AssetList>('wb_set_group', { id, name, members }),
+  setGroup: (
+    id: string,
+    name: string,
+    members: { asset: string; role: string }[],
+    order?: number,
+  ) => invoke<AssetList>('wb_set_group', { id, name, members, order: order ?? null }),
 
   /** 删掉一个分组。**成员原地变回"未分组"** —— 资产一条不动 */
   removeGroup: (id: string) => invoke<AssetList>('wb_remove_group', { id }),
@@ -3199,8 +3845,59 @@ export const wb = {
    * `314 / 图宽` —— 标注台的 `refScale`）—— 与标注台当前缩放**无关**：
    * 同一份标注换视角 / 换窗口保存，烧出来一模一样。
    */
+  /**
+   * **标注池**：所有标注 + 谁在用。`orphan` = 没人用（删过图片留下的那些），可清理。
+   */
+  annoPool: () => invoke<AnnoPoolEntry[]>('wb_anno_pool'),
+
+  /** **换一份标注**：这张图从旧那份里划掉、挂到 `annoId` 那份上，并重烘它的成品图 */
+  annoUse: (assetId: string, annoId: string, displayScale: number) =>
+    invoke<AnnoView>('wb_anno_use', { assetId, annoId, displayScale }),
+
+  /** 给一份标注改名（id 与文件名不动） */
+  annoRename: (annoId: string, name: string) =>
+    invoke<void>('wb_anno_rename', { annoId, name }),
+
+  /** 删掉一份**没人用**的标注（还有人用后端会拒） */
+  annoRemove: (annoId: string) => invoke<void>('wb_anno_remove', { annoId }),
+
   annoWrite: (assetId: string, doc: AnnoDoc, displayScale: number) =>
     invoke<AnnoView>('wb_anno_write', { assetId, doc, displayScale }),
+
+  /** 「图片教程」：读 `presets/tutorials.toml`（整份，含四语言原文） */
+  tutorialsRead: () => invoke<TutorialsView>('wb_tutorials_read'),
+
+  /** 「图片教程」：整份替换写回源文件（校验失败一个字节都不写） */
+  tutorialsWrite: (tutorials: Tutorial[]) =>
+    invoke<TutorialsView>('wb_tutorials_write', { tutorials }),
+
+  /** 「校准路径」草稿：读 `presets/calib-strokes.toml`（不存在是合法空态） */
+  calibStrokesRead: () => invoke<CalibStrokesView>('wb_calib_strokes_read'),
+
+  /** 「校准路径」草稿：整份替换写回源文件 */
+  calibStrokesWrite: (doc: CalibStrokesDoc) =>
+    invoke<CalibStrokesView>('wb_calib_strokes_write', { doc }),
+
+  /** 校准档表状态（只读）：草稿 / 正式配置 / OTA 副本 / 运行时 / 交付目录 */
+  calibState: () => invoke<CalibState>('wb_calib_state'),
+
+  /** 「应用为正式配置」预演（只读、零写入）：校验 + 差异 + 一致性提示 */
+  calibApplyPreview: (boardKey: string) =>
+    invoke<CalibApplyPreview>('wb_calib_apply_preview', { boardKey }),
+
+  /**
+   * 确认应用：乐观锁 = 预演时看到的草稿 SHA 与正式 SHA；
+   * 通过后写正式配置 + 同字节 OTA 副本 + 追加台账。
+   */
+  calibApplyConfirm: (boardKey: string, draftSha256: string, formalSha256: string) =>
+    invoke<CalibApplyResult>('wb_calib_apply_confirm', { boardKey, draftSha256, formalSha256 }),
+
+  /** 应用台账列表（只读）：标明是否当前正式配置、是否已进 git */
+  calibApplyHistory: () => invoke<CalibHistoryView>('wb_calib_apply_history'),
+
+  /** 取某条应用记录的正式配置内容（按记录的正式 SHA 先查工作区、再查 git 历史） */
+  calibHistoryVersion: (index: number) =>
+    invoke<CalibHistoryVersion>('wb_calib_history_version', { index }),
 
   /**
    * 「生成预览」—— 按 `displayScale`（**参考显示比例**，同上）烘一张成品图，
@@ -3263,6 +3960,9 @@ export const wb = {
    * 只读、只开窗口、不碰任何状态。文件不在时后端如实拒绝（附期望路径）
    */
   revealAsset: (assetId: string) => invoke<void>('wb_reveal_asset', { assetId }),
+
+  /** 「复制路径」：这一条资产的**绝对路径**（文件不在也照给） */
+  assetAbsPath: (assetId: string) => invoke<string>('wb_asset_abs_path', { assetId }),
 
   /**
    * 加一台机型 = **新建一个 `presets/machines/{ID}.toml`**。
@@ -3411,6 +4111,14 @@ export const wb = {
    */
   txnUndo: (scope?: string[]) => invoke<UndoOutcome>('wb_txn_undo', { scope: scope ?? null }),
   txnRedo: (scope?: string[]) => invoke<UndoOutcome>('wb_txn_redo', { scope: scope ?? null }),
+  /**
+   * **只退一行**（「改了什么」表格里那颗行内撤销）。
+   *
+   * 传的是那一行的 `level` / `owner` / `key`（`DiffLine` 上现成的三个字段）——
+   * 后端按这一格找到旧值写回去，同笔里别的格子一个都不动、也不按撤销栈顺序。
+   */
+  revertField: (level: string | null, owner: string, key: string) =>
+    invoke<UndoOutcome>('wb_revert_field', { level, owner, key }),
 
   preflight: () => invoke<IssueReport>('wb_preflight'),
   /**
@@ -3431,7 +4139,18 @@ export const wb = {
    * **当前发布序号**（只读）：页头常驻显示，不用点进发布闸。
    * 取账本与 `catalog.json` 的最大值；不写盘、不分配号。
    */
-  publishSerial: () => invoke<PublishSerialView>('wb_publish_serial'),
+  publishTag: () => invoke<PublishTagView>('wb_publish_tag'),
+  /**
+   * 页头那行序号的**盘上 + 本机**两格（只读盘，不联网）。
+   * 本机那格读的是客户端那棵树里 `[mkp_source]` 记的号。
+   */
+  serialStrip: () => invoke<TagStripView>('wb_tag_strip'),
+  /**
+   * 页头那行序号的**云端**一格：现拉远端 `preset-data/production/delivery/catalog.json`。
+   * 没配 / 拉不到都回 `state`，不抛错 —— 一格读数不该让整页弹框。
+   */
+  cloudTag: (platform: 'github' | 'gitee') =>
+    invoke<CloudTagView>('wb_cloud_tag', { platform }),
   revertPreview: (uid: string) => invoke<RevertPreview>('wb_revert_preview', { uid }),
   /**
    * **发布闸**（第二刀）：十五项逐项结果。
@@ -3498,7 +4217,7 @@ export const wb = {
   /** 当前交付进度（不阻塞） */
   previewProgress: () => invoke<PreviewProgress>('wb_preview_progress'),
 
-  /* 「发布快照」：只动 target/local-release 覆盖层，不碰 presets/delivery、不打 tag */
+  /* 「发布快照」：只动 target/local-release 覆盖层，不碰 preset-data/production/delivery、不打 tag */
   /** 当前快照状态（只读） */
   publishSnapshotStatus: () => invoke<PublishSnapshotStatus>('wb_publish_snapshot_status'),
   /** 拍一份当前状态的快照（已有快照会拒绝） */
@@ -3698,14 +4417,14 @@ export const wb = {
    * 改成什么、每条问题能不能在这里修。
    *
    * ★ 它**不是**发布阶段：不写 `manifest.json` / `source.json`、不动账本、
-   * 不推进 `publishSerial`、也不要求工作区干净。真正的确立身份只在发布事务里。
+   * 不推进 `publishTag`、也不要求工作区干净。真正的确立身份只在发布事务里。
    */
   finalizePreview: () => invoke<FinalizePreview>('wb_finalize_preview'),
   /**
    * **更新发布凭据**（②，唯一会写盘的那一步）：按盘上真字节重算 SHA / size 并写回
    * `manifest.json`。
    *
-   * ★ 只动这一份：不写 `source.json`、不重算 `catalog.json`、不推进 `publishSerial`、
+   * ★ 只动这一份：不写 `source.json`、不重算 `catalog.json`、不推进 `publishTag`、
    * 不提交 Git。交付集合没收敛 / 目录不是当前代时后端**整笔拒绝**，一个字节都不写。
    */
   updatePublishCredentials: () => invoke<CredentialUpdate>('wb_update_publish_credentials'),

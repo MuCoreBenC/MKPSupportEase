@@ -28,6 +28,12 @@
 pub mod app_state;
 
 use postprocess::diag::messages;
+/// **应用事务**：已存在的本地资源 → 当前使用（校验不过不落指针）
+pub mod apply;
+/// 引导图的哈希缓存（不进预设下载体系，只读成品图字节）。
+pub mod asset_cache;
+pub mod asset_release;
+pub mod asset_resolver;
 /// **备份与恢复**（2026-10-17）：一个 zip = 这台机器的全部家当（设置 / catalog /
 /// toml / 修改历史 / 基准 / 执行归档）；**恢复 = 全量覆盖**（理由见模块头）
 pub mod backup;
@@ -38,27 +44,53 @@ pub mod baseline;
 /// **分支隔离**：每个分支一个文件夹（`presets-local/<folder>/`），同名文件各归各支。
 /// 见 [`branch_dir`] 的模块头。
 pub mod branch_dir;
-pub mod catalog;
 /// **客户端壳的偏好初值**（主题 / 语言 / 切片器 / 引导 / 预设那两步）：读
 /// `presets/client-defaults.toml` 的 `[Client]` 段 —— 与 `[Prefs]` 同一份文件、同一份纪律
 /// （出厂值只有一个地方可改）。盘上那些格仍是 `Option`，`None` 才落到这里。
+pub mod calib_table;
+pub mod capability;
+pub mod catalog;
 pub mod client_defaults;
+pub mod client_identity;
+pub mod compat;
 pub mod content;
+/// **下载事务**：一次下载固定一份身份快照，走完一条提交路径才发回执
+pub mod data_space;
+/// **删除账本（墓碑记录）**：永久删除只保留轻量元数据。
+pub mod deleted_presets;
 pub mod delivery;
 pub mod delivery_index;
+pub mod download;
+pub mod download_records;
+pub mod download_tx;
+/// 第二轮端到端回归测试（仅测试构建）。
+#[cfg(test)]
+mod e2e_identity_tests;
+pub mod format_check;
 /// **修改历史账本**（2026-10-17）：一份文件一本，git 式 —— 不清空、重开软件还在
 /// （用户线按相对路径、云端线按文件名认文件，于是导入的 toml 也有自己的一本）。
 /// 见 [`history`] 的模块头。
 pub mod history;
+/// **预设稳定身份账**（`run/preset-identities.json`）：不随内容哈希变的 ID + 固定/版本属性。
+pub mod identity;
+/// **身份操作服务**（无 AppHandle）：绑定切换、重新绑定、镜像实例解析。
+pub mod identity_ops;
 /// **通用文件导入入口**（第十二层）：外部文件怎么安全地进入应用 —— 拖拽 / 文件选择器
 /// 共用这一层，Preset 只是第一个消费者。与云端线 / 用户线都分开：
 /// 它只管"进来"，不碰"使用"（不校验内容、不碰状态）。
 pub mod import;
+/// **放入事务**：已存在的本地资源 → 切片器账号目录（失败账号可见）
+pub mod install;
 /// **用户线**：用户自己的预设（`presets-local/`）—— 与云端线（[`content`] /
 /// [`delivery_index`] / `archive/`）分开
 pub mod local;
+/// **本地实例解析服务**（按 logical_key + track 查已有实例、镜像/分支校验）。
+pub mod local_layout;
+/// **逻辑预设显示名索引**（`run/logical-presets.json`）：跨分支共享显示名，不改实例文件。
+pub mod logical_presets;
 /// **一次性存储迁移**（2026-10-29）：旧 delivery/baseline → content + 索引
 pub mod migrate;
+pub mod migrate_records;
 pub mod net;
 /// **「联网功能」那道闸**：关着时这个程序一个字节都不出网（预设 / 模型下载、
 /// 检查更新、匿名统计全停）。判据只有一条 —— [`app_state::online`]。
@@ -69,20 +101,37 @@ pub mod param_sync;
 pub mod paths;
 /// 用户偏好 → IR（2026-10-17）：设置页那几档开关真正生效的唯一写入点。
 pub mod postproc_prefs;
+/// **更新绑定三态**（Following / Paused / Detached）纯转换口径。
+pub mod preset_binding;
 /// **预设事件时间模型**（下载 / 替换落账，发布反查目录与版本链）：凡是界面上要
 /// "永久解释"的时间，先定义成事件、发生那一刻定格 —— mtime 从此只归文件系统
 pub mod preset_events;
+/// **旧布局 / 不完整来源识别**（只读，不做自动迁移）。
+pub mod preset_legacy;
+/// **旧版预设原子替换服务**（移入回收站并更新）。
+pub mod preset_replace;
+/// **四层身份口径**：逻辑预设 / 更新线 / 数据源镜像 / 本地实例（含更新绑定）。
+pub mod preset_scope;
+/// **统一预设状态机**：状态 / 主动作 / 原因 / 展示事实的唯一派生入口。
+pub mod preset_state;
+/// **更新决策**（普通更新 / 移入回收站替换 / 无法定位）：机械规则唯一出口。
+pub mod preset_update_policy;
 /// **来源记录**（用户那份是从哪份云端、哪一版拷出来改的）—— 写在文件头注释里
 pub mod provenance;
 pub mod recovery;
 pub mod release;
+/// **发布上下文**：一次写入对应的来源字段唯一解析与完整性校验
+pub mod release_context;
 /// **软件发布信息**（`release.json`）：「有没有新版本的 SupportEase」这条链的信息源。
 /// 与预设数据（catalog）**两条链**——不进 catalog / manifest，不参与发布闸（作者定死）。
 pub mod release_info;
+/// **发布清单验签**：编译期公钥验每平台清单的原始字节签名。
+pub mod release_signature;
 /// **备注覆盖账**（客户端副标题）：用户改过的备注记在这一本 —— 「更新不覆盖、
 /// 删了重下才回到工作台那句」靠它兑现
 pub mod remarks;
 pub mod resolver;
+pub mod situation;
 pub mod source;
 /// **源身份**（2026-10-27）：把「云端在哪」规范化成 `平台#仓库@ref`，用来回答
 /// 「本地这份与云端那份是不是同一个源」—— 换源之后 `BasedOn` 靠它区分
@@ -92,6 +141,7 @@ pub mod source_identity;
 /// `run/provenance.json`（哪份副本是在哪个源下建的）。**不动用户的 preset 文件**，
 /// 坏档按空账。见 [`source_ledger`] 的模块头。
 pub mod source_ledger;
+pub mod source_snapshot;
 pub mod state;
 /// **结构代次**：这批数据是什么结构、哪个客户端起读得懂（`docs/PUBLISH-ARCHITECTURE.md` §5.3）。
 /// 签名是机器真值（从类型探），「签名 → 最低客户端版本」是人必须显式登记的那半。
@@ -169,7 +219,7 @@ pub fn catalog_for_ui(root: &std::path::Path) -> Result<Catalog, crate::error::A
     Ok(released.with_missing_bundled_from(&embedded))
 }
 
-/// 随安装包走的那份 catalog —— 发布构建（`cargo run --bin gen-catalog`）的产物。
+/// 随安装包走的那份 catalog —— 发布构建（`npm run presets -- generate --all`）的产物。
 ///
 /// 编译期钉进二进制，运行时与仓库无关（用户机器上没有仓库）。它是不是最新的，
 /// 由 [`catalog::tests::embedded_matches_rebuild`] 那条判据守着：
@@ -178,22 +228,57 @@ pub fn catalog_for_ui(root: &std::path::Path) -> Result<Catalog, crate::error::A
 pub const EMBEDDED_CATALOG: &[u8] = include_bytes!("catalog.generated.json");
 
 /// 校准档表：源在 `presets/`，编译期钉进二进制。发布物磁盘上没有 presets/，
-/// 而合体（Combined）校准件靠外形定档必须要这张表，缺了就会把校准件判成普通模型。
+/// 而合体（Combined）校准件靠外形定档必须要这张表，缺了就认不出是哪一块校准板。
 pub const EMBEDDED_CALIBRATION_MODELS: &str =
     include_str!("../../../presets/calibration_models.toml");
 
-/// 把随包 catalog 的机型数据装进 postprocess 的进程级表。
+/// 把运行时机型表装进 postprocess 的进程级表。
 ///
 /// 这是**唯一一条**装表路径：发布物与界面都由 [`crate::boot::Runtime::initialize`] 走到这里。
 /// 随包数据读不出来就返回 `Err` —— 调用方停下，库那边也不会去别处找第二份数据。
 ///
+/// **校准档表走原子二选一**（[`calib_table::resolve`]）：OTA 份逐关通过就整份用它，
+/// 否则整份回落随包份；两份绝不混用。生效来源写入 [`calib_table::facts`] 供归档与日志读。
+///
 /// 只装一次；重复调用（`OnceLock` 已装）返回 `Err`：那是入口接线的错误，不能吞。
 pub fn install_machine_tables_from_catalog() -> Result<(), String> {
-    let tables = machine_tables_from_catalog()?;
+    let root = crate::fsx::paths::internal_root_headless();
+    /* 调试开关（仅 debug 构建）：钩子由切片器拉起，不继承 `dev:noneota` 那个 shell 的
+     * 环境变量，所以界面启动时把开关落进共享数据根的标记文件（记自己的 PID），钩子读同一份。
+     * 环境变量三态：'1' 写标记 + 本次只用出厂份；'0' 删标记恢复正常；缺失（钩子进程）
+     * 只在标记里的 PID 仍活着时才认 —— noneota 进程一退出标记自动失效，不留残留。
+     * 写/删标记失败如实报错，不许静默变成"可能没生效"。 */
+    #[cfg(debug_assertions)]
+    let root = match (
+        root.as_deref(),
+        std::env::var(calib_table::NO_OTA_ENV).ok().as_deref(),
+    ) {
+        (Some(r), Some("1")) => {
+            calib_table::write_no_ota_marker(r)?;
+            None
+        }
+        (Some(r), Some("0")) => {
+            let marker = calib_table::no_ota_marker(r);
+            if marker.exists() {
+                std::fs::remove_file(&marker)
+                    .map_err(|e| format!("删禁用 OTA 档表标记 {} 失败：{e}", marker.display()))?;
+            }
+            root
+        }
+        (Some(r), _) if calib_table::no_ota_marker_live(r) => None,
+        _ => root,
+    };
+    let (profiles, facts) = calib_table::resolve(root.as_deref(), EMBEDDED_CALIBRATION_MODELS);
+    calib_table::record(facts);
+    let mut tables = machine_tables_from_catalog()?;
+    tables.set_calibration_models(profiles);
     postprocess::postproc::machine_dims::install(tables)
 }
 
 /// 从随包 catalog 构出机型表。纯函数，便于判据直接验数据。
+///
+/// 校准档表这一步直接用出厂份 —— 判据验的是「随包这份自洽」，
+/// 运行时的 OTA 裁决在 [`install_machine_tables_from_catalog`] 那一层做。
 fn machine_tables_from_catalog(
 ) -> Result<postprocess::postproc::machine_dims::MachineTables, String> {
     use postprocess::postproc::machine_dims::{
@@ -308,12 +393,12 @@ mod tests {
             tables
                 .calibration_models()
                 .is_some_and(|models| !models.is_empty()),
-            "合体校准件靠档表按外形定档，档表空了就会把它当普通模型"
+            "合体校准件靠档表按外形定档，档表空了就认不出是哪一块"
         );
     }
 
-    /// 二合一（Combined）身份必须靠档表按外形定档。档表空了 ⇒ 认不出 ⇒ 报「不是校准件」，
-    /// 静默把校准件当普通模型跑。这条咬住「随包档表能被认档函数命中」，是那次回归的直接判据。
+    /// 二合一（Combined）身份必须靠档表按外形定档。档表空了 ⇒ 认不出 ⇒ 由钩子问用户
+    /// 要不要按普通模型跑，或者停下。这条咬住「随包档表能被认档函数命中」。
     #[test]
     fn bundled_calibration_profiles_are_recognisable_by_size() {
         use postprocess::postproc::calib_models::find_profile;
@@ -341,7 +426,7 @@ mod tests {
     }
 
     /// 嵌进二进制的那份必须是当前源 + 交付产物能重新构建出来的那一份。
-    /// 改了源忘了跑 `gen-catalog`，这条就红 —— 它是层① → 层② 的失联报警。
+    /// 改了源忘了跑 单一生成器，这条就红 —— 它是层① → 层② 的失联报警。
     #[test]
     fn embedded_matches_rebuild() {
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -351,7 +436,7 @@ mod tests {
         assert_eq!(
             json.as_bytes(),
             EMBEDDED_CATALOG,
-            "仓库里的 catalog.generated.json 与重新构建的不一致 —— 跑一遍 `cargo run --bin gen-catalog`"
+            "仓库里的 catalog.generated.json 与重新构建的不一致 —— 跑一遍 `npm run presets -- generate --all`"
         );
     }
 
@@ -369,37 +454,41 @@ mod tests {
         );
     }
 
-    /// **随包那份只兜底**（2026-10-16，作者「编译进去的，就只当兜底」）——
-    /// 界面读的那份 = ② + ② 里缺的 `bundled` 条目。
+    /// **随包那份只兜底**（2026-12-05 起只兜 `bundled`）——
+    /// 界面读的那份 = ② + ② 里缺的 `bundled` 条目；云端引导图不在这一档里。
     ///
-    /// 摆一次事故现场：盘上那份目录是"加引导图之前"的（`assets` 空），
-    /// 界面仍要能从**随包那份**里找到那两张引导图（作者：「诶图片不见了」就是这儿丢的）；
-    /// 而要按需下载的条目一件都不许兜上来（补了就是个下不到的条目）。
+    /// 事故现场还是那一个：② 是加图之前的旧版（`assets` 空）。**整机图**字节随包走，
+    /// 能从随包那份兜上来；**引导图**字节在云端，补一条没有 `files[]` / SHA 的登记
+    /// 只会让界面拿到一张永远下不到的图 —— 所以一条都不许补。
     #[test]
-    fn ui_catalog_backfills_bundled_assets_that_the_released_one_lacks() {
+    fn ui_catalog_backfills_only_bundled_assets_that_the_released_one_lacks() {
         use crate::fsx::atomic::atomic_write;
         use crate::presetdata::assets::Delivery;
         use crate::presetdata::AssetKind;
 
         let d = tempfile::tempdir().unwrap();
-        let released = r#"{ "catalogSchema": 1, "revision": "加引导图之前那一版", "machines": [], "files": [], "assets": [] }"#;
+        let released = r#"{ "catalogSchema": 1, "revision": "加图之前那一版", "machines": [], "files": [], "assets": [] }"#;
         atomic_write(&paths::catalog_file(d.path()), released.as_bytes()).unwrap();
 
         let ui = catalog_for_ui(d.path()).expect("盘上那份读得出来");
 
-        let guides: Vec<&str> = ui
+        let images: Vec<&str> = ui
             .assets
             .iter()
-            .filter(|a| a.kind == AssetKind::Guide)
+            .filter(|a| a.kind == AssetKind::Image)
             .map(|a| a.id.as_str())
             .collect();
         assert!(
-            guides.contains(&"guide-open-with-light") && guides.contains(&"guide-open-with-dark"),
-            "两张引导图都得从随包那份兜上来，读到的是 {guides:?}"
+            images.contains(&"a1-image"),
+            "随包整机图要从随包那份兜上来，读到的是 {images:?}"
         );
         assert!(
             ui.assets.iter().all(|a| a.delivery == Delivery::Bundled),
             "只有随包条目能被兜上来 —— 下载面的一条都不许进"
+        );
+        assert!(
+            !ui.assets.iter().any(|a| a.kind == AssetKind::Guide),
+            "引导图走云端：旧目录里没有，就让它缺图，不许凭空补一条"
         );
         assert!(
             ui.files.is_empty(),

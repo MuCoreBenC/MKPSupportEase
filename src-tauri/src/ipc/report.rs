@@ -101,6 +101,15 @@ pub struct ReportSummary {
     pub warning_count: usize,
 }
 
+/// 一组笔偏移（X/Y/Z，mm）；报告页拿本次与上一次对比是否改过。
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportOffsets {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
 /// 一条执行记录的详情（展开那一屏）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,7 +118,7 @@ pub struct ReportDetail {
     /// 输入 / 输出两份的事实（大小、行数、SHA）—— `detail.inputFile` / `outputFile`
     pub input_file: Option<serde_json::Value>,
     pub output_file: Option<serde_json::Value>,
-    /// 刮出来的切片器头部事实（机型 / 工艺预设名、熨平开关、3mf 名）
+    /// 刮出来的切片器头部事实（机型 / 工艺预设名、支撑面熨烫开关、3mf 名）
     pub header: Option<serde_json::Value>,
     /// 16 项统计（`detail.stats`）
     pub stats: Option<serde_json::Value>,
@@ -126,12 +135,31 @@ pub struct ReportDetail {
     /// 熨烫组（`detail.ironing`，2026-11-15）：判据的事后事实（块数 / 删了几块 /
     /// 最大一块的挤出合计 / 各路径的层数 / 最小覆盖率）。旧记录没有 ⇒ `null` ⇒ 整组不摆。
     pub ironing: Option<serde_json::Value>,
+    /// **涂胶诊断摘要**（`_meta.json` 顶层 `diagnostics`，2026-12-20）：状态 / 文件 / 块数 /
+    /// 移动数 / 写盘失败说明。旧记录没有 ⇒ `null` ⇒ 不摆诊断那几行。
+    pub diagnostics: Option<serde_json::Value>,
     /// 擦料塔组（`detail.tower`）。
     pub tower: Option<serde_json::Value>,
+    /// **校准件身份证据链**（`detail.calibration`）：原始模型 / 3MF 标记 / 判读 / 实测包围盒 /
+    /// 命中档位 / 最终模式。原样透传，不在这一层挑字段。
+    ///
+    /// 只有判成校准件那一趟后端才写这一格；普通模型 / 旧记录都是 `null` ⇒
+    /// 页面不摆「校准身份」组、结论里也不多那一行。
+    pub calibration: Option<serde_json::Value>,
+    /// 本次后处理的 10 条动作事实（`detail.actions`）。旧记录没有 ⇒ `null` ⇒ 页面用 `—` 占位。
+    pub actions: Option<serde_json::Value>,
     /// 切片工艺组（`detail.slicer`）。
     pub slicer: Option<serde_json::Value>,
-    /// 管线各步计时（`pipeline`：id / elapsedMs / message / status）
+    /// 管线各步计时（`pipeline`：id / elapsedMs / message / status / phases）
     pub pipeline: Vec<serde_json::Value>,
+    /// 进度事件间隔 / 长等待摘要（`progressTiming`；旧记录没有 ⇒ `None`）
+    pub progress_timing: Option<serde_json::Value>,
+    /// **处理这一盘的内核**（`_meta.json` 顶层 `kernel`，2026-12-06）：版本 / 提交 /
+    /// 编译时刻，写记录那一刻定格 —— 用户装了新版之后它也不会跟着变。
+    ///
+    /// 旧记录没有 `kernel` 这一格 ⇒ 从 `build` 指纹拆出 `commit` 与 `builtAt`
+    /// （`version` 缺）：那一串从 11 月起就在写，能答"哪次编译"。
+    pub kernel: Option<serde_json::Value>,
     /// **碰撞那一趟的事实**（`_meta.json` 顶层 `collision`，2026-10-18）——
     /// 只有 `E_GCODE_COLLISION_001` 会写：撞在哪、建议往哪挪多少、画俯视图的几何。
     /// 别的记录一律 `null`（原样透传，不在这一层挑字段）。
@@ -151,9 +179,28 @@ pub struct ReportDetail {
     pub snapshot: Option<serde_json::Value>,
     /// **调试那一趟**（`detail.debug`，2026-11-11）。普通记录 `null` ⇒ 页面整组不摆。
     pub debug: Option<serde_json::Value>,
+    /// **涂胶 Z 下限钳制事实**（`detail.zClamp`，2026-12-24）：只统计涂胶/校准块里
+    /// 低于 0.1mm 被钳到 0.1mm 的行，不影响模型正常打印。旧记录缺键 ⇒ `None`。
+    pub z_clamp: Option<serde_json::Value>,
+    /// **校准档表来源事实**（`detail.calibrationTable`，2026-12-24）：本次生效的
+    /// 是出厂份还是 OTA 份、实际 sha256、是否回落及原因。旧记录缺键 ⇒ `None`。
+    pub calibration_table: Option<serde_json::Value>,
+    /// **当时真实跑过的校准空驶描线**（2026-12-25，`[x1,y1,x2,y2]` 机器坐标 mm）：
+    /// 从归档的处理后 `<基名>.gcode` 现读现提（校准块是无 E 的 G1 空驶，不进 `modelMap`），
+    /// 报告页叠到同一块热床俯视图上。只有校准件那一趟有 ⇒ 别的记录 `None`。
+    pub calibration_strokes: Option<Vec<[f32; 4]>>,
+    /// **上一次后处理（同一预设）的笔偏移 X/Y/Z**（2026-12-24）：只和紧邻的上一次
+    /// 后处理记录比较；如果中间换了预设（上一次记录不是这份预设），视为新预设的
+    /// 第一次记录 —— 这里就是 `None`，页面不标绿色也不给括号。
+    pub previous_offsets: Option<ReportOffsets>,
     /// **挪塔记录**（`_meta.json` 顶层 `relocation`，2026-10-18）——
     /// 用户选了什么 / 从哪挪到哪 / 挪了多少 / 复检过没过。别的记录一律 `null`。
     pub relocation: Option<serde_json::Value>,
+    /// **无稀疏层擦料塔记录**（`_meta.json` 顶层 `noSparseTower`）——
+    /// 开关关着 / 旧记录一律 `null`。
+    pub no_sparse_tower: Option<serde_json::Value>,
+    /// **统一擦料塔事务记录**（`_meta.json` 顶层 `towerTxn`）—— 新记录统一读写。
+    pub tower_txn: Option<serde_json::Value>,
     /// 这一趟的警告，**按现在这套语言说**（2026-11-09）。
     ///
     /// 记录里存的是指代（`warningRefs`：键 + 参数），不是句子 —— 切了语言再翻
@@ -167,7 +214,7 @@ pub struct ReportDetail {
 }
 
 /// 扫一棵 `gcode_history` 树，收集全部记录（纯函数，判据与命令共用）。
-fn collect(dir: &std::path::Path) -> Vec<ReportSummary> {
+pub(crate) fn collect(dir: &std::path::Path) -> Vec<ReportSummary> {
     let mut out = Vec::new();
     let Ok(days) = std::fs::read_dir(dir) else {
         return out; // 树还没有 = 一条记录都没有（不是错误）
@@ -242,11 +289,13 @@ fn summarize(path: &std::path::Path, id: &str, day: &str) -> ReportSummary {
         .and_then(|v| v.as_array())
         .map(Vec::len)
         .unwrap_or(0);
-    let gcode_name = str_at("gcodePath").map(|p| {
-        std::path::Path::new(&p)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or(p)
+    let gcode_name = str_at("gcodeDisplayName").or_else(|| {
+        str_at("gcodePath").map(|p| {
+            std::path::Path::new(&p)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or(p)
+        })
     });
     ReportSummary {
         id: id.to_owned(),
@@ -287,7 +336,7 @@ fn broken_summary(id: &str, day: &str, why: String) -> ReportSummary {
 ///
 /// `user_root` 会把缺失的子目录建齐（首启动就建），所以"还没有记录"是
 /// **空列表**而不是错误 —— 三态里的第一种（见模块头）。
-fn history_root(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
+pub(crate) fn history_root(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
     Ok(crate::fsx::paths::user_root(app)?.join(crate::fsx::paths::GCODE_HISTORY_DIR))
 }
 
@@ -295,6 +344,33 @@ fn history_root(app: &AppHandle) -> Result<std::path::PathBuf, AppError> {
 #[tauri::command]
 pub fn get_report_list(app: AppHandle) -> Result<Vec<ReportSummary>, AppError> {
     traced("getReportList", |_| Ok(collect(&history_root(&app)?)))
+}
+
+/// 执行记录的占用总览（设置页「清理数据」框用）：总量 + 按日期目录从新到旧的清单。
+///
+/// 只读、不碰盘 —— 开关「保留最近 3 天」的 `keep` 标记由后端同一份口径算好
+/// （与 [`clear_report_history`] 共用 [`crate::retention`] 那一个判据），界面不另算一套。
+#[tauri::command]
+pub fn get_report_history_usage(
+    app: AppHandle,
+) -> Result<crate::retention::HistoryUsage, AppError> {
+    traced("getReportHistoryUsage", |_| {
+        Ok(crate::retention::usage(&history_root(&app)?))
+    })
+}
+
+/// 清理执行记录（设置页「清理数据」框的默认清理）。
+///
+/// `keep_recent_days = None` ⇒ 全部执行记录清掉；给了数 ⇒ 保留最近 N 个日历日（含今天）。
+/// 整条记录一起删（与自动清理同一条口径），不删预设 / 偏好，清完**不退出程序**。
+#[tauri::command]
+pub fn clear_report_history(
+    app: AppHandle,
+    keep_recent_days: Option<u32>,
+) -> Result<crate::retention::PruneReport, AppError> {
+    traced("clearReportHistory", |_| {
+        crate::retention::clear_older_than(&history_root(&app)?, keep_recent_days)
+    })
 }
 
 /// 一条记录的详情。`id` 是 [`ReportSummary::id`] 那个值。
@@ -315,8 +391,53 @@ pub fn get_report_detail(app: AppHandle, id: String) -> Result<ReportDetail, App
             AppError::corrupted(messages::text("ui.ipc.report.133", &[])).with_detail(e.to_string())
         })?;
         let summary = summarize(&path, &id, &day);
-        Ok(detail_of(summary, &meta))
+        let previous = previous_offsets_for(&dir, &id, &meta);
+        let mut detail = detail_of(summary, &meta, previous);
+        /* 校准件那一趟：从归档的处理后 `<id>.gcode` 现提当时真实跑过的空驶描线（2026-12-25） */
+        if meta
+            .get("detail")
+            .and_then(|d| d.get("calibration"))
+            .is_some()
+        {
+            let gcode = path.with_file_name(format!("{id}.gcode"));
+            detail.calibration_strokes = super::report_calib_strokes::from_gcode_file(&gcode);
+        }
+        /* 「最新」不定格在归档那一刻：云端出了新档表、用户下载后，这份旧报告
+         * 命中的那份就已经不是最新（2026-12-25）。 */
+        let root = crate::fsx::paths::internal_root(&app).ok();
+        let eff = crate::runtime::calib_table::effective_table(root.as_deref());
+        let current_sha = eff.fallback_reason.is_none().then_some(eff.sha256.as_str());
+        if let Some(table) = detail.calibration_table.as_mut() {
+            refresh_calib_table_latest(table, current_sha);
+        }
+        Ok(detail)
     })
+}
+
+/// 报告里「校准档表 · 最新 / 旧件」按**现在**生效的最新档表重判。
+///
+/// 归档存的是当时的命中 sha 与取回时间，不改盘；读取时拿命中 sha 与当前生效的
+/// 最新档表 sha 比。用户下载了云端的新档表 ⇒ 旧报告命中的 sha 对不上 ⇒ 旧件。
+/// 当前最新档表确定不了（`current_sha = None`）时保留归档原值，不误报旧件。
+fn refresh_calib_table_latest(table: &mut serde_json::Value, current_sha: Option<&str>) {
+    let Some(matched) = table.get_mut("matched").and_then(|m| m.as_object_mut()) else {
+        return;
+    };
+    let Some(sha) = matched
+        .get("sha256")
+        .and_then(|s| s.as_str())
+        .map(str::to_owned)
+    else {
+        return;
+    };
+    let Some(archived) = matched.get("isLatest").and_then(|v| v.as_bool()) else {
+        return;
+    };
+    let is_latest = match current_sha {
+        Some(cur) => sha.eq_ignore_ascii_case(cur),
+        None => archived,
+    };
+    matched.insert("isLatest".to_owned(), serde_json::Value::Bool(is_latest));
 }
 
 /**
@@ -439,7 +560,7 @@ fn localized_warnings_in(lang: messages::Lang, meta: &serde_json::Value) -> Vec<
 }
 
 /// 在整棵树里找 `<id>_meta.json`（id 全树唯一，文件名即 id）
-fn find_meta(dir: &std::path::Path, id: &str) -> Option<(std::path::PathBuf, String)> {
+pub(crate) fn find_meta(dir: &std::path::Path, id: &str) -> Option<(std::path::PathBuf, String)> {
     let days = std::fs::read_dir(dir).ok()?;
     for day in days.flatten() {
         if !day.path().is_dir() {
@@ -454,7 +575,138 @@ fn find_meta(dir: &std::path::Path, id: &str) -> Option<(std::path::PathBuf, Str
     None
 }
 
-fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
+/// **内核三格**（[`ReportDetail::kernel`]）：新记录直接读 `kernel`；
+/// 旧记录从 `build` 指纹（`档位 · 提交 · 编译于 YYYY-MM-DD HH:MM:SS +08:00`）拆。
+///
+/// 拆的是**我们自己写死的格式**（`crate::build_fingerprint`），不是界面文案 ——
+/// 它不随语言变。两样都没有（更早的记录）⇒ `None`，那一行整块不摆。
+fn kernel_fact_in(meta: &serde_json::Value) -> Option<serde_json::Value> {
+    if let Some(kernel) = meta.get("kernel").filter(|v| !v.is_null()) {
+        return Some(kernel.clone());
+    }
+    let build = meta.get("build").and_then(|v| v.as_str())?;
+    let mut parts = build.split(" · ");
+    let _tier = parts.next()?;
+    let commit = parts.next()?.trim();
+    let rest = parts.next()?.trim();
+    if commit.is_empty() {
+        return None;
+    }
+    let built_at = rest.strip_prefix("编译于 ").unwrap_or(rest);
+    Some(serde_json::json!({ "commit": commit, "builtAt": built_at }))
+}
+
+/// 一条记录里“这一次的笔偏移 X/Y/Z”（从 `detail.glue.penOffsetX/Y/Z` 取）。
+fn glue_offsets_of(meta: &serde_json::Value) -> Option<ReportOffsets> {
+    let g = meta.get("detail")?.get("glue")?;
+    let x = g.get("penOffsetX")?.as_f64()?;
+    let y = g.get("penOffsetY")?.as_f64()?;
+    let z = g.get("penOffsetZ")?.as_f64()?;
+    if x.is_finite() && y.is_finite() && z.is_finite() {
+        Some(ReportOffsets { x, y, z })
+    } else {
+        None
+    }
+}
+
+/// 记录所用预设的身份键：优先 `presetPath`（同一份预设文件改了偏移路径不变），
+/// 路径为空时退回 `presetName`。Windows 路径统一小写/斜杠再比。
+fn preset_key_of(meta: &serde_json::Value) -> Option<String> {
+    let path = meta
+        .get("presetPath")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(p) = path {
+        return Some(p.replace('\\', "/").to_lowercase());
+    }
+    meta.get("presetName")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_lowercase())
+}
+
+fn started_at_of(meta: &serde_json::Value) -> String {
+    meta.get("startedAt")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+/// 找“紧邻的上一次后处理”的笔偏移：
+///
+/// - 在整棵历史树里找 `startedAt`（同秒按 id）早于当前、且带偏移事实的最近一条；
+/// - 只有那一条与当前记录用的是**同一份预设**才返回；换了预设 ⇒ 当前视为该预设的
+///   第一次记录，返回 `None`（页面不高亮、不给括号）。
+fn previous_offsets_for(
+    dir: &std::path::Path,
+    current_id: &str,
+    current_meta: &serde_json::Value,
+) -> Option<ReportOffsets> {
+    let current_key = preset_key_of(current_meta)?;
+    glue_offsets_of(current_meta)?;
+    let current_started = started_at_of(current_meta);
+
+    let mut best: Option<(String, String, ReportOffsets, String)> = None;
+    let days = std::fs::read_dir(dir).ok()?;
+    for day in days.flatten() {
+        if !day.path().is_dir() {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(day.path()) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let Some(id) = name.strip_suffix("_meta.json") else {
+                continue;
+            };
+            if id == current_id {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let Ok(meta) = serde_json::from_str::<serde_json::Value>(&text) else {
+                continue;
+            };
+            let Some(offsets) = glue_offsets_of(&meta) else {
+                continue;
+            };
+            let Some(key) = preset_key_of(&meta) else {
+                continue;
+            };
+            let started = started_at_of(&meta);
+            let earlier =
+                started < current_started || (started == current_started && id < current_id);
+            if !earlier {
+                continue;
+            }
+            let is_newer = match &best {
+                None => true,
+                Some((bs, bid, _, _)) => (&started, id) > (bs, bid),
+            };
+            if is_newer {
+                best = Some((started, id.to_string(), offsets, key));
+            }
+        }
+    }
+    let (_, _, offsets, key) = best?;
+    if key != current_key {
+        return None;
+    }
+    Some(offsets)
+}
+
+fn detail_of(
+    summary: ReportSummary,
+    meta: &serde_json::Value,
+    previous_offsets: Option<ReportOffsets>,
+) -> ReportDetail {
     let detail = meta.get("detail");
     let str_at = |key: &str| {
         meta.get(key)
@@ -478,20 +730,31 @@ fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
             .and_then(|v| v.as_f64()),
         glue: detail.and_then(|d| d.get("glue")).cloned(),
         ironing: detail.and_then(|d| d.get("ironing")).cloned(),
+        diagnostics: meta.get("diagnostics").cloned(),
         tower: detail.and_then(|d| d.get("tower")).cloned(),
+        calibration: detail.and_then(|d| d.get("calibration")).cloned(),
+        actions: detail.and_then(|d| d.get("actions")).cloned(),
         slicer: detail.and_then(|d| d.get("slicer")).cloned(),
         snapshot: detail.and_then(|d| d.get("snapshot")).cloned(),
         debug: detail.and_then(|d| d.get("debug")).cloned(),
+        z_clamp: detail.and_then(|d| d.get("zClamp")).cloned(),
+        calibration_table: detail.and_then(|d| d.get("calibrationTable")).cloned(),
+        calibration_strokes: None,
+        previous_offsets,
         pipeline: meta
             .get("pipeline")
             .and_then(|v| v.as_array())
             .cloned()
             .unwrap_or_default(),
+        progress_timing: meta.get("progressTiming").cloned(),
+        kernel: kernel_fact_in(meta),
         warnings: localized_warnings_in(messages::current(), meta),
         collision: meta.get("collision").cloned(),
         model_map: meta.get("modelMap").cloned(),
         boundary: meta.get("boundary").cloned(),
         relocation: meta.get("relocation").cloned(),
+        no_sparse_tower: meta.get("noSparseTower").cloned(),
+        tower_txn: meta.get("towerTxn").cloned(),
         invocation: meta.get("invocation").cloned(),
         preset_path: str_at("presetPath"),
         gcode_path: str_at("gcodePath"),
@@ -500,15 +763,17 @@ fn detail_of(summary: ReportSummary, meta: &serde_json::Value) -> ReportDetail {
 
 /* ===================== 导出（本模块唯一的写口） ===================== */
 
-/// 三件套的**后缀 + 机器名**（顺序 = 界面上从上往下 = 归档落盘顺序）。
+/// 记录五件套的**后缀 + 机器名**（顺序 = 界面上从上往下）。
 ///
-/// 后缀与 [`crate::archive::begin`] 那三个一一对应（那边是 `with_suffix(&base, …)`）：
-/// 同一条记录在归档里叫 `<id>_original.gcode` / `<id>.gcode` / `<id>_meta.json`，
-/// 于是"给一条记录配齐三件套"这件事只是把后缀换个人称。
-const EXPORT_PARTS: [(&str, &str); 3] = [
+/// 后缀与 [`crate::archive`] 的后缀常量一一对应：同一条记录在归档里叫
+/// `<id>_original.gcode` / `<id>.gcode` / `<id>_meta.json` / `<id>_kernel-src.tar.gz` /
+/// `<id>_diag.json`；老记录没有后两份 ⇒ 计划里照列、`exists=false`。
+const EXPORT_PARTS: [(&str, &str); 5] = [
     ("_original.gcode", "original"),
     (".gcode", "processed"),
     ("_meta.json", "meta"),
+    ("_kernel-src.tar.gz", "kernelSrc"),
+    ("_diag.json", "diag"),
 ];
 
 /// 导出计划里的一份文件。`kind` 是**机器名**（`original` / `processed` / `meta`），
@@ -554,10 +819,10 @@ pub struct ReportExportPlan {
 
 /// 归档里真在盘上的一份源文件 + 它导出后叫什么。
 #[derive(Debug, Clone)]
-struct ExportPart {
-    kind: &'static str,
-    src: PathBuf,
-    name: String,
+pub(crate) struct ExportPart {
+    pub(crate) kind: &'static str,
+    pub(crate) src: PathBuf,
+    pub(crate) name: String,
 }
 
 /// 导出基名：`<模型名 或 归档名>_<切片时刻>`。
@@ -565,7 +830,7 @@ struct ExportPart {
 /// - 有模型名 ⇒ `<模型名>_<归档名尾巴上的时刻>`（`帕姆_20261011142431`）；
 /// - 没有（老记录 / 拿不到 3MF 名）⇒ **就用归档自己那串**（`63288.1_20261011142431`）——
 ///   不编名字、也不换一套（那串本来就是"这条记录"的稳定标识）。
-fn export_base(id: &str, model_name: Option<&str>) -> String {
+pub(crate) fn export_base(id: &str, model_name: Option<&str>) -> String {
     let Some(who) = model_name.map(sanitize_component).filter(|s| !s.is_empty()) else {
         return id.to_owned();
     };
@@ -631,7 +896,7 @@ fn check_id(id: &str) -> Result<(), AppError> {
 }
 
 /// 这一条记录的三件套里**真在盘上**的那些（顺序见 [`EXPORT_PARTS`]）。
-fn parts_of(day_dir: &Path, id: &str, base: &str) -> Vec<ExportPart> {
+pub(crate) fn parts_of(day_dir: &Path, id: &str, base: &str) -> Vec<ExportPart> {
     EXPORT_PARTS
         .iter()
         .filter_map(|(suffix, kind)| {
@@ -665,7 +930,7 @@ fn files_of(parts: &[ExportPart], day_dir: &Path, id: &str, base: &str) -> Vec<R
 ///
 /// 读不出来 / 没有这一格 ⇒ `None`：记录本身坏了也照样能导出（那三份文件与
 /// `_meta.json` 读不读得懂无关），基名回落到归档自己的名字。
-fn model_name_of(meta_path: &Path) -> Option<String> {
+pub(crate) fn model_name_of(meta_path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(meta_path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     value
@@ -677,7 +942,7 @@ fn model_name_of(meta_path: &Path) -> Option<String> {
 }
 
 /// 一条记录在归档里的两处落点：**三件套住的那一天** + 它那份 `_meta.json`。
-fn record_paths(root: &Path, id: &str) -> Result<(PathBuf, PathBuf), AppError> {
+pub(crate) fn record_paths(root: &Path, id: &str) -> Result<(PathBuf, PathBuf), AppError> {
     let (meta_path, _day) = find_meta(root, id)
         .ok_or_else(|| AppError::not_found(messages::text("ui.ipc.report.135", &[("id", id)])))?;
     let day_dir = meta_path.parent().map(Path::to_path_buf).ok_or_else(|| {
@@ -1008,7 +1273,6 @@ pub async fn reveal_report_export(app: AppHandle, id: String, dir: String) -> Re
         let (_day_dir, meta_path) = record_paths(&root, &id)?;
         let base = export_base(&id, model_name_of(&meta_path).as_deref());
         let target = export_target(&parent, &base)?;
-        let opener = tauri_plugin_opener::OpenerExt::opener(&app);
         /*
          * 两种落点两种开法（2026-11-03，加了压缩那一条）：
          *   · 散着导出去 ⇒ 落点是一个**目录**，"去那儿看看"就是把文件夹打开；
@@ -1017,18 +1281,59 @@ pub async fn reveal_report_export(app: AppHandle, id: String, dir: String) -> Re
          *     解压成一个新目录，那是另一个意思）。
          */
         if target.is_dir() {
-            opener
-                .open_path(target.to_string_lossy().into_owned(), None::<&str>)
-                .map_err(|e| {
-                    AppError::io(messages::text("ui.ipc.report.144", &[]))
-                        .with_detail(e.to_string())
-                })
+            super::reveal::open_dir(&app, &target)
         } else {
-            opener.reveal_item_in_dir(&target).map_err(|e| {
-                AppError::io(messages::text("ui.ipc.report.144", &[])).with_detail(e.to_string())
-            })
+            super::reveal::reveal_file(&app, &target)
         }
     })
+}
+
+/// **打开保存位置本身**（导出框胶囊上那颗「打开位置」，2026-12-05 作者点的）。
+///
+/// 胶囊上写的是**落点**（`<保存位置>/<基名>/` 或 `…/<基名>.zip`），而落点那一层
+/// 要等「确认导出」才建出来 —— 在那之前点「打开位置」不该回一句"找不到"：
+/// 它开的是**上一级**，也就是用户自己选的那个保存目录。作者的原话：
+///
+/// > 他打开的不是这一个，因为这个我们还没创建，所以它打开的是上一级，
+/// > 所以说它其实就是查看父位置的感觉
+///
+/// 闸门（与 [`reveal_report_export`] 同一条）：
+///
+/// - `dir` 必须是**绝对路径**；
+/// - 它必须**真是一个目录**（见 [`save_dir_target`]）—— `open_path` 拿到一个文件是
+///   会**启动**它的（`.exe` 尤其），那不是用户点「打开位置」的意思；
+/// - 只读、只开系统文件管理器、一个应用状态都不碰。
+#[tauri::command]
+pub async fn reveal_report_export_dir(app: AppHandle, dir: String) -> Result<(), AppError> {
+    traced("revealReportExportDir", |_| {
+        let save = save_dir_target(&dir)?;
+        super::reveal::open_dir(&app, &save)
+    })
+}
+
+/// 保存位置能不能开：**绝对路径 + 真是一个目录**。
+///
+/// 不在就照实说找不到并附上期望路径（同 [`export_target`] 的口径：不去猜、
+/// 也不往上退到某一级"大概在的地方"——那样用户会以为东西还在）。
+fn save_dir_target(dir: &str) -> Result<PathBuf, AppError> {
+    let at = PathBuf::from(dir);
+    if dir.trim().is_empty() || !at.is_absolute() {
+        return Err(AppError::invalid_argument(messages::text(
+            "ui.ipc.report.143",
+            &[],
+        )));
+    }
+    if !at.is_dir() {
+        return Err(AppError::not_found(messages::text(
+            "ui.ipc.report.148",
+            &[("dir", &at.display().to_string())],
+        ))
+        .with_detail(::postprocess::diag::messages::text(
+            "ui.ipc.report.why_expected_path",
+            &[("path", &at.display().to_string())],
+        )));
+    }
+    Ok(at)
 }
 
 /// 这次导出的落点：`<父目录>/<基名>`（目录）或 `<父目录>/<基名>.zip`（压缩），
@@ -1090,11 +1395,7 @@ pub async fn reveal_report_source(
                 &[("path", &target.display().to_string())],
             )));
         }
-        tauri_plugin_opener::OpenerExt::opener(&app)
-            .reveal_item_in_dir(&target)
-            .map_err(|e| {
-                AppError::io(messages::text("ui.ipc.report.144", &[])).with_detail(e.to_string())
-            })
+        super::reveal::reveal_file(&app, &target)
     })
 }
 
@@ -1104,6 +1405,100 @@ fn export_suffix(kind: &str) -> Option<&'static str> {
         .iter()
         .find(|(_, k)| *k == kind)
         .map(|(suffix, _)| *suffix)
+}
+
+/// **「文件与校验」三行那颗「打开位置」**（2026-12-06）。
+///
+/// 三行各自定位一份文件：
+///
+/// - `input`：先定位记录里那个切片器临时文件（`detail.inputFile.path`，可能已被清掉），
+///   缺了退到归档里的原件副本 `<id>_original.gcode`；
+/// - `output`：记录里的输出（`detail.outputFile.path`），缺了退归档 `<id>.gcode`；
+/// - `preset`：记录里的预设（顶层 `presetPath`）—— 它不在归档里，缺了照实报找不到。
+///
+/// 闸门与 [`reveal_report_source`] 同一条：**前端只给 `id + role`**，路径由后端从
+/// `_meta.json` 读；落点必须真的是一个文件；只开系统文件管理器、一个状态都不碰。
+#[tauri::command]
+pub async fn reveal_report_path(app: AppHandle, id: String, role: String) -> Result<(), AppError> {
+    traced("revealReportPath", |_| {
+        check_id(&id)?;
+        let root = history_root(&app)?;
+        let (day_dir, meta_path) = record_paths(&root, &id)?;
+        let text = std::fs::read_to_string(&meta_path).map_err(|e| {
+            AppError::io(messages::text("ui.ipc.report.132", &[])).with_detail(e.to_string())
+        })?;
+        let meta: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+            AppError::corrupted(messages::text("ui.ipc.report.133", &[])).with_detail(e.to_string())
+        })?;
+        let target = reveal_path_in(&meta, &day_dir, &id, &role)?;
+        super::reveal::reveal_file(&app, &target)
+    })
+}
+
+/// 记录里那一格路径，**盘上真是文件**才给（空的 / 不在的 / 不是字符串的都算没有）。
+fn recorded_file_at(meta: &serde_json::Value, path: &[&str]) -> Option<PathBuf> {
+    let mut at = meta;
+    for key in path {
+        at = at.get(key)?;
+    }
+    let text = at.as_str()?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let target = PathBuf::from(text);
+    target.is_file().then_some(target)
+}
+
+/// `role` → 盘上那一份（[`reveal_report_path`] 的判据核，纯函数便于单测）。
+fn reveal_path_in(
+    meta: &serde_json::Value,
+    day_dir: &Path,
+    id: &str,
+    role: &str,
+) -> Result<PathBuf, AppError> {
+    let archive = |suffix: &str| day_dir.join(format!("{id}{suffix}"));
+    let existing = |at: PathBuf| at.is_file().then_some(at);
+    let (found, expected) = match role {
+        "input" => (
+            recorded_file_at(meta, &["detail", "inputFile", "path"])
+                .or_else(|| recorded_file_at(meta, &["gcodePath"]))
+                .or_else(|| existing(archive("_original.gcode"))),
+            archive("_original.gcode"),
+        ),
+        "output" => (
+            recorded_file_at(meta, &["detail", "outputFile", "path"])
+                .or_else(|| existing(archive(".gcode"))),
+            archive(".gcode"),
+        ),
+        "preset" => {
+            let recorded = meta
+                .get("presetPath")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            (
+                recorded.clone().and_then(existing),
+                recorded.unwrap_or_default(),
+            )
+        }
+        other => {
+            return Err(AppError::invalid_argument(messages::text(
+                "ui.ipc.report.path_role",
+                &[("role", other)],
+            )));
+        }
+    };
+    found.ok_or_else(|| {
+        AppError::not_found(messages::text(
+            "ui.ipc.report.path_missing",
+            &[("name", &expected.display().to_string())],
+        ))
+        .with_detail(::postprocess::diag::messages::text(
+            "ui.ipc.report.why_expected_path",
+            &[("path", &expected.display().to_string())],
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -1145,6 +1540,33 @@ mod tests {
         assert_eq!(r.elapsed_ms, Some(2719));
         assert!(r.ok);
         assert_eq!(r.warning_count, 1);
+    }
+
+    /// 新记录带 `gcodeDisplayName` ⇒ 摘要与报告都用带短尾号的名字，不再退回原路径文件名。
+    #[test]
+    fn display_name_overrides_the_raw_gcode_basename() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir.path().join("2026-12-21");
+        std::fs::create_dir_all(&day).unwrap();
+        let meta = r#"{
+            "schemaVersion": 2,
+            "startedAt": "2026-12-21 12:58:51",
+            "finishedAt": "2026-12-21 12:58:53",
+            "elapsedMs": 2000,
+            "presetName": "A1_MINI-fast261111.toml",
+            "machineType": "A1_MINI",
+            "gcodePath": "C:/tmp/.51968.14.gcode",
+            "gcodeDisplayName": ".51968.14-7K2Q.gcode",
+            "modelName": "MKP_support_test_models",
+            "warnings": [],
+            "error": null
+        }"#;
+        std::fs::write(day.join("51968.14_20261221_125851_meta.json"), meta).unwrap();
+        let rows = collect(dir.path());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].gcode_name.as_deref(), Some(".51968.14-7K2Q.gcode"));
+        // 原路径不动：文件行/导出仍能定位到那一份原件
+        assert!(rows[0].id.ends_with("_20261221_125851"));
     }
 
     /// 老记录（`modelName` 缺键或落 null）⇒ `None`，不 panic、不编名字。
@@ -1291,14 +1713,28 @@ mod tests {
             warning_count: 0,
         };
         let meta = serde_json::json!({
+            "diagnostics": {
+                "schemaVersion": 1,
+                "status": "ok",
+                "file": "x_20261011_100000_diag.json",
+                "sha256": "abc",
+                "blocks": 3,
+                "moves": 12
+            },
             "detail": {
                 "estimatedPrintSeconds": 2952.9109519850203,
                 "glue": {"glueTotalLength": 9350.845588078173},
                 "tower": {"towerLayers": 536},
+                "calibration": {
+                    "verdict": "from_3mf",
+                    "measured": [69.979, 189.49, 98.144, 113.416],
+                    "profileId": "zoffset-ext",
+                    "mode": "ZOffset"
+                },
                 "slicer": {"machinePresetName": "Bambu Lab A1 mini 0.4 nozzle"}
             }
         });
-        let d = detail_of(summary.clone(), &meta);
+        let d = detail_of(summary.clone(), &meta, None);
         assert_eq!(d.estimated_print_seconds, Some(2952.9109519850203));
         assert_eq!(d.glue.unwrap()["glueTotalLength"], 9350.845588078173);
         assert_eq!(d.tower.unwrap()["towerLayers"], 536);
@@ -1306,11 +1742,25 @@ mod tests {
             d.slicer.unwrap()["machinePresetName"],
             "Bambu Lab A1 mini 0.4 nozzle"
         );
+        let diag = d.diagnostics.expect("涂胶诊断摘要要透传");
+        assert_eq!(diag["status"], "ok");
+        assert_eq!(diag["blocks"], 3);
+        assert_eq!(diag["moves"], 12);
+
+        /* 校准那一格：报告页靠 `verdict` 判"这是校准件"、靠 `measured` 画位置图、
+        靠 `mode` / `profileId` 在结论里写识别结果 —— 四格都要原样带出来 */
+        let calib = d.calibration.expect("校准那一格要透传");
+        assert_eq!(calib["verdict"], "from_3mf");
+        assert_eq!(calib["measured"][0], 69.979);
+        assert_eq!(calib["profileId"], "zoffset-ext");
+        assert_eq!(calib["mode"], "ZOffset");
 
         // 旧记录（没有这些键）：全是 None，不 panic —— 报告页整组不摆
         let old = serde_json::json!({"detail": {"stats": {}}});
-        let d = detail_of(summary, &old);
+        let d = detail_of(summary, &old, None);
         assert!(d.glue.is_none() && d.tower.is_none() && d.slicer.is_none());
+        assert!(d.diagnostics.is_none(), "旧记录没有 diagnostics 摘要");
+        assert!(d.calibration.is_none(), "普通模型 / 旧记录没有这一格");
         assert!(d.estimated_print_seconds.is_none());
     }
 
@@ -1342,15 +1792,47 @@ mod tests {
                 }]
             }
         });
-        let d = detail_of(summary.clone(), &meta);
+        let d = detail_of(summary.clone(), &meta, None);
         let b = d.boundary.expect("越界几何要带出来");
         assert_eq!(b["limit"]["yMax"], 180.0);
         assert_eq!(b["pieces"][0]["bbox"]["yMax"], 189.0);
         assert_eq!(b["pieces"][0]["shift"][1], -9.0);
 
         /* 旧记录 / 别的失败：这一格是 `null` ⇒ 报告页不摆图 */
-        let d = detail_of(summary, &serde_json::json!({"error": "x"}));
+        let d = detail_of(summary, &serde_json::json!({"error": "x"}), None);
         assert!(d.boundary.is_none());
+    }
+
+    /// 归档写「最新」的那份，在用户下载了更新的云端档表后要改判「旧件」。
+    #[test]
+    fn calib_table_latest_is_rejudged_against_current_table() {
+        let mut table = serde_json::json!({
+            "source": "ota",
+            "sha256": "aaaaaaaa",
+            "matched": {
+                "source": "ota-latest",
+                "sha256": "3ab0995e",
+                "dateLabel": "2026-12-25 15:08:48",
+                "isLatest": true
+            }
+        });
+        /* 当前最新换成了另一份 ⇒ 旧报告虽是当时处理的，也不再是最新 */
+        refresh_calib_table_latest(&mut table, Some("bbbbbbbb"));
+        assert_eq!(table["matched"]["isLatest"], false);
+        assert_eq!(table["matched"]["sha256"], "3ab0995e", "归档事实不改盘");
+
+        /* 当前最新仍是命中那份 ⇒ 仍是最新（大小写不敏感） */
+        refresh_calib_table_latest(&mut table, Some("3AB0995E"));
+        assert_eq!(table["matched"]["isLatest"], true);
+
+        /* 当前最新档表确定不了 ⇒ 沿用归档原值，不误报旧件 */
+        refresh_calib_table_latest(&mut table, None);
+        assert_eq!(table["matched"]["isLatest"], true);
+
+        /* 老记录没有 matched ⇒ 不动 */
+        let mut old = serde_json::json!({"source": "bundled", "sha256": "cccccccc"});
+        refresh_calib_table_latest(&mut old, Some("bbbbbbbb"));
+        assert!(old.get("matched").is_none());
     }
 
     /* ---------- 导出（2026-10-11） ---------- */
@@ -1366,6 +1848,8 @@ mod tests {
         };
         std::fs::write(day.join(format!("{id}_meta.json")), meta).unwrap();
         std::fs::write(day.join(format!("{id}_original.gcode")), "; 原件").unwrap();
+        std::fs::write(day.join(format!("{id}_kernel-src.tar.gz")), b"gz").unwrap();
+        std::fs::write(day.join(format!("{id}_diag.json")), "{}").unwrap();
         if with_output {
             std::fs::write(day.join(format!("{id}.gcode")), "; 处理后").unwrap();
         }
@@ -1419,25 +1903,33 @@ mod tests {
 
         record(dir.path(), "ok_20261011_142431", None, true);
         let parts = parts_of(&day, "ok_20261011_142431", "ok_20261011_142431");
-        assert_eq!(parts.len(), 3);
+        assert_eq!(parts.len(), 5);
         let files = files_of(&parts, &day, "ok_20261011_142431", "ok_20261011_142431");
-        assert_eq!(files.len(), 3);
-        assert!(files.iter().all(|f| f.exists), "三份都在盘上");
+        assert_eq!(files.len(), 5);
+        assert!(files.iter().all(|f| f.exists), "五份都在盘上");
         assert_eq!(files[1].name, "ok_20261011_142431.gcode");
 
         let failed = "63288.1_20261011_142431";
         record(dir.path(), failed, Some("帕姆"), false);
         let parts = parts_of(&day, failed, "帕姆_20261011142431");
-        assert_eq!(parts.len(), 2);
+        assert_eq!(parts.len(), 4);
         let files = files_of(&parts, &day, failed, "帕姆_20261011142431");
-        assert_eq!(files.len(), 3, "计划恒报三份");
+        assert_eq!(files.len(), 5, "计划恒报五份（失败时缺产物）");
         assert_eq!(
             files.iter().map(|f| (f.kind, f.exists)).collect::<Vec<_>>(),
-            vec![("original", true), ("processed", false), ("meta", true)],
+            vec![
+                ("original", true),
+                ("processed", false),
+                ("meta", true),
+                ("kernelSrc", true),
+                ("diag", true),
+            ],
         );
         assert_eq!(files[0].name, "帕姆_20261011142431_original.gcode");
         assert_eq!(files[1].name, "帕姆_20261011142431.gcode");
         assert_eq!(files[2].name, "帕姆_20261011142431_meta.json");
+        assert_eq!(files[3].name, "帕姆_20261011142431_kernel-src.tar.gz");
+        assert_eq!(files[4].name, "帕姆_20261011142431_diag.json");
         /* 缺的那份也带着"它本该在哪儿"—— 信息页那一行要能复制这串路径 */
         assert!(files[1].path.ends_with("63288.1_20261011_142431.gcode"));
     }
@@ -1455,7 +1947,7 @@ mod tests {
         let target = out.path().join("帕姆_20261011142431");
         let written = copy_parts(&day, &parts, &target, false).unwrap();
 
-        assert_eq!(written.len(), 3);
+        assert_eq!(written.len(), 5);
         assert_eq!(
             std::fs::read_to_string(target.join("帕姆_20261011142431.gcode")).unwrap(),
             "; 处理后"
@@ -1515,7 +2007,7 @@ mod tests {
         std::fs::write(target.join("用户自己的笔记.txt"), "别动我").unwrap();
 
         let written = copy_parts(&day, &parts, &target, true).unwrap();
-        assert_eq!(written.len(), 3);
+        assert_eq!(written.len(), 5);
         assert_eq!(
             std::fs::read_to_string(target.join("帕姆_20261011142431.gcode")).unwrap(),
             "; 处理后"
@@ -1580,6 +2072,35 @@ mod tests {
         assert!(export_target(out.path(), "帕姆.exe").is_err(), "文件不给");
     }
 
+    /// 保存位置那颗「打开位置」（2026-12-05）：只认**绝对路径 + 真是一个目录**的文件系统落点。
+    ///
+    /// 相对路径不认（会落到进程自己的当前目录）；同名的是一个**文件**也不认 ——
+    /// `open_path` 拿到文件是**启动**它。目录在就原样给回来，不往上退、不猜。
+    #[test]
+    fn the_save_dir_only_opens_a_real_directory() {
+        let out = tempfile::tempdir().unwrap();
+        let dir = out.path().display().to_string();
+        assert_eq!(save_dir_target(&dir).unwrap(), out.path());
+
+        for bad in ["", "  ", "MKP-导出报告", "relative/dir"] {
+            let err = save_dir_target(bad).unwrap_err();
+            assert_eq!(
+                err.code,
+                crate::error::ErrorCode::InvalidArgument,
+                "{bad:?}"
+            );
+        }
+
+        let file = out.path().join("not-a-dir.txt");
+        std::fs::write(&file, "x").unwrap();
+        let err = save_dir_target(&file.display().to_string()).unwrap_err();
+        assert_eq!(err.code, crate::error::ErrorCode::NotFound);
+        assert!(err
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("期望路径")));
+    }
+
     /// 压缩导出：**一个** `<基名>.zip`，里面就是那三份（名字与散着导出去的一样），
     /// 归档里那几份一个字节不动。
     #[test]
@@ -1602,7 +2123,7 @@ mod tests {
 
         let file = std::fs::File::open(&written[0]).unwrap();
         let mut archive = zip::ZipArchive::new(file).unwrap();
-        assert_eq!(archive.len(), 3);
+        assert_eq!(archive.len(), 5);
         let mut names: Vec<String> = (0..archive.len())
             .map(|i| archive.by_index(i).unwrap().name().to_owned())
             .collect();
@@ -1611,6 +2132,8 @@ mod tests {
             names,
             vec![
                 format!("{base}.gcode"),
+                format!("{base}_diag.json"),
+                format!("{base}_kernel-src.tar.gz"),
                 format!("{base}_meta.json"),
                 format!("{base}_original.gcode"),
             ]
@@ -1667,6 +2190,8 @@ mod tests {
         assert_eq!(export_suffix("original"), Some("_original.gcode"));
         assert_eq!(export_suffix("processed"), Some(".gcode"));
         assert_eq!(export_suffix("meta"), Some("_meta.json"));
+        assert_eq!(export_suffix("kernelSrc"), Some("_kernel-src.tar.gz"));
+        assert_eq!(export_suffix("diag"), Some("_diag.json"));
         for bad in ["", "..", "processed/../../x", "ORIGINAL"] {
             assert_eq!(export_suffix(bad), None, "{bad:?} 该被拦下");
         }
@@ -1754,6 +2279,183 @@ mod tests {
         assert_eq!(
             localized_warnings_in(messages::Lang::Ja, &meta),
             vec!["那一刻的原文".to_owned()]
+        );
+    }
+
+    /// **内核三格**：新记录原样给（版本 / 提交 / 编译时刻）；旧记录从 `build` 指纹拆出
+    /// 后两格（那一串从 11 月起就在写）；两样都没有 ⇒ `null`（标题那行不摆）。
+    #[test]
+    fn kernel_falls_back_to_the_build_fingerprint_on_old_records() {
+        let fresh = serde_json::json!({
+            "kernel": {
+                "version": "0.0.19-preview.2",
+                "commit": "abc1234",
+                "builtAt": "2026-12-06 02:28:34 +08:00",
+            },
+        });
+        let k = kernel_fact_in(&fresh).unwrap();
+        assert_eq!(k["version"], "0.0.19-preview.2");
+        assert_eq!(k["builtAt"], "2026-12-06 02:28:34 +08:00");
+
+        let old = serde_json::json!({
+            "build": "client · 9f1c2ab-dirty · 编译于 2026-11-08 11:10:23 +08:00",
+        });
+        let k = kernel_fact_in(&old).unwrap();
+        assert_eq!(k["commit"], "9f1c2ab-dirty");
+        assert_eq!(k["builtAt"], "2026-11-08 11:10:23 +08:00");
+        assert!(
+            k.get("version").is_none(),
+            "旧记录没有版本号 —— 不许拿当前版本冒充"
+        );
+
+        assert!(kernel_fact_in(&serde_json::json!({})).is_none());
+        assert!(
+            kernel_fact_in(&serde_json::json!({ "build": "认不出的形状" })).is_none(),
+            "拆不动就不摆，不猜"
+        );
+    }
+
+    /// **「文件与校验」三行的打开位置**：路径全部从记录里读，不在就如实拒绝。
+    ///
+    /// - 输入：记录里的临时文件优先，缺了退归档原件副本（作者定的两步走）；
+    /// - 输出：记录里的输出优先，缺了退归档 `<id>.gcode`；
+    /// - 预设：只认记录里那条绝对路径（它不在归档里），不在了照实报找不到；
+    /// - 认不出的 role ⇒ 参数错。
+    #[test]
+    fn the_file_rows_reveal_the_recorded_file_or_the_archived_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let day = root.path().join("2026-12-06");
+        std::fs::create_dir_all(&day).unwrap();
+        let id = "99462.0_20261206_012553";
+        let original = day.join(format!("{id}_original.gcode"));
+        let processed = day.join(format!("{id}.gcode"));
+        std::fs::write(&original, "原件").unwrap();
+        std::fs::write(&processed, "处理后").unwrap();
+
+        /* 切片器临时文件还在 ⇒ 输入定位它 */
+        let temp = root.path().join("bamboo_model/.99462.0.gcode");
+        std::fs::create_dir_all(temp.parent().unwrap()).unwrap();
+        std::fs::write(&temp, "临时").unwrap();
+        let mut meta = serde_json::json!({
+            "presetPath": "",
+            "detail": {
+                "inputFile": { "path": temp.display().to_string() },
+                "outputFile": { "path": processed.display().to_string() },
+            },
+        });
+        assert_eq!(
+            reveal_path_in(&meta, &day, id, "input").unwrap(),
+            temp,
+            "临时文件在就优先它"
+        );
+
+        /* 临时文件被清掉 ⇒ 退归档里的原件副本，不报找不到 */
+        std::fs::remove_file(&temp).unwrap();
+        assert_eq!(reveal_path_in(&meta, &day, id, "input").unwrap(), original);
+
+        /* 输出那一格坏掉 / 被挪走 ⇒ 退归档里那一份 */
+        meta["detail"]["outputFile"]["path"] = serde_json::json!(root.path().join("挪走了.gcode"));
+        assert_eq!(
+            reveal_path_in(&meta, &day, id, "output").unwrap(),
+            processed
+        );
+
+        /* 预设不在归档里：记录里那条不在就照实报找不到，并附期望路径 */
+        let preset = root.path().join("presets-local/A1_MINI-fast.toml");
+        std::fs::create_dir_all(preset.parent().unwrap()).unwrap();
+        std::fs::write(&preset, "[toolhead]\n").unwrap();
+        meta["presetPath"] = serde_json::json!(preset.display().to_string());
+        assert_eq!(reveal_path_in(&meta, &day, id, "preset").unwrap(), preset);
+        std::fs::remove_file(&preset).unwrap();
+        let err = reveal_path_in(&meta, &day, id, "preset").unwrap_err();
+        assert_eq!(err.code, crate::error::ErrorCode::NotFound);
+        assert!(
+            err.detail
+                .as_deref()
+                .is_some_and(|d| d.contains("A1_MINI-fast.toml")),
+            "期望路径要附上：{:?}",
+            err.detail
+        );
+
+        let err = reveal_path_in(&meta, &day, id, "shell").unwrap_err();
+        assert_eq!(err.code, crate::error::ErrorCode::InvalidArgument);
+    }
+
+    /// 偏移对比（2026-12-24）：只跟紧邻的上一次后处理比，且只在同一份预设内。
+    /// 换了预设后的第一次记录不标变化；同预设改过偏移才给上一次值。
+    #[test]
+    fn previous_offsets_compare_only_the_immediate_previous_run_of_the_same_preset() {
+        let root = tempfile::tempdir().unwrap();
+        let day = root.path().join("2026-12-24");
+        std::fs::create_dir_all(&day).unwrap();
+        let write = |id: &str, started: &str, preset: &str, z: f64| {
+            let meta = serde_json::json!({
+                "schemaVersion": 2,
+                "startedAt": started,
+                "presetPath": preset,
+                "presetName": preset.rsplit('/').next().unwrap(),
+                "error": null,
+                "detail": { "glue": { "penOffsetX": 0.0, "penOffsetY": 0.0, "penOffsetZ": z } }
+            });
+            std::fs::write(day.join(format!("{id}_meta.json")), meta.to_string()).unwrap();
+        };
+        write(
+            "r1_20261224_010000",
+            "2026-12-24 01:00:00",
+            "C:/p/A.toml",
+            4.1,
+        );
+        write(
+            "r2_20261224_010500",
+            "2026-12-24 01:05:00",
+            "C:/p/A.toml",
+            4.5,
+        );
+        write(
+            "r3_20261224_011000",
+            "2026-12-24 01:10:00",
+            "C:/p/B.toml",
+            4.0,
+        );
+        write(
+            "r4_20261224_011500",
+            "2026-12-24 01:15:00",
+            "C:/p/A.toml",
+            4.5,
+        );
+
+        let read = |id: &str| -> serde_json::Value {
+            serde_json::from_str(
+                &std::fs::read_to_string(day.join(format!("{id}_meta.json"))).unwrap(),
+            )
+            .unwrap()
+        };
+        let r1 = read("r1_20261224_010000");
+        assert_eq!(
+            previous_offsets_for(root.path(), "r1_20261224_010000", &r1),
+            None,
+            "第一条没有上一次"
+        );
+        let r2 = read("r2_20261224_010500");
+        assert_eq!(
+            previous_offsets_for(root.path(), "r2_20261224_010500", &r2),
+            Some(ReportOffsets {
+                x: 0.0,
+                y: 0.0,
+                z: 4.1
+            })
+        );
+        let r3 = read("r3_20261224_011000");
+        assert_eq!(
+            previous_offsets_for(root.path(), "r3_20261224_011000", &r3),
+            None,
+            "换了预设 ⇒ 新的第一次，不给括号"
+        );
+        let r4 = read("r4_20261224_011500");
+        assert_eq!(
+            previous_offsets_for(root.path(), "r4_20261224_011500", &r4),
+            None,
+            "紧邻上一次是别的预设 ⇒ 当前视为这份预设的第一次"
         );
     }
 }

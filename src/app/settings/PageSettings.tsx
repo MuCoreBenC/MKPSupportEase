@@ -77,6 +77,7 @@
 
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -90,23 +91,25 @@ import type { LocalePref, PresetSource, ThemePref } from '../../api/contract'
 import { useStickyState } from '../../hooks/useStickyState'
 import { msg, useLocale, useText, useT, type StringKey, type Text } from '../../i18n'
 /* 换源广播（2026-10-08）：保存即生效、不许要求重启 —— 两个代次都只回答"要不要重读" */
-import { deliveryMutated, sourceMutated, useSourceRevision } from '../state/deliveryState'
+import {
+  deliveryMutated,
+  sourceChanged,
+  sourceMutated,
+  useClientPrefsResetRevision,
+  useSourceRevision,
+} from '../state/deliveryState'
 /* AppState 客户端：主题 / 语言这两格从它读；写完再兜底刷一次（浏览器 mock 没有事件通道） */
 import { appStateMutated, useLocalePref, useThemePref } from '../state/appState'
 /* 界面动作记录：开关 / 主题 / 语言 / 更新渠道与那枚翻转插画（2026-11-12） */
 import { track } from '../log/track'
-import {
-  SLICER_CHOOSE,
-  slicerOptionsOf,
-  systemSlicerLine,
-  useSlicerAppPref,
-  useSlicerPref,
-  useSystemSlicerApp,
-  type SlicerId,
-} from '../shared/slicer'
+import { startOp } from '../log/op'
+import { SLICER_CHOOSE, selectSlicer, useSlicerView } from '../shared/slicer'
 /* 更新会话那一份事实（与标题栏指示器共用同一个快照；2026-11-06 合并两处入口） */
 import { checkSoftwareUpdateNow, useSoftwareUpdate } from '../shared/softwareUpdate'
+import { currentClientVersion, useClientIdentity, useClientVersion } from '../shared/clientVersion'
+import { clientBuildLabelOf } from '../shared/clientBuildLabel'
 /* 自绘下拉共用件（#33）：项目里的下拉一律用它，原生 `<select>` 一个不留 */
+import { ModalOwnerContext } from '../../components/modal/modalSession'
 import { SelectField } from '../../components/field'
 import type { FieldOption } from '../../components/field'
 /* 圆钮开关共用件：设置页的布尔项**一律**用它。
@@ -116,8 +119,7 @@ import { Switch } from '../../components/switch'
 /* 自绘提示气泡（2026-10-30）：替代原生 `title` —— 形状与避让都是自己的，
    Windows / WebView2 上看不会变成另一副样子。设置页的说明一律用它。 */
 import { Tip } from '../../components/tooltip'
-/* 「去系统里改…」那一处的**图片引导**（2026-10-16）：图 + 框 + 两步，见它们的头注。
-   ★ 与 `guide/GuideCard` 那扇"屏幕引导"是两件事（那个贴到切片器窗口上指）。 */
+/* 「去系统里改…」那一处的**图片引导**（2026-10-16）：图 + 框 + 两步，见它们的头注。 */
 import GuideImageModal from '../guide/GuideImage'
 /* 后处理偏好那几块（2026-10-17）：各自一个文件，迁页时整块搬走即可 */
 import PostprocModeSection from './PostprocModeSection'
@@ -126,6 +128,7 @@ import UnderSupportSection from './UnderSupportSection'
 import BedGlueSection from './BedGlueSection'
 import ResetPostprocDefaults from './ResetPostprocDefaults'
 import DataSection from './DataSection'
+import HelpSection from './HelpSection'
 /* 预设那一块（2026-10-20）：与上面同一条规矩（自己一个文件、只管自己那一行） */
 import PresetsSection from './PresetsSection'
 /* 「最近删除」那一行（2026-11-09 并进「备份与恢复」） */
@@ -140,6 +143,10 @@ import { openWithGuideFigure } from '../guide/openWithGuide'
 /* 「保存后的重切引导」那个共用开关（与提示里的「不再显示」写同一个键）：
    这一页是它**唯一能重新打开**的地方，见 `guide/guidesPref` */
 import { useGuidesPref } from '../guide/guidesPref'
+/* 「操作引导」总开关（贴目标按钮的悬浮提示 + 首页左上角教程入口）与"这一趟走完没有" */
+import { useOnboardPref, useTourMap } from '../onboard/onboardPref'
+import { progressIn } from '../onboard/engine'
+import { TOURS } from '../onboard/tours'
 /* 引导图那两张**住资产台账**（`presets/assets.toml` 的 `type = 'guide'`）——
    按 id 取 URL 要靠当前这份 catalog（与首页机型图同一条路） */
 import { useCatalog } from '../home/useCatalog'
@@ -155,22 +162,18 @@ import type { SettingsTarget } from './targets'
 import s from './PageSettings.module.css'
 
 /*
- * 左目录：**8 个大类**，一项 = 这一页的一个 section，**顺序必须与 DOM 一致** ——
+ * 左目录：**9 个大类**，一项 = 这一页的一个 section，**顺序必须与 DOM 一致** ——
  * 滚到哪亮到哪（scrollspy）与点击跳转都按这个顺序对 id。
  *
- * ★ 2026-11-09 收成 8 项（作者：「分 8 大类就够了」）：原来 13 项里有 5 项各自只有
- *   一两行（引导 / 执行记录 / 校准与补偿 / 热床预涂胶 / 最近删除），目录比正文还长。
- *   现在它们降成大类里的小标题（`.subTitle`）或直接并进相邻的那一行，目录只剩
- *   "一眼扫得完"的八格。合并口径：
+ * 合并口径：
  *     外观与语言 ← 主题 + 界面语言
  *     切片与引导 ← 默认切片软件 + 保存后的重切提示
  *     后处理     ← 通知/显示/涂胶/塔 + 校准与补偿 + 热床预涂胶 + 重置
  *     备份与恢复 ← 备份/恢复 + 最近删除
  *     数据与维护 ← 预设位置 + 自动清理执行记录 + 清理与卸载
+ *     帮助与诊断 ← 导出诊断包 + 打开日志目录（设置页最底部）
  *
- * ★ 这是设置页第一次有"目录"：原来一屏十几个灰卡片一路滚下来，找「备份」只能从头滚。
- *   窄窗（≤900）时它整块不显示（作者：「窄的时候直接不显示就算了」），
- *   定位改由章节标题接管。
+ * 窄窗（≤900）时目录整块不显示，定位改由章节标题接管。
  */
 const NAV: { id: string; key: StringKey; icon: IconName }[] = [
   { id: 'upd', key: 'settings.update.title', icon: 'refresh' },
@@ -181,6 +184,7 @@ const NAV: { id: string; key: StringKey; icon: IconName }[] = [
   { id: 'backup', key: 'settings.backup.title', icon: 'download' },
   { id: 'data', key: 'settings.data.title', icon: 'folder' },
   { id: 'advanced', key: 'settings.advanced.title', icon: 'params' },
+  { id: 'help', key: 'settings.help.title', icon: 'doc' },
 ]
 
 /* ---------------------------------------------------------------------------
@@ -504,6 +508,9 @@ function SideNav({
  */
 type Mode = 'github' | 'gitee' | 'custom'
 
+/** 数据源还没读到（加载中 / 读失败）时下拉里唯一那一项：只显示状态，不是可选的档 */
+const SOURCE_UNREAD = '__unread'
+
 /**
  * 主题三档（`light` / `dark` / `system`）—— 与后端 `ThemePref` 一一对应，**id 是契约**。
  * 顺序就是摆出来的顺序：「跟随系统」在最前（没选过时生效的就是它）。
@@ -551,17 +558,27 @@ const ADDR_HISTORY_MAX = 6
  */
 export default function PageSettings({
   target,
+  onReplayGuide,
 }: {
   /** 外壳给的落点：切到这一页来时滚到它、并铺绿底。`null` = 正常进页面 */
   target?: SettingsTarget | null
+  /**
+   * 「重看引导」的出口（2026-11-30）：清进度 + 换到首页 + 落到校准那一步，
+   * 三件事都由外壳做（页面不改页签）。设置页只负责那一颗按钮。
+   */
+  onReplayGuide?: () => void
 } = {}) {
+  /*
+   * 页签外壳是常驻挂载（`PageSlot` 只切 `data-hidden`）：这一页「打开时才读 / 才联网」
+   * 的时机不能挂在首次挂载上，得看自己现在是不是在前台。
+   */
+  const pageActive = useContext(ModalOwnerContext).active
   const [source, setSource] = useState<PresetSource | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   /*
-   * 下拉里打勾的那一条 = **盘上生效的那一档**（没选过 = 出厂那个内置源）。
-   * 它只在**写成功**时移动：打勾的那个，就必须真的在用哪一个。
+   * 下拉里打勾的那一条不是第二份 state —— 直接由盘上生效的 `source.mode` 派生
+   * （读不到 / 还没读到时不猜一档，下拉只显示「读不出来 / 还没配置」并禁用）。
    */
-  const [mode, setMode] = useState<Mode>('github')
   /*
    * 自定义输入区**展不展开**（纯界面状态，与打勾分开）。
    *
@@ -570,6 +587,10 @@ export default function PageSettings({
    */
   const [customOpen, setCustomOpen] = useState(false)
   const [draft, setDraft] = useState('')
+  /* 更新分支（与下载镜像分开）：留空 = 用镜像地址自带的分支 */
+  const [branchDraft, setBranchDraft] = useState('')
+  /* 更新分支下拉的候选（当前数据源远端仓库的分支）；null = 读不到，退回手填输入框 */
+  const [branches, setBranches] = useState<string[] | null>(null)
   /*
    * 选「自定义地址」⇒ **光标直接落进输入框**：那一档选上只是展开、还没写盘，
    * 光标在那儿人才知道下一步是打字，而不是"点了一下什么都没发生"。
@@ -606,10 +627,10 @@ export default function PageSettings({
   /* 手动检查失败的原因（断网 / 没配源 / 远端没发 release.json）—— 与「没有新版」严格分开 */
   const [updateErr, setUpdateErr] = useState<string | null>(null)
   const [updateBusy, setUpdateBusy] = useState(true)
-  /* 问更新读到的那份「当前版本」：即使远端问不到也要能显示它（它来自构建期，一定拿得到） */
-  const [appVersion, setAppVersion] = useState('')
-  /* 哪一档：绿色版 / 安装版。版本号旁边摆出来，两档更新链不同 */
-  const [installFlavor, setInstallFlavor] = useState('')
+  /* 当前版本来自全站共享快照，不再由这一页单独问一次 */
+  const appVersion = useClientVersion()
+  /* 构建类型与版本号是两件事：DEV 开发版 / 安装版 / 绿色版，都由构建期声明 */
+  const clientIdentity = useClientIdentity()
 
   /*
    * **下载任务的状态**（2026-11-06 作者：下载完按钮还是「尝试测试版」，再点又重下一遍）。
@@ -622,8 +643,9 @@ export default function PageSettings({
    * 而两张卡都可能摆进度条，不记就分不清该把进度画在哪张卡上。
    */
   const [pendingChannel, setPendingChannel] = useState<'stable' | 'preview' | null>(null)
-  /* 「更新渠道」那一格选的是哪一路（2026-11-10）：候选只画选中的那一个 */
-  const [channelPick, setChannelPick] = useState<'stable' | 'preview'>('stable')
+  /* 「更新渠道」那一格选的是哪一路：null = 还没从盘上读到 / 读失败（不猜第一档） */
+  const [channelPick, setChannelPick] = useState<'stable' | 'preview' | null>(null)
+  const [channelBusy, setChannelBusy] = useState(false)
   const [installing, setInstalling] = useState(false)
 
 
@@ -648,23 +670,15 @@ export default function PageSettings({
   const tr = useT()
   /* 存在 state 里的那句回执（备份 / 换源）：渲染时再翻 */
   const say = useText()
+  /* 「恢复默认」清完客户端偏好后靠这条代次重读本页只读一次的几格（不再整窗重载） */
+  const clientPrefsRevision = useClientPrefsResetRevision()
 
   /*
-   * 切片（「切片」那一块）：默认用哪个切片软件打开模型。纯前端偏好 ——
-   * 落 localStorage（`shared/slicer`），不走 AppState：壳将来打开模型时由前端
-   * 把这个值随 `openModel` 调用带给它。选上**立即生效**（与主题同一条口径）。
-   *
-   * ★ 2026-10-13 第二刀：还多一条「其他应用…」—— 走系统对话框从磁盘挑一个
-   * （`slicerApp` 是它的记录，挑中才写、取消不写）。`slicerBusy` 防连点。
+   * 切片（「切片与引导」那一块）：默认用哪个切片软件打开模型。
+   * 统一由 `shared/slicer` 的状态机与派生给出 —— 设置页与两个「打开模型」框读同一份，
+   * 选上立即生效（写回 localStorage）。「其他应用…」走系统对话框，挑中才写、取消不写。
    */
-  const [slicer, setSlicer] = useSlicerPref()
-  const [slicerApp, setSlicerApp] = useSlicerAppPref()
-  /*
-   * 「跟随系统默认」到底指谁（2026-10-16）：问壳要一次系统真值（macOS LaunchServices /
-   * Windows 注册表），挂在下拉下面那行小字里 —— 那一档名字里没有应用名，光看认不出来。
-   * 问不出来给 `null` ⇒ 那行不摆（回落原来那句话术，不编一个名字）。
-   */
-  const systemApp = useSystemSlicerApp()
+  const slicerView = useSlicerView()
   const [slicerBusy, setSlicerBusy] = useState(false)
   const [slicerErr, setSlicerErr] = useState<Text | null>(null)
   /* 「去系统里改…」那一颗：点了会弹一个系统窗口/框，防连点 */
@@ -684,6 +698,22 @@ export default function PageSettings({
    * 自动清理那几格同一条口径），`useGuidesPref` 会广播一声，已开着的那几处一起变。
    */
   const [showGuides, setShowGuides] = useGuidesPref()
+
+  /*
+   * 「操作引导」（2026-11-30）：另一件事 —— 页面上贴目标按钮的悬浮提示与首页左上角
+   * 那枚教程入口。关掉后两样都不出现；关掉再打开会从头再走一遍（见 `onboard/onboardPref`）。
+   * 出厂值是 `presets/client-defaults.toml` 的 `[Client] OnboardShow`。
+   */
+  const [showOnboard, setShowOnboard] = useOnboardPref()
+  /*
+   * 「重看引导」只在**这一趟已经走完（或跳过）**时摆出来。
+   *
+   * 作者 2026-11-30：「它出现的情况，就比如说我把那个引导跳过了，或者点了之后它才出现」
+   * —— 还没走完的时候引导本来就会自己出现，再摆一颗"重看"只会让人以为它坏了。
+   * 点完之后 done 变回 false，这颗链接自己消失、人已经被带回首页第三步。
+   */
+  const tourMap = useTourMap()
+  const guideDone = TOURS.some((t) => progressIn(tourMap, t.id, t.steps.length).done)
 
   /*
    * 执行记录（「执行记录」那一块）：`null` = 还没读到（控件先禁用，
@@ -725,8 +755,7 @@ export default function PageSettings({
     try {
       const got = await api.getPresetSource()
       setSource(got)
-      /* 初值跟着生效值走：选了自定义 = 自定义那一档；其余 = 出厂默认那个内置源 */
-      setMode((got?.mode ?? 'github') as Mode)
+      setBranchDraft(got?.branch ?? '')
       /* 生效的就是自定义 ⇒ 输入区跟着展开（地址一并填进去，见下一行） */
       setCustomOpen(got?.mode === 'custom')
       setDraft(got?.mode === 'custom' ? (got?.address ?? '') : '')
@@ -746,9 +775,28 @@ export default function PageSettings({
     }
   }, [setAddrHistory])
 
+  /** 切回这一页时的轻刷新：只更新源的真值，不动正在输入的地址草稿与展开状态 */
+  const refreshSource = useCallback(async () => {
+    try {
+      const got = await api.getPresetSource()
+      setSource(got)
+      setLoadErr(null)
+    } catch (e) {
+      setSource(null)
+      setLoadErr(errorText(e))
+    }
+  }, [])
+
+  const sourceLoadedRef = useRef(false)
+  const sourceResetSeenRef = useRef(clientPrefsRevision)
   useEffect(() => {
-    void read()
-  }, [read])
+    if (!pageActive) return
+    const full = !sourceLoadedRef.current || sourceResetSeenRef.current !== clientPrefsRevision
+    sourceResetSeenRef.current = clientPrefsRevision
+    sourceLoadedRef.current = true
+    if (full) void read()
+    else void refreshSource()
+  }, [pageActive, clientPrefsRevision, read, refreshSource])
 
   /*
    * **换界面语言 ⇒ 数据源那几句重新要一次**（2026-11-09）。
@@ -763,6 +811,7 @@ export default function PageSettings({
   const locale = useLocale()
   const localeSeen = useRef(locale)
   useEffect(() => {
+    if (!pageActive) return
     if (localeSeen.current === locale) return
     localeSeen.current = locale
     void api.getPresetSource().then(
@@ -773,7 +822,7 @@ export default function PageSettings({
       /* 读不到就留着旧的那一份 —— 名字语言不对，好过整块变成"读不出来" */
       () => {},
     )
-  }, [locale])
+  }, [locale, pageActive])
 
   /*
    * 软件更新：**只在打开这一页时问一次**（铁律 2：更新检查不在启动 / 首屏路径）。
@@ -784,24 +833,15 @@ export default function PageSettings({
     setUpdateBusy(true)
     setUpdateErr(null)
     try {
-      const [version, flavor, snap] = await Promise.all([
-        api.getAppVersion().catch(() => ''),
-        api.getInstallFlavor().catch(() => ''),
+      await Promise.all([
+        currentClientVersion(),
         /* 检查事务：成功与失败都写进快照；失败这里照旧抛，原因摆在下面那行 */
         checkSoftwareUpdateNow(),
       ])
-      setAppVersion(version || snap.currentVersion)
-      setInstallFlavor(flavor)
     } catch (e) {
       /* 没配源 / 离线 / 远端还没发 release.json：都不该让设置页出问题 ——
          快照里留着上次的候选，`checked.ok=false`；这里把原因摆出来 */
       setUpdateErr(errorText(e))
-      const [v, flavor] = await Promise.all([
-        api.getAppVersion().catch(() => ''),
-        api.getInstallFlavor().catch(() => ''),
-      ])
-      setAppVersion(v)
-      setInstallFlavor(flavor)
       await refreshUpdate()
     } finally {
       setUpdateBusy(false)
@@ -821,8 +861,9 @@ export default function PageSettings({
    */
   const sourceRevision = useSourceRevision()
   useEffect(() => {
+    if (!pageActive) return
     void checkUpdate()
-  }, [checkUpdate, sourceRevision])
+  }, [checkUpdate, sourceRevision, pageActive])
 
   /*
    * 自动清理那一格：**只在打开这一页时读一次**（它不参与首屏，也不联网）。
@@ -840,8 +881,9 @@ export default function PageSettings({
   }, [])
 
   useEffect(() => {
+    if (!pageActive) return
     void readAutoClean()
-  }, [readAutoClean])
+  }, [readAutoClean, clientPrefsRevision, pageActive])
 
   /** 自动检查那一格：打开这一页时读一次（不联网）。 */
   const readAutoCheckUpdate = useCallback(async () => {
@@ -855,8 +897,9 @@ export default function PageSettings({
   }, [])
 
   useEffect(() => {
+    if (!pageActive) return
     void readAutoCheckUpdate()
-  }, [readAutoCheckUpdate])
+  }, [readAutoCheckUpdate, clientPrefsRevision, pageActive])
 
   /** 联网功能那一格：打开这一页时读一次（不联网）。 */
   const readOnline = useCallback(async () => {
@@ -870,8 +913,31 @@ export default function PageSettings({
   }, [])
 
   useEffect(() => {
+    if (!pageActive) return
     void readOnline()
-  }, [readOnline])
+  }, [readOnline, clientPrefsRevision, pageActive])
+
+  /*
+   * 更新分支的下拉候选：当前数据源是内置 Gitee / GitHub 时问后端要仓库分支；
+   * 自建 / 自定义源没有统一分支列表（后端回空数组），退回手填输入框。
+   * 失败不打断设置页：保持 null，控制权落回输入框。
+   */
+  useEffect(() => {
+    if (!pageActive) return
+    if (source?.mode === undefined || online === false) return
+    let alive = true
+    void api.listPresetBranches().then(
+      (list) => {
+        if (alive) setBranches(list)
+      },
+      () => {
+        if (alive) setBranches(null)
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [source?.mode, online, pageActive])
 
   /** 开关联网功能：立即落盘，写完拿回传值校准这一格。 */
   const pickOnline = async (next: boolean) => {
@@ -890,34 +956,42 @@ export default function PageSettings({
     }
   }
 
-  /** 更新渠道：打开这一页时读一次盘上那一格（不联网）。 */
+  /** 更新渠道：打开这一页时读一次盘上那一格（不联网）；读失败保持未读到，不猜正式版。 */
   const readUpdateChannel = useCallback(async () => {
     try {
       const got = await api.getUpdateChannel()
       setChannelPick(got === 'preview' ? 'preview' : 'stable')
       setChannelErr(null)
     } catch {
-      /* 读不回来就按默认（正式版）显示，不挡整页 —— 下一次点选会重新落盘 */
+      setChannelPick(null)
+      setChannelErr(msg('settings.advanced.readFailed'))
     }
   }, [])
 
   useEffect(() => {
+    if (!pageActive) return
     void readUpdateChannel()
-  }, [readUpdateChannel])
+  }, [readUpdateChannel, pageActive])
 
-  /** 换渠道：先亮选中态，再落盘；写失败退回原来那一档并说明原因。 */
+  /** 换渠道：落盘成功才移动选中；失败保持盘上那一档并说明原因。 */
   const pickChannel = async (next: 'stable' | 'preview') => {
-    const prev = channelPick
-    if (prev === next) return
-    setChannelPick(next)
+    if (channelPick === null || channelPick === next || channelBusy) return
+    setChannelBusy(true)
     setChannelErr(null)
     try {
-      await api.setUpdateChannel(next)
+      const got = await api.setUpdateChannel(next)
+      setChannelPick(got === 'preview' ? 'preview' : 'stable')
       /* 换路时后端把上一路的 pendingUpdate 作废了 —— 重问一次快照，胶囊不挂着旧结论 */
       await refreshUpdate()
+      /* 渠道切换 = 软件更新链与预设源链都重问一次；两个动作互不挡。 */
+      void checkUpdate()
+      sourceMutated()
+      deliveryMutated()
+      void syncCatalog().catch(() => {})
     } catch (e) {
-      setChannelPick(prev)
       setChannelErr(msg('settings.history.writeFailed', { detail: errorText(e) }))
+    } finally {
+      setChannelBusy(false)
     }
   }
 
@@ -982,32 +1056,38 @@ export default function PageSettings({
    * 换到内置源成功 ⇒ 自定义输入区收起（那一档已经不是"正在改的东西"了）。
    */
   const pick = async (next: Mode) => {
+    if (next !== 'github' && next !== 'gitee' && next !== 'custom') return
     setNote(null)
     if (next === 'custom') {
       setCustomOpen(true)
       setDraftFocus((n) => n + 1)
       return
     }
-    if (busy) return
+    if (busy || source === null) return
+    const op = startOp({
+      action: 'preset.source.switch',
+      target: next,
+      debugId: 'preset.source.selector',
+    })
     setBusy(true)
-    setMode(next)
     try {
-      const got = await api.setPresetSource(next)
+      const got = await api.setPresetSource(next, null, op.id)
       if (got === null) {
         /* 演示后端没有内置源（真机必有）：选内置 = 回到"没配"，如实照做 */
         setSource(null)
-        setMode(next)
         setCustomOpen(false)
         sourceChanged()
+        op.end('ok', 'unconfigured')
         return
       }
       setSource(got)
-      setMode(got.mode as Mode)
       setCustomOpen(false)
       setNote({ text: msg('settings.advanced.switched', { label: got.label }) })
       await afterSourceChanged()
+      op.end('ok', undefined, { modeAfter: got.mode })
     } catch (e) {
-      setMode((source?.mode as Mode | undefined) ?? 'github')
+      op.end('failed', 'source_switch_failed')
+      /* 写失败不动打勾：它永远跟着盘上生效的 source 走 */
       setNote({
         text: msg('settings.advanced.switchFailed', { label: effectiveLabel }),
         bad: true,
@@ -1016,6 +1096,28 @@ export default function PageSettings({
     } finally {
       setBusy(false)
     }
+  }
+
+  /** 切换更新分支（与下载镜像分开，只改读取来源的 ref，不动本地预设文件）。 */
+  const applyBranch = (value: string) => {
+    if (busy) return
+    setBusy(true)
+    setNote(null)
+    const next = value.trim() === '' ? null : value.trim()
+    void api.setPresetBranch(next).then(
+      (got) => {
+        setSource(got)
+        setBranchDraft(got?.branch ?? '')
+        setBusy(false)
+        /* 换分支改的是同一份数据源的 ref：与换镜像同一条统一广播（见 `deliveryState` 的 `sourceChanged`），
+           预设页的来源身份 / 来源筛选与各页目录才会跟着新分支重读 */
+        sourceChanged()
+      },
+      (e: unknown) => {
+        setNote({ text: errorText(e), bad: true })
+        setBusy(false)
+      },
+    )
   }
 
   /*
@@ -1096,25 +1198,21 @@ export default function PageSettings({
   }
 
   /*
-   * 「切片」那格的下拉（2026-10-13 第二刀）：内置档选上**立即生效**（与主题同一条口径）；
-   * 「其他应用…」是动作项 —— 走系统对话框挑一个（`api.pickSlicerApp`），挑中 = 存下
-   * 并切到「自定义」。**取消（`null`）什么都不写** —— 值没动过，共用件选完自己关弹层，
-   * 不需要"恢复"代码。
+   * 「切片」那格的下拉：内置档选上立即生效；「其他应用…」是动作项，走系统对话框挑一个，
+   * 挑中 = 存下并切到自定义，取消（`null`）什么都不写。动作本身在 `shared/slicer`，
+   * 与「打开模型」框共用一个出口；这里只管禁用与报错。
    */
   const pickSlicer = (raw: string) => {
+    if (slicerBusy) return
+    setSlicerErr(null)
     if (raw !== SLICER_CHOOSE) {
-      setSlicer(raw as SlicerId)
+      void selectSlicer(raw)
       return
     }
-    if (slicerBusy) return
     setSlicerBusy(true)
-    setSlicerErr(null)
     void (async () => {
       try {
-        const app = await api.pickSlicerApp()
-        if (app === null) return
-        setSlicerApp(app)
-        setSlicer('custom')
+        await selectSlicer(raw)
       } catch (e) {
         setSlicerErr(msg('settings.slicer.pickFailed', { detail: errorText(e) }))
       } finally {
@@ -1206,27 +1304,9 @@ export default function PageSettings({
           : source.address
         : source.label
 
-  /* 单选显示的永远是**盘上真账**：还没选过（null）时按"跟随系统"那一档显示 */
-  const currentTheme: ThemePref = theme ?? 'system'
-
-  /* 语言同理：没选过 = 跟随系统（`null` 与 `'system'` 只在盘上分得开） */
-  const currentLocale: LocalePref = localePref ?? 'system'
-
-  /* 切片下拉的选项：内置 + 已指定 + 最后那条动作项（共用件 `SelectField` 要的形状） */
-  const slicerList: FieldOption[] = [
-    ...slicerOptionsOf(tr, slicerApp, systemApp),
-    {
-      value: SLICER_CHOOSE,
-      label: tr('settings.slicer.other'),
-      note: tr('settings.slicer.otherNote'),
-    },
-  ]
-  /* 选着"你从磁盘指定的"时的那个应用（其余档 `null`） */
-  const slicerCustom = slicer === 'custom' ? slicerApp : null
-  /* `custom` 但记录不在（清过缓存）：按跟随系统显示 —— 值不在选项里时触发器显示原值，更难懂 */
-  const slicerShow: SlicerId = slicer === 'custom' && slicerCustom === null ? 'system' : slicer
-  /* 「跟随系统默认」在这台机器上指谁那一句（问不到 = `null` ⇒ 那行不摆） */
-  const slicerSystem = systemSlicerLine(tr, systemApp)
+  /* 单选只认**盘上真账**：`null` = 这一趟还没读到，不冒充「跟随系统」（不勾任何一档） */
+  const currentTheme: ThemePref | null = theme
+  const currentLocale: LocalePref | null = localePref
 
   /*
    * 数据源下拉的选项：两个云端源（名字由内核给）+ 最后一档自定义。
@@ -1236,29 +1316,42 @@ export default function PageSettings({
    *   越出行边界的同时，还把左边的「当前：…」压成一条窄缝。下拉的触发器定宽，
    *   长名字在框里省略号解决；哪一条是出厂默认挂在 `note` 上（原来在 `data-tip` 尾巴）。
    */
-  const sourceOptions: FieldOption[] = [
-    ...(source?.builtin ?? []).map((b) => ({
-      value: b.id,
-      label: b.label,
-      note: b.id === source?.defaultMode ? tr('settings.advanced.defaultTag').trim() : undefined,
-    })),
-    { value: 'custom', label: tr('settings.advanced.customLabel') },
-  ]
-  /* 生效的那一档不在选项里（源读不出来 / 演示后端没有内置源）⇒ 按第一项显示，
-     不把 `github` 这种 id 原文露在触发器上 */
-  const sourceShow = sourceOptions.some((o) => o.value === mode) ? mode : (sourceOptions[0]?.value ?? '')
+  const sourceOptions: FieldOption[] =
+    source === null
+      ? [
+          {
+            value: SOURCE_UNREAD,
+            label:
+              loadErr !== null
+                ? tr('settings.advanced.readFailed')
+                : tr('settings.advanced.unconfigured'),
+          },
+        ]
+      : [
+          ...(source.builtin ?? []).map((b) => ({
+            value: b.id,
+            label: b.label,
+            note: b.id === source.defaultMode ? tr('settings.advanced.defaultTag').trim() : undefined,
+          })),
+          { value: 'custom', label: tr('settings.advanced.customLabel') },
+        ]
+  /* 打勾的那一档只由盘上的 `source.mode` 给出；源没读到时不猜档 */
+  const sourceShow =
+    source === null
+      ? SOURCE_UNREAD
+      : sourceOptions.some((o) => o.value === source.mode)
+        ? source.mode
+        : (sourceOptions[0]?.value ?? SOURCE_UNREAD)
 
-  /**
-   * **换源之后广播一声**（2026-10-08 作者要求：地址保存即生效，**不许要求重启**）。
-   *
-   * 做两件事：`sourceMutated()` 让预设页**按新地址重来一遍**（包括允许后台再检查一次
-   * 目录 —— 那道"本次运行只检查一次"的刹由收方复位）；`deliveryMutated()` 让所有读
-   * 投递面的页面按新目录重读。两个都只是代次，不携带数据。
-   */
-  const sourceChanged = () => {
-    sourceMutated()
-    deliveryMutated()
-  }
+  /* 「更新分支」下拉：第一项是默认分支（空值 = 用镜像自带分支），后面是远端读到的分支；
+     当前分支不在列表里也补上，否则触发器会拿原文显示一个选项里没有的值 */
+  const branchOptions: FieldOption[] = [
+    { value: '', label: tr('settings.advanced.branchDefault') },
+    ...(branches ?? []).map((b) => ({ value: b, label: b })),
+    ...(branchDraft !== '' && !(branches ?? []).includes(branchDraft)
+      ? [{ value: branchDraft, label: branchDraft }]
+      : []),
+  ]
 
   /**
    * 换源之后**立刻把目录同步一次**（2026-10-30 作者实测：应用完新地址，首页还停在旧目录
@@ -1307,6 +1400,11 @@ export default function PageSettings({
    */
   const apply = async () => {
     if (busy) return
+    const op = startOp({
+      action: 'preset.source.switch',
+      target: 'custom',
+      debugId: 'preset.source.selector',
+    })
     setBusy(true)
     setNote(null)
     const address = draft.trim()
@@ -1317,14 +1415,15 @@ export default function PageSettings({
      */
     setAddrHistory((prev) => [address, ...prev.filter((x) => x !== address)].slice(0, ADDR_HISTORY_MAX))
     try {
-      const got = await api.setPresetSource('custom', address)
+      const got = await api.setPresetSource('custom', address, op.id)
       setSource(got)
-      /* 写进去了才把勾落在自定义上（写之前那个勾一直停在生效的那一档） */
-      setMode('custom')
+      /* 写进去了 `source.mode` 才是 custom，勾自然跟着落过去（不从点击提前改） */
       setCustomOpen(true)
       /* 地址生效了还要**当场把目录同步过来** —— 不然界面停在旧目录直到重启 */
       await afterSourceChanged()
+      op.end('ok')
     } catch (e) {
+      op.end('failed', 'custom_source_failed')
       setNote({
         text: msg('settings.advanced.applyFailed', { label: effectiveLabel }),
         bad: true,
@@ -1422,6 +1521,15 @@ export default function PageSettings({
     found !== null &&
     transferring !== null &&
     (pendingChannel === null || pendingChannel === found.channel)
+  /** 有候选但没有任何可点的动作 ⇒ 不说「发现新版本」，避免骗用户去点不存在的按钮 */
+  const foundCanAct =
+    found !== null &&
+    (installing ||
+      foundReady ||
+      foundMoving ||
+      found.canInstall ||
+      found.url !== undefined ||
+      (hasUpdate && jumpUrl !== undefined))
 
   /*
    * 这一页的根（`.page`）= 「顶栏页签以下那一整块」。交给模态框当 `host`，
@@ -1465,7 +1573,7 @@ export default function PageSettings({
    * 开关位置」）。
    *
    * 全部交给 `locateAnchor`：按帧等这一页真的在屏上（`PageSlot` 常驻挂着 `hidden`，
-   * 切页签那一刻量到的 rect 全是 0）→ 滚到那一行 → 铺绿底 → 停 6 秒淡出。
+   * 切页签那一刻量到的 rect 全是 0）→ 滚到那一行 → 铺绿底 → 停 10 秒淡出。
    * 等不到（搜索把它筛掉了 / id 写错）它自己会放弃，不猜、不滚错位置。
    *
    * ★ 返回的叫停函数交给 effect 的清理：连点两下、或直接切走页签都不会留着旧的
@@ -1592,7 +1700,7 @@ export default function PageSettings({
                 <span className={s.updateIdle}>{tr('settings.update.checking')}</span>
               ) : channelHasUpdate ? (
                 <span className={s.updateFresh}>{tr('settings.update.hasNew')}</span>
-              ) : upd !== null && upd.checked.ok ? (
+              ) : channelPick !== null && upd !== null && upd.checked.ok ? (
                 /* 「已是最新」是**好消息**（作者 2026-10-05：字体要绿的）；
                    「没查到」才是灰的（不是坏消息，是不知道）。
                    ★ 只有 `checked.ok` 才配说"已是最新"：失败 / 从没查过都算"不知道"。
@@ -1611,14 +1719,13 @@ export default function PageSettings({
                     latest: found.version,
                   })
                 : tr('settings.update.version', { version: appVersion || '—' })}
-              {installFlavor !== '' && (
+              {clientIdentity.buildKind !== null && (
                 <span
                   className={s.badge}
-                  data-on={installFlavor === 'portable' ? 'true' : undefined}
+                  data-on={clientIdentity.buildKind === 'dev' ? 'true' : undefined}
                 >
-                  {installFlavor === 'portable'
-                    ? tr('settings.update.flavorPortable')
-                    : tr('settings.update.flavorInstalled')}
+                  {clientBuildLabelOf(clientIdentity.buildKind, appVersion, tr) ??
+                    tr('settings.update.buildInstalled')}
                 </span>
               )}
             </p>
@@ -1645,12 +1752,16 @@ export default function PageSettings({
           {/* 发现新版本：**只摆选中的那一路** */}
           {found !== null && (
             <div className={s.foundRow}>
-              <span className={s.foundIcon} aria-hidden="true">
-                <Icon name="download" size={17} />
-              </span>
+              {foundCanAct && (
+                <span className={s.foundIcon} aria-hidden="true">
+                  <Icon name="download" size={17} />
+                </span>
+              )}
               <div className={s.foundText}>
                 <div className={s.foundTitle}>
-                  {tr('settings.update.found', { version: found.version })}
+                  {foundCanAct
+                    ? tr('settings.update.found', { version: found.version })
+                    : tr('settings.update.foundNoAction', { version: found.version })}
                 </div>
                 {found.notes !== undefined && found.notes !== '' && (
                   /* 一行封顶：说明再长也不动卡片高度；被省略号截断时悬停看全文 */
@@ -1747,6 +1858,7 @@ export default function PageSettings({
                   type="button"
                   role="radio"
                   aria-checked={channelPick === c.id}
+                  disabled={channelPick === null || channelBusy}
                   onClick={() => {
                     track('update.channel', { to: c.id })
                     void pickChannel(c.id)
@@ -1900,9 +2012,9 @@ export default function PageSettings({
              * 两个"框"抢同一块地方、没有主次。现在它退成**说明尾巴上的一条文字链接**：
              * 句子还在这行里，动作缩到最小。
              */}
-            {slicerShow === 'system' && (
+            {slicerView.shown === 'system' && (
               <p className={s.slicerHint}>
-                {slicerSystem}
+                {slicerView.systemLine}
                 <button
                   type="button"
                   className={s.inlineLink}
@@ -1913,11 +2025,11 @@ export default function PageSettings({
                 </button>
               </p>
             )}
-            {slicerCustom !== null && (
+            {slicerView.customApp !== null && (
               <p className={s.slicerHint}>
                 {tr('settings.slicer.customHandoff', {
-                  name: slicerCustom.name,
-                  path: slicerCustom.path,
+                  name: slicerView.customApp.name,
+                  path: slicerView.customApp.path,
                 })}
               </p>
             )}
@@ -1928,8 +2040,8 @@ export default function PageSettings({
             <span className={s.slicerPick}>
               <SelectField
                 label={tr('settings.slicer.label')}
-                options={slicerList}
-                value={slicerShow}
+                options={slicerView.options}
+                value={slicerView.shown}
                 disabled={slicerBusy}
                 onChange={pickSlicer}
               />
@@ -1962,6 +2074,32 @@ export default function PageSettings({
             checked={showGuides}
             ariaLabel={tr('settings.guides.label')}
             onChange={setShowGuides}
+          />
+        </div>
+
+        {/*
+         * 操作引导（2026-11-30）：与上面那格**两件事** —— 那一格管"保存后回切片器重切"
+         * 那一屏，这一格管页面上贴目标按钮的悬浮提示与首页左上角那枚教程入口。
+         *
+         * ★ 关掉再打开 = 从头再走一遍（`useOnboardPref` 里那条），所以「重看引导」
+         *   只在开着的时候摆 —— 关着的时候开关本身就能重来，不必两处入口。
+         */}
+        <div className={`${s.field} ${s.fieldRow}`}>
+          <div className={s.fieldText}>
+            <div className={s.fieldTitle}>
+              {tr('settings.onboard.label')}
+              <Tip text={tr('settings.onboard.note')} />
+              {showOnboard && guideDone && onReplayGuide !== undefined && (
+                <button type="button" className={s.inlineLink} onClick={onReplayGuide}>
+                  {tr('settings.onboard.replay')}
+                </button>
+              )}
+            </div>
+          </div>
+          <Switch
+            checked={showOnboard}
+            ariaLabel={tr('settings.onboard.label')}
+            onChange={setShowOnboard}
           />
         </div>
 
@@ -2123,15 +2261,52 @@ export default function PageSettings({
           <div className={s.ctl}>
             {/* ★ 两个固定档 = 防错第一道：用户没有输错地址的机会，选上**立即生效**；
                 自定义那一档选上只展开下面的输入区（见 `pick`） */}
-            <span className={s.sourcePick}>
+            <span className={s.sourcePick} data-debug-id="preset.source.selector">
               <SelectField
                 label={tr('settings.advanced.sourceLabel')}
                 options={sourceOptions}
                 value={sourceShow}
-                disabled={busy || online === false}
+                disabled={busy || online === false || source === null}
                 onChange={(v) => void pick(v as Mode)}
               />
             </span>
+          </div>
+        </div>
+
+        {/* 更新分支：与下载镜像分开；切换只改读取来源的 ref，不动本地预设文件 */}
+        <div className={`${s.field} ${s.fieldRow}`}>
+          <div className={s.fieldText}>
+            <div className={s.fieldTitle}>
+              {tr('settings.advanced.branchLabel')}
+              <Tip text={tr('settings.advanced.branchNote')} />
+            </div>
+          </div>
+          <div className={s.ctl}>
+            <span className={s.sourcePick} data-debug-id="preset.source.branch">
+              {branches !== null && branches.length > 0 ? (
+                <SelectField
+                  label={tr('settings.advanced.branchLabel')}
+                  options={branchOptions}
+                  value={branchDraft}
+                  disabled={busy || online === false}
+                  onChange={applyBranch}
+                />
+              ) : (
+                <input
+                  className={s.input}
+                  value={branchDraft}
+                  disabled={busy || online === false}
+                  onChange={(e) => setBranchDraft(e.target.value)}
+                  placeholder={tr('settings.advanced.branchPlaceholder')}
+                  aria-label={tr('settings.advanced.branchLabel')}
+                />
+              )}
+            </span>
+            {branches !== null && branches.length > 0 ? null : (
+              <Btn onClick={() => applyBranch(branchDraft)} disabled={busy || online === false}>
+                {tr('settings.advanced.branchApply')}
+              </Btn>
+            )}
           </div>
         </div>
 
@@ -2220,8 +2395,13 @@ export default function PageSettings({
         )}
       </section>
 
-      {/* 恢复默认：正文最后一块 —— 一次改 11 项，不属于任何一组 */}
+      {/* 恢复默认：一次改 11 项，不属于任何一组 */}
       <ResetPostprocDefaults host={pageEl} />
+
+      {/* 帮助与诊断：设置页最底部一张卡（导出诊断包 + 打开日志目录），左目录最后一项 */}
+      <div id="help" data-sec className={s.group}>
+        <HelpSection host={pageEl} />
+      </div>
           </div>
         </main>
       </div>
@@ -2248,7 +2428,12 @@ export default function PageSettings({
         open={guide !== null}
         title={tr('settings.guide.title')}
         status={guide ?? ''}
-        figure={openWithGuideFigure(catalog.assets, catalog.groups)}
+        figure={openWithGuideFigure(
+          catalog.assets,
+          catalog.catalogFiles,
+          catalog.assetLqip,
+          catalog.groups,
+        )}
         statusExtra={
           guideAskGrant ? (
             <p className={s.guideGrant}>

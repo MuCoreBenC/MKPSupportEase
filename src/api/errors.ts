@@ -64,6 +64,22 @@ export function errorText(v: unknown): string {
   }
 }
 
+/**
+ * 错误的人话部分，**去掉尾部那个长码**——给通知卡用（一行装不下
+ * `（E_CATALOG_RELEASE_UNAVAILABLE_001）` 这种 34 字符）。
+ *
+ * 码没丢：`errorText` 的完整版仍显示在页面红字里，那里够宽、能复制、能拿去对日志。
+ * 只认后端拼好的 `messageCode` 与 message 的尾注完全相等时才剥，剥不准就原样返回，不猜。
+ */
+export function errorBrief(v: unknown): string {
+  if (!isAppError(v) || v.messageCode === undefined || v.messageCode === '') return errorText(v)
+  /* 全角 / 半角都认（IPC 包装层两处拼法不同） */
+  for (const suffix of [`（${v.messageCode}）`, ` (${v.messageCode})`]) {
+    if (v.message.endsWith(suffix)) return v.message.slice(0, -suffix.length)
+  }
+  return v.message
+}
+
 /** 界面拿得住的一条错：给人看的那句（已带码）+ 稳定码（`E_*_NNN`，可以没有）。 */
 export interface UiError {
   /** `errorText(v)` 那一句 —— 直接显示，不要在上面再加工 */

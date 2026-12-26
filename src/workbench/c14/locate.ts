@@ -11,7 +11,7 @@
  * 作者 2026-11-04：「消失得太快了」「能不能是绿色背景，而不是这种圈起来的呀」
  * 「以后我还有什么需求，只要是滚动定位，大家都用一样的」。
  *
- * ⇒ 现在滚 / 补测 / 绿底 / 停 6 秒淡出**全在** `components/scroll/locate`；
+ * ⇒ 现在滚 / 补测 / 绿底 / 停 10 秒淡出**全在** `components/scroll/locate`；
  *   工作台这一层只保留 `locateAnchor` 这个名字与 `{ row }` 参数，免得
  *   `ParamSheetPage` / `BuildPage` / `BundlesPage` / `AssetsPage` 那几个调用点
  *   为了改个 import 路径白改一遍。`row` 现在也不再区分卡/行形态：两种都只铺绿底。

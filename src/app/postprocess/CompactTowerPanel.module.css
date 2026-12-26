@@ -1,0 +1,189 @@
+/*
+ * 无稀疏层碰撞说明页（后处理弹窗内）：四段紧凑布排 —— 组头（复用信息页样式）/ 塔位与塔顶一行箭头 /
+ * 问句或按原因分派的红色失败陈述 / 净空参数虚线分组。固定高度内不滚动。
+ */
+.note {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--fs-label);
+  color: var(--text-1);
+}
+
+/* ---- 组头右侧：压缩塔顶原高 → 压缩后高度，与标题同一行 ---- */
+.headTowerZ {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* ---- 塔位行：当前 → 建议，整行水平居中 ---- */
+.cols {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.colLabel {
+  flex: none;
+  font-size: var(--fs-label);
+  line-height: 1.3;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.colValue {
+  flex: none;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+
+.colValueMuted {
+  font-weight: 500;
+  color: var(--warn-ink);
+}
+
+.swap {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin: 0 3px;
+  color: var(--text-3);
+}
+
+.swap svg {
+  display: block;
+  width: 18px;
+  height: 12px;
+}
+
+.swapInline {
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+/* ---- 问句与倒计时（问句屏） ---- */
+.askRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ask {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ask-ink);
+  text-align: left;
+}
+
+.countdown {
+  flex: none;
+  font-size: var(--fs-label);
+  line-height: 1.35;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- 失败陈述（红色，按真实原因分派） ---- */
+.failRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  cursor: default;
+}
+
+.failIcon {
+  display: flex;
+  flex: none;
+  color: var(--danger);
+}
+
+.failIcon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.failText {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--danger);
+  text-align: left;
+}
+
+/* ---- 净空四格：固定 2×2 网格、水平居中，每组 label+value 紧邻，行间虚线竖线 ---- */
+.clearance {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 12px;
+}
+
+.clearanceGrid {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px 0;
+}
+
+.clearanceItem {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 12px;
+  cursor: default;
+}
+
+.clearanceItem:nth-child(odd) {
+  padding-left: 0;
+  border-right: 1px dashed var(--line-strong);
+}
+
+.clearanceItem:nth-child(even) {
+  padding-right: 0;
+}
+
+.clearanceLabel {
+  flex: none;
+  font-size: var(--fs-label);
+  line-height: 1.3;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.clearanceValue {
+  flex: none;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-1);
+}

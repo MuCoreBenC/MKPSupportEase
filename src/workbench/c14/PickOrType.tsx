@@ -67,7 +67,10 @@ export default function PickOrType({
       label={label}
       value={value}
       options={[
-        ...(value ? [] : [{ value: '', label: emptyLabel ?? '未填' }]),
+        /* 空值那一条：调用方自己在 options 里给了（比如「通用」）就不再补一遍 */
+        ...(value || rich.some((o) => o.value === '')
+          ? []
+          : [{ value: '', label: emptyLabel ?? '未填' }]),
         ...rich.map((o) => ({ value: o.value, label: o.label, note: o.note })),
         ...(allowCustom ? [{ value: CUSTOM, label: '自定义…', note: '新建一项' }] : []),
       ]}

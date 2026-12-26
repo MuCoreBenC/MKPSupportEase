@@ -39,8 +39,8 @@ import BbsSearchBox from './BbsSearchBox'
 import BbsTabs from './BbsTabs'
 import { buildBbsPanel, resolveActivePage } from './bbsPanel'
 import { normalizeQuery } from './bbsSearch'
-import { reasonText, MODEL_ALL } from './bbsSource'
-import type { BbsPickSource } from './bbsSource'
+import { reasonText, resolveBbsTarget } from './bbsSource'
+import type { BbsPickSource, BbsTargetPick } from './bbsSource'
 import { coverage } from './bbsToggleRules'
 import Icon from '../../components/Icon'
 import { useSessionState } from '../shared/useSessionState'
@@ -51,6 +51,7 @@ import { useBbsDrawer } from './useBbsDrawer'
 import { useBbsRail } from './useBbsRail'
 import { useBbsPreset } from './useBbsPreset'
 import WindowGadgets from './WindowGadgets'
+import MaterialReferencePanel from './MaterialReferencePanel'
 import type { BbsViewMode } from './bbsTypes'
 import s from './PageBbs.module.css'
 
@@ -182,8 +183,19 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
    * 那是"复刻 BBS 界面"这一页该有的样子；改的只是**由谁来决定用哪一套**。
    */
   const light = !useIsDark()
-  /* 只记「这次会话看到哪」的：筛选档位、搜索词、当前页、抽屉开合 */
-  const [target, setTarget] = useSessionState('bbs.target', MODEL_ALL)
+  /*
+   * 只记「这次会话看到哪」的：筛选档位、搜索词、当前页、抽屉开合。
+   * 机型档位只记用户选过的那一下（绑定当时选中的预设 key）；当前显示哪一档由
+   * `resolveBbsTarget` 派生 —— 换预设自动跟新预设的 target，不再靠 effect 回写。
+   */
+  const [targetPick, setTargetPick] = useSessionState<BbsTargetPick | null>('bbs.target', null)
+  const target = resolveBbsTarget(targetPick, preset.currentKey, preset.current?.target)
+  const setTarget = useCallback(
+    (next: string) => {
+      setTargetPick({ key: preset.currentKey, target: next })
+    },
+    [preset.currentKey, setTargetPick],
+  )
   const [query, setQuery] = useSessionState('bbs.query', '')
   const [page, setPage] = useSessionState<string | null>('bbs.page', null)
   const [drawerOpen, setDrawerOpen] = useSessionState('bbs.drawer', true)
@@ -192,6 +204,9 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
    * 是这一页最常见的用法，每次换预设都被清空会很烦。
    */
   const [paramQuery, setParamQuery] = useSessionState('bbs.paramQuery', '')
+
+  /* 开发构建里的耗材对照开关：只切这一页的主区，不进路由、不写盘 */
+  const [materialsView, setMaterialsView] = useState(false)
 
   /*
    * 抽屉的两种形态：**由密度档 + 页面实际宽度自动决定**（2026-10-13 作者口径）。
@@ -232,7 +247,7 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
    * mini 档 / 页面窄于 880 仍会改浮层（老判据不动），但都以右栏开着为前提。
    */
   const drawerMode: 'side' | 'float' =
-    railOpen && (density === 'mini' || narrow) ? 'float' : 'side'
+    railOpen && (density === 'compact' || narrow) ? 'float' : 'side'
   /** 宽度、拖动状态、热区那一套 props */
   const sizing = useBbsDrawer()
 
@@ -307,12 +322,6 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
    */
   const readOnly = true
   const [localNote, setLocalNote] = useState('')
-
-  /* 选中项换了：筛选档位跟着它走，否则你会在一个筛不到它的列表里找不到当前那一项 */
-  useEffect(() => {
-    if (preset.current?.target) setTarget(preset.current.target)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preset.currentKey])
 
   /*
    * 预设页右键带过来的目标。按**文件名**在清单里找（两页的数据源不是同一份，
@@ -531,6 +540,20 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
         */}
         <WindowGadgets />
 
+        {/* 开发构建才有的耗材对照开关：生产构建里这一段被摇掉 */}
+        {import.meta.env.DEV && (
+          <button
+            type="button"
+            className={s.devToggle}
+            data-on={materialsView}
+            title={tr(materialsView ? 'bbs.material.toggleOff' : 'bbs.material.toggleOn')}
+            aria-label={tr(materialsView ? 'bbs.material.toggleOff' : 'bbs.material.toggleOn')}
+            onClick={() => setMaterialsView((on) => !on)}
+          >
+            {tr('bbs.material.toggle')}
+          </button>
+        )}
+
         {/*
           「导入 JSON」已退役（2026-10-13 作者口径）：这一页只看真源 ——
           本机 BBS 目录（live），以及产品资源区下载来的配置；手工拖文件进来
@@ -542,7 +565,7 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
             （真值在 `useIsDark()`，见上面那条注释；设置页里那三档才是唯一的入口）。 */}
       </div>
 
-      <div className={s.body}>
+      <div className={s.body} data-materials={materialsView ? 'true' : undefined}>
         <BbsPresetDrawer
           presets={data.presets}
           currentKey={preset.currentKey}
@@ -760,6 +783,7 @@ export default function PageBbs({ density, pending, onNeedDownload }: Props) {
             sizing={railSizing}
           />
         )}
+        {import.meta.env.DEV && materialsView && <MaterialReferencePanel />}
       </div>
     </div>
   )

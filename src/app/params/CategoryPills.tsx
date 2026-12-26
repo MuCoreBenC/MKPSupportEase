@@ -24,6 +24,8 @@ interface Props {
   current: string
   /** 哪些分类里有未保存的改动 */
   dirty: Set<string>
+  /** 只允许选中这一项，其余胶囊禁用（`/dev` 开发者模式用） */
+  lockedId?: string
   onSelect: (id: string) => void
 }
 
@@ -142,7 +144,7 @@ function useAvailWidth(wrapRef: RefObject<HTMLDivElement>): number | null {
   return avail
 }
 
-export default function CategoryPills({ tabs, current, dirty, onSelect }: Props) {
+export default function CategoryPills({ tabs, current, dirty, lockedId, onSelect }: Props) {
   const tr = useT()
   const at = tabs.findIndex((t) => t.id === current)
   const label = tabs[at]?.label ?? ''
@@ -150,7 +152,7 @@ export default function CategoryPills({ tabs, current, dirty, onSelect }: Props)
   const avail = useAvailWidth(wrapRef)
 
   const move = (dir: 1 | -1) => {
-    if (tabs.length === 0) return
+    if (lockedId !== undefined || tabs.length === 0) return
     const next = tabs[(at + dir + tabs.length) % tabs.length]
     if (next !== undefined) onSelect(next.id)
   }
@@ -177,6 +179,7 @@ export default function CategoryPills({ tabs, current, dirty, onSelect }: Props)
       >
         {tabs.map((t) => {
           const on = t.id === current
+          const locked = lockedId !== undefined && t.id !== lockedId
           return (
             <button
               key={t.id}
@@ -185,11 +188,14 @@ export default function CategoryPills({ tabs, current, dirty, onSelect }: Props)
               aria-selected={on}
               aria-current={on ? 'true' : undefined}
               tabIndex={on ? 0 : -1}
+              disabled={locked}
               className={on ? s.pillOn : s.pill}
-              onClick={() => onSelect(t.id)}
+              onClick={() => {
+                if (!locked) onSelect(t.id)
+              }}
             >
               <Icon name={iconOf(t.id, t.label)} size={20} className={s.icon} />
-              {/* 条数在最窄的一档会被 CSS 收掉 —— 名字（右边那截）优先级更高，留着 */}
+              {/* 条数在位置不够时会被 CSS 收掉 —— 名字（右边那截）优先级更高，留着 */}
               <span className={s.num}>{t.count}</span>
               {dirty.has(t.id) && (
                 <i className={s.dot} aria-label={tr('params.catDirty')} />

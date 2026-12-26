@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use crate::hook::HookError;
 use crate::hook_ipc::{FactsPayload, FinishedPayload, FromHook, ProgressPayload, ResultFacts};
-use postprocess::diag::CancelToken;
+use postprocess::diag::{BoundarySubject, CancelToken};
 
 /// **演出脚本**：`(步骤 id, 步内比例, 那一行话)`。
 ///
@@ -165,6 +165,7 @@ fn relocate_geo() -> crate::hook_ipc::RelocateGeoPayload {
     crate::hook_ipc::RelocateGeoPayload {
         current: [78.0, 91.0],
         candidate: Some([16.4, 90.0]),
+        txn: None,
         collision: Some(CollisionFacts {
             kind: "model".to_owned(),
             target: "model".to_owned(),
@@ -219,6 +220,19 @@ fn relocate_geo() -> crate::hook_ipc::RelocateGeoPayload {
                 ],
                 vec![[52.0, 62.0], [90.0, 62.0], [92.0, 88.0], [52.0, 88.0]],
             ],
+            /* 真实外形（真机由内核沿挤出投影算）：第一件演个内凹，第二件同凸包 */
+            model_outlines: vec![
+                vec![
+                    [40.0, 26.0],
+                    [70.0, 26.0],
+                    [70.0, 44.0],
+                    [96.0, 44.0],
+                    [96.0, 58.0],
+                    [40.0, 58.0],
+                ],
+                vec![[52.0, 62.0], [90.0, 62.0], [92.0, 88.0], [52.0, 88.0]],
+            ],
+            model_raster: None,
             printable: Box4 {
                 x_min: 0.0,
                 x_max: 256.0,
@@ -340,6 +354,7 @@ pub fn drive(sink: &dyn Sink, opts: &Options, cancel: &CancelToken) -> bool {
             gcode_machine: gcode_machine.to_owned(),
             preset_machine: preset_machine.to_owned(),
             filament_type: "PETG".to_owned(),
+            material_facts: Default::default(),
             file_size_bytes: 3_355_443,
             nozzle_diameter: 0.4,
             layer_height: 0.2,
@@ -350,6 +365,8 @@ pub fn drive(sink: &dyn Sink, opts: &Options, cancel: &CancelToken) -> bool {
             slicer_print_time_seconds: Some(12_175.0), // 3h 22m 55s
             /* 这一套演示是普通后处理，不是点位测试 */
             debug: None,
+            /* 预览没有真预设落点（界面不再给它接「打开修改参数」） */
+            preset_path: None,
         })),
     });
 
@@ -505,6 +522,9 @@ fn finish(
         let err = HookError::from(postprocess::diag::PostprocError::Boundary {
             code: "E_GCODE_BOUNDARY_001",
             sides: format!("{clause}{over}"),
+            subject: BoundarySubject::Glue,
+            limit: postprocess::diag::BoundaryLimit::Machine,
+            point: Some((180.0, 181.4)),
         });
         finished_payload(&err, "pass1", elapsed_ms)
     } else {
@@ -559,6 +579,9 @@ fn finish(
             calib_choice: calib_choice.map(std::string::ToString::to_string),
             /* 这一档不演挪塔（要演就走真问句那一档）—— 与真钩子"没挪"同一个形状 */
             relocation: None,
+            no_sparse_tower: None,
+            tower_txn: None,
+            calib_table_notice: None,
             geo: None,
             /* 越界几何只在失败那两档有（见下面的 `finished_payload`） */
             boundary: None,
@@ -575,6 +598,9 @@ fn finished_payload(err: &HookError, stage: &str, elapsed_ms: u64) -> FinishedPa
         calib_choice: None,
         /* 失败那两档：撞塔记录挂在错误上（`err.relocation()`），与真钩子同一个取法 */
         relocation: err.relocation().cloned(),
+        no_sparse_tower: err.no_sparse().cloned(),
+        tower_txn: None,
+        calib_table_notice: None,
         /* 演出档不摆画布几何（真钩子那边由 `err.collision()` 给） */
         geo: None,
         /* 越界几何照真钩子的取法（演出那条 Fail 档带着它） */

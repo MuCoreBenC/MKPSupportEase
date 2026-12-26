@@ -24,9 +24,12 @@
 //! 退役 —— 校准值随**用户工作副本**走（`ipc::local::save_preset_calibration` 写进那份
 //! TOML 的 `offset_x/y/z`），落点与读写口都在用户线那一族里。
 
+pub mod about;
 /// **备份的两条命令**（2026-10-17）：打一份 zip / 从一份 zip 全量恢复 —— 入口在设置页
 /// 应用本体这一层（2026-10-17）：打开预设目录、卸载。
 pub mod app;
+/// 引导图的哈希缓存读取口（不进预设下载体系）。
+pub mod assets;
 pub mod backup;
 /// **本机 BBS 工艺预设**（2026-10-13）：工艺页「本机工艺」那一档的清单与单份正文
 /// —— 试验场那个 dev 端点在桌面版里的等价物。
@@ -35,15 +38,14 @@ pub mod catalog;
 /// **交互记录 + 导出日志**（2026-11-12）：界面动作进 `ui.log`；设置页那一行把三条日志流
 /// 脱敏后打成一个 zip（附 `summary.txt`）交给开发者排查。见模块头。
 pub mod diagnostics;
-/// **屏幕引导**（2026-10-15）：改了参数之后，把"回切片器换一下板子类型"那一步
-/// **指给用户看**（只读坐标 + 引导窗口）。不替用户点、不改切片器任何参数。
-pub mod guide;
 /// **修改历史的两条命令**（2026-10-17）：一份文件一本账，盘上留着 ——
 /// 重开软件还在（读 `get_preset_history` / 写 `put_preset_history` / 清 `clear_preset_history`）
 pub mod history;
 /// **通用导入入口**（第十二层）：看落点（`stage_import`）与提交（`commit_import`）
 pub mod import;
 pub mod local;
+/// **导出日志时附带的最近几条后处理记录**（2026-12-17）：最近 3 条的三件套。
+pub mod log_reports;
 /// **逐参数「云端更新」的两条命令**（2026-10-09）：读三方账（我 / 云端旧值 / 云端新值）
 /// 与落采用·保持的决定。云端那一版默认值住在隐藏 baseline 里，用户看不见它。
 pub mod param_sync;
@@ -63,6 +65,10 @@ pub mod recovery;
 /// **报告页**：后处理执行报告与历史（读 `gcode_history/*_meta.json`）+
 /// 「导出执行报告」那个**唯一的写口**（复制三件套到用户点名的目录）
 pub mod report;
+pub mod report_calib_strokes;
+/// **打开系统文件管理器**：全仓唯一出口（选中一份 / 打开一个目录两件事），
+/// 各命令只负责算出"要开哪个"。
+pub mod reveal;
 /// **「用哪个切片软件打开模型」那一格的落地**（2026-10-13）：三档 id（`system` /
 /// `bambu` / `orca`）的解析，与那两个应用在本机的落脚。
 pub mod slicer;
@@ -93,6 +99,18 @@ pub fn notify_app_state(app: &AppHandle) {
     let _ = app.emit(APP_STATE_EVENT, ());
 }
 
+/// 预设目录换了一代（`apply_remote_update` / 换源 / 换分支 / 下载前自动补齐）之后广播。
+///
+/// 与 `APP_STATE_EVENT` 分开：目录换代要让 `useCatalog()`（教程 / 资产 / 机型）与
+/// 「打开模型」弹窗里的缓存对照都实时重读，不必让用户关掉弹窗或重启。
+pub const PRESET_CATALOG_EVENT: &str = "preset-catalog-changed";
+
+/// 广播一次「预设目录已换」（尽力而为）。
+pub fn notify_preset_catalog(app: &AppHandle) {
+    use tauri::Emitter as _;
+    let _ = app.emit(PRESET_CATALOG_EVENT, ());
+}
+
 /// 三轴偏移，单位 mm
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Axes {
@@ -114,6 +132,17 @@ pub struct CalibModel {
     pub size: Option<String>,
     /// 本机有没有这份文件（下载区或旧缓存里找得到就算有），以磁盘为唯一权威
     pub ready: bool,
+    /// 本机缓存的字节数（没有缓存 = `None`）
+    pub cached_size: Option<u64>,
+    /// 本机缓存的 sha256 十六进制（没有缓存 / 读不到 = `None`）
+    pub cached_sha256: Option<String>,
+    /// 云端目录登记的字节数（目录没登记 = `None`）
+    pub cloud_size: Option<u64>,
+    /// 云端目录登记的 sha256（目录没登记 = `None`）
+    pub cloud_sha256: Option<String>,
+    /// 缓存 ↔ 云端对比结论：`missing` 无缓存 / `same` 一致 / `stale` 云端有新的 / `unknown` 无法比较。
+    /// 主判据是 **sha256**（逐字节一致才算同一版）；目录没登记 sha 时退回按大小比，都拿不到就是 `unknown`。
+    pub cache_state: String,
 }
 
 /// 命令包装：trace id 贯穿 span 与错误。
@@ -166,6 +195,123 @@ fn traced_bare<T>(
             Err(e.text_err().with_trace(&trace_id))
         }
     };
+    out
+}
+
+/* ---------- 主链路命令的 op 包装（带 op_id） ---------- */
+
+/// 与 [`traced`] 同一条包装，但额外拿一个前端生成的 `op_id`：
+///
+/// - span 多带一个 `op_id` 字段（翻日志时能按同一次操作把几条命令串起来）；
+/// - 构造一个 [`crate::obs::op::OpTrace`] 显式传给业务闭包，业务自己记阶段；
+/// - 失败时统一补一条 `stage = "command", result = "failed"` 的行（原因取稳定错误码）；
+/// - **`trace_id` 逻辑一个字没改**：每条命令仍各自生成一个。
+///
+/// 缺 `op_id` 时 `OpTrace` 是空操作 —— 老调用点与测试的行为不变。
+pub(crate) fn traced_op<T>(
+    name: &'static str,
+    op_id: Option<String>,
+    action: &'static str,
+    target: impl Into<String>,
+    f: impl FnOnce(&str, &crate::obs::op::OpTrace) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    #[cfg(not(feature = "workbench"))]
+    {
+        traced_bare_op(name, op_id, action, target, f)
+    }
+    #[cfg(feature = "workbench")]
+    {
+        traced_with_req_op(name, op_id, action, target, f)
+    }
+}
+
+#[cfg(not(feature = "workbench"))]
+fn traced_bare_op<T>(
+    name: &'static str,
+    op_id: Option<String>,
+    action: &'static str,
+    target: impl Into<String>,
+    f: impl FnOnce(&str, &crate::obs::op::OpTrace) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    use crate::obs::op::OpTrace;
+    let op = OpTrace::new(op_id, action, target);
+    let trace_id = new_trace_id();
+    let span = tracing::debug_span!(
+        "ipc",
+        command = name,
+        trace_id = %trace_id,
+        op_id = op.op_id().unwrap_or("-")
+    );
+    let _guard = span.enter();
+    match f(&trace_id, &op) {
+        Ok(v) => {
+            tracing::debug!("ok");
+            Ok(v)
+        }
+        Err(e) => {
+            op.fail_with("command", &e);
+            tracing::warn!(
+                op_id = op.op_id().unwrap_or("-"),
+                code = ?e.code,
+                message_code = ?e.message_code,
+                detail = ?e.detail,
+                "{}",
+                e.text()
+            );
+            Err(e.text_err().with_trace(&trace_id))
+        }
+    }
+}
+
+#[cfg(feature = "workbench")]
+fn traced_with_req_op<T>(
+    name: &'static str,
+    op_id: Option<String>,
+    action: &'static str,
+    target: impl Into<String>,
+    f: impl FnOnce(&str, &crate::obs::op::OpTrace) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    use crate::obs::op::OpTrace;
+    let op = OpTrace::new(op_id, action, target);
+    let trace_id = new_trace_id();
+    let span = tracing::debug_span!(
+        "ipc",
+        command = name,
+        trace_id = %trace_id,
+        op_id = op.op_id().unwrap_or("-")
+    );
+    let _guard = span.enter();
+    let previous = crate::workbench::app::enter_command(name);
+    let req = crate::workbench::app::current_req().unwrap_or_default();
+    let out = match f(&trace_id, &op) {
+        Ok(v) => {
+            tracing::debug!("ok");
+            Ok(v)
+        }
+        Err(e) => {
+            op.fail_with("command", &e);
+            tracing::warn!(
+                req = %req,
+                op_id = op.op_id().unwrap_or("-"),
+                code = ?e.code,
+                message_code = ?e.message_code,
+                detail = ?e.detail,
+                "{}",
+                e.text()
+            );
+            emit_receipt(name, &req, false);
+            let e = AppError {
+                detail: Some(match e.detail {
+                    Some(d) if !d.is_empty() => format!("{d}\n(req={req})"),
+                    _ => format!("req={req}"),
+                }),
+                ..e
+            };
+            Err(e.text_err().with_trace(&trace_id))
+        }
+    };
+    crate::workbench::app::remember_req(&req);
+    crate::workbench::app::leave_command(previous);
     out
 }
 
@@ -318,7 +464,11 @@ fn locate_model_file(
                 .files
                 .iter()
                 .find(|f| f.kind == "model" && f.file_name == file_name)
-                .map(|f| internal.join(&f.path))
+                .and_then(|f| {
+                    crate::runtime::resolver::local_path(&internal, f)
+                        .ok()
+                        .filter(|p| p.is_file())
+                })
         })
         .filter(|p| p.is_file());
     if in_delivery.is_some() {
@@ -349,13 +499,45 @@ fn size_text(bytes: u64) -> String {
 #[tauri::command]
 pub fn get_calib_models(app: AppHandle) -> Result<Vec<CalibModel>, AppError> {
     traced("getCalibModels", |_| {
+        use sha2::Digest as _;
+        let internal = crate::fsx::paths::internal_root(&app)?;
+        let catalog = crate::runtime::load_released_catalog(&internal).ok();
         let mut out = Vec::with_capacity(MODEL_DEFS.len());
         for (id, name, desc, file_name) in MODEL_DEFS {
             let path = locate_model_file(&app, file_name)?;
-            let size = match &path {
-                Some(p) => std::fs::metadata(p).ok().map(|m| size_text(m.len())),
+            /* 云端口径 = 目录登记的那一份（sha256 主判据 + 大小） */
+            let cloud_entry = catalog.as_ref().and_then(|c| {
+                c.files
+                    .iter()
+                    .find(|f| f.kind == "model" && f.file_name == file_name)
+            });
+            let cloud_sha256 = cloud_entry
+                .and_then(|f| f.expected_sha())
+                .map(str::to_owned);
+            let cloud_size = cloud_entry.and_then(|f| f.expected_size());
+            let cached_size = match &path {
+                Some(p) => std::fs::metadata(p).ok().map(|m| m.len()),
                 None => None,
             };
+            let cached_sha256 = match &path {
+                Some(p) => std::fs::read(p)
+                    .ok()
+                    .map(|b| crate::runtime::catalog::hex(&sha2::Sha256::digest(&b))),
+                None => None,
+            };
+            let cache_state = match (&path, &cached_sha256, &cloud_sha256) {
+                (None, _, _) => "missing",
+                (Some(_), Some(have), Some(want)) if have.eq_ignore_ascii_case(want) => "same",
+                (Some(_), Some(_), Some(_)) => "stale",
+                /* 目录没登记 sha：退回按大小比（都拿不到/对不上但缺一边 ⇒ unknown） */
+                (Some(_), _, _) => match (cached_size, cloud_size) {
+                    (Some(a), Some(b)) if a == b => "same",
+                    (Some(a), Some(b)) if a != b => "stale",
+                    _ => "unknown",
+                },
+            }
+            .to_owned();
+            let size = cached_size.map(size_text);
             out.push(CalibModel {
                 id: id.to_owned(),
                 name: ::postprocess::diag::messages::text(name, &[]),
@@ -363,6 +545,11 @@ pub fn get_calib_models(app: AppHandle) -> Result<Vec<CalibModel>, AppError> {
                 file_name: file_name.to_owned(),
                 size,
                 ready: path.is_some(),
+                cached_size,
+                cached_sha256,
+                cloud_size,
+                cloud_sha256,
+                cache_state,
             });
         }
         Ok(out)
@@ -381,6 +568,8 @@ pub fn get_calib_models(app: AppHandle) -> Result<Vec<CalibModel>, AppError> {
 ///   一起给（壳读不到 webview 的 localStorage）。没给路径 / 路径不在盘上 = `NOT_FOUND`
 ///   照实报（让人回设置页重挑），**不静默回落**成系统关联；
 /// - 本机还没有这份文件 → `NOT_FOUND`，原话告诉用户先「取回」—— **不静默、不假装打开**；
+/// - 每次打开都把**本次这份文件**交给切片器；切片器已经开着也不再"只把那个窗口拉到前台"
+///   （那会让人对着一份别的文件看，而不是刚点的这份）；
 /// - 系统打不开（没有关联程序那种）→ `IO` 原样冒上来，界面照实显示。
 ///
 /// （下载是另一件事：「取回」走 `download_catalog_file`，一个动作一个命令。）
@@ -408,31 +597,6 @@ pub fn open_model(
             )));
         };
         let kind = slicer::SlicerKind::parse(slicer.as_deref())?;
-        /*
-         * 我们之前拉起过那个窗口、而且它还活着 ⇒ **只把它拉到前台**，不重新打开文件
-         * （作者 2026-11-12：「不用动文件啊，就是把窗口拉起来」）。
-         *
-         * 记 PID 而不是按名字找：用户可能同时开着几个切片器，按名字那个接口只会拉起
-         * "主"实例；而用户自己从程序坞开的那个也不会被我们认领 —— 这一格只写我们启的。
-         */
-        let trackable = matches!(kind, slicer::SlicerKind::Bambu | slicer::SlicerKind::Orca);
-        if trackable {
-            if let Some(root) = crate::fsx::paths::internal_root_headless() {
-                if let Ok(Some(pid)) = crate::runtime::app_state::slicer_window_pid(&root) {
-                    if slicer::activate_pid(pid) {
-                        tracing::info!(model_id = id, pid, "已有的切片器窗口已拉到前台");
-                        return Ok(());
-                    }
-                    /* 那个窗口已经关了 ⇒ 清掉记录，往下走正常启动 */
-                    let _ = crate::runtime::app_state::set_slicer_window_pid(&root, None);
-                }
-            }
-        }
-        let running_before = if trackable {
-            slicer::running_pids(kind)
-        } else {
-            Vec::new()
-        };
         if kind == slicer::SlicerKind::System {
             /* ★ 2026-10-20：这一档原来**只**走 opener（Windows 上就是 ShellExecute），
             起出来的进程挂在我们的控制台上 —— 终端一关就把别人的窗口带走了。
@@ -469,21 +633,90 @@ pub fn open_model(
         } else {
             slicer::launch(kind, &path)?;
         }
-        /* 记下**我们刚启的那个** PID（下次打开就只拉它，不重开文件）。
-         * 等不到就不记 —— 下次照常打开文件，不会拿错窗口。 */
-        if trackable {
-            if let Some(pid) = slicer::wait_new_pid(&running_before, kind) {
-                if let Some(root) = crate::fsx::paths::internal_root_headless() {
-                    let _ = crate::runtime::app_state::set_slicer_window_pid(&root, Some(pid));
-                }
-            }
-        }
         tracing::info!(
             model_id = id,
             path = %path.display(),
             slicer = kind.id(),
             "模型已交出去打开"
         );
+        Ok(())
+    })
+}
+
+/// 打开这份模型**所在的文件夹**，并在里面选中它（「打开模型」框里那颗）。
+///
+/// 与 [`open_model`] 同一个落点判据（[`locate_model_file`]：下载区优先、退旧缓存），
+/// 所以界面上"已有缓存"与"能打开文件夹"永远是同一件事 —— 不会出现状态说有、
+/// 按钮点开是一个空目录。盘上没有这份 → `NOT_FOUND` 原话，不打开空文件夹。
+///
+/// 只开窗、不读不写：模型文件的内容一个字节都不碰。
+#[tauri::command]
+pub fn reveal_model_file(app: AppHandle, model_id: String) -> Result<(), AppError> {
+    traced("revealModelFile", |_| {
+        let id = model_id.trim();
+        let Some((_, _, _, file_name)) = MODEL_DEFS.iter().find(|(mid, ..)| *mid == id) else {
+            return Err(AppError::invalid_argument(
+                ::postprocess::diag::messages::text(
+                    "ui.ipc.mod.106",
+                    &[("model_id", &model_id.to_string())],
+                ),
+            ));
+        };
+        let Some(path) = locate_model_file(&app, file_name)? else {
+            return Err(AppError::not_found(::postprocess::diag::messages::text(
+                "ui.ipc.mod.107",
+                &[("file_name", file_name)],
+            )));
+        };
+        reveal::reveal_file(&app, &path)
+    })
+}
+
+/// 清掉这份模型**在本机的那一份**（下载区那份 + 旧口径缓存那份），回到「没有缓存」。
+///
+/// 与 [`reveal_model_file`] 同一个落点判据，所以清完的状态与界面上那三件事永远一致：
+/// 「从缓存打开」变灰、状态说「没有缓存」、右边那颗变成「下载并在访达中显示」。
+///
+/// 删的是**可再取回的交付文件**（字节有目录 SHA 锚定），不是用户数据 ——
+/// 走与「删除已下载的交付预设」同一条管道（[`crate::runtime::delivery::delete_downloaded`]，
+/// 幂等：本来就不在也算成功）。
+#[tauri::command]
+pub fn clear_model_cache(app: AppHandle, model_id: String) -> Result<(), AppError> {
+    traced("clearModelCache", |_| {
+        let id = model_id.trim();
+        let Some((_, _, _, file_name)) = MODEL_DEFS.iter().find(|(mid, ..)| *mid == id) else {
+            return Err(AppError::invalid_argument(
+                ::postprocess::diag::messages::text(
+                    "ui.ipc.mod.106",
+                    &[("model_id", &model_id.to_string())],
+                ),
+            ));
+        };
+        let internal = crate::fsx::paths::internal_root(&app)?;
+        /* 下载区那份：目录里登记过才归那条管道删（没登记 = 本机本来就没下过它） */
+        if let Ok(catalog) = crate::runtime::load_released_catalog(&internal) {
+            if catalog
+                .files
+                .iter()
+                .any(|f| f.kind == "model" && f.file_name == *file_name)
+            {
+                crate::runtime::delivery::delete_downloaded(&internal, &catalog, file_name)?;
+            }
+        }
+        /* 旧口径缓存（`<MKPSupportSSR>/models/`）—— 老用户机器上那三个就在这儿 */
+        if let Some(root) = crate::legacy::data_root(&app) {
+            let stale = crate::legacy::models_dir(&root).join(file_name);
+            if stale.is_file() {
+                std::fs::remove_file(&stale).map_err(|e| {
+                    AppError::io(::postprocess::diag::messages::text(
+                        "ui.ipc.mod.108",
+                        &[("file_name", file_name)],
+                    ))
+                    .with_detail(e.to_string())
+                })?;
+            }
+        }
+        tracing::info!(model_id = id, file_name, "模型缓存已清掉");
         Ok(())
     })
 }
@@ -1030,7 +1263,7 @@ mod tests {
         let pointed_at = user.path().join(pointed);
         crate::fsx::atomic::atomic_write(&pointed_at, head.as_bytes()).unwrap();
         /* 底账正用着第一份 —— 老实现会跟着底账走 */
-        crate::runtime::app_state::set_active_local(internal.path(), in_use, "sha").unwrap();
+        crate::runtime::app_state::set_active_local(internal.path(), in_use, "sha", None).unwrap();
 
         let dto = post_process_dto(
             Some(exe),

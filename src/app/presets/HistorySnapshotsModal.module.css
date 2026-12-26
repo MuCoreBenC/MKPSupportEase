@@ -1,0 +1,188 @@
+/*
+ * 历史预设版本弹窗。
+ *
+ * 统一到预设页自己的视觉语言：中性底、细描边、小圆角、紧凑表格行；
+ * 不再给每个批次和每个文件套大卡片，也不拿高饱和绿描边铺满整屏。
+ */
+
+.body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+  height: 100%;
+  padding: 14px 18px;
+  overflow: hidden;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 10px;
+  border-right: 1px solid var(--line);
+}
+
+/* 发布批次像一条竖向分段控件：安静、紧凑，选中才有一点强调底色 */
+.snapBtn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: none;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.snapBtn:hover {
+  background: var(--surface-sunken);
+}
+
+.snapBtn[data-on] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.snapBtn strong {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.snapBtn span {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.snapBtn .snapLegacy {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  opacity: 0.8;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+
+/* 文件清单是一张轻表：行与行之间只有一条分隔线，不给每行套框 */
+/*
+ * 三列都要能在多语言下自己伸缩：文件名省略号收住，版本/状态折行，
+ * 动作列给「再ダウンロード / Redownload」这类长译名留够宽，绝不压到前一列。
+ */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-height: 44px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.row:hover {
+  background: var(--surface-sunken);
+}
+
+.name {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.name strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name span {
+  flex: none;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.meta {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.meta > span {
+  min-width: 0;
+  /* 多语言下「已下载 0.0.20.8」这类状态可以折行，不许顶到动作列 */
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.meta [data-ok] {
+  color: var(--accent-deep);
+}
+
+.meta [data-bad] {
+  color: var(--danger);
+}
+
+/* 动作列自己量宽，长译名整颗胶囊完整显示；绝不省略动作文字 */
+.download {
+  flex: none;
+  white-space: nowrap;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.error,
+.receipt {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.error {
+  color: var(--danger);
+}
+
+.receipt {
+  color: var(--accent-deep);
+}
+
+.error[data-empty],
+.receipt[data-empty] {
+  visibility: hidden;
+}
+
+.empty {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}

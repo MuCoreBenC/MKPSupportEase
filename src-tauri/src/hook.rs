@@ -65,7 +65,10 @@ use postprocess::diag::{messages, CancelToken, PostprocError};
 use postprocess::ir::TowerRelocateModeIr;
 use postprocess::pipeline::{self, IrProcessRequest, NoProgress, ProgressEvent, ProgressSink};
 use postprocess::postproc::calibration;
-use postprocess::postproc::disk::{CollisionFacts, TowerAsk, TowerAskOutcome};
+use postprocess::postproc::disk::CollisionFacts;
+use postprocess::postproc::tower_txn::{
+    record_for_legacy_facts, TowerTxnAsk, TowerTxnAskOutcome, TowerTxnRecord, TowerTxnRelocation,
+};
 
 use crate::runtime::app_state::TowerRelocateMode;
 
@@ -97,8 +100,20 @@ pub(crate) mod keys {
     pub const CALIB_STOPPED: &str = "hook.calib_stopped";
     /// 强制校准模式开着、但外形对不上任何一块校准板 ⇒ 停下（原文件不动）
     pub const CALIB_NOT_RECOGNIZED: &str = "hook.calib_not_recognized";
-    /* 挪塔那一问（2026-10-18）：设置页「智能塔位置」开着且真撞了才问 */
+    /// 校准 3MF 里这一盘不是校准模型 ⇒ 问一句按不按普通模型继续
+    pub const CALIB_NOT_MODEL_QUESTION: &str = "hook.calib_not_model_question";
+    /// 上面的问句选了停下 / 超时 ⇒ 停下（原文件不动）
+    pub const CALIB_NOT_MODEL_STOPPED: &str = "hook.calib_not_model_stopped";
+    /// 没有界面可答复时的硬错出口
+    pub const CALIB_NOT_MODEL: &str = "hook.calib_not_model";
+    /* 挪塔那一问（2026-10-18）：设置页「智能塔位置」开着且真撞了才问；
+    按真实碰撞原因分档，避免「压边缘带」也显示成「撞模型」 */
     pub const TOWER_RELOCATION_QUESTION: &str = "hook.tower_relocation_question";
+    pub const TOWER_RELOCATION_QUESTION_FORBIDDEN: &str =
+        "hook.tower_relocation_question_forbidden";
+    pub const TOWER_RELOCATION_QUESTION_PRIME: &str = "hook.tower_relocation_question_prime";
+    pub const TOWER_RELOCATION_QUESTION_BOTH: &str = "hook.tower_relocation_question_both";
+    pub const TOWER_RELOCATION_QUESTION_NEEDED: &str = "hook.tower_relocation_question_needed";
     /// 挪完了、复检通过（成功句）
     pub const TOWER_RELOCATED_OK: &str = "hook.tower_relocated_ok";
     /// 挪完了、复检**仍然撞** ⇒ 停下（第二道闸）
@@ -120,8 +135,24 @@ pub(crate) mod keys {
     pub const CHOICE_CALIB_PRINT_HINT: &str = "hook.choice_calib_print_hint";
     pub const CHOICE_CALIB_DIRECT: &str = "hook.choice_calib_direct";
     pub const CHOICE_CALIB_DIRECT_HINT: &str = "hook.choice_calib_direct_hint";
+    pub const CHOICE_CALIB_FORCE_PRINT: &str = "hook.choice_calib_force_print";
+    pub const CHOICE_CALIB_FORCE_PRINT_HINT: &str = "hook.choice_calib_force_print_hint";
+    pub const CHOICE_CALIB_NOT_MODEL_STOP: &str = "hook.choice_calib_not_model_stop";
+    /* 耗材情形提醒（2026-12-09）：问句两档 + 两颗按钮，全是用户可见文案 */
+    pub const MATERIAL_QUESTION_MIXED: &str = "hook.material_question_mixed";
+    pub const MATERIAL_STOPPED: &str = "hook.material_stopped";
+    pub const CHOICE_MATERIAL_STOP: &str = "hook.choice_material_stop";
+    pub const CHOICE_MATERIAL_FORCE: &str = "hook.choice_material_force";
     /// 板上根本没有不撞的塔位 ⇒ 停下
     pub const TOWER_RELOCATE_UNAVAILABLE: &str = "hook.tower_relocate_unavailable";
+    /* 无稀疏层（2026-12-21）：压缩塔撞了之后的问句 / 成功 / 停下，全部独立于旧碰撞 */
+    pub const NO_SPARSE_QUESTION: &str = "hook.no_sparse_question";
+    pub const NO_SPARSE_DONE: &str = "hook.no_sparse_done";
+    pub const NO_SPARSE_RELOCATED_OK: &str = "hook.no_sparse_relocated_ok";
+    pub const NO_SPARSE_STOPPED: &str = "hook.no_sparse_stopped";
+    pub const NO_SPARSE_TIMEOUT: &str = "hook.no_sparse_timeout";
+    pub const NO_SPARSE_UNAVAILABLE: &str = "hook.no_sparse_unavailable";
+    pub const NO_SPARSE_STILL: &str = "hook.no_sparse_still";
     /* 校准件那一趟的两种成功结论（`print` = 打印件保留 / `direct` = 去掉打印件）——
      * 界面与报告读同一组键，见 `hook::calib_done_line` */
     pub const CALIB_DONE_PRINT: &str = "hook.calib_done_print";
@@ -137,6 +168,8 @@ pub(crate) mod keys {
     pub const ARCHIVE_FACT_FAILED: &str = "hook.archive_fact_failed";
     pub const ARCHIVE_SHA_FAILED: &str = "hook.archive_sha_failed";
     pub const ARCHIVE_META_FAILED: &str = "hook.archive_meta_failed";
+    pub const ARCHIVE_SNAPSHOT_FAILED: &str = "hook.archive_snapshot_failed";
+    pub const ARCHIVE_DIAG_FAILED: &str = "hook.archive_diag_failed";
     pub const LINE_FAILED: &str = "hook.line.failed";
     pub const LINE_FAILED_NOCODE: &str = "hook.line.failed_nocode";
     pub const LINE_STOPPED: &str = "hook.line.stopped";
@@ -161,6 +194,16 @@ const ALL_KEYS: &[&str] = &[
     keys::CALIB_MODE_QUESTION,
     keys::CALIB_STOPPED,
     keys::CALIB_NOT_RECOGNIZED,
+    keys::CALIB_NOT_MODEL_QUESTION,
+    keys::CALIB_NOT_MODEL_STOPPED,
+    keys::CALIB_NOT_MODEL,
+    keys::CHOICE_CALIB_FORCE_PRINT,
+    keys::CHOICE_CALIB_FORCE_PRINT_HINT,
+    keys::CHOICE_CALIB_NOT_MODEL_STOP,
+    keys::MATERIAL_QUESTION_MIXED,
+    keys::MATERIAL_STOPPED,
+    keys::CHOICE_MATERIAL_STOP,
+    keys::CHOICE_MATERIAL_FORCE,
     keys::CALIB_DONE_PRINT,
     keys::CALIB_DONE_DIRECT,
     keys::CANCELLED,
@@ -174,6 +217,8 @@ const ALL_KEYS: &[&str] = &[
     keys::ARCHIVE_FACT_FAILED,
     keys::ARCHIVE_SHA_FAILED,
     keys::ARCHIVE_META_FAILED,
+    keys::ARCHIVE_SNAPSHOT_FAILED,
+    keys::ARCHIVE_DIAG_FAILED,
     keys::LINE_FAILED,
     keys::LINE_FAILED_NOCODE,
     keys::LINE_STOPPED,
@@ -285,11 +330,19 @@ pub struct HookError {
     ///   它本来就该跟原因一起走。`Box` 的理由同 `collision`：撑大 `HookError` 会让
     ///   每个 `Result<Outcome, HookError>` 一起变大（clippy `result_large_err`）。
     relocation: Option<Box<crate::archive::RelocationRecord>>,
+    /// **无稀疏层这一趟的记录**（开/关档与归档都读它）。
+    no_sparse: Option<Box<postprocess::postproc::compact_tower::CompactTowerRecord>>,
     /// **越界那一趟的俯视几何**（2026-11-19；只有 `E_GCODE_BOUNDARY_00x` 有）。
     ///
     /// 与 `collision` / `relocation` 同一档、同一条理由：它是"为什么没成"的一部分，
     /// 失败出口只传这个 `Result`，报告页与弹窗那两处都从它取（不是各算一遍）。
     boundary: Option<Box<crate::archive::BoundaryRecord>>,
+    /// 越界判的是原文模型还是生成的涂胶路径（`PostprocError::Boundary` 带上来的事实）。
+    boundary_subject: Option<postprocess::diag::BoundarySubject>,
+    /// 越界判据用的是哪一份允许范围，内核带出来的事实。
+    boundary_limit: Option<postprocess::diag::BoundaryLimit>,
+    /// 真正越界的那一点（判据坐标系）；界面只标它所在的那一块模型。
+    boundary_point: Option<[f64; 2]>,
 }
 
 impl HookError {
@@ -299,7 +352,11 @@ impl HookError {
             reason,
             collision: None,
             relocation: None,
+            no_sparse: None,
             boundary: None,
+            boundary_subject: None,
+            boundary_limit: None,
+            boundary_point: None,
         }
     }
 
@@ -309,7 +366,11 @@ impl HookError {
             reason,
             collision: None,
             relocation: None,
+            no_sparse: None,
             boundary: None,
+            boundary_subject: None,
+            boundary_limit: None,
+            boundary_point: None,
         }
     }
 
@@ -322,7 +383,11 @@ impl HookError {
             reason,
             collision: None,
             relocation: None,
+            no_sparse: None,
             boundary: None,
+            boundary_subject: None,
+            boundary_limit: None,
+            boundary_point: None,
         }
     }
 
@@ -344,6 +409,19 @@ impl HookError {
     /// 撞塔那一趟的挪塔记录（没走到那一步 ⇒ `None`）。
     pub fn relocation(&self) -> Option<&crate::archive::RelocationRecord> {
         self.relocation.as_ref().map(|b| b.as_ref())
+    }
+
+    /// 无稀疏层这一趟的记录（没走到/开关关着 ⇒ `None`）。
+    pub fn no_sparse(&self) -> Option<&postprocess::postproc::compact_tower::CompactTowerRecord> {
+        self.no_sparse.as_ref().map(|b| b.as_ref())
+    }
+
+    pub fn with_no_sparse(
+        mut self,
+        record: postprocess::postproc::compact_tower::CompactTowerRecord,
+    ) -> Self {
+        self.no_sparse = Some(Box::new(record));
+        self
     }
 
     /// 把越界那一趟的几何挂上来（链式构造；`None` 原样返回）。
@@ -414,6 +492,23 @@ impl From<PostprocError> for HookError {
             other => {
                 /* 碰撞那一份事实**原样搭过来**（它不在文案里，只能在转换这一层接住） */
                 let collision = other.collision_facts().cloned().map(Box::new);
+                let no_sparse = other.no_sparse_record().cloned().map(Box::new);
+                /* 越界判的是模型还是涂胶路径：决定俯视图要不要画笔尖那一层 */
+                let boundary_subject = match &other {
+                    PostprocError::Boundary { subject, .. } => Some(*subject),
+                    _ => None,
+                };
+                let boundary_limit = match &other {
+                    PostprocError::Boundary { limit, .. } => Some(*limit),
+                    _ => None,
+                };
+                let boundary_point = match &other {
+                    PostprocError::Boundary {
+                        point: Some((x, y)),
+                        ..
+                    } => Some([*x, *y]),
+                    _ => None,
+                };
                 let key = other.code();
                 let reason = other
                     .params()
@@ -421,6 +516,10 @@ impl From<PostprocError> for HookError {
                     .fold(Reason::new(key), |r, (name, value)| r.with(name, value));
                 let mut e = HookError::failed(reason);
                 e.collision = collision;
+                e.no_sparse = no_sparse;
+                e.boundary_subject = boundary_subject;
+                e.boundary_limit = boundary_limit;
+                e.boundary_point = boundary_point;
                 e
             }
         }
@@ -459,9 +558,8 @@ fn model_map_from(
 
 /// 越界失败的几何：**判据用的允许范围** + **每块模型的轮廓与建议位移**。
 ///
-/// 只有两条边界码会带这一格；别的失败一律 `None`（于是"有没有那张图"是数据说了算）。
-/// 允许范围按码分两档，与判据逐字一致：`_001` = 机型打印范围，`_002` = 涂胶范围 ——
-/// 这一档**不许**在这里另立一套（判据改了这里跟着改）。
+/// 只有带 `BoundaryLimit` 事实的失败会带这一格；别的失败一律 `None`。
+/// 允许范围直接消费内核给的事实，不按错误码在这里另立一套。
 fn boundary_record(
     err: &HookError,
     ir: Option<&postprocess::ir::Ir>,
@@ -471,27 +569,67 @@ fn boundary_record(
 
     let ir = ir?;
     let machine = &ir.machine;
-    let limit = match err.reason().code()?.as_str() {
-        "E_GCODE_BOUNDARY_001" => Box4 {
+    use postprocess::diag::BoundaryLimit;
+    let limit = match err.boundary_limit? {
+        BoundaryLimit::Machine => Box4 {
             x_min: machine.min_x,
             x_max: machine.max_x,
             y_min: machine.min_y,
             y_max: machine.max_y,
         },
-        "E_GCODE_BOUNDARY_002" => Box4 {
+        BoundaryLimit::Glue => Box4 {
             x_min: machine.glue_min_x,
             x_max: machine.glue_max_x,
             y_min: machine.glue_min_y,
             y_max: machine.glue_max_y,
         },
-        _ => return None,
+    };
+    /* 只有逐行闸在涂胶路径上判的那一趟才带笔偏移；早检判原文模型时没有涂胶路径 */
+    use postprocess::diag::BoundarySubject;
+    let pen = match err.boundary_subject {
+        Some(BoundarySubject::Glue) => Some((ir.toolhead.x_offset, ir.toolhead.y_offset)),
+        _ => None,
     };
     /* 一块模型一条轮廓 + 一个建议位移（越界那块才挪得动 —— 见内核） */
-    let pieces = postprocess::postproc::disk::model_pieces_beyond(content, ir, &limit);
+    let pieces = postprocess::postproc::disk::model_pieces_beyond(
+        content,
+        ir,
+        &limit,
+        pen,
+        err.boundary_point.map(|[x, y]| (x, y)),
+    );
+    /* 塔的位置也是内核事实：按碰撞口径的保守框算（tower_height=0）。
+    即使这一趟没用塔，预设里的落笔位也要画出来 —— 报告页那一栏本来就这么显示。 */
+    let local = postprocess::postproc::tower::calculate_tower_bbox(
+        &ir.wiping.outer_structure,
+        ir.sheath.base_expand,
+        ir.rib.extra_length,
+        ir.rib.width,
+        0.0,
+        ir.machine.nozzle_diameter,
+        ir.machine.first_layer_height,
+    );
+    let tower_bbox = Some(Box4 {
+        x_min: ir.wiping.wiper_x,
+        x_max: ir.wiping.wiper_x + local.width(),
+        y_min: ir.wiping.wiper_y,
+        y_max: ir.wiping.wiper_y + local.height(),
+    });
     Some(crate::archive::BoundaryRecord {
         limit,
-        /* 笔尖偏移：界面拿它画"笔尖轮廓"那一层、并把判据范围换到喷嘴坐标 */
-        pen: [ir.toolhead.x_offset, ir.toolhead.y_offset],
+        /* `None` ⇒ 界面不画笔尖轮廓，也不按笔偏移裁红区 */
+        pen: pen.map(|(x, y)| [x, y]),
+        /* 真正越界的那一点，界面只标它所在的那一块 */
+        offender: err.boundary_point,
+        tower_bbox,
+        tower_shape: Some(crate::archive::BoundaryTower {
+            outer_structure: ir.wiping.outer_structure.clone(),
+            body_mm: 19.58,
+            rib_width: ir.rib.width,
+            rib_extra_length: ir.rib.extra_length,
+            rib_fillet_wall: ir.rib.fillet_wall,
+            sheath_base_expand: ir.sheath.base_expand,
+        }),
         pieces,
     })
 }
@@ -520,6 +658,10 @@ pub struct Outcome {
     /// **挪塔记录**（2026-10-18）：这一趟挪过塔就是 `Some`（`verified` 一定是 `true` ——
     /// 挪完仍撞那一趟走的是错误出口）。结论句与归档都读它。
     pub relocation: Option<crate::archive::RelocationRecord>,
+    /// 无稀疏层这一趟的记录（开关关着 / 没走这条路 = `None`）。
+    pub no_sparse_tower: Option<postprocess::postproc::compact_tower::CompactTowerRecord>,
+    /// 统一擦料塔事务记录。
+    pub tower_txn: Option<TowerTxnRecord>,
 }
 
 /// 一条"待补全的打印时间"。
@@ -539,6 +681,13 @@ pub trait Asker {
     /// 返回 `true` = 继续跑，`false` = 不跑。
     fn confirm(&mut self, question: &str) -> bool;
 
+    /// 耗材情形那一问：返回 `false` = 用户停下 / 超时。
+    ///
+    /// 默认实现给没有界面的路径：不替用户决定，按继续处理（那一路本来就没有问句）。
+    fn ask_material(&mut self, _question: &str, _danger: bool) -> bool {
+        true
+    }
+
     /// 校准件那一问：选「先打印，再校准」/「直接校准」。
     ///
     /// 返回被选中的 id（`print` / `direct`）；`None` = 没有界面 / 超时 / 用户按了停止 ——
@@ -556,6 +705,36 @@ pub trait Asker {
     fn ask_debug_plan(&mut self, _question: &str) -> Option<String> {
         None
     }
+}
+
+/// 失败出口的统一事务记录（压缩记录直接转换；非压缩由碰撞事实 + 挪塔记录合成）。
+fn failure_tower_txn(
+    err: &HookError,
+    collision: Option<&CollisionFacts>,
+    relocation: Option<&crate::archive::RelocationRecord>,
+) -> Option<TowerTxnRecord> {
+    if let Some(rec) = err.no_sparse() {
+        return Some(TowerTxnRecord::from_compact(rec));
+    }
+    let facts = collision?;
+    let mut rec = record_for_legacy_facts(
+        facts.clone(),
+        relocation.and_then(|r| r.to),
+        relocation.map(|r| r.from).unwrap_or([0.0, 0.0]),
+        0.0,
+    );
+    if let Some(r) = relocation {
+        let before = rec.collision.clone();
+        rec.relocation = Some(TowerTxnRelocation {
+            choice: r.choice.clone(),
+            from: r.from,
+            to: r.to,
+            moved_mm: r.moved_mm.unwrap_or(0.0),
+            verified: r.verified,
+            before,
+        });
+    }
+    Some(rec)
 }
 
 /// 内核那三档 → 交互侧那三档（2026-11-04）。
@@ -599,6 +778,29 @@ fn tower_failure_error(
     let mut err = HookError::failed(reason);
     err.collision = Some(Box::new(facts));
     err
+}
+
+/// **无稀疏层碰撞的三句停下文案**（与旧撞塔同构：按这一趟的记录挑键）。
+fn compact_failure_error(
+    record: &postprocess::postproc::compact_tower::CompactTowerRecord,
+) -> HookError {
+    let reason = match record.relocation.as_ref() {
+        Some(rel) if rel.verified == Some(false) => {
+            let to = rel.to.unwrap_or(rel.from);
+            Reason::new(keys::NO_SPARSE_STILL)
+                .with("fromX", format!("{:.1}", rel.from[0]))
+                .with("fromY", format!("{:.1}", rel.from[1]))
+                .with("toX", format!("{:.1}", to[0]))
+                .with("toY", format!("{:.1}", to[1]))
+                .with("moved", format!("{:.1}", rel.moved_mm))
+        }
+        Some(rel) if rel.choice == "unavailable" => Reason::new(keys::NO_SPARSE_UNAVAILABLE),
+        /* 超时那一问其实搜到了安全塔位（候选在 `relocation.candidate` 里），只是用户没选 ——
+        不能说成"板上没有安全位置" */
+        Some(rel) if rel.choice == "timeout" => Reason::new(keys::NO_SPARSE_TIMEOUT),
+        _ => Reason::new(keys::NO_SPARSE_STOPPED),
+    };
+    HookError::failed(reason).with_no_sparse(record.clone())
 }
 
 /// 机型不匹配时怎么处置。
@@ -651,10 +853,17 @@ fn facts_from(
     取值口径（谁优先）：**这份文件自报的**（头行）> IR（预设里的；真预设的 `[toolhead]`
     段本来就不含这两项，所以通常是 0）> `0`（界面摆 `—`，见 `baseGroup`）。 */
     let head = postprocess::postproc::head_facts::read_head_facts(raw);
+    let material_facts = postprocess::postproc::material_facts::read_material_facts(raw);
+    let filament_type = if material_facts.effective_material.is_empty() {
+        ir.filament.filament_type.clone()
+    } else {
+        material_facts.effective_material.clone()
+    };
     crate::hook_ipc::FactsPayload {
         gcode_machine: ir.machine.gcode_machine_type.clone(),
         preset_machine: ir.machine.machine_type.clone(),
-        filament_type: ir.filament.filament_type.clone(),
+        filament_type,
+        material_facts,
         file_size_bytes,
         nozzle_diameter: head.nozzle_diameter.unwrap_or(ir.machine.nozzle_diameter),
         layer_height: head.layer_height.unwrap_or(ir.machine.typical_layer_height),
@@ -674,7 +883,24 @@ fn facts_from(
         /* 点位测试那一趟：动作参数一开场就带给界面（开跑前的「说明」页要摆全）。
          * 正常那一趟 IR 里没有这一格 ⇒ `None`，界面照旧只摆机型与切片两栏 */
         debug: ir.debug.clone(),
+        /* 落点在 `run()` 里按 `--Toml` 补（`facts_from` 手里没有 job） */
+        preset_path: None,
     }
+}
+
+/// 这一趟 `--Toml` 指的预设落点（界面长按结果 hero → 打开该预设「修改参数」时要认这份）：
+/// 落在用户根下给相对路径（`presets-local/…`，与本地预设表同键），否则给绝对路径。
+///
+/// ★ 用只读探测（`internal_root_existing`）而不是 `user_root_headless()`：后者会顺手建目录，
+///   钩子这一侧不该为了报一个路径去动盘；tests 里没配数据根时也不碰真实用户目录。
+fn preset_display_path(toml: &std::path::Path) -> String {
+    if let Some(internal) = crate::fsx::paths::internal_root_existing() {
+        let user = internal.join(crate::fsx::paths::USER_ROOT_DIR);
+        if let Ok(rel) = toml.strip_prefix(&user) {
+            return rel.to_string_lossy().replace('\\', "/");
+        }
+    }
+    toml.display().to_string()
 }
 
 /// 结果读数（界面「结果 · 成功」那几格）—— **从内核的产物里搬，不新算**：
@@ -773,11 +999,21 @@ pub fn run(
     job: &HookJob,
     sink: &mut dyn ProgressSink,
     cancel: &CancelToken,
-    mismatch: MismatchPolicy<'_>,
+    mut mismatch: MismatchPolicy<'_>,
     defer_print_time: bool,
     ui: UiLine<'_>,
 ) -> Result<Outcome, HookError> {
     let started = Instant::now();
+    /* 记账起点（本地时刻）：归档记录里的 `startedAt` 与显示名短尾号用同一个时刻，
+    这样 Hello（窗口右上角）、归档 meta、报告列表说的是同一个名字。 */
+    let started_at = crate::archive::now_local();
+    let run_tag = crate::archive::run_tag_at(started_at);
+    let gcode_display_name = crate::archive::display_gcode_name(&job.gcode, &run_tag);
+    tracing::info!(
+        gcode = %gcode_display_name,
+        tag = %run_tag,
+        "这一趟的显示名（报告列表 / 后处理窗口右上角 / 归档 meta 同一串）"
+    );
     /* 挪塔这一趟的记录（2026-10-18）：走到那一问才填；成功 / 失败都随归档落盘。
     声明放最前面 —— 早退的那几处（预设错 / 机型不匹配 / 校准超时）也要能传它。 */
     let mut relocation: Option<crate::archive::RelocationRecord> = None;
@@ -798,7 +1034,7 @@ pub fn run(
         hello_sent = true;
         ui.send(crate::hook_ipc::FromHook::Hello {
             preset_name: file_name_of(&job.toml),
-            gcode_name: file_name_of(&job.gcode),
+            gcode_name: gcode_display_name.clone(),
             facts,
         });
     };
@@ -829,10 +1065,6 @@ pub fn run(
             ));
         }
     };
-
-    // 记账起点（本地时刻）：归档记录里的 `startedAt`。读文件之后、干活之前 ——
-    // 口径是「这一趟从哪一刻开始」，不是进程启动时刻。
-    let started_at = crate::archive::now_local();
 
     // 归档第一笔：**原件先备份**。原地覆盖模式下原文件会被处理后的内容盖掉，
     // 这一笔是它唯一的副本。失败只降级成警告：产物优先（见 `crate::archive` 模块头）。
@@ -879,6 +1111,7 @@ pub fn run(
                 // 这一笔在身份探测之前（预设都读不出来）⇒ 空探测："没有身份"是事实，
                 // 不是"没去查"。
                 &postprocess::gcode::IdentityProbe::default(),
+                None,
             );
             return Err(err);
         }
@@ -909,7 +1142,9 @@ pub fn run(
      * ★ 位置就在**机型核对之前**：这一刻两个机型都在手上，而下面那一问正是拿它俩比 ——
      *   用户看着表上那两行答"要不要继续"才答得明白（原口径那屏也是这么摆的）。
      */
-    let opening = facts_from(&ir, &raw, raw.len() as u64);
+    let mut opening = facts_from(&ir, &raw, raw.len() as u64);
+    /* 这一趟用的预设落点：结果屏长按 hero 满格后打开它的「修改参数」靠这一格认 */
+    opening.preset_path = Some(preset_display_path(&job.toml));
     /*
      * 归档那两笔（成功 / 失败）也要这几格，且必须与这张表**同一个值** ——
      * 回放屏摆的就是"当时那一屏显示过的数"，两处各取各的迟早对不上：
@@ -924,6 +1159,7 @@ pub fn run(
     let opening_slicer = opening.slicer.clone().unwrap_or_default();
     let opening_layer_height = opening.layer_height;
     let opening_nozzle = opening.nozzle_diameter;
+    let opening_material = opening.material_facts.clone();
     say_hello(Some(Box::new(opening)));
 
     /*
@@ -939,6 +1175,62 @@ pub fn run(
      * "模型带身份、程序却按普通模型跑"。**G-code 里即便还留着旧注释，也一律忽略。**
      */
     let identity_probe = postprocess::gcode::probe_model_identity(&job.gcode);
+
+    /*
+     * 耗材情形那一问（2026-12-09）：多槽就提醒，筏层界面槽与主体不同升红。
+     * 这是选择、不是失败：停下 / 强制继续，120 秒超时默认停下；
+     * 没有界面（CLI / 判据）时不替用户决定，按继续处理。
+     */
+    if opening_material.notice.is_warning() {
+        let materials_text = opening_material
+            .slots
+            .iter()
+            .map(|s| format!("耗材 {} {}", s.slot, s.material_type))
+            .collect::<Vec<_>>()
+            .join("、");
+        let danger = opening_material.notice.is_danger();
+        /* 多槽项目里没有唯一"主体槽"：槽 2 / 5 / 7 都可能各有模型在用。
+        问句只报事实（用了哪几槽）+ 要核对的事，不替用户指认哪一槽是主体。 */
+        let question = Reason::new(keys::MATERIAL_QUESTION_MIXED)
+            .with("count", opening_material.slots.len().to_string())
+            .with("materials", materials_text)
+            .text();
+        let keep = match &mut mismatch {
+            MismatchPolicy::Ask(asker) => asker.ask_material(&question, danger),
+            MismatchPolicy::Refuse => true,
+        };
+        if !keep {
+            let err = HookError::stopped(Reason::new(keys::MATERIAL_STOPPED));
+            let ff = FailureFacts::capture(
+                &ir,
+                &content,
+                &raw,
+                job,
+                "",
+                &opening_slicer,
+                opening_layer_height,
+                opening_nozzle,
+            );
+            archive_failure(
+                &archived,
+                job,
+                &ir.machine.machine_type,
+                &err,
+                true,
+                raw.len() as u64,
+                started_at,
+                started,
+                Vec::new(),
+                None,
+                Some(&ff),
+                relocation.as_ref(),
+                model_map_from(&content, Some(&ir)),
+                &identity_probe,
+                None,
+            );
+            return Err(err);
+        }
+    }
 
     // 机型核对：预设说一台、切片器那份自报另一台 —— 维度与边界全按预设算，
     // 闷头跑出来的是垃圾（原口径那次实测：A1 的图 + A1 mini 的预设，
@@ -990,6 +1282,7 @@ pub fn run(
                     relocation.as_ref(),
                     model_map_from(&content, Some(&ir)),
                     &identity_probe,
+                    None,
                 );
                 return Err(err);
             }
@@ -1035,6 +1328,7 @@ pub fn run(
                         relocation.as_ref(),
                         model_map_from(&content, Some(&ir)),
                         &identity_probe,
+                        None,
                     );
                     return Err(err);
                 }
@@ -1067,6 +1361,7 @@ pub fn run(
                     relocation.as_ref(),
                     model_map_from(&content, Some(&ir)),
                     &identity_probe,
+                    None,
                 );
                 return Err(err);
             }
@@ -1098,87 +1393,176 @@ pub fn run(
      * **不猜**：不看正文里的旧注释、不看尺寸、不看文件名（2026-10-18 删掉的那条
      * G-code 标记链就是"看了会给出错答案"的例子）。
      */
-    /* 身份定案的三条口径（2026-11-12 加第三档）：
+    /* 身份定案：调试、强制开关、3MF 身份与实测外形各管一段。
      *
-     *   ① 调试在跑 ⇒ 一律普通模型（`Mode::None`）：调试那一趟只跑动作，跟校准无关，
-     *      否则会先弹校准那一问、再弹调试那一问（要答两次），碰撞还会在调试之前把这一趟掐掉；
-     *   ② 强制校准模式（设置页开关）⇒ **不看 3MF 身份**，只按实测外形认；对不上就停下
-     *      （原文件不动），提示用户去关掉开关；
-     *   ③ 出厂档 ⇒ 3MF 有身份才认，并用外形纠正合并文件里读错的那一盘（见 `decide_calibration`）。
+     *   · 调试在跑 ⇒ 一律普通模型（`Mode::None`）：这一趟只跑动作，跟校准无关，
+     *     否则会先弹校准那一问、再弹调试那一问；
+     *   · 强制校准模式开着 ⇒ 不看 3MF 身份，只按外形认；对不上就停下（原文件不动），
+     *     提示去关掉开关；
+     *   · 3MF 说这是校准文件、但这一盘外形不是任何一块校准板 ⇒ 问用户要不要强制打印，
+     *     没有通道可问就停下；
+     *   · 其余按 3MF 身份跑，并用外形纠正合并文件里读错的那一盘（见 `decide_calibration`）。
      */
-    let calib_mode = if ir.debug.is_some() {
-        calibration::Mode::None
+    let mut preflight_err: Option<HookError> = None;
+    /* 这一趟命中的档是不是「打印中途插校准」（`insertBeforeZ` 有值）：是就跳过
+     * 先打印/直接校准那一问 —— `direct` 会把要校准的模型路径删光，这一档不适用。 */
+    let mut midprint_calibration = false;
+    let calib_modes: Vec<calibration::Mode> = if ir.debug.is_some() {
+        Vec::new()
     } else {
         let force = postproc_prefs
             .as_ref()
             .is_some_and(|p| p.force_calibration_mode);
-        let verdict = match postprocess::postproc::machine_dims::tables().calibration_models() {
-            Some(profiles) => postprocess::postproc::calib_models::decide_calibration(
+        let profiles = postprocess::postproc::machine_dims::tables().calibration_models();
+        /* 按对象分段认板：一盘里两块校准板时，整盘合并盒子对不上任何一档。 */
+        let plates: Vec<postprocess::postproc::calib_models::PlateMatch> = profiles
+            .map(|ps| postprocess::postproc::calib_models::detect_plates(&content, ps))
+            .unwrap_or_default();
+        let size = calibration_size(&content);
+        /* 认档命中带的档表来源（2026-12-24）：记下本次用的是哪一版档表，
+        命中历史/出厂旧件时后处理模态框提示「校准件较旧」并给跳转校准页按钮。
+        优先从对象分段命中的 plate 取；单块盘没有 `start printing object` 分段时，
+        认档走整盘外形（与 decide_calibrations 的 by_overall 同一判据），
+        这时也要从命中档取 table_tag，否则报告里 matched 恒为 null、只显示最新那份 OTA。 */
+        let tag = plates
+            .iter()
+            .find_map(|p| p.table_tag.as_ref())
+            .or_else(|| {
+                profiles.and_then(|ps| {
+                    size.and_then(|(w, h)| {
+                        postprocess::postproc::calib_models::find_profile_by_size(ps, w, h)
+                            .and_then(|p| p.table_tag.as_ref())
+                    })
+                })
+            });
+        if let Some(tag) = tag {
+            let m = crate::runtime::calib_table::matched_of(tag);
+            tracing::info!(
+                source = m.source,
+                sha256 = %m.sha256,
+                date_label = ?m.date_label,
+                is_latest = m.is_latest,
+                "校准件命中的档表来源"
+            );
+            crate::runtime::calib_table::record_matched(m);
+        }
+        let verdict = match profiles {
+            Some(profiles) => postprocess::postproc::calib_models::decide_calibrations(
                 force,
                 mode_of(&identity_probe),
-                calibration_size(&content),
+                &plates,
+                size,
                 profiles,
             ),
             /* 档表没装载（预设目录缺）：强制模式下无从判断 ⇒ 与「对不上」同一条路；
-             * 出厂档下保持 3MF 那条原判。 */
-            None if force => postprocess::postproc::calib_models::CalibVerdict::Unrecognized,
-            None => postprocess::postproc::calib_models::decide_calibration(
+             * 否则保持 3MF 那条原判。 */
+            None if force => postprocess::postproc::calib_models::CalibVerdicts::Unrecognized,
+            None => postprocess::postproc::calib_models::decide_calibrations(
                 false,
                 mode_of(&identity_probe),
+                &[],
                 None,
                 &[],
             ),
         };
-        match verdict {
-            postprocess::postproc::calib_models::CalibVerdict::Calibration(m) => m,
-            postprocess::postproc::calib_models::CalibVerdict::NotCalibration => {
-                calibration::Mode::None
+        let list = match verdict {
+            postprocess::postproc::calib_models::CalibVerdicts::Calibrations(list) => list,
+            postprocess::postproc::calib_models::CalibVerdicts::NotCalibration => Vec::new(),
+            /* 强制模式下认不出 ⇒ 停下：静默降级成普通模型会把校准板当模型打出来。 */
+            postprocess::postproc::calib_models::CalibVerdicts::Unrecognized => {
+                preflight_err = Some(HookError::bad_input(Reason::new(
+                    keys::CALIB_NOT_RECOGNIZED,
+                )));
+                Vec::new()
             }
-            /* 强制模式下认不出 ⇒ **停下**：静默降级成普通模型会把校准板当模型打出来。
-             * 出口与"校准那一问答了停止"同一条（归档 + 原文件不动）。 */
-            postprocess::postproc::calib_models::CalibVerdict::Unrecognized => {
-                let err = HookError::bad_input(Reason::new(keys::CALIB_NOT_RECOGNIZED));
-                let ff = FailureFacts::capture(
-                    &ir,
-                    &content,
-                    &raw,
-                    job,
-                    "",
-                    &opening_slicer,
-                    opening_layer_height,
-                    opening_nozzle,
-                );
-                archive_failure(
-                    &archived,
-                    job,
-                    &preset_machine,
-                    &err,
-                    true,
-                    raw.len() as u64,
-                    started_at,
-                    started,
-                    /* 管线还没进（判在读身份这一步），没有步骤账 */
-                    Vec::new(),
-                    None,
-                    Some(&ff),
-                    relocation.as_ref(),
-                    model_map_from(&content, Some(&ir)),
-                    &identity_probe,
-                );
-                return Err(err);
+            /* 校准 3MF 里的非校准模型：由用户点「强制打印」才降级，答复只改这一趟。 */
+            postprocess::postproc::calib_models::CalibVerdicts::NotCalibrationModel => {
+                match ui.client() {
+                    Some(client) => {
+                        let question = Reason::new(keys::CALIB_NOT_MODEL_QUESTION).text();
+                        let mut asker = ChannelAsker { client };
+                        match asker.ask_calibration_not_a_model(&question) {
+                            Some(id) if id == crate::hook_ipc::CHOICE_FORCE_PRINT => Vec::new(),
+                            _ => {
+                                preflight_err = Some(HookError::stopped(Reason::new(
+                                    keys::CALIB_NOT_MODEL_STOPPED,
+                                )));
+                                Vec::new()
+                            }
+                        }
+                    }
+                    None => {
+                        preflight_err =
+                            Some(HookError::bad_input(Reason::new(keys::CALIB_NOT_MODEL)));
+                        Vec::new()
+                    }
+                }
             }
+        };
+        if let Some(profiles) = profiles {
+            midprint_calibration = list.iter().any(|m| {
+                let matched = plates
+                    .iter()
+                    .find(|p| p.mode == *m)
+                    .and_then(|p| profiles.iter().find(|q| q.id == p.profile_id))
+                    .or_else(|| {
+                        let (w, h) = size?;
+                        postprocess::postproc::calib_models::find_profile_by_size(profiles, w, h)
+                    });
+                matched.is_some_and(|p| p.inserts_midprint())
+            });
         }
+        list
     };
-    if let (true, Some(client)) = (
-        postprocess::postproc::calibration::is_any(calib_mode),
-        ui.client(),
-    ) {
+    if let Some(err) = preflight_err {
+        let ff = FailureFacts::capture(
+            &ir,
+            &content,
+            &raw,
+            job,
+            "",
+            &opening_slicer,
+            opening_layer_height,
+            opening_nozzle,
+        );
+        archive_failure(
+            &archived,
+            job,
+            &preset_machine,
+            &err,
+            true,
+            raw.len() as u64,
+            started_at,
+            started,
+            /* 管线还没进（判在读身份这一步），没有步骤账 */
+            Vec::new(),
+            None,
+            Some(&ff),
+            relocation.as_ref(),
+            model_map_from(&content, Some(&ir)),
+            &identity_probe,
+            None,
+        );
+        return Err(err);
+    }
+    if !calib_modes.is_empty() && midprint_calibration {
+        /* 途中插校准的档（`insertBeforeZ`）：不问 print/direct，固定按「先打印再校准」走
+         * （实际是打印中途原地插入）；`calib_choice` 与先打印那一档一致。 */
+        ir.safety.calibration_execution_mode =
+            postprocess::ir::CALIBRATION_EXEC_PRINT_THEN_CALIBRATE.to_owned();
+        calib_choice = Some("print".to_owned());
+    } else if let (false, Some(client)) = (calib_modes.is_empty(), ui.client()) {
         let mut calib_asker = ChannelAsker { client };
-        let kind = postprocess::postproc::calibration::mode_display_name(calib_mode);
+        let kind = calib_modes
+            .iter()
+            .copied()
+            .map(postprocess::postproc::calibration::mode_display_name)
+            .collect::<Vec<_>>()
+            .join(" + ");
         {
             let asker = &mut calib_asker;
             let question = Reason::new(keys::CALIB_MODE_QUESTION)
-                .with("kind", kind)
+                .with("kind", kind.as_str())
                 .text();
             let answer = asker.ask_calibration(&question);
             /*
@@ -1201,8 +1585,9 @@ pub fn run(
                 }
                 /* 超时 / 没有界面 / 按了停止：停下，原文件一字不动 */
                 None => {
-                    let err =
-                        HookError::stopped(Reason::new(keys::CALIB_STOPPED).with("kind", kind));
+                    let err = HookError::stopped(
+                        Reason::new(keys::CALIB_STOPPED).with("kind", kind.as_str()),
+                    );
                     let ff = FailureFacts::capture(
                         &ir,
                         &content,
@@ -1229,6 +1614,7 @@ pub fn run(
                         relocation.as_ref(),
                         model_map_from(&content, Some(&ir)),
                         &identity_probe,
+                        None,
                     );
                     return Err(err);
                 }
@@ -1270,6 +1656,11 @@ pub fn run(
         current: None,
         done: Vec::new(),
     };
+    let progress_trace = ProgressTrace::new();
+    let mut tracked_steps = TrackingSink {
+        inner: &mut steps,
+        trace: Arc::clone(&progress_trace),
+    };
     /*
      * 调试那一问（2026-11-11）：开跑前问「这一趟测哪些动作」。
      *
@@ -1291,7 +1682,7 @@ pub fn run(
         }
     }
 
-    let ask: Option<&mut dyn TowerAsk> = tower_ask.as_mut().map(|a| a as &mut dyn TowerAsk);
+    let ask: Option<&mut dyn TowerTxnAsk> = tower_ask.as_mut().map(|a| a as &mut dyn TowerTxnAsk);
     /*
      * 模型俯视几何**在 IR 被搬进管线之前**算好（2026-10-27）：管线按值收 IR，
      * 搬走之后就再也借不到了。成功那趟另有一份（取自 IR 终态），这里这份只给
@@ -1325,33 +1716,58 @@ pub fn run(
         None
     };
     postprocess::postproc::pass1::set_edge_dump_root(dump_dir);
+    /* 诊断采集 + G-code 内嵌注释（2026-12-20）：只在有归档记录时开启，身份随请求带进管线。 */
+    let trace_config = archived.as_ref().map(|paths| {
+        let preset_text = std::fs::read_to_string(&job.toml).unwrap_or_default();
+        postprocess::postproc::pass1::glue_trace::TraceOptions {
+            record_id: record_id_of(paths),
+            kernel_version: crate::runtime::structure::APP_VERSION.to_owned(),
+            kernel_commit: crate::GIT_COMMIT.to_owned(),
+            kernel_snapshot_id: crate::kernel_snapshot::SNAPSHOT_ID.to_owned(),
+            param_snapshot_id: (!preset_text.is_empty())
+                .then(|| crate::archive::preset_text_sha256(&preset_text)),
+            embed_diag: true,
+        }
+    });
     let outcome = if defer_print_time {
-        pipeline::process_with_ir_deferred_print_time_with_tower_ask(
+        pipeline::process_with_ir_deferred_print_time_with_tower_txn(
             IrProcessRequest {
                 gcode_path: job.gcode.clone(),
                 ir,
                 output_path: None,
                 // 身份从钩子带进管线：**管线不许自己再认一遍**（认也认不出来，G-code 里没有）
-                calibration: calib_mode,
+                calibration: calib_modes
+                    .first()
+                    .copied()
+                    .unwrap_or(calibration::Mode::None),
+                calibrations: calib_modes.clone(),
+                trace: trace_config.clone(),
             },
             ask,
             &mut steps,
             cancel,
         )
     } else {
-        pipeline::process_with_ir_with_tower_ask(
+        pipeline::process_with_ir_with_tower_txn(
             IrProcessRequest {
                 gcode_path: job.gcode.clone(),
                 ir,
                 output_path: None,
                 // 身份从钩子带进管线：**管线不许自己再认一遍**（认也认不出来，G-code 里没有）
-                calibration: calib_mode,
+                calibration: calib_modes
+                    .first()
+                    .copied()
+                    .unwrap_or(calibration::Mode::None),
+                calibrations: calib_modes.clone(),
+                trace: trace_config.clone(),
             },
             ask,
-            &mut steps,
+            &mut tracked_steps,
             cancel,
         )
     };
+    /* 进度事件间隔摘要（成功 / 失败两条路都写进记录；不打断、不改变退出码）。 */
+    let progress_timing = Some(progress_trace.summary());
     /* 问句那一侧的记账**先取出来**：下面失败 / 成功两条路都要用它（挑句子、写归档） */
     relocation = tower_ask.as_mut().and_then(ChannelTowerAsk::take_record);
     let done = match outcome {
@@ -1369,6 +1785,10 @@ pub fn run(
                     但界面要画"本来想挪到哪"） */
                     e = tower_failure_error(record, facts).with_relocation(record.clone());
                 }
+            }
+            /* 无稀疏层碰撞：挑 W_ 文案（记录从内核错误里带出来；图示在报告/失败屏） */
+            if let Some(record) = e.no_sparse().cloned() {
+                e = compact_failure_error(&record).with_no_sparse(record);
             }
             /* 越界那一趟：把几何挂到错误上 —— 归档与结算消息**读同一份**，
             不在这里各算一遍（`model_pieces_beyond` 要扫全文） */
@@ -1391,7 +1811,12 @@ pub fn run(
                 &content,
                 &raw,
                 job,
-                postprocess::postproc::calibration::mode_to_calibration_string(calib_mode),
+                &calib_modes
+                    .iter()
+                    .copied()
+                    .map(postprocess::postproc::calibration::mode_to_calibration_string)
+                    .collect::<Vec<_>>()
+                    .join("+"),
                 &opening_slicer,
                 opening_layer_height,
                 opening_nozzle,
@@ -1411,6 +1836,7 @@ pub fn run(
                 relocation.as_ref(),
                 model_map,
                 &identity_probe,
+                progress_timing,
             );
             return Err(e);
         }
@@ -1435,12 +1861,18 @@ pub fn run(
             &mut archive_warnings,
             relocation.as_ref(),
             &identity_probe,
+            postproc_prefs
+                .as_ref()
+                .is_some_and(|p| p.force_calibration_mode),
+            progress_timing,
         );
     }
 
     /* 结果读数先摘下来（下面 `done` 被逐格搬走：warnings / output_path 都是 move）——
      * 它就是界面「结果 · 成功」那几格，值全取自内核产物，见 `result_facts` */
     let result = result_facts(&done);
+    let no_sparse_tower = done.no_sparse_tower.clone();
+    let tower_txn = done.tower_txn.clone();
 
     let mut warnings = done.warnings;
     warnings.extend(archive_warnings);
@@ -1471,7 +1903,9 @@ pub fn run(
             crate::fsx::paths::internal_root_headless(),
             crate::fsx::paths::user_root_headless(),
         ) {
-            if let Some(key) = crate::runtime::usage::key_of_path(&internal, &user, &job.toml) {
+            if let Some(key) =
+                crate::runtime::usage::key_of_path_with_content(&internal, &user, &job.toml)
+            {
                 if let Err(err) = crate::runtime::usage::bump(&internal, &key) {
                     eprintln!("[usage] 记一次后处理失败（不影响这一趟）：{err}");
                 }
@@ -1487,6 +1921,8 @@ pub fn run(
         result,
         calib_choice,
         relocation,
+        no_sparse_tower,
+        tower_txn,
     })
 }
 
@@ -1556,9 +1992,82 @@ fn archive_success(
     relocation: Option<&crate::archive::RelocationRecord>,
     // 校准件身份探测结果（在机型核对之前那一次读盘拿到的，见 `probe_model_identity`）
     identity: &postprocess::gcode::IdentityProbe,
+    // 强制校准模式是宿主偏好、内核 IR 里没有，归档这一层补进报告事实
+    force_calibration_mode: bool,
+    progress_timing: Option<crate::archive::ProgressTimingRecord>,
 ) {
     // 延后模式下：输出的复制与 sha 都交给界面进程 —— 这条路上只写记录，不碰那 26MB。
     let deferred = done.print_time.is_none();
+    /* 五件套：内核源码快照 + 涂胶高度诊断（2026-12-20）。失败只降级为警告，不改变退出码。 */
+    let kernel_snapshot = match crate::kernel_snapshot::write_to(&paths.kernel_src) {
+        Ok(()) => crate::archive::KernelSnapshotRecord::from_current(Some(file_name_of(
+            &paths.kernel_src,
+        ))),
+        Err(e) => {
+            warnings.push(messages::MessageRef::new(
+                keys::ARCHIVE_SNAPSHOT_FAILED,
+                &[("detail", &e.to_string())],
+            ));
+            crate::archive::KernelSnapshotRecord::unavailable(e.to_string())
+        }
+    };
+    let diagnostics = match done.glue_diag.as_ref() {
+        Some(doc) => match serde_json::to_string(doc) {
+            Ok(json) => {
+                let sha = postprocess::pipeline::sha256_hex(json.as_bytes());
+                match crate::archive::write_diagnostics(paths, &json) {
+                    Ok(()) => crate::archive::DiagnosticsRecord {
+                        schema_version: doc.schema_version,
+                        status: "ok".into(),
+                        file: Some(file_name_of(&paths.diag)),
+                        sha256: Some(sha),
+                        blocks: Some(doc.totals.blocks),
+                        moves: Some(doc.totals.moves),
+                        detail: None,
+                    },
+                    Err(e) => {
+                        warnings.push(messages::MessageRef::new(
+                            keys::ARCHIVE_DIAG_FAILED,
+                            &[("detail", &e.to_string())],
+                        ));
+                        crate::archive::DiagnosticsRecord {
+                            schema_version: doc.schema_version,
+                            status: "failed".into(),
+                            file: None,
+                            sha256: None,
+                            blocks: Some(doc.totals.blocks),
+                            moves: Some(doc.totals.moves),
+                            detail: Some(e.to_string()),
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                warnings.push(messages::MessageRef::new(
+                    keys::ARCHIVE_DIAG_FAILED,
+                    &[("detail", &e.to_string())],
+                ));
+                crate::archive::DiagnosticsRecord {
+                    schema_version: doc.schema_version,
+                    status: "failed".into(),
+                    file: None,
+                    sha256: None,
+                    blocks: Some(doc.totals.blocks),
+                    moves: Some(doc.totals.moves),
+                    detail: Some(e.to_string()),
+                }
+            }
+        },
+        None => crate::archive::DiagnosticsRecord {
+            schema_version: 1,
+            status: "unavailable".into(),
+            file: None,
+            sha256: None,
+            blocks: None,
+            moves: None,
+            detail: Some("diagnostic trace was not enabled".into()),
+        },
+    };
     let output_file = if deferred {
         None
     } else {
@@ -1651,9 +2160,12 @@ fn archive_success(
         slicer_version: opening_slicer.to_string(),
         layer_height: opening_layer_height,
         nozzle_diameter: opening_nozzle,
+        material_facts: postprocess::postproc::material_facts::read_material_facts_lines(
+            content.iter().map(String::as_str),
+        ),
         header: &done.header_facts,
         calibration_mode: &done.detail_facts.calibration_mode,
-        calibration_receipt: done.calibration_receipt.as_ref(),
+        calibration_receipt: done.calibration_receipt.as_slice(),
         /* 这一趟挪过塔 ⇒ 「避让检查」多一行"已挪塔 A → B"（与 `Meta.relocation` 同一份）。
         ★ `archive_success` 的入参本来就是 `Option<&RelocationRecord>`，别再 `as_ref()` */
         relocation,
@@ -1697,8 +2209,19 @@ fn archive_success(
         // 证据链：**成功那一趟也写**（原来这些值在 `resolve_profile` 之后就被消费掉了，
         // 成功时一个字都不留 —— "为什么这次用了加长版的基准"永远无法解释）。
         calibration: calibration_facts(identity, done),
+        /* 本次后处理的动作事实（报告「本次后处理」分组）。
+         * 强制校准模式是宿主偏好、内核 IR 里没有 ⇒ 在这一层补上。 */
+        actions: {
+            let mut a = done.actions.clone();
+            a.force_calibration_mode = Some(force_calibration_mode);
+            Some(a)
+        },
         /* 参数快照：预设 TOML 那一刻的值 + IR 终态（见 `archive::ParamSnapshot`） */
-        snapshot: facts.snapshot(),
+        snapshot: facts
+            .snapshot()
+            .map(|s| s.with_preset_sha256(preset_text.as_deref())),
+        z_clamp: Some(done.z_clamp.clone()),
+        calibration_table: crate::runtime::calib_table::calibration_table_facts(),
         /* 调试那一趟的参数 —— 普通那趟是 `None`，这一格就缺键 */
         debug: done.debug.as_ref().map(|d| crate::archive::DebugFacts {
             wait_x: d.wait_x,
@@ -1722,6 +2245,10 @@ fn archive_success(
         machine_type: machine.to_string(),
         preset_path: job.toml.display().to_string(),
         gcode_path: job.gcode.display().to_string(),
+        gcode_display_name: Some(crate::archive::display_gcode_name(
+            &job.gcode,
+            &crate::archive::run_tag_at(started_at),
+        )),
         // 3MF 模型名：内核在 parse 步取的那一格（G-code 还在临时目录里时读的）。
         // 失败了也有 —— 见 `archive_failure`。
         model_name: done.header_facts.model_name.clone(),
@@ -1729,6 +2256,8 @@ fn archive_success(
         slicer_pid: crate::parent::pid(),
         // 这份产物是哪一次编译写的（与启动日志同一串）："明明修了还在"时先看这一格
         build: Some(crate::build_fingerprint()),
+        // 同一件事的结构化三格：报告页标题下显示「内核 v… · 编译于 …」
+        kernel: Some(crate::archive::KernelStamp::current()),
         invocation: crate::archive::invocation(),
         /* 句子与指代都写：`warnings` 是这一刻的语言（人肉排查 / 老读者），
         `warningRefs` 才是真值 —— 报告页按**打开时**的语言重说（见 `ipc::report`） */
@@ -1744,11 +2273,23 @@ fn archive_success(
         /* **模型在板上占哪一块**（2026-10-27 作者：「把它模型的包围盒也显示出来，就是后处理
         的时候碰撞检测的那个显示的一样的，复用的」）：报告页擦料塔那一栏的俯视图用它
         画模型。几何与碰撞检测同一套切法（内核 `model_map_facts`），这里只调用、不新算。 */
-        model_map: model_map_of(content, &done.detail_facts.ir),
+        model_map: match done.model_footprint.as_ref() {
+            Some(foot) => postprocess::postproc::disk::model_map_from_footprint(
+                foot,
+                content,
+                &done.detail_facts.ir,
+            ),
+            None => model_map_of(content, &done.detail_facts.ir),
+        },
         /* 成功那趟没有越界几何（越界了就走不到这里）—— 这一格恒 `null` */
         boundary: None,
         /* 挪过塔就记一笔（成功那趟也可能挪过 —— 那正是"挪完复检通过"） */
         relocation: relocation.cloned(),
+        no_sparse_tower: done.no_sparse_tower.clone(),
+        tower_txn: done.tower_txn.clone(),
+        kernel_snapshot: Some(kernel_snapshot),
+        diagnostics: Some(diagnostics),
+        progress_timing,
         detail,
     };
     if let Err(e) = crate::archive::write_meta(paths, &meta) {
@@ -1791,6 +2332,8 @@ struct FailureFacts {
     /// 开场表里那个「头部自报优先」的喷嘴（**不是** `ir.machine.nozzle_diameter`）——
     /// 失败那趟没跑到 pass1，IR 里这一格还是 0，见 `archive::ReportFacts` 的头注。
     nozzle_diameter: f64,
+    /// 失败归档也带耗材事实：报告回放要能显示当时那一盘用的是什么料。
+    material_facts: postprocess::postproc::material_facts::MaterialFacts,
 }
 
 impl FailureFacts {
@@ -1823,6 +2366,9 @@ impl FailureFacts {
             slicer_version: slicer_version.to_string(),
             layer_height,
             nozzle_diameter,
+            material_facts: postprocess::postproc::material_facts::read_material_facts_lines(
+                content.iter().map(String::as_str),
+            ),
         }
     }
 
@@ -1845,11 +2391,12 @@ impl FailureFacts {
             slicer_version: self.slicer_version.clone(),
             layer_height: self.layer_height,
             nozzle_diameter: self.nozzle_diameter,
+            material_facts: self.material_facts.clone(),
             header: &self.header,
             calibration_mode: &self.calibration_mode,
             preset_params: None,
             preset_missing: &[],
-            calibration_receipt: None,
+            calibration_receipt: &[],
             relocation,
         }
     }
@@ -1884,9 +2431,81 @@ fn archive_failure(
     // 校准件身份探测结果。**失败也要留**（作者："不能只在成功时产生"）——
     // 身份冲突就把两边的原值留在记录里，那正是复盘要看的东西。
     identity: &postprocess::gcode::IdentityProbe,
+    // 进度事件间隔 / 长等待摘要（管线还没开跑就失败的出口给 None）。
+    progress_timing: Option<crate::archive::ProgressTimingRecord>,
 ) {
     let Some(paths) = archived else { return };
     let error = conclusion_line(err);
+    /* 失败 / 取消也留下五件套里的快照与最小诊断（没有跑出涂胶块 ⇒ blocks 为空）。 */
+    let kernel_snapshot = match crate::kernel_snapshot::write_to(&paths.kernel_src) {
+        Ok(()) => crate::archive::KernelSnapshotRecord::from_current(Some(file_name_of(
+            &paths.kernel_src,
+        ))),
+        Err(e) => {
+            tracing::warn!(error = %e, "内核源码快照写入失败（失败/取消那一条）");
+            crate::archive::KernelSnapshotRecord::unavailable(e.to_string())
+        }
+    };
+    let diagnostics = {
+        let preset_text = std::fs::read_to_string(&job.toml).unwrap_or_default();
+        let opts = postprocess::postproc::pass1::glue_trace::TraceOptions {
+            record_id: record_id_of(paths),
+            kernel_version: crate::runtime::structure::APP_VERSION.to_owned(),
+            kernel_commit: crate::GIT_COMMIT.to_owned(),
+            kernel_snapshot_id: crate::kernel_snapshot::SNAPSHOT_ID.to_owned(),
+            param_snapshot_id: (!preset_text.is_empty())
+                .then(|| crate::archive::preset_text_sha256(&preset_text)),
+            embed_diag: false,
+        };
+        let input_sha = facts.map(|f| f.input_sha256.as_str()).unwrap_or("");
+        let status = if cancelled { "cancelled" } else { "failed" };
+        let doc = postprocess::postproc::pass1::glue_trace::failure_doc(
+            &opts,
+            input_sha,
+            status,
+            Some(&error),
+        );
+        match serde_json::to_string(&doc) {
+            Ok(json) => {
+                let sha = postprocess::pipeline::sha256_hex(json.as_bytes());
+                match crate::archive::write_diagnostics(paths, &json) {
+                    Ok(()) => crate::archive::DiagnosticsRecord {
+                        schema_version: doc.schema_version,
+                        status: "ok".into(),
+                        file: Some(file_name_of(&paths.diag)),
+                        sha256: Some(sha),
+                        blocks: Some(0),
+                        moves: Some(0),
+                        detail: None,
+                    },
+                    Err(e) => {
+                        tracing::warn!(error = %e, "涂胶诊断写入失败（失败/取消那一条）");
+                        crate::archive::DiagnosticsRecord {
+                            schema_version: doc.schema_version,
+                            status: "failed".into(),
+                            file: None,
+                            sha256: None,
+                            blocks: Some(0),
+                            moves: Some(0),
+                            detail: Some(e.to_string()),
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "涂胶诊断序列化失败（失败/取消那一条）");
+                crate::archive::DiagnosticsRecord {
+                    schema_version: doc.schema_version,
+                    status: "failed".into(),
+                    file: None,
+                    sha256: None,
+                    blocks: Some(0),
+                    moves: Some(0),
+                    detail: Some(e.to_string()),
+                }
+            }
+        }
+    };
     /*
      * **每一步的小字**（2026-11-04）：跑完的那几步从同一份事实里摊出来
      * （`step_detail_lines` 与成功那趟同一个出口）。停在这一步的不摊 —— 那一步的
@@ -1904,6 +2523,7 @@ fn archive_failure(
             }
         }
     }
+    let tower_txn = failure_tower_txn(err, collision.as_ref(), relocation);
     let meta = Meta {
         schema_version: Meta::SCHEMA_VERSION,
         started_at: crate::archive::display_stamp(started_at),
@@ -1913,6 +2533,10 @@ fn archive_failure(
         machine_type: machine.to_string(),
         preset_path: job.toml.display().to_string(),
         gcode_path: job.gcode.display().to_string(),
+        gcode_display_name: Some(crate::archive::display_gcode_name(
+            &job.gcode,
+            &crate::archive::run_tag_at(started_at),
+        )),
         // 失败 / 取消没有 IR 终态（没有 `HeaderFacts`），模型名**单独取一次** ——
         // G-code 还在切片器临时目录里，这一格照样拿得到（列表里那条失败记录也该有它）。
         model_name: postprocess::gcode::model_name(&job.gcode),
@@ -1920,6 +2544,8 @@ fn archive_failure(
         slicer_pid: crate::parent::pid(),
         // 这份产物是哪一次编译写的（与启动日志同一串）："明明修了还在"时先看这一格
         build: Some(crate::build_fingerprint()),
+        // 同一件事的结构化三格：报告页标题下显示「内核 v… · 编译于 …」
+        kernel: Some(crate::archive::KernelStamp::current()),
         invocation: crate::archive::invocation(),
         /* 失败 / 取消那几条出口没有内核警告；空数组 = "这一格是新的、确实没有"，
         与"旧记录没这一格"（`null`）分得开 */
@@ -1958,7 +2584,14 @@ fn archive_failure(
         /* 越界那一趟的几何挂在错误上（`HookError::boundary`）—— 与结算消息同一份 */
         boundary: err.boundary().cloned(),
         relocation: relocation.cloned(),
+        no_sparse_tower: err.no_sparse().cloned(),
+        tower_txn,
+        kernel_snapshot: Some(kernel_snapshot),
+        diagnostics: Some(diagnostics),
+        progress_timing,
         detail: Detail {
+            /* 失败 / 取消那趟没有后处理动作可记；报告页这 10 行用 `—` 占位 */
+            actions: None,
             /* 失败那趟不记调试参数：没写产物，记下来也解释不了什么 */
             debug: None,
             input_file: input_fact(&job.gcode, input_size_bytes, None, ""),
@@ -1981,6 +2614,8 @@ fn archive_failure(
             calibration: calibration_facts_failed(identity),
             /* 失败 / 取消没有 IR 终态 ⇒ 快照整组不摆（不编） */
             snapshot: None,
+            z_clamp: None,
+            calibration_table: crate::runtime::calib_table::calibration_table_facts(),
         },
     };
     if let Err(e) = crate::archive::write_meta(paths, &meta) {
@@ -2001,11 +2636,14 @@ fn mode_of(identity: &postprocess::gcode::IdentityProbe) -> calibration::Mode {
         .unwrap_or(calibration::Mode::None)
 }
 
-/// 实测外形（宽, 高）：`compute_bbox` 的挤出包围盒；算不出来 = `None`。
+/// 实测外形（宽, 高）：**模型包围盒**（排除 `FEATURE: Support*` 特征挤出）的宽高；
+/// 算不出来 = `None`。
 ///
+/// 认档与图案基准都用这一口径：校准件可能带支撑（支撑随切片生成会变，模型不变），
+/// 量整盘挤出会把支撑外扩算进去、认档就串了；旧校准板没有支撑特征 ⇒ 与整盘同值。
 /// 强制校准模式下 `None` 与「对不上任何一块板」同一条路 —— 没有外形就没有依据，不猜。
 fn calibration_size(content: &[String]) -> Option<(f64, f64)> {
-    postprocess::postproc::disk::compute_bbox(content)
+    postprocess::postproc::disk::compute_model_bbox(content)
         .ok()
         .map(|b| (b.x_max - b.x_min, b.y_max - b.y_min))
 }
@@ -2021,9 +2659,9 @@ fn calibration_facts(
     identity: &postprocess::gcode::IdentityProbe,
     done: &postprocess::pipeline::ProcessResult,
 ) -> Option<crate::archive::CalibrationFacts> {
-    let receipt = done.calibration_receipt.as_ref();
+    let receipts = done.calibration_receipt.as_slice();
     // 既没身份、又没回执 ⇒ 这就是一盘普通模型，别给报告页添一块空表。
-    if identity.verdict == postprocess::gcode::IdentityVerdict::Absent && receipt.is_none() {
+    if identity.verdict == postprocess::gcode::IdentityVerdict::Absent && receipts.is_empty() {
         return None;
     }
     /* 「最终用的身份」取**内核实际跑的那个**（`detail_facts.calibration_mode`），
@@ -2032,7 +2670,7 @@ fn calibration_facts(
     let ran = done.detail_facts.calibration_mode.as_str();
     Some(build_calibration_facts(
         identity,
-        receipt,
+        receipts,
         (!ran.is_empty()).then_some(ran),
     ))
 }
@@ -2045,27 +2683,43 @@ fn calibration_facts_failed(
     if identity.verdict == postprocess::gcode::IdentityVerdict::Absent {
         return None;
     }
-    Some(build_calibration_facts(identity, None, None))
+    Some(build_calibration_facts(identity, &[], None))
 }
 
 fn build_calibration_facts(
     identity: &postprocess::gcode::IdentityProbe,
-    receipt: Option<&postprocess::postproc::calibration::CalibrationReceipt>,
-    mode: Option<&str>,
+    receipts: &[postprocess::postproc::calibration::CalibrationReceipt],
+    modes: Option<&str>,
 ) -> crate::archive::CalibrationFacts {
-    let mode = mode.filter(|m| !m.is_empty()).map(str::to_string);
+    let modes = modes.filter(|m| !m.is_empty());
+    /* 身份串按 `+` 拆开，与回执一一对应（两边都是执行顺序）。 */
+    let labels: Vec<&str> = modes.map(|m| m.split('+').collect()).unwrap_or_default();
+    let first = receipts.first();
     crate::archive::CalibrationFacts {
         origin: identity.origin.clone(),
         identity_3mf: identity.identity_3mf.clone(),
         verdict: identity.verdict.as_str().to_string(),
         note: identity.note.clone(),
-        measured: receipt
+        measured: first
             .and_then(|r| r.measured)
             .map(|b| [b.x_min, b.x_max, b.y_min, b.y_max]),
-        profile_id: receipt.and_then(|r| r.profile_id.clone()),
-        tolerance: receipt.and_then(|r| r.tolerance),
-        footprint: receipt.and_then(|r| r.footprint).map(|(w, h)| [w, h]),
-        mode,
+        profile_id: first.and_then(|r| r.profile_id.clone()),
+        tolerance: first.and_then(|r| r.tolerance),
+        footprint: first.and_then(|r| r.footprint).map(|(w, h)| [w, h]),
+        mode: modes.map(str::to_string),
+        plates: (!receipts.is_empty()).then(|| {
+            receipts
+                .iter()
+                .enumerate()
+                .map(|(i, r)| crate::archive::CalibrationPlateFacts {
+                    mode: labels.get(i).copied().unwrap_or_default().to_string(),
+                    measured: r.measured.map(|b| [b.x_min, b.x_max, b.y_min, b.y_max]),
+                    profile_id: r.profile_id.clone(),
+                    tolerance: r.tolerance,
+                    footprint: r.footprint.map(|(w, h)| [w, h]),
+                })
+                .collect()
+        }),
     }
 }
 
@@ -2243,6 +2897,23 @@ pub fn run_with_channel(_boot: &crate::boot::Runtime, job: &HookJob) -> ExitCode
         preset = %job.toml.display(),
         "后处理开始"
     );
+    /* 校准档表来源（裁决发生在 Runtime::initialize，早于日志初始化）——
+    这里补一条落进 hook.log，OTA 生效 / 回落出厂份及原因都看得见。 */
+    if let Some(f) = crate::runtime::calib_table::calibration_table_facts() {
+        match &f.fallback_reason {
+            None => tracing::info!(
+                source = f.source,
+                sha256 = %f.sha256,
+                "校准档表：用云端档表"
+            ),
+            Some(reason) => tracing::warn!(
+                source = f.source,
+                sha256 = %f.sha256,
+                reason = %reason,
+                "校准档表：用本地内置档表"
+            ),
+        }
+    }
 
     let client = match &root {
         Some(root) => crate::hook_ipc::Client::connect_or_spawn(root, &cancel),
@@ -2365,7 +3036,8 @@ impl ProgressSink for ChannelSink<'_> {
             message: event.message,
         };
         self.last_step = Some(payload.step.clone());
-        self.watch.touch();
+        self.watch
+            .note(payload.step.as_str(), payload.fraction_in_step);
         self.client
             .send(&crate::hook_ipc::FromHook::Progress(payload));
     }
@@ -2394,6 +3066,7 @@ impl StepRecorder<'_> {
                 message,
                 elapsed_ms: started_at.elapsed().as_millis() as u64,
                 status,
+                phases: Vec::new(),
                 /* 失败路径没有 `DetailFacts`（那要等整链成功），小字整组不写
                 —— 页面口径「没给就不摆」 */
                 detail: None,
@@ -2427,9 +3100,132 @@ impl ProgressSink for StepRecorder<'_> {
     }
 }
 
+/// 进度事件间隔统计（内存态，归档时变成 `_meta.json` 的 `progressTiming`）。
+struct ProgressTrace {
+    state: Mutex<ProgressTraceState>,
+}
+
+#[derive(Default)]
+struct ProgressTraceState {
+    events: u64,
+    last: Option<(Instant, String, Option<f32>)>,
+    longest_gap_ms: u64,
+    longest_gap_step: Option<String>,
+    longest_gap_fraction: Option<f32>,
+    stalls: Vec<crate::archive::ProgressStallFact>,
+}
+
+impl ProgressTrace {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(ProgressTraceState::default()),
+        })
+    }
+
+    fn note(&self, step: &str, fraction: Option<f32>) {
+        self.note_at(Instant::now(), step, fraction);
+    }
+
+    fn note_at(&self, now: Instant, step: &str, fraction: Option<f32>) {
+        let mut s = self.state.lock().expect("锁没坏");
+        if let Some((prev_at, prev_step, prev_fraction)) = s.last.clone() {
+            let gap_ms = now.duration_since(prev_at).as_millis() as u64;
+            if gap_ms > s.longest_gap_ms {
+                s.longest_gap_ms = gap_ms;
+                s.longest_gap_step = Some(prev_step.clone());
+                s.longest_gap_fraction = prev_fraction;
+            }
+            if gap_ms >= WATCHDOG_WARN.as_millis() as u64 {
+                s.stalls.push(crate::archive::ProgressStallFact {
+                    step: prev_step,
+                    waited_ms: gap_ms,
+                    fraction: prev_fraction,
+                });
+            }
+        }
+        s.events += 1;
+        s.last = Some((now, step.to_owned(), fraction));
+    }
+
+    fn summary(&self) -> crate::archive::ProgressTimingRecord {
+        self.summary_at(Instant::now())
+    }
+
+    fn summary_at(&self, now: Instant) -> crate::archive::ProgressTimingRecord {
+        let mut s = self.state.lock().expect("锁没坏");
+        /* 收尾时把「最后一条事件之后一直没动」的尾巴也算进最长空窗（用户按停止/看门狗
+        取消时就卡在这段空白里）。 */
+        if let Some((prev_at, prev_step, prev_fraction)) = s.last.clone() {
+            let gap_ms = now.duration_since(prev_at).as_millis() as u64;
+            if gap_ms > s.longest_gap_ms {
+                s.longest_gap_ms = gap_ms;
+                s.longest_gap_step = Some(prev_step.clone());
+                s.longest_gap_fraction = prev_fraction;
+            }
+            if gap_ms >= WATCHDOG_WARN.as_millis() as u64 {
+                s.stalls.push(crate::archive::ProgressStallFact {
+                    step: prev_step,
+                    waited_ms: gap_ms,
+                    fraction: prev_fraction,
+                });
+            }
+        }
+        crate::archive::ProgressTimingRecord {
+            events: s.events,
+            longest_gap_ms: s.longest_gap_ms,
+            longest_gap_step: s.longest_gap_step.clone(),
+            longest_gap_fraction: s.longest_gap_fraction,
+            stalls: s.stalls.clone(),
+        }
+    }
+}
+
+/// 把内核进度出口包一层：先记时间戳/步骤/比例，再转发给原有 sink。
+struct TrackingSink<'a> {
+    inner: &'a mut dyn ProgressSink,
+    trace: Arc<ProgressTrace>,
+}
+
+impl ProgressSink for TrackingSink<'_> {
+    fn emit(&mut self, event: ProgressEvent) {
+        self.trace.note(event.step.id(), event.fraction_in_step);
+        self.inner.emit(event);
+    }
+}
+
 /// 通道那一侧的问句：推给界面，等它答（见 [`crate::hook_ipc::Client::ask`]）。
 struct ChannelAsker<'a> {
     client: &'a crate::hook_ipc::Client,
+}
+impl ChannelAsker<'_> {
+    /// 校准 3MF 里这一盘不是校准模型那一问：停下 / 按普通模型继续。
+    fn ask_calibration_not_a_model(&mut self, question: &str) -> Option<String> {
+        use crate::hook_ipc::{
+            QuestionChoice, CHOICE_FORCE_PRINT, CHOICE_STOP, QKIND_CALIBRATION_NOT_A_MODEL,
+        };
+        let choices = vec![
+            QuestionChoice {
+                id: CHOICE_STOP.to_owned(),
+                label: Reason::new(keys::CHOICE_CALIB_NOT_MODEL_STOP).text(),
+                hint: None,
+                accent: false,
+            },
+            QuestionChoice {
+                id: CHOICE_FORCE_PRINT.to_owned(),
+                label: Reason::new(keys::CHOICE_CALIB_FORCE_PRINT).text(),
+                hint: Some(Reason::new(keys::CHOICE_CALIB_FORCE_PRINT_HINT).text()),
+                accent: true,
+            },
+        ];
+        let answer = self.client.ask(
+            QKIND_CALIBRATION_NOT_A_MODEL,
+            question,
+            choices,
+            CHOICE_STOP,
+        )?;
+        /* 超时 / 停下 ⇒ 当成"没答"，由调用方走停下那一路 */
+        (answer != CHOICE_STOP).then_some(answer)
+    }
 }
 impl Asker for ChannelAsker<'_> {
     fn confirm(&mut self, question: &str) -> bool {
@@ -2442,6 +3238,30 @@ impl Asker for ChannelAsker<'_> {
                 crate::hook_ipc::CHOICE_STOP
             ),
             Some(id) if id == crate::hook_ipc::CHOICE_KEEP
+        )
+    }
+
+    fn ask_material(&mut self, question: &str, _danger: bool) -> bool {
+        use crate::hook_ipc::{
+            QuestionChoice, CHOICE_FORCE_PRINT, CHOICE_STOP, QKIND_MATERIAL_NOTICE,
+        };
+        let choices = vec![
+            QuestionChoice {
+                id: CHOICE_STOP.to_owned(),
+                label: Reason::new(keys::CHOICE_MATERIAL_STOP).text(),
+                hint: None,
+                accent: false,
+            },
+            QuestionChoice {
+                id: CHOICE_FORCE_PRINT.to_owned(),
+                label: Reason::new(keys::CHOICE_MATERIAL_FORCE).text(),
+                hint: None,
+                accent: true,
+            },
+        ];
+        matches!(
+            self.client.ask(QKIND_MATERIAL_NOTICE, question, choices, CHOICE_STOP),
+            Some(id) if id == CHOICE_FORCE_PRINT
         )
     }
 
@@ -2489,6 +3309,17 @@ impl Asker for ChannelAsker<'_> {
     }
 }
 
+/// 按碰撞事实挑问句文案键：`facts.kind` 是内核事实，不是文案。
+fn tower_relocation_question_key(facts: &CollisionFacts) -> &'static str {
+    match facts.kind.as_str() {
+        "forbidden" => keys::TOWER_RELOCATION_QUESTION_FORBIDDEN,
+        "prime-tower" => keys::TOWER_RELOCATION_QUESTION_PRIME,
+        "both" => keys::TOWER_RELOCATION_QUESTION_BOTH,
+        "wipe-tower-needed" => keys::TOWER_RELOCATION_QUESTION_NEEDED,
+        _ => keys::TOWER_RELOCATION_QUESTION,
+    }
+}
+
 /// **第 6 步那一问的钩子侧实现**（2026-10-18 方案 B）。
 ///
 /// 内核在 `Step::Collision` 撞了会调 [`TowerAsk::ask`]；这一份负责把问句推给界面、
@@ -2513,25 +3344,23 @@ impl ChannelTowerAsk<'_> {
     }
 }
 
-impl TowerAsk for ChannelTowerAsk<'_> {
+impl TowerTxnAsk for ChannelTowerAsk<'_> {
     fn ask(
         &mut self,
-        facts: &CollisionFacts,
+        record: &TowerTxnRecord,
         candidate: Option<[f64; 2]>,
         current: [f64; 2],
         tower_height_mm: f64,
-    ) -> TowerAskOutcome {
+    ) -> TowerTxnAskOutcome {
         use crate::hook_ipc::{
             QuestionChoice, CHOICE_MODEL, CHOICE_RELOCATE, CHOICE_STOP, QKIND_TOWER_RELOCATION,
         };
-        /*
-         * **开（auto）档不问话**（2026-11-04 作者：「真正的开是直接替用户确认了直接移动塔
-         * 的位置」）—— 候选位置就是答案，连问句都不往界面上推。板上一处都摆不下时
-         * 才落到 `Declined`（"挪不动"，外层按 `W_COLLISION_RELOCATE_003` 收场）。
-         *
-         * ★ 记账照旧：`choice = "relocate"` ⇒ 归档里那笔"塔被挪过"与点按钮那一趟同构，
-         *   成功句也走 `N_COLLISION_RELOCATE_001`（用户下次打开记录能看见挪了多少）。
-         */
+        use TowerTxnAskOutcome as Out;
+        let legacy_facts = record.collision.as_ref().and_then(|c| c.legacy.clone());
+        let conflict_count = legacy_facts
+            .as_ref()
+            .map(|f| f.conflict_count)
+            .unwrap_or(record.collision.as_ref().map_or(0, |c| c.conflict_count));
         if self.mode == TowerRelocateMode::Auto {
             let relocated = candidate;
             self.record = Some(crate::archive::RelocationRecord {
@@ -2545,19 +3374,22 @@ impl TowerAsk for ChannelTowerAsk<'_> {
                 to: relocated,
                 moved_mm: relocated
                     .map(|p| ((p[0] - current[0]).powi(2) + (p[1] - current[1]).powi(2)).sqrt()),
-                before_conflict_count: facts.conflict_count,
+                before_conflict_count: conflict_count,
                 after_conflict_count: None,
                 verified: None,
                 tower_height_mm,
-                before: Some(facts.clone()),
+                before: legacy_facts.clone(),
             });
             return match relocated {
-                Some(pos) => TowerAskOutcome::Moved(pos),
-                None => TowerAskOutcome::Declined,
+                Some(pos) => Out::Moved(pos),
+                None => Out::Declined,
             };
         }
-
-        /* 摆得下才给"自动挪塔"这颗按钮；摆不下 ⇒ 只给"自己去挪模型" */
+        let compression = record.compression
+            || record
+                .collision
+                .as_ref()
+                .is_some_and(|c| c.mode == "compact");
         let mut choices = Vec::new();
         if candidate.is_some() {
             choices.push(QuestionChoice {
@@ -2573,13 +3405,23 @@ impl TowerAsk for ChannelTowerAsk<'_> {
             hint: Some(Reason::new(keys::CHOICE_TOWER_MODEL_HINT).text()),
             accent: false,
         });
+        let question = if compression {
+            Reason::new(keys::NO_SPARSE_QUESTION).text()
+        } else {
+            Reason::new(
+                legacy_facts
+                    .as_ref()
+                    .map(tower_relocation_question_key)
+                    .unwrap_or(keys::TOWER_RELOCATION_QUESTION),
+            )
+            .text()
+        };
         let geo = crate::hook_ipc::RelocateGeoPayload {
-            collision: Some(facts.clone()),
+            collision: legacy_facts.clone(),
             candidate,
             current,
+            txn: Some(record.clone()),
         };
-        /* 问句只说"要不要挪" —— 冲突点数由界面上那一行单独说 */
-        let question = Reason::new(keys::TOWER_RELOCATION_QUESTION).text();
         let answer = self.client.ask_with_geo(
             QKIND_TOWER_RELOCATION,
             &question,
@@ -2587,15 +3429,9 @@ impl TowerAsk for ChannelTowerAsk<'_> {
             CHOICE_STOP,
             Some(geo),
         );
-        /*
-         * ★ **取消与超时必须分开**（作者 2026-10-18）：`ask_with_geo` 两种情形都返回
-         * `None`，但按了停止是"这一趟被用户掐掉"，超时是"没人答"——后者照样按碰撞收场，
-         * 前者要变成 `Cancelled`（归档不得记成成功）。
-         */
         if self.cancel.is_cancelled() {
-            return TowerAskOutcome::Cancelled;
+            return Out::Cancelled;
         }
-
         let unavailable = candidate.is_none();
         let relocated = answer.as_deref() == Some(CHOICE_RELOCATE) && candidate.is_some();
         let choice = if unavailable {
@@ -2614,23 +3450,27 @@ impl TowerAsk for ChannelTowerAsk<'_> {
             to,
             moved_mm: to
                 .map(|p| ((p[0] - current[0]).powi(2) + (p[1] - current[1]).powi(2)).sqrt()),
-            before_conflict_count: facts.conflict_count,
+            before_conflict_count: conflict_count,
             after_conflict_count: None,
             verified: None,
             tower_height_mm,
-            before: Some(facts.clone()),
+            before: legacy_facts,
         });
-        match to {
-            Some(pos) => TowerAskOutcome::Moved(pos),
-            None => TowerAskOutcome::Declined,
+        match (answer, to) {
+            (None, _) => Out::TimedOut,
+            (Some(_), Some(pos)) => Out::Moved(pos),
+            (Some(_), None) => Out::Declined,
         }
     }
 
-    /// 复检回告：内核拿改完之后的 IR 又跑了一遍检测。判据在内核，这里只记账。
-    fn verified(&mut self, after: Option<&CollisionFacts>) {
+    fn verified(&mut self, after: Option<&TowerTxnRecord>) {
         if let Some(record) = self.record.as_mut() {
             record.verified = Some(after.is_none());
-            record.after_conflict_count = Some(after.map_or(0, |f| f.conflict_count));
+            record.after_conflict_count = Some(
+                after
+                    .and_then(|r| r.collision.as_ref())
+                    .map_or(0, |c| c.conflict_count),
+            );
         }
     }
 }
@@ -2638,6 +3478,8 @@ impl TowerAsk for ChannelTowerAsk<'_> {
 /// 看门狗：整趟最多跑多久；多久没有任何进展就当卡住（照成熟版：30 分钟 / 10 分钟）。
 const WATCHDOG_TOTAL: Duration = Duration::from_secs(30 * 60);
 const WATCHDOG_IDLE: Duration = Duration::from_secs(10 * 60);
+/// 连续多久没有任何新进度就先**提醒/记录**（不取消；2 分钟；用户确认口径）。
+const WATCHDOG_WARN: Duration = Duration::from_secs(2 * 60);
 /// 看门狗多久看一次（它只是"偶尔抬头看一眼" —— 真正的取消仍走内核那条协作线）。
 const WATCHDOG_TICK: Duration = Duration::from_secs(5);
 
@@ -2672,6 +3514,8 @@ pub fn watchdog_verdict(
 /// 这一趟"还在动吗"的那点状态（进度出口报平安，看门狗读它）。
 pub struct Watch {
     last: Mutex<Instant>,
+    /// 最后一条进度的步骤 / 步内比例（早警日志要说明停在哪一步）。
+    current: Mutex<Option<(String, Option<f32>)>>,
     /// 看门狗叫停的理由（**键 + 参数**，与作业失败共用那张表）。
     reason: Mutex<Option<Reason>>,
 }
@@ -2680,12 +3524,18 @@ impl Watch {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             last: Mutex::new(Instant::now()),
+            current: Mutex::new(None),
             reason: Mutex::new(None),
         })
     }
 
-    fn touch(&self) {
+    fn note(&self, step: &str, fraction: Option<f32>) {
         *self.last.lock().expect("锁没坏") = Instant::now();
+        *self.current.lock().expect("锁没坏") = Some((step.to_owned(), fraction));
+    }
+
+    fn current(&self) -> Option<(String, Option<f32>)> {
+        self.current.lock().expect("锁没坏").clone()
     }
 
     fn last(&self) -> Instant {
@@ -2704,6 +3554,15 @@ impl Watch {
     }
 }
 
+/// 看门狗是否需要为此轮「无进度」记录早警日志（同一段无进度只提醒一次）。
+fn should_warn_stall(
+    idle: Duration,
+    last_progress: Instant,
+    warned_for_last: Option<Instant>,
+) -> bool {
+    idle >= WATCHDOG_WARN && warned_for_last != Some(last_progress)
+}
+
 /// 看门狗那一圈：到点就**请求取消**并留下理由（界面据此说清是哪一种停）。
 ///
 /// 两种叫停各自**有自己的码**（`E_SYS_STALLED_001` / `E_SYS_TIMEOUT_001`）：
@@ -2713,18 +3572,31 @@ impl Watch {
 fn spawn_watchdog(watch: Arc<Watch>, cancel: CancelToken) {
     std::thread::spawn(move || {
         let started = Instant::now();
+        let mut warned_for_last: Option<Instant> = None;
         loop {
             std::thread::sleep(WATCHDOG_TICK);
             if cancel.is_cancelled() {
                 return; // 已经有人叫停了（用户按的 / Ctrl-C），不用再看
             }
-            let verdict = watchdog_verdict(
-                Instant::now(),
-                started,
-                watch.last(),
-                WATCHDOG_IDLE,
-                WATCHDOG_TOTAL,
-            );
+            let last = watch.last();
+            let idle = Instant::now().duration_since(last);
+            /* 早警：连续 2 分钟无新进度只记日志，不取消（用户 2026-12-20 确认口径）。 */
+            if should_warn_stall(idle, last, warned_for_last) {
+                let (step, fraction) = match watch.current() {
+                    Some((step, fraction)) => (step, fraction),
+                    None => ("unknown".to_owned(), None),
+                };
+                tracing::warn!(
+                    step = %step,
+                    fraction = ?fraction,
+                    idle_secs = idle.as_secs(),
+                    "后处理已连续 {} 秒没有新进度，仍在继续运行",
+                    idle.as_secs()
+                );
+                warned_for_last = Some(last);
+            }
+            let verdict =
+                watchdog_verdict(Instant::now(), started, last, WATCHDOG_IDLE, WATCHDOG_TOTAL);
             let reason = match verdict {
                 WatchdogVerdict::Fine => continue,
                 WatchdogVerdict::Idle => Reason::new(keys::STALLED)
@@ -2769,24 +3641,54 @@ fn finished_payload(
              * 用户读到的结论必须提到"塔被挪了"，否则他只会记得自己点过一颗按钮。
              * 挪完仍撞那一趟走的是错误出口（另一个码），到不了这里。
              */
-            message: match out.relocation.as_ref().filter(|r| r.verified == Some(true)) {
-                Some(r) => messages::text(
-                    keys::TOWER_RELOCATED_OK,
-                    &[
-                        ("fromX", &format!("{:.1}", r.from[0])),
-                        ("fromY", &format!("{:.1}", r.from[1])),
-                        (
-                            "toX",
-                            &format!("{:.1}", r.to.map(|t| t[0]).unwrap_or(r.from[0])),
+            message: match out.no_sparse_tower.as_ref() {
+                Some(rec) if rec.applied => {
+                    match rec.relocation.as_ref().filter(|r| r.verified == Some(true)) {
+                        Some(r) => messages::text(
+                            keys::NO_SPARSE_RELOCATED_OK,
+                            &[
+                                ("fromX", &format!("{:.1}", r.from[0])),
+                                ("fromY", &format!("{:.1}", r.from[1])),
+                                (
+                                    "toX",
+                                    &format!("{:.1}", r.to.map(|t| t[0]).unwrap_or(r.from[0])),
+                                ),
+                                (
+                                    "toY",
+                                    &format!("{:.1}", r.to.map(|t| t[1]).unwrap_or(r.from[1])),
+                                ),
+                                ("moved", &format!("{:.1}", r.moved_mm)),
+                            ],
                         ),
-                        (
-                            "toY",
-                            &format!("{:.1}", r.to.map(|t| t[1]).unwrap_or(r.from[1])),
+                        None => messages::text(
+                            keys::NO_SPARSE_DONE,
+                            &[
+                                ("retained", &rec.layers_retained.to_string()),
+                                ("skipped", &rec.layers_skipped.to_string()),
+                                ("top", &format!("{:.2}", rec.compacted_top_z)),
+                            ],
                         ),
-                        ("moved", &format!("{:.1}", r.moved_mm.unwrap_or(0.0))),
-                    ],
-                ),
-                None => success_line(&out.output, out.elapsed_ms),
+                    }
+                }
+                _ => match out.relocation.as_ref().filter(|r| r.verified == Some(true)) {
+                    Some(r) => messages::text(
+                        keys::TOWER_RELOCATED_OK,
+                        &[
+                            ("fromX", &format!("{:.1}", r.from[0])),
+                            ("fromY", &format!("{:.1}", r.from[1])),
+                            (
+                                "toX",
+                                &format!("{:.1}", r.to.map(|t| t[0]).unwrap_or(r.from[0])),
+                            ),
+                            (
+                                "toY",
+                                &format!("{:.1}", r.to.map(|t| t[1]).unwrap_or(r.from[1])),
+                            ),
+                            ("moved", &format!("{:.1}", r.moved_mm.unwrap_or(0.0))),
+                        ],
+                    ),
+                    None => success_line(&out.output, out.elapsed_ms),
+                },
             },
             code: None,
             stage,
@@ -2806,6 +3708,15 @@ fn finished_payload(
             geo: None,
             /* 越界几何只有失败那两条边界码才有 —— 这一格恒 `null` */
             boundary: None,
+            no_sparse_tower: out.no_sparse_tower.clone(),
+            tower_txn: out.tower_txn.clone(),
+            calib_table_notice: crate::runtime::calib_table::matched().map(|m| {
+                crate::hook_ipc::CalibTableNotice {
+                    matched_date_label: m.date_label.clone(),
+                    matched_sha256: m.sha256.clone(),
+                    is_latest: m.is_latest,
+                }
+            }),
         },
         Err(err) => {
             /* 原因与码分家：界面把原因摆正中、码摆小字。
@@ -2859,7 +3770,11 @@ fn finished_payload(
                                 .map(|r| r.from[1])
                                 .unwrap_or(facts.tower_bbox.y_min),
                         ],
+                        txn: failure_tower_txn(err, err.collision(), stop_relocation),
                     }),
+                no_sparse_tower: err.no_sparse().cloned(),
+                tower_txn: failure_tower_txn(err, err.collision(), stop_relocation),
+                calib_table_notice: None,
             }
         }
     }
@@ -2960,7 +3875,8 @@ mod tests {
             footprint: Some((119.58, 16.063)),
         };
 
-        let facts = build_calibration_facts(&identity, Some(&receipt), Some("ZOffset"));
+        let facts =
+            build_calibration_facts(&identity, std::slice::from_ref(&receipt), Some("ZOffset"));
         assert_eq!(facts.mode.as_deref(), Some("ZOffset"), "实际跑的就是它");
         assert_eq!(facts.identity_3mf.as_deref(), Some("ZOffset"));
         assert_eq!(facts.profile_id.as_deref(), Some("zoffset-ext"));
@@ -2970,7 +3886,7 @@ mod tests {
         assert_eq!(facts.verdict, "from_3mf");
 
         /* 普通模型那一趟：内核给的是 `""` ⇒ 存档 `mode` 必须是 null，不能是空串 */
-        let plain = build_calibration_facts(&identity, None, Some(""));
+        let plain = build_calibration_facts(&identity, &[], Some(""));
         assert_eq!(plain.mode, None, "空串不是身份，别原样写进记录");
         assert!(plain.profile_id.is_none());
     }
@@ -3144,6 +4060,45 @@ mod tests {
         assert_eq!(calib_choice_of("keep"), "print");
     }
 
+    /// 「强制打印」那一问的线格式：问句种类与答复 id 是前后端约定。
+    #[test]
+    fn force_print_question_wire_names_are_stable() {
+        assert_eq!(
+            crate::hook_ipc::QKIND_CALIBRATION_NOT_A_MODEL,
+            "calibration-not-a-model"
+        );
+        assert_eq!(crate::hook_ipc::CHOICE_FORCE_PRINT, "force-print");
+        assert_ne!(
+            crate::hook_ipc::CHOICE_FORCE_PRINT,
+            crate::hook_ipc::CHOICE_CALIB_PRINT
+        );
+        assert_ne!(
+            crate::hook_ipc::CHOICE_FORCE_PRINT,
+            crate::hook_ipc::CHOICE_CALIB_DIRECT
+        );
+    }
+
+    /// 耗材情形那一问的种类与答复 id 是前后端约定，不许跟别的问句串台。
+    #[test]
+    fn material_notice_wire_names_are_stable() {
+        assert_eq!(crate::hook_ipc::QKIND_MATERIAL_NOTICE, "material-notice");
+        assert_eq!(crate::hook_ipc::CHOICE_STOP, "stop");
+        assert_eq!(crate::hook_ipc::CHOICE_FORCE_PRINT, "force-print");
+    }
+
+    /// 强制模式开启与校准 3MF 里的非校准模型各有自己的码，报告与探针据此分开数。
+    #[test]
+    fn not_a_model_and_force_mode_failures_carry_distinct_codes() {
+        assert_eq!(
+            messages::code_of(keys::CALIB_NOT_RECOGNIZED).as_deref(),
+            Some("E_CALIB_UNRECOGNIZED_001")
+        );
+        assert_eq!(
+            messages::code_of(keys::CALIB_NOT_MODEL).as_deref(),
+            Some("E_CALIB_NOT_MODEL_001")
+        );
+    }
+
     fn job(toml: &std::path::Path, gcode: &std::path::Path) -> HookJob {
         crate::boot::install_machine_tables_for_tests();
         HookJob {
@@ -3209,6 +4164,14 @@ mod tests {
         assert_eq!(bare.layer_height, 0.2);
         assert_eq!(bare.slicer.as_deref(), Some("BambuStudio"));
         assert_eq!(bare.slicer_print_time_seconds, None);
+
+        /* Orca 头写成 `; generated by OrcaSlicer <ver> on …` ⇒ 取名字 + 版本，不带日期 */
+        let orca = facts_from(
+            &ir,
+            "; generated by OrcaSlicer 2.6.0-dev on 2026-12-09 at 01:31:04\nG1 X1\n",
+            1,
+        );
+        assert_eq!(orca.slicer.as_deref(), Some("OrcaSlicer 2.6.0-dev"));
     }
 
     /// 仓库里那份**冻结的夹具预设**（与内置产物同构）—— 机型 A1 / 变体 fast。
@@ -3488,25 +4451,46 @@ mod tests {
         ir.machine.glue_min_y = 0.0;
         ir.machine.glue_max_y = 170.0;
         ir.toolhead.y_offset = 2.0;
+        ir.tower.use_towers = true;
+        ir.wiping.wiper_x = 160.0;
+        ir.wiping.wiper_y = 20.0;
         /* 带 ` E`：模型点只认挤出移动（与切片器产物一致） */
         let content: Vec<String> = ["G1 X10.0 Y100.0 E0.5", "G1 X20.0 Y179.5 E0.5"]
             .iter()
             .map(|s| (*s).to_owned())
             .collect();
 
-        let boundary = |code: &'static str| {
+        let boundary = |code: &'static str, subject, limit, point| {
             HookError::from(postprocess::diag::PostprocError::Boundary {
                 code,
                 sides: "x".into(),
+                subject,
+                limit,
+                point,
             })
         };
+        use postprocess::diag::BoundarySubject;
 
-        let rec = boundary_record(&boundary("E_GCODE_BOUNDARY_001"), Some(&ir), &content)
-            .expect("打印边界要有几何");
+        /* 早检判原文模型：没有涂胶路径 ⇒ 不带 pen，也不给笔尖推算的箭头 */
+        let rec = boundary_record(
+            &boundary(
+                "E_GCODE_BOUNDARY_001",
+                BoundarySubject::Model,
+                postprocess::diag::BoundaryLimit::Machine,
+                None,
+            ),
+            Some(&ir),
+            &content,
+        )
+        .expect("打印边界要有几何");
         assert_eq!(rec.limit.y_max, 180.0, "允许范围 = 机型打印范围");
         assert_eq!(rec.pieces.len(), 2, "两块模型各自一条");
-        /* 笔偏移原样带出来（界面靠它画笔尖那一层、并把判据范围换到喷嘴坐标） */
-        assert_eq!(rec.pen, [0.0, 2.0], "笔尖相对喷嘴的偏移");
+        assert_eq!(rec.pen, None, "没有涂胶路径就不画笔尖那一层");
+        assert!(
+            rec.tower_bbox
+                .is_some_and(|b| b.x_min == 160.0 && b.y_min == 20.0),
+            "有塔就把塔的位置带出来"
+        );
 
         let high = rec
             .pieces
@@ -3518,25 +4502,47 @@ mod tests {
             "几何是喷嘴坐标（模型自己没出板）：{:?}",
             high.bbox
         );
-        assert!(high.shift[1] < 0.0, "判据是笔尖：这一块要往回挪");
+        assert_eq!(high.shift, [0.0, 0.0], "模型没出板就不给箭头");
         assert_eq!(high.shift[0], 0.0, "X 没越界");
 
         /* 线上 / 盘上那份形状就是界面读的那几个键（`limit` / `pen` / `pieces[].*`） */
         let json = serde_json::to_value(&rec).expect("序列化");
         assert!(json["limit"]["yMax"].is_number(), "{json}");
-        assert_eq!(json["pen"][1], 2.0, "{json}");
+        assert!(json["pen"].is_null(), "{json}");
         assert!(json["pieces"][0]["polygon"].is_array(), "{json}");
         assert!(json["pieces"][0]["bbox"]["xMin"].is_number(), "{json}");
         assert!(json["pieces"][0]["shift"][1].is_number(), "{json}");
 
-        let glue = boundary_record(&boundary("E_GCODE_BOUNDARY_002"), Some(&ir), &content)
-            .expect("涂胶范围也要有");
+        /* 逐行闸在涂胶路径上判：笔尖那一层照旧带出来 */
+        let glue = boundary_record(
+            &boundary(
+                "E_GCODE_BOUNDARY_002",
+                BoundarySubject::Glue,
+                postprocess::diag::BoundaryLimit::Glue,
+                Some((20.0, 181.5)),
+            ),
+            Some(&ir),
+            &content,
+        )
+        .expect("涂胶范围也要有");
         assert_eq!(glue.limit.x_min, 20.0, "允许范围 = 涂胶范围");
+        assert_eq!(glue.pen, Some([0.0, 2.0]), "涂胶路径要画笔尖层");
+        assert_eq!(glue.offender, Some([20.0, 181.5]), "真正越界那点要带出来");
 
         /* 别的失败、没有 IR：都不许编几何 */
         let other = HookError::failed(Reason::new(keys::PRESET_MISSING));
         assert!(boundary_record(&other, Some(&ir), &content).is_none());
-        assert!(boundary_record(&boundary("E_GCODE_BOUNDARY_001"), None, &content).is_none());
+        assert!(boundary_record(
+            &boundary(
+                "E_GCODE_BOUNDARY_001",
+                BoundarySubject::Model,
+                postprocess::diag::BoundaryLimit::Machine,
+                None,
+            ),
+            None,
+            &content
+        )
+        .is_none());
     }
 
     /// 本层用到的每个文案键都**真在表里**（敲错键的表现是用户那边的框里出现
@@ -3563,6 +4569,9 @@ mod tests {
         let err = HookError::from(PostprocError::Boundary {
             code: "E_GCODE_BOUNDARY_001",
             sides: "当前X：185.9mm，允许范围：≤180.0mm".to_owned(),
+            subject: postprocess::diag::BoundarySubject::Model,
+            limit: postprocess::diag::BoundaryLimit::Machine,
+            point: None,
         });
 
         let (reason, code) = err.describe();
@@ -3658,6 +4667,8 @@ mod tests {
             original: dir.path().join("a_original.gcode"),
             output: dir.path().join("a_out.gcode"),
             meta: dir.path().join("a_meta.json"),
+            kernel_src: dir.path().join("a_kernel-src.tar.gz"),
+            diag: dir.path().join("a_diag.json"),
         };
         let err = HookError::stopped(
             Reason::new(keys::MISMATCH_STOPPED)
@@ -3679,6 +4690,7 @@ mod tests {
             None,
             None,
             &postprocess::gcode::IdentityProbe::default(),
+            None,
         );
 
         let raw = std::fs::read_to_string(&paths.meta).expect("读回记录");
@@ -3696,6 +4708,19 @@ mod tests {
                 .contains("W_CFG_MISMATCH_001"),
             "原句照旧留着（老读者 / 日志还要看）：{raw}"
         );
+        /* 五件套：失败/取消也留下内核源码快照与最小诊断 JSON */
+        assert_eq!(
+            meta["kernelSnapshot"]["available"], true,
+            "失败也写内核快照: {raw}"
+        );
+        assert!(paths.kernel_src.is_file(), "内核源码快照文件应已写出");
+        assert_eq!(meta["diagnostics"]["status"], "ok");
+        assert!(paths.diag.is_file(), "失败诊断 JSON 应已写出");
+        let diag: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&paths.diag).expect("读诊断"))
+                .expect("诊断是 JSON");
+        assert_eq!(diag["status"], "cancelled");
+        assert_eq!(diag["blocks"].as_array().map(Vec::len), Some(0));
     }
 
     /// **失败那一条也要把"已经读到的东西"写进记录**（2026-11-04）。
@@ -3723,6 +4748,8 @@ mod tests {
             original: dir.path().join("a_original.gcode"),
             output: dir.path().join("a_out.gcode"),
             meta: dir.path().join("a_meta.json"),
+            kernel_src: dir.path().join("a_kernel-src.tar.gz"),
+            diag: dir.path().join("a_diag.json"),
         };
 
         let mut ir = postprocess::ir::Ir::default();
@@ -3763,11 +4790,13 @@ mod tests {
             message: String::new(),
             elapsed_ms: 1,
             status,
+            phases: Vec::new(),
             detail: None,
             detail_lines: None,
         })
         .collect();
 
+        let started_at = time::OffsetDateTime::now_utc();
         let err = HookError::stopped(Reason::new(keys::MISMATCH_STOPPED));
         archive_failure(
             &Some(paths.clone()),
@@ -3776,7 +4805,7 @@ mod tests {
             &err,
             false,
             raw.len() as u64,
-            time::OffsetDateTime::now_utc(),
+            started_at,
             std::time::Instant::now(),
             pipeline,
             None,
@@ -3784,10 +4813,22 @@ mod tests {
             None,
             None,
             &postprocess::gcode::IdentityProbe::default(),
+            None,
         );
 
         let text = std::fs::read_to_string(&paths.meta).expect("读回记录");
         let meta: serde_json::Value = serde_json::from_str(&text).expect("记录是 JSON");
+        let want_display =
+            crate::archive::display_gcode_name(&job.gcode, &crate::archive::run_tag_at(started_at));
+        assert_eq!(
+            meta["gcodeDisplayName"].as_str(),
+            Some(want_display.as_str()),
+            "归档里的显示名要与开场 Hello 用同一条尾号规则：{text}"
+        );
+        assert!(
+            want_display.ends_with(".gcode") && want_display.contains('-'),
+            "显示名保留扩展名并带短尾号：{want_display}"
+        );
 
         /* ① 切片那一组：开着跑之前就认定的四格 */
         assert_eq!(meta["detail"]["slicer"]["filamentType"], "PETG", "{text}");
@@ -3956,6 +4997,47 @@ mod tests {
         );
     }
 
+    #[test]
+    fn early_stall_warning_fires_once_per_gap_without_cancelling() {
+        let t0 = Instant::now();
+        let last = t0 + Duration::from_secs(10);
+        assert!(!should_warn_stall(Duration::from_secs(119), last, None));
+        assert!(should_warn_stall(WATCHDOG_WARN, last, None));
+        assert!(!should_warn_stall(
+            WATCHDOG_WARN + Duration::from_secs(30),
+            last,
+            Some(last)
+        ));
+        /* 看门狗判据本身没变：2 分钟早警不触发取消，10 分钟无进度才 Idle */
+        assert_eq!(
+            watchdog_verdict(
+                t0 + Duration::from_secs(130),
+                t0,
+                last,
+                WATCHDOG_IDLE,
+                WATCHDOG_TOTAL
+            ),
+            WatchdogVerdict::Fine
+        );
+    }
+
+    #[test]
+    fn progress_trace_records_longest_gap_and_stall_windows() {
+        let trace = ProgressTrace::new();
+        let t0 = Instant::now();
+        trace.note_at(t0, "pass1", Some(0.5));
+        trace.note_at(t0 + Duration::from_secs(10), "pass1", Some(0.55));
+        trace.note_at(t0 + Duration::from_secs(130), "pass1", Some(0.6));
+        let summary = trace.summary_at(t0 + Duration::from_secs(140));
+        assert_eq!(summary.events, 3);
+        assert_eq!(summary.longest_gap_ms, 120_000);
+        assert_eq!(summary.longest_gap_step.as_deref(), Some("pass1"));
+        assert_eq!(summary.longest_gap_fraction, Some(0.55));
+        assert_eq!(summary.stalls.len(), 1, "120 秒空窗应记一条早警现场");
+        assert_eq!(summary.stalls[0].step, "pass1");
+        assert_eq!(summary.stalls[0].waited_ms, 120_000);
+    }
+
     /// 造一条挪塔记录（只给这三句的判据用）
     fn relocation_record(choice: &str, verified: Option<bool>) -> crate::archive::RelocationRecord {
         crate::archive::RelocationRecord {
@@ -4037,6 +5119,35 @@ mod tests {
         assert!(
             debug_plan_summary(&d).ends_with("测 2 遍"),
             "repeat > 1 要走带遍数的那条文案"
+        );
+    }
+
+    /// 挪塔问句必须按真实原因分档，不能把「压边缘带」说成「撞模型」。
+    #[test]
+    fn relocation_question_key_follows_the_real_reason() {
+        let facts = |kind: &str| CollisionFacts {
+            kind: kind.to_string(),
+            ..Default::default()
+        };
+        assert_eq!(
+            tower_relocation_question_key(&facts("model")),
+            keys::TOWER_RELOCATION_QUESTION
+        );
+        assert_eq!(
+            tower_relocation_question_key(&facts("forbidden")),
+            keys::TOWER_RELOCATION_QUESTION_FORBIDDEN
+        );
+        assert_eq!(
+            tower_relocation_question_key(&facts("prime-tower")),
+            keys::TOWER_RELOCATION_QUESTION_PRIME
+        );
+        assert_eq!(
+            tower_relocation_question_key(&facts("both")),
+            keys::TOWER_RELOCATION_QUESTION_BOTH
+        );
+        assert_eq!(
+            tower_relocation_question_key(&facts("wipe-tower-needed")),
+            keys::TOWER_RELOCATION_QUESTION_NEEDED
         );
     }
 

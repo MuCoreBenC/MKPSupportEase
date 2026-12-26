@@ -43,6 +43,229 @@ const fallbackDisplay = (id: string): string => id.trim()
 const MOCK_SHOT_B64 =
   'UklGRiIAAABXRUJQVlA4TBYAAAAvAAAAAAfQ//73gIiJ7n8AAAA='
 
+type MockCalibWalk = {
+  roundTrip: boolean
+  rightAngle: boolean
+  noDwell: boolean
+  liftZ: number
+  strokeOffsets: number[]
+}
+
+const MOCK_CALIB_DEFAULT_OFFSETS = [-0.075, -0.025, 0.025, 0.075]
+
+/* 「校准路径」草稿桩：内存里一份同形 `CalibStrokesDoc`（空盘表 + 默认参数） */
+let MOCK_CALIB_STROKES_STATE: Json = {
+  opt: {
+    roundTrip: true,
+    rightAngle: true,
+    noDwell: true,
+    showPath: true,
+    strokeSpeed: 0,
+    travelSpeed: 150,
+    firstLayer: 0.2,
+    strokeZ: 0,
+    liftZ: 3,
+    dwell: 3,
+    order: 'seq',
+    strokeOffsets: [...MOCK_CALIB_DEFAULT_OFFSETS],
+  },
+  boards: [],
+}
+
+/* 「校准路径」正式应用桩：只记内存里的轻量状态（不是真文件系统） */
+const MOCK_CALIB_EASE1_BOARD = 'calibration-combined::校准模型-Precise EASE1.stl'
+const mockCalibSha = (label: string): string => `${label}${'0'.repeat(64)}`.slice(0, 64)
+const MOCK_CALIB_FORMAL: {
+  sha256: string
+  strokes: Json[]
+  walk: MockCalibWalk
+} = {
+  sha256: mockCalibSha('a1'),
+  strokes: [],
+  walk: {
+    roundTrip: true,
+    rightAngle: true,
+    noDwell: true,
+    liftZ: 3,
+    strokeOffsets: [...MOCK_CALIB_DEFAULT_OFFSETS],
+  },
+}
+let MOCK_CALIB_OTA_SHA = MOCK_CALIB_FORMAL.sha256
+let MOCK_CALIB_DRAFT_SHA = mockCalibSha('d1')
+const MOCK_CALIB_LEDGER: Json[] = []
+const MOCK_CALIB_VERSIONS = new Map<string, { strokes: Json[]; walk: Json }>()
+MOCK_CALIB_VERSIONS.set(MOCK_CALIB_FORMAL.sha256, {
+  strokes: [],
+  walk: MOCK_CALIB_FORMAL.walk as unknown as Json,
+})
+
+const mockCalibDraftStrokes = (): Json[] => {
+  const boards = (MOCK_CALIB_STROKES_STATE.boards as Json[] | undefined) ?? []
+  const board = boards.find((b) => b.key === MOCK_CALIB_EASE1_BOARD)
+  return ((board?.strokes as Json[] | undefined) ?? []).map((s) => ({ ...s }))
+}
+
+const mockCalibDraftWalk = (): MockCalibWalk => {
+  const opt = (MOCK_CALIB_STROKES_STATE.opt as Json | undefined) ?? {}
+  return {
+    roundTrip: opt.roundTrip !== false,
+    rightAngle: opt.rightAngle !== false,
+    noDwell: opt.noDwell !== false,
+    liftZ: typeof opt.liftZ === 'number' ? opt.liftZ : 3,
+    strokeOffsets: Array.isArray(opt.strokeOffsets)
+      ? (opt.strokeOffsets as number[])
+      : [...MOCK_CALIB_DEFAULT_OFFSETS],
+  }
+}
+
+const mockCalibChanges = (before: Json[], after: Json[]): Json[] => {
+  const out: Json[] = []
+  const n = Math.max(before.length, after.length)
+  for (let i = 0; i < n; i++) {
+    const b = before[i]
+    const a = after[i]
+    const same =
+      b && a
+        ? ['x1', 'y1', 'x2', 'y2'].every((k) => Math.abs(Number(b[k]) - Number(a[k])) < 1e-9)
+        : b === a
+    if (!same) {
+      out.push({
+        index: i,
+        ...(b ? { before: b } : {}),
+        ...(a ? { after: a } : {}),
+      })
+    }
+  }
+  return out
+}
+
+const mockCalibWalkChanges = (before: MockCalibWalk, after: MockCalibWalk): Json[] => {
+  const rows: [string, unknown, unknown][] = [
+    ['strokeOffsets', before.strokeOffsets, after.strokeOffsets],
+    ['roundTrip', before.roundTrip, after.roundTrip],
+    ['plungeRightAngle', before.rightAngle, after.rightAngle],
+    ['liftZ', before.liftZ, after.liftZ],
+    ['noDwell', before.noDwell, after.noDwell],
+  ]
+  return rows
+    .filter(([, b, a]) =>
+      Array.isArray(b) && Array.isArray(a)
+        ? JSON.stringify(b) !== JSON.stringify(a)
+        : typeof b === 'number'
+          ? Math.abs(b - (a as number)) >= 1e-9
+          : b !== a,
+    )
+    .map(([key, b, a]) => ({
+      key,
+      before: Array.isArray(b) ? `[${b.join(', ')}]` : String(b),
+      after: Array.isArray(a) ? `[${a.join(', ')}]` : String(a),
+    }))
+}
+
+const mockCalibState = (): Json => {
+  const strokes = mockCalibDraftStrokes()
+  const walk = mockCalibDraftWalk()
+  const changes = mockCalibChanges(MOCK_CALIB_FORMAL.strokes, strokes)
+  const walkChanges = mockCalibWalkChanges(MOCK_CALIB_FORMAL.walk, walk)
+  return {
+    formalPath: 'presets/calibration_models.toml',
+    formalExists: true,
+    formalSha256: MOCK_CALIB_FORMAL.sha256,
+    formalValid: true,
+    formalError: null,
+    formalStrokeCount: MOCK_CALIB_FORMAL.strokes.length,
+    formalMatchesOta: MOCK_CALIB_FORMAL.sha256 === MOCK_CALIB_OTA_SHA,
+    otaPath: 'presets/assets/calibration/calibration_models.toml',
+    otaExists: true,
+    otaSha256: MOCK_CALIB_OTA_SHA,
+    draftPath: 'presets/calib-strokes.toml',
+    draftExists: true,
+    draftSha256: MOCK_CALIB_DRAFT_SHA,
+    draftError: null,
+    draftEase1Exists: true,
+    draftStrokeCount: strokes.length,
+    draftDiffersFromFormal: changes.length > 0 || walkChanges.length > 0,
+    draftChangedStrokeCount: changes.length,
+    draftWalkDiffers: walkChanges.length > 0,
+    mappedBoardKey: MOCK_CALIB_EASE1_BOARD,
+    profileId: 'xy-ease',
+    runtime: {
+      source: 'ota',
+      sha256: MOCK_CALIB_FORMAL.sha256,
+      matchesFormal: true,
+      fallbackReason: null,
+    },
+    delivered: {
+      catalogPath: 'preset-data/production/delivery/catalog.json',
+      expectedSha256: MOCK_CALIB_FORMAL.sha256,
+      matchesFormal: true,
+    },
+    historyCount: MOCK_CALIB_LEDGER.length,
+    canApply: strokes.length > 0,
+    warnings: [],
+  }
+}
+
+const mockCalibPreview = (boardKey: string): Json => {
+  if (boardKey !== MOCK_CALIB_EASE1_BOARD) {
+    throw { code: 'INVALID_ARGUMENT', message: '这块盘不参与后处理，不能应用为正式配置', traceId: 'mock' }
+  }
+  const strokes = mockCalibDraftStrokes()
+  const walk = mockCalibDraftWalk()
+  const changes = mockCalibChanges(MOCK_CALIB_FORMAL.strokes, strokes)
+  const walkChanges = mockCalibWalkChanges(MOCK_CALIB_FORMAL.walk, walk)
+  const candidateSha = mockCalibSha('c' + MOCK_CALIB_DRAFT_SHA.slice(0, 6))
+  const valid = strokes.length > 0 && walk.liftZ > 0
+  return {
+    boardKey,
+    profileId: 'xy-ease',
+    draftPath: 'presets/calib-strokes.toml',
+    draftSha256: MOCK_CALIB_DRAFT_SHA,
+    formalPath: 'presets/calibration_models.toml',
+    formalSha256: MOCK_CALIB_FORMAL.sha256,
+    otaPath: 'presets/assets/calibration/calibration_models.toml',
+    otaSha256: MOCK_CALIB_OTA_SHA,
+    candidateFormalSha256: valid ? candidateSha : null,
+    candidateOtaSha256: valid ? candidateSha : null,
+    strokeCountBefore: MOCK_CALIB_FORMAL.strokes.length,
+    strokeCountAfter: strokes.length,
+    currentStrokes: MOCK_CALIB_FORMAL.strokes,
+    nextStrokes: strokes,
+    currentWalk: MOCK_CALIB_FORMAL.walk,
+    nextWalk: walk,
+    changes,
+    walkChanges,
+    changedStrokeCount: changes.length,
+    valid,
+    validationError: valid ? null : '候选正式档表校验不过（mock：线条为空或抬笔高度不为正）',
+    unchanged: changes.length === 0 && walkChanges.length === 0 && MOCK_CALIB_FORMAL.sha256 === MOCK_CALIB_OTA_SHA,
+    formalMatchesOta: MOCK_CALIB_FORMAL.sha256 === MOCK_CALIB_OTA_SHA,
+    runtime: { source: 'ota', sha256: MOCK_CALIB_FORMAL.sha256, matchesFormal: true, fallbackReason: null },
+    runtimeMatchesCandidate: candidateSha === MOCK_CALIB_FORMAL.sha256,
+    delivered: {
+      catalogPath: 'preset-data/production/delivery/catalog.json',
+      expectedSha256: MOCK_CALIB_FORMAL.sha256,
+      matchesFormal: true,
+    },
+    deliveredMatchesCandidate: candidateSha === MOCK_CALIB_FORMAL.sha256,
+    warnings: [],
+  }
+}
+
+/* 「图片教程」桩：内存里一份同形夹具（形状 = `TutorialsView`，文字只带中文底稿） */
+let MOCK_TUTORIALS_STATE: Json[] = [
+  {
+    id: 'postproc',
+    name: '后处理脚本怎么填',
+    platform: 'macos',
+    title: '后处理脚本怎么填',
+    lead: '切片软件不会自己跑后处理，要在这个框里填一次命令。',
+    note: '也可以在首选项里打开「开发者模式」',
+    steps: [{ text: '回本软件点「复制脚本」' }, { text: '切片软件里切到「工艺」，点「高级」', note: '普通模式看不到这一项' }],
+    pages: [{ asset: 'guide-bambu-advanced', step: 2, caption: 'Bambu Studio 准备页：「工艺」那一行的「高级」开关' }],
+  },
+]
+
 
 /* ---------- 词表（照抄 domain/wording.rs 的字面量） ---------- */
 
@@ -564,29 +787,34 @@ type FixtureRef = {
   calibration?: string
 }
 
-/* ---------- 「标注台」源稿（2026-10-16）：演示后端的内存版 ----------
-   真机上它落在 `presets/assets/<同类目录>/<对>.anno.json`（随仓库走、不进交付目录）。
-   浏览器里没有文件系统 ⇒ 存这张内存表；**口径照抄后端**：落点从资产路径派生、
-   浅深两张共用一份（抹掉浅深后缀）、坏值拒绝、`updatedAt` 由"后端"盖。 */
+/* ---------- 「标注池」（2026-12-06）：演示后端的内存版 ----------
+   真机上它落在 `presets/assets/annotations/<id>.anno.json`（随仓库走、不进交付目录）。
+   浏览器里没有文件系统 ⇒ 存这张内存表；**口径照抄后端**：一份标注自己记"谁在用"、
+   被多张共用时保存**另存一份新的**、坏值拒绝、`updatedAt` 由"后端"盖。 */
 type MockAnnoStyle = { radius?: number; stroke?: number; badge?: number }
 type MockAnnoMark = { step: number; at: { left: number; top: number; width: number; height: number }; note?: string; style?: MockAnnoStyle }
 type MockAnnoDoc = {
   annoSchema: number
-  /* 一组图（同一份标注画上去的那些）—— 2026-10-16 由 `{light,dark}` 泛化成列表 */
-  source: { images: string[]; size: { w: number; h: number } }
+  id: string
+  name: string
+  /** 谁在用（资产 id） */
+  assetIds: string[]
+  size: { w: number; h: number }
   marks: MockAnnoMark[]
   updatedAt: string
 }
 
+/** id → 一份标注（池子） */
 const MOCK_ANNO = new Map<string, MockAnnoDoc>()
 
-/** 源稿的落点：同目录 + 抹掉浅深后缀 + `.anno.json`（与后端 `pair_stem` 同一条口径） */
-function mockAnnoRel(assetId: string, assetPath: string): string {
-  const at = assetPath.lastIndexOf('/')
-  const dir = at < 0 ? '' : assetPath.slice(0, at + 1)
-  /* 干名由 `annoStemOf` 给（有组 → 组 id；没组 → 旧口径抹浅深后缀）——
-     与后端 `annotation::doc_rel_of` + `Assets::anno_stem_of` 是同一条判据 */
-  return `${dir}${annoStemOf(assetId, assetPath)}.anno.json`
+const mockPoolRel = (id: string) => `annotations/${id}.anno.json`
+
+/** 这张图当前用的那份 */
+function mockAnnoFor(assetId: string): MockAnnoDoc | undefined {
+  for (const d of MOCK_ANNO.values()) {
+    if (d.assetIds.some((x) => x.toLowerCase() === assetId.toLowerCase())) return d
+  }
+  return undefined
 }
 
 /**
@@ -606,13 +834,28 @@ function mockSourceImageOf(assetPath: string): string {
   return `${dir}source/${stem}.png`
 }
 
+/**
+ * 成品图落在哪（与后端 `render::rendered_rel_of` 同一条：`source/` 那一层要掀掉）。
+ * `guides/source/x.png` ⇒ `guides/x.rendered.webp`
+ */
+function mockRenderedOf(assetPath: string): string {
+  const at = assetPath.lastIndexOf('/')
+  const dir = at < 0 ? '' : assetPath.slice(0, at + 1)
+  const base = at < 0 ? assetPath : assetPath.slice(at + 1)
+  const stem = base.replace(/\.rendered\.webp$/i, '').replace(/\.[^.]+$/, '')
+  const outer = dir.endsWith('/source/') ? dir.slice(0, -'source/'.length) : dir
+  return `${outer}${stem}.rendered.webp`
+}
+
 /** 写之前过一遍（与后端 `annotation::check` 同一条口径：坏值拒绝，不写下去） */
 function mockAnnoCheck(doc: MockAnnoDoc | undefined): string | null {
-  if (!doc) return '源稿是空的'
-  if (doc.annoSchema !== 1) return `源稿格式代次不认：${doc.annoSchema}`
-  if (!doc.source?.size?.w || !doc.source?.size?.h) return '源稿没记图的尺寸'
-  if (!Array.isArray(doc.source.images) || doc.source.images.length === 0) return '源稿没记它画在哪几张图上'
-  if (doc.source.images.some((p) => typeof p !== 'string' || p.trim() === '')) return '源稿里有一张图没写路径'
+  if (!doc) return '标注是空的'
+  if (doc.annoSchema !== 2) return `标注格式代次不认：${doc.annoSchema}`
+  if (!doc.id?.trim() || !doc.name?.trim()) return '标注没写 id 或名字'
+  if (!doc.size?.w || !doc.size?.h) return '标注没记图的尺寸'
+  if (!Array.isArray(doc.assetIds) || doc.assetIds.some((p) => typeof p !== 'string' || p.trim() === '')) {
+    return '标注里有一条引用没写资产 id'
+  }
   const seen: number[] = []
   for (const [i, m] of (doc.marks ?? []).entries()) {
     if (m.step < 1 || m.step > 99) return `第 ${i + 1} 个框的编号不在 1..99`
@@ -645,6 +888,8 @@ const ASSETS: FixtureRef[] = [
   /* 演示校准素材（2026-10-19）：一份已被识别、一份故意没打标记 —— 好让工作台那一段两种形态都看得见 */
   { id: 'zoffset-calibration', kind: 'model', slicer: null, profile: null, name: 'Z 轴偏移校准模型', path: 'models/ZOffset_Calibration.3mf', calibration: 'ZOffset' },
   { id: 'precise-calibration', kind: 'model', slicer: null, profile: null, name: '精密校准模型', path: 'models/Precise_Calibration.3mf', calibration: 'Precise' },
+  { id: 'precise-calibration-ext', kind: 'model', slicer: null, profile: null, name: '精密校准模型（加长版）', path: 'models/Precise_Calibration_ext.3mf' },
+  { id: 'calibration-combined', kind: 'model', slicer: null, profile: null, name: '校准模型（多合一）', path: 'models/Calibration_Combined.3mf' },
   { id: 'a1-bbs-02-010', kind: 'slicerProfile', slicer: 'bbs', profile: 'process', name: 'A1：0.2 喷头 0.10 层高', path: 'bbs/Process/0.2mm/MKPProcess A1 0.2 0.10.json' },
   { id: 'a1-bbs-04-020', kind: 'slicerProfile', slicer: 'bbs', profile: 'process', name: 'A1：0.4 喷头 0.20 层高', path: 'bbs/Process/0.4mm/MKPProcess A1 0.4 0.20.json' },
   { id: 'a1-mini-bbs-02-010', kind: 'slicerProfile', slicer: 'bbs', profile: 'process', name: 'A1 mini：0.2 喷头 0.10 层高', path: 'bbs/Process/0.2mm/MKPProcess A1 mini 0.2 0.10.json' },
@@ -730,15 +975,6 @@ function mockMachineIdOf(assetId: string): string {
       : 'A1'
 }
 
-/** 旧口径那条兜底（抹掉浅 / 深后缀）—— 与后端 `pair_stem` 同一套 */
-function pairStem(stem: string): string {
-  for (const suf of ['-light', '-dark', '_light', '_dark']) {
-    if (stem.toLowerCase().endsWith(suf)) return stem.slice(0, -suf.length)
-  }
-  return stem
-}
-
-/** 一份源稿的干名：**有组 → 组 id；没组 → 旧口径兜底**（与后端 `anno_stem_of` 同一条） */
 /** 分组那几条守卫（与后端 `Assets::check_groups` 同口径，简版） */
 function mockGroupCheck(
   id: string,
@@ -748,15 +984,12 @@ function mockGroupCheck(
 ): string | null {
   const gid = id.trim()
   if (gid === '') return '分组 id 不能为空'
-  if (gid.includes('/') || gid.includes('\\') || gid.includes('..')) {
-    return `分组 id 不能当文件名用：${gid}`
-  }
   if (name.trim() === '') return `分组 ${gid} 没有 name`
   if (members.length === 0) return `分组 ${gid} 一个成员都没有`
   if (GROUPS.some((g) => g.id.toLowerCase() === gid.toLowerCase() && g.id !== selfId)) {
     return `分组 id 撞了：${gid}`
   }
-  const dirs = new Set<string>()
+  /* 2026-12-06 起：组只管归类 ⇒ 可以跨目录，id 也不再是源稿文件名（不再校验这两条） */
   const seen = new Set<string>()
   for (const m of members) {
     const a = ASSETS.find((x) => x.id.toLowerCase() === m.asset.trim().toLowerCase())
@@ -767,17 +1000,8 @@ function mockGroupCheck(
     if (owner && owner.id.toLowerCase() !== gid.toLowerCase()) {
       return `资产 ${a.id} 同时属于两个组：${owner.id} 与 ${gid}`
     }
-    dirs.add(a.path.split('/').slice(0, -1).join('/').toLowerCase())
   }
-  if (dirs.size > 1) return `分组 ${gid} 的成员不在同一个目录`
   return null
-}
-
-function annoStemOf(assetId: string, assetPath: string): string {
-  const g = groupOf(assetId)
-  if (g) return g.id
-  const file = assetPath.split('/').pop() ?? assetPath
-  return pairStem(file.replace(/\.[^.]+$/, ''))
 }
 
 /** 显示名（与后端 `display_name` 同一口径）：MKP 预设 = 版本名、切片器 = 文件名、其余 = 台账名 */
@@ -974,7 +1198,7 @@ function mockSha(id: string): string {
 /**
  * `wb_asset_inspect` 的演示读数（第四刀）—— 与真机同形：
  * 普通资产指向**源文件**（`presets/assets/<path>`）、mkPreset 指向**产物**
- * （`presets/delivery/mkp/presets/A1-standard.toml`，一份已生成、一份还没）。
+ * （`preset-data/production/delivery/mkp/presets/A1-standard.toml`，一份已生成、一份还没）。
  * 文件不在的那一条给期望路径 + 空读数（照真机的口径）。
  */
 /**
@@ -1014,7 +1238,7 @@ function assetInspectOf(a: FixtureRef) {
     const fileName = `A1-${versionId.toLowerCase()}.toml`
     // 演示：一份产物已生成、一份还没 —— 与列表里的 buildState 同一套演示事实
     const exists = a.id === 'a1-standard'
-    const productPath = `presets/delivery/mkp/presets/${fileName}`
+    const productPath = `preset-data/production/delivery/mkp/presets/${fileName}`
     return {
       id: a.id, fileName, absPath: `C:\\dev\\${toWin(productPath)}`, exists,
       bytes: exists ? 4312 : null, sha256: exists ? mockSha(a.id) : null,
@@ -1054,6 +1278,8 @@ function assetInspectOf(a: FixtureRef) {
     registeredSha256: hashCheck === 'mismatch' ? mockSha(`${a.id}-old`) : hashCheck === 'notInDelivery' ? null : sha,
     registeredSize: hashCheck === 'mismatch' ? size - 319 : hashCheck === 'notInDelivery' ? null : size,
     hashCheck,
+    sourceSnapshot: null,
+    calibrationTableLinks: [],
   }
 }
 
@@ -1090,10 +1316,6 @@ function bundleListOf(query: string | null) {
   }
 }
 
-/** 云端源（Bootstrap）：`wb_set_bootstrap` 写它（浏览器里存内存）。真机写 workbench/bootstrap.json */
-let mockBootstrap: string | null = null
-let mockGiteeBootstrap: string | null = null
-
 /**
  * **主题档位**（2026-10-16）：`get_theme` / `set_theme` 的桩。
  * `null` = 还没选过（= 跟随系统）—— 与真机同一个语义。浏览器里没有盘可落，
@@ -1113,8 +1335,6 @@ function mockBoot(): Json {
     problem: null,
     detail: null,
     storeDirs: STORE_DIRS,
-    bootstrapUrl: mockBootstrap,
-    giteeBootstrapUrl: mockGiteeBootstrap,
   }
 }
 
@@ -1272,8 +1492,8 @@ function finalizeDemo() {
       },
     ],
     catalogId: 'support-ease',
-    serialOnDisk: 7,
-    serialNextPublish: 8,
+    tagOnDisk: "preset-v0.0.1.7",
+    tagNextPublish: "preset-v0.0.1.8",
     manifest: {
       rel: 'manifest.json',
       state: stale ? 'modified' : 'unchanged',
@@ -1368,15 +1588,15 @@ function mockAudit(): Json {
     filesAdded: 12,
     filesChanged: 3,
     filesRemoved: 0,
-    /* 演示桩：假装这条线已经发到第 6 号，这一次是第 7 号 */
+    /* 演示桩：当前目录是 preset-v0.0.20.0，这次会写成 preset-v0.0.20.1 */
     catalogId: 'support-ease',
-    publishSerial: 7,
+    publishTag: 'preset-v0.0.20.1',
     ledgerExists: true,
     identityNow: 'support-ease',
-    serialNow: 6,
-    /* 桩里假装这次真有变化（演示"第 7 号"那条路；noChange 那条路要真后端才验得到） */
+    tagNow: 'preset-v0.0.20.0',
+    /* 桩里假装这次真有变化（noChange 那条路要真后端才验得到） */
     nothingToPublish: false,
-    minVersion: '0.0.1',
+    minVersion: '0.0.6',
     canPublish: !items.some((i) => i.severity === 'blocker' && i.status === 'fail'),
   }
 }
@@ -2569,7 +2789,8 @@ export function installMockBackend() {
         const id = (args?.id as string) ?? ''
         const name = (args?.name as string) ?? ''
         const members = (args?.members as { asset: string; role: string }[]) ?? []
-        const bad = mockGroupCheck(id, name, members, null)
+        /* 编辑已有的组时，撞上的那条就是它自己 —— 把自己排除掉再判 */
+        const bad = mockGroupCheck(id, name, members, id.trim())
         if (bad !== null) return Promise.reject({ code: 'INVALID', message: bad, traceId: 'mock' })
         const next: MockGroup = { id: id.trim(), name: name.trim(), members: members.map((m) => ({ asset: m.asset.trim(), role: (m.role ?? '').trim() })) }
         const at = GROUPS.findIndex((g) => g.id.toLowerCase() === id.trim().toLowerCase())
@@ -2584,17 +2805,149 @@ export function installMockBackend() {
         GROUPS.splice(at, 1)
         return Promise.resolve(assetListOf(null, null, null, null, null, null, null, null))
       }
+      /* 「图片教程」：桩只记内存里的整份条目，不校验、不落盘 */
+      case 'wb_tutorials_read':
+        return Promise.resolve({ path: 'presets/tutorials.toml', tutorials: MOCK_TUTORIALS_STATE })
+      case 'wb_tutorials_write': {
+        const next = args?.tutorials
+        if (Array.isArray(next)) MOCK_TUTORIALS_STATE = next as Json[]
+        return Promise.resolve({ path: 'presets/tutorials.toml', tutorials: MOCK_TUTORIALS_STATE })
+      }
+      /* 「校准路径」草稿：桩只记内存里的整份文档，不校验、不落盘 */
+      case 'wb_calib_strokes_read':
+        return Promise.resolve({ path: 'presets/calib-strokes.toml', doc: MOCK_CALIB_STROKES_STATE })
+      case 'wb_calib_strokes_write': {
+        const next = args?.doc
+        if (next && typeof next === 'object') MOCK_CALIB_STROKES_STATE = next as Json
+        MOCK_CALIB_DRAFT_SHA = mockCalibSha(`d${Date.now().toString(16)}`)
+        return Promise.resolve({ path: 'presets/calib-strokes.toml', doc: MOCK_CALIB_STROKES_STATE })
+      }
+      case 'wb_calib_state':
+        return Promise.resolve(mockCalibState())
+      case 'wb_calib_apply_preview': {
+        try {
+          return Promise.resolve(mockCalibPreview(String(args?.boardKey ?? '')))
+        } catch (e) {
+          return Promise.reject(e)
+        }
+      }
+      case 'wb_calib_apply_confirm': {
+        if (
+          args?.draftSha256 !== MOCK_CALIB_DRAFT_SHA ||
+          args?.formalSha256 !== MOCK_CALIB_FORMAL.sha256
+        ) {
+          return Promise.reject({
+            code: 'SHA_MISMATCH',
+            message: '草稿或正式配置在预演之后变了：请重新预演并确认',
+            traceId: 'mock',
+          })
+        }
+        const preview = mockCalibPreview(String(args?.boardKey ?? '')) as Json
+        if (!preview.valid) {
+          return Promise.reject({
+            code: 'INVALID_ARGUMENT',
+            message: String(preview.validationError ?? '候选正式档表校验不过'),
+            traceId: 'mock',
+          })
+        }
+        if (preview.unchanged) {
+          return Promise.reject({
+            code: 'INVALID_ARGUMENT',
+            message: '草稿与当前正式配置一致，没有需要应用的改动',
+            traceId: 'mock',
+          })
+        }
+        const candidate = String(preview.candidateFormalSha256)
+        const nextStrokes = (preview.nextStrokes as Json[]).map((s) => ({ ...s }))
+        const nextWalk = preview.nextWalk as MockCalibWalk
+        const previous = MOCK_CALIB_FORMAL.sha256
+        const appliedAt = new Date().toISOString().slice(0, 19).replace('T', ' ')
+        const record: Json = {
+          appliedAt,
+          source: {
+            draftPath: 'presets/calib-strokes.toml',
+            draftSha256: MOCK_CALIB_DRAFT_SHA,
+            assetId: 'calibration-combined',
+            plate: '校准模型-Precise EASE1.stl',
+            profileId: 'xy-ease',
+          },
+          target: {
+            formalPath: 'presets/calibration_models.toml',
+            previousSha256: previous,
+            sha256: candidate,
+            otaPath: 'presets/assets/calibration/calibration_models.toml',
+            otaSha256: candidate,
+          },
+          strokeCount: nextStrokes.length,
+          changedStrokeCount: (preview.changes as Json[]).length,
+          changes: preview.changes,
+          walkChanges: preview.walkChanges,
+        }
+        MOCK_CALIB_FORMAL.sha256 = candidate
+        MOCK_CALIB_FORMAL.strokes = nextStrokes
+        MOCK_CALIB_FORMAL.walk = nextWalk
+        MOCK_CALIB_OTA_SHA = candidate
+        MOCK_CALIB_LEDGER.push(record)
+        MOCK_CALIB_VERSIONS.set(candidate, { strokes: nextStrokes, walk: nextWalk as unknown as Json })
+        return Promise.resolve({
+          recordIndex: MOCK_CALIB_LEDGER.length - 1,
+          appliedAt,
+          draftSha256: MOCK_CALIB_DRAFT_SHA,
+          previousFormalSha256: previous,
+          formalSha256: candidate,
+          otaSha256: candidate,
+          changes: preview.changes,
+          walkChanges: preview.walkChanges,
+          warnings: [],
+          state: mockCalibState(),
+        })
+      }
+      case 'wb_calib_apply_history': {
+        const entries = MOCK_CALIB_LEDGER.map((record, index) => ({
+          index,
+          isCurrent: (record.target as Json).sha256 === MOCK_CALIB_FORMAL.sha256,
+          inGit: true,
+          gitCommit: 'mock001',
+          record,
+        })).reverse()
+        return Promise.resolve({
+          formalPath: 'presets/calibration_models.toml',
+          currentFormalSha256: MOCK_CALIB_FORMAL.sha256,
+          entries,
+        })
+      }
+      case 'wb_calib_history_version': {
+        const index = Number(args?.index ?? -1)
+        const record = MOCK_CALIB_LEDGER[index] as Json | undefined
+        if (!record) {
+          return Promise.reject({ code: 'NOT_FOUND', message: `应用台账里没有第 ${index} 条记录`, traceId: 'mock' })
+        }
+        const sha = String((record.target as Json).sha256)
+        const ver = MOCK_CALIB_VERSIONS.get(sha)
+        return Promise.resolve({
+          index,
+          formalSha256: sha,
+          found: Boolean(ver),
+          inGit: Boolean(ver),
+          fromWorkingTree: sha === MOCK_CALIB_FORMAL.sha256,
+          gitCommit: ver ? 'mock001' : null,
+          strokes: ver?.strokes ?? [],
+          walk: ver?.walk ?? null,
+          note: ver ? null : '这一版在 git 历史里找不到（mock）',
+        })
+      }
       /* 「标注台」的源稿（2026-10-16）。演示后端没有文件系统 ⇒ 存在这一份内存表里，
          行为与后端对齐：读不到就是 `null`（合法）、坏值整次拒绝、落点从资产路径派生 */
       case 'wb_anno_read': {
         const assetId = args?.assetId as string
         const a = ASSETS.find((x) => x.id === assetId)
         if (!a) return Promise.reject({ code: 'NOT_FOUND', message: `没有资产 ${assetId}`, traceId: 'mock' })
-        const rel = mockAnnoRel(a.id, a.path)
+        const doc = mockAnnoFor(a.id) ?? null
         return Promise.resolve({
-          doc: MOCK_ANNO.get(rel) ?? null,
-          path: rel,
+          doc,
+          path: doc === null ? '' : mockPoolRel(doc.id),
           sourceImage: mockSourceImageOf(a.path),
+          renderedImage: mockRenderedOf(a.path),
         })
       }
       case 'wb_anno_write': {
@@ -2602,12 +2955,91 @@ export function installMockBackend() {
         const a = ASSETS.find((x) => x.id === assetId)
         if (!a) return Promise.reject({ code: 'NOT_FOUND', message: `没有资产 ${assetId}`, traceId: 'mock' })
         const doc = args?.doc as MockAnnoDoc
-        const rel = mockAnnoRel(a.id, a.path)
-        const bad = mockAnnoCheck(doc)
+        const cur = mockAnnoFor(a.id)
+        const next: MockAnnoDoc = {
+          ...doc,
+          assetIds: [a.id],
+          updatedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+        }
+        if (cur === undefined) {
+          next.id = doc.id?.trim() !== '' && doc.id !== undefined ? doc.id : `anno-${MOCK_ANNO.size + 1}`
+          next.name = doc.name?.trim() !== '' ? doc.name : a.name
+        } else if (cur.assetIds.length > 1) {
+          /* 共用 ⇒ 另存一份新的（只挂这张图），原来那份划掉这张 */
+          next.id = `${cur.id}-${a.id}`
+          next.name = doc.name?.trim() !== '' && doc.name !== cur.name ? doc.name : `${cur.name} · ${a.name}`
+          MOCK_ANNO.set(cur.id, { ...cur, assetIds: cur.assetIds.filter((x) => x !== a.id) })
+        } else {
+          next.id = cur.id
+          next.name = doc.name?.trim() !== '' ? doc.name : cur.name
+        }
+        const bad = mockAnnoCheck(next)
         if (bad !== null) return Promise.reject({ code: 'INVALID', message: bad, traceId: 'mock' })
-        const saved: MockAnnoDoc = { ...doc, updatedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') }
-        MOCK_ANNO.set(rel, saved)
-        return Promise.resolve({ doc: saved, path: rel, sourceImage: mockSourceImageOf(a.path) })
+        MOCK_ANNO.set(next.id, next)
+        return Promise.resolve({
+          doc: next,
+          path: mockPoolRel(next.id),
+          sourceImage: mockSourceImageOf(a.path),
+          renderedImage: mockRenderedOf(a.path),
+        })
+      }
+      case 'wb_anno_pool': {
+        const rows = [...MOCK_ANNO.values()].map((d) => {
+          const assets = d.assetIds
+            .map((id) => ASSETS.find((x) => x.id === id))
+            .filter((x) => x !== undefined)
+            .map((x) => ({ id: x.id, display: x.name }))
+          return {
+            id: d.id,
+            name: d.name,
+            size: d.size,
+            markCount: d.marks.length,
+            updatedAt: d.updatedAt,
+            assets,
+            missing: d.assetIds.length - assets.length,
+            orphan: assets.length === 0,
+          }
+        })
+        return Promise.resolve(rows)
+      }
+      case 'wb_anno_use': {
+        const assetId = args?.assetId as string
+        const annoId = args?.annoId as string
+        const a = ASSETS.find((x) => x.id === assetId)
+        const target = MOCK_ANNO.get(annoId)
+        if (!a || target === undefined) {
+          return Promise.reject({ code: 'NOT_FOUND', message: '没有这张图或这份标注', traceId: 'mock' })
+        }
+        const old = mockAnnoFor(a.id)
+        if (old !== undefined && old.id !== target.id) {
+          MOCK_ANNO.set(old.id, { ...old, assetIds: old.assetIds.filter((x) => x !== a.id) })
+        }
+        if (!target.assetIds.includes(a.id)) target.assetIds.push(a.id)
+        MOCK_ANNO.set(target.id, target)
+        return Promise.resolve({
+          doc: target,
+          path: mockPoolRel(target.id),
+          sourceImage: mockSourceImageOf(a.path),
+          renderedImage: mockRenderedOf(a.path),
+        })
+      }
+      case 'wb_anno_rename': {
+        const d = MOCK_ANNO.get(args?.annoId as string)
+        if (d === undefined) return Promise.reject({ code: 'NOT_FOUND', message: '没有这份标注', traceId: 'mock' })
+        d.name = String(args?.name ?? '').trim()
+        MOCK_ANNO.set(d.id, d)
+        return Promise.resolve(null)
+      }
+      case 'wb_anno_remove': {
+        const id = args?.annoId as string
+        const d = MOCK_ANNO.get(id)
+        if (d === undefined) return Promise.reject({ code: 'NOT_FOUND', message: '没有这份标注', traceId: 'mock' })
+        const alive = d.assetIds.filter((x) => ASSETS.some((a) => a.id === x)).length
+        if (alive > 0) {
+          return Promise.reject({ code: 'INVALID', message: `这份标注还有 ${alive} 张图在用，不能删`, traceId: 'mock' })
+        }
+        MOCK_ANNO.delete(id)
+        return Promise.resolve(null)
       }
       /* 「生成预览」= 拍一张不存相册（2026-10-16）。桩里给一张**占位 webp**（真内容在真机上由
          `render.rs` 烧）—— 探针只验"有没有回一张能显示的图 + 落点对不对"。 */
@@ -2878,7 +3310,7 @@ export function installMockBackend() {
           auditFailed: 0,
           generated: 9,
           unchanged: 0,
-          committedPaths: ['presets/delivery/', 'presets/structure-signatures.toml', 'presets/assets.toml'],
+          committedPaths: ['preset-data/production/delivery/', 'presets/structure-signatures.toml', 'presets/assets.toml'],
           review: {
             platform: 'github',
             number: 128,
@@ -3267,7 +3699,7 @@ export function installMockBackend() {
           { rel: 'catalog.json', exist: true, size: 9004, stage: 'generate', state: 'pending', diff: 'modified', group: 'catalog', pendingReason: 'content' },
           { rel: 'source.json', exist: builtRecords.size > 1, size: 256, stage: 'publish', state: builtRecords.size > 1 ? 'upToDate' : 'missing', diff: 'frozen', group: 'frozen', pendingReason: null },
           { rel: 'manifest.json', exist: builtRecords.size > 1, size: 512, stage: 'publish', state: 'upToDate', diff: 'frozen', group: 'frozen', pendingReason: null },
-          { rel: 'publish-serial.json', exist: builtRecords.size > 1, size: 192, stage: 'publish', state: 'upToDate', diff: 'frozen', group: 'frozen', pendingReason: null },
+          { rel: 'publish-tag.json', exist: builtRecords.size > 1, size: 192, stage: 'publish', state: 'upToDate', diff: 'frozen', group: 'frozen', pendingReason: null },
           { rel: 'release.json', exist: true, size: 340, stage: 'software', state: 'upToDate', diff: 'frozen', group: 'frozen', pendingReason: null },
           { rel: 'release-preview.json', exist: true, size: 318, stage: 'software', state: 'upToDate', diff: 'frozen', group: 'frozen', pendingReason: null },
           { rel: 'mkp/presets/A2L-standard.toml', exist: true, size: 812, stage: 'generate', state: 'removed', diff: 'removed', group: 'presets', pendingReason: 'content' },
@@ -3554,19 +3986,6 @@ export function installMockBackend() {
             '浏览器演示里起不了本地测试源 —— 真机上这颗会跑 npm run preset-source:dev，把选中的那一份交给它',
           traceId: 'mock',
         })
-      case 'wb_set_bootstrap': {
-        const url = String(args?.url ?? '').trim()
-        if (url === '') {
-          return Promise.reject({ code: 'INVALID', message: 'Bootstrap 地址是空的', traceId: 'mock' })
-        }
-        const giteeRaw = args?.giteeUrl
-        const giteeUrl = giteeRaw === null || giteeRaw === undefined ? null : String(giteeRaw).trim()
-        /* 演示桩不做 GitHub/Gitee 仓库地址 → raw 的规范化（那是真后端
-           `delivery::normalize_bootstrap_url` 的活）—— 存原样；真机存下去的是转好的 raw 直链 */
-        mockBootstrap = url
-        mockGiteeBootstrap = giteeUrl === '' ? null : giteeUrl
-        return Promise.resolve({ bootstrapUrl: mockBootstrap, giteeBootstrapUrl: mockGiteeBootstrap })
-      }
       case 'wb_reload':
         return Promise.resolve(mockBoot())
       /* 演示桩没有"盘"可看：永远说没变 */

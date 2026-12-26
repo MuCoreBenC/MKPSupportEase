@@ -104,6 +104,115 @@ pub fn missing_param_keys(
         .collect())
 }
 
+/// 「说明与字段」这一类变化里的一条注释改动。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParamNoteChange {
+    /// 注册表键；对不上注册表的裸键用 `section.toml_key`
+    pub key: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// 两份正文在**非参数值**上的变化：注释改了什么、新增了哪些字段。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParamNotesDiff {
+    pub comments: Vec<ParamNoteChange>,
+    pub added_fields: Vec<String>,
+}
+
+impl ParamNotesDiff {
+    pub fn is_empty(&self) -> bool {
+        self.comments.is_empty() && self.added_fields.is_empty()
+    }
+}
+
+/// 一条字段的注释文本：行上注释（prefix）与行尾注释（suffix）去 `#` 与空白，
+/// 按原顺序用空格拼起来。没注释就是空串。
+fn comment_text(item: &Item) -> String {
+    let Item::Value(value) = item else {
+        return String::new();
+    };
+    let decor = value.decor();
+    let mut parts: Vec<String> = Vec::new();
+    for raw in [decor.prefix(), decor.suffix()].into_iter().flatten() {
+        let Some(text) = raw.as_str() else {
+            continue;
+        };
+        for line in text.lines() {
+            let t = line.trim().trim_start_matches('#').trim();
+            if !t.is_empty() {
+                parts.push(t.to_owned());
+            }
+        }
+    }
+    parts.join(" ")
+}
+
+/// 两份正文在**非参数值**上的变化：注释改了什么、新增了哪些字段。
+///
+/// `before` = 上次处理到的那一版（基线），`after` = 云端当前版。
+/// 注释按注册表字段比对（同一字段两侧都在、注释不同才记）；
+/// 新增字段按原始 TOML 键看 —— 能对上注册表就用注册表键，否则用 `section.toml_key`。
+pub fn diff_notes(before: &str, after: &str, defs: &[ParamDef]) -> ParamNotesDiff {
+    let mut out = ParamNotesDiff {
+        comments: Vec::new(),
+        added_fields: Vec::new(),
+    };
+    let (Ok(base), Ok(now)) = (before.parse::<DocumentMut>(), after.parse::<DocumentMut>()) else {
+        return out;
+    };
+
+    for def in defs {
+        let old = base
+            .get(&def.section)
+            .and_then(Item::as_table_like)
+            .and_then(|t| t.get(&def.toml_key));
+        let new = now
+            .get(&def.section)
+            .and_then(Item::as_table_like)
+            .and_then(|t| t.get(&def.toml_key));
+        let (Some(old), Some(new)) = (old, new) else {
+            continue;
+        };
+        let (old_text, new_text) = (comment_text(old), comment_text(new));
+        if old_text != new_text {
+            out.comments.push(ParamNoteChange {
+                key: def.key.clone(),
+                before: old_text,
+                after: new_text,
+            });
+        }
+    }
+
+    let key_of = |section: &str, toml_key: &str| -> String {
+        defs.iter()
+            .find(|d| d.section == section && d.toml_key == toml_key)
+            .map(|d| d.key.clone())
+            .unwrap_or_else(|| format!("{section}.{toml_key}"))
+    };
+    for (section, item) in now.as_table().iter() {
+        match item.as_table_like() {
+            Some(table) => {
+                for (key, _) in table.iter() {
+                    let had = base
+                        .get(section)
+                        .and_then(Item::as_table_like)
+                        .is_some_and(|t| t.contains_key(key));
+                    if !had {
+                        out.added_fields.push(key_of(section, key));
+                    }
+                }
+            }
+            None => {
+                if !base.as_table().contains_key(section) {
+                    out.added_fields.push(section.to_owned());
+                }
+            }
+        }
+    }
+    out
+}
+
 /// 一批改动**一次算完**：逐项结构保真地改，**任何一项失败就整批不落地**
 /// （返回 `Err`，调用方手里的旧正文还是好的）。
 pub fn apply_param_edits(
@@ -114,6 +223,19 @@ pub fn apply_param_edits(
     let mut out = raw.to_owned();
     for edit in edits {
         out = patch_preset_toml(&out, defs, edit)?;
+    }
+    Ok(out)
+}
+
+/// 一批参数键从正文里撤掉（只删对应那一行，其余字节不动）。
+pub fn remove_param_keys(
+    raw: &str,
+    defs: &[ParamDef],
+    keys: &[String],
+) -> Result<String, AppError> {
+    let mut out = raw.to_owned();
+    for key in keys {
+        out = super::patch::remove_preset_field(&out, defs, key)?;
     }
     Ok(out)
 }
@@ -303,5 +425,29 @@ mode = \"tower\"
             FieldEdit::new("toolhead.speed_limit", "快"),
         ];
         assert!(apply_param_edits(DOC, reg().params(), &edits).is_err());
+    }
+
+    /// 「说明与字段」的变化：注释改了报 `before → after`，云端新增字段列出来；同一份为空
+    #[test]
+    fn comment_and_new_field_changes_are_reported() {
+        let edited = DOC
+            .replace(
+                "speed_limit = 70 # 速度上限(mm/s)",
+                "speed_limit = 70 # 涂胶速度上限(mm/s)",
+            )
+            .replace("offset_x = -1.5", "offset_x = -1.5\noffset_z = 4");
+        let got = diff_notes(DOC, &edited, reg().params());
+        assert_eq!(got.comments.len(), 1, "{got:?}");
+        assert_eq!(got.comments[0].key, "toolhead.speed_limit");
+        assert_eq!(got.comments[0].before, "速度上限(mm/s)");
+        assert_eq!(got.comments[0].after, "涂胶速度上限(mm/s)");
+        assert!(
+            got.added_fields.contains(&"toolhead.offset.z".to_owned()),
+            "新增字段要列出来：{got:?}"
+        );
+        assert!(
+            diff_notes(DOC, DOC, reg().params()).is_empty(),
+            "同一份正文没有任何说明/字段变化"
+        );
     }
 }

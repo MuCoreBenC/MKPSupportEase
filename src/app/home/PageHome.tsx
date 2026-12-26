@@ -23,19 +23,27 @@ import {
   type CSSProperties,
 } from 'react'
 import SlideDeck, { type DeckHandle, type Sheet } from './SlideDeck'
+/* 教程入口：固定在底部「复制脚本」右边，只在"校准那几页"出现 */
+import { useGuideEntry } from './GuideEntry'
 import MachinePicker, { type Option, type Selection } from './MachinePicker'
-import { api, errorText, uiErrorOf } from '../../api'
+import { api, errorBrief, errorText, uiErrorOf } from '../../api'
 import type { CalibModel, PostProcessCommand, UiError } from '../../api'
 import { msg, useLocale, useText, useT, type StringKey, type Text } from '../../i18n'
 import { bi } from '../shared/dataLabel'
 import ModelVersionRow from '../shared/ModelVersionRow'
 import {
   DEFAULT_VERSION_ID,
-  XY_VERSIONS,
-  Z_VERSIONS,
-  type CalibVersion,
+  MODEL_VERSIONS,
+  TEST_MODEL_ID,
+  modelVersionTitle,
 } from '../shared/calibVersions'
-import { activeForSelection, localActiveForSelection, selectionFromActive } from './activeSelection'
+import {
+  activeForSelection,
+  activeIdentityOf,
+  localActiveForSelection,
+  useActiveSelection,
+  withCurrentOption,
+} from './activeSelection'
 import { notify } from '../notify/notify'
 import {
   activateFile,
@@ -43,14 +51,15 @@ import {
   useActivePreset,
   useActivePresetReady,
 } from '../state/appState'
-import { deliveryMutated, useDeliveryRevision } from '../state/deliveryState'
+import { deliveryMutated, useCatalogRevision, useDeliveryRevision } from '../state/deliveryState'
 import { usePresetUsage } from '../state/usePresetUsage'
 import { useCatalog } from './useCatalog'
 import BootFailure from './BootFailure'
 import { hideBootSkeleton, showBootSkeleton } from '../bootSkeleton'
 import { useBundleFiles } from './useBundleFiles'
+import { deriveHomeView } from './homeState'
 import PresetStack from './PresetStack'
-import type { BundleCompanion } from './PresetStack'
+import type { BundleCompanion, BundleCompanionState } from './PresetStack'
 import CalibPlate from '../calib/CalibPlate'
 import PresetPickerDrawer from '../params/PresetPickerDrawer'
 import type { PresetPickerRow } from '../params/PresetPickerDrawer'
@@ -90,20 +99,16 @@ import { usePreset } from '../calib/usePreset'
 import { heroPileSource } from '../assets/hero/heroPile'
 
 import { useIsDark } from '../state/appState'
-import { slicerArgsOf, useSlicerAppPref, useSlicerPick, useSlicerPref } from '../shared/slicer'
+import { currentSlicerArgs } from '../shared/slicer'
 import { SlicerPickView } from '../shared/SlicerPickView'
+import ModelCacheRow from '../shared/ModelCacheRow'
 import p from './PageHome.module.css'
-
-const EMPTY: Selection = { brand: null, model: null, variant: null }
 
 /*
  * 板子的配色**跟着应用主题走**（2026-10-12 深色模式那一刀落地）——
  * 同校准页：那块 SVG 的配色是生成器里写死的两套，读不到 CSS 变量，要真值。
  */
 const PLATE_THEME_OF = { dark: '深色', light: '浅色' } as { dark: string; light: string }
-
-/** 第五步要打开的那份测试模型（后端 `getCalibModels` 认的 id） */
-const TEST_MODEL_ID = 'test-models'
 
 /** 两张校准卡在 sheets 里的位置：按页拦截换页要认它们 */
 const CALIB_Z_INDEX = 2
@@ -154,9 +159,20 @@ function Rows({ items }: { items: [string, string][] }) {
 
 interface PageHomeProps {
   density: Density
+  /**
+   * 「重看引导」要落地的落点（2026-11-30）：设置页点了那颗，外壳换到这里并带一个
+   * `nonce`；本页收到就跳到校准那一步 —— 引导第一站正好在那儿。
+   * `nonce` 让"连点两下"也能再跳一次（值没变时 effect 不会重跑）。
+   */
+  pendingGuide?: { nonce: number } | null
+  /**
+   * 版本胶囊「快拆版261111 ›」→ 预设页并定位到这一份（作者 2026-12-21）。
+   * 跳转出口由外壳给（页签状态住在那儿），本页只把文件名交出去。
+   */
+  onOpenPreset?: (fileName: string) => void
 }
 
-export default function PageHome({ density }: PageHomeProps) {
+export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHomeProps) {
   /* 这一页所有用户能读到的字都走字典（2026-10-26） */
   const tr = useT()
   const say = useText()
@@ -168,30 +184,30 @@ export default function PageHome({ density }: PageHomeProps) {
      useMemo 的依赖稳定 —— 直接调的话每渲染一个新对象，卡片面就会跟着重算 */
   const pile = useMemo(() => heroPileSource(isDark), [isDark])
   const deckRef = useRef<DeckHandle>(null)
+  /* 现在停在第几页：悬浮教程入口只在校准那几页露头（机型页 / 配置页不出现） */
+  const [sheetIndex, setSheetIndex] = useState(0)
+
+  /* 「重看引导」跳过来：落到校准第一步（打开模型那颗就在那张卡上） */
+  useEffect(() => {
+    if (pendingGuide === undefined || pendingGuide === null) return
+    deckRef.current?.jumpTo(CALIB_Z_INDEX)
+  }, [pendingGuide])
 
   /* 分级揭示的淡入时长：面板里调（产品仓里是常量 FADE_MS） */
   const { fadeMs } = useDevDefaults()
-  const [sel, setSel] = useState<Selection>(EMPTY)
 
   /** `name` 存键（`msg`）：这个弹窗会一直开着，换语言时框里那几句话得跟着翻 */
-  /* 版本清单随状态走：三档（二合一 / 改版 / 原版）在两页是同一份
-     （`shared/calibVersions`），首页原来没有这一格 ⇒ 永远只开原版。 */
+  /* 模型清单统一走 `MODEL_VERSIONS`（校准模型 + 测试模型分组，两页同一份） */
   const [openModel, setOpenModel] = useState<{
     id: string
     name: Text
-    versions: readonly CalibVersion[]
   } | null>(null)
   /* 「打开测试模型」弹窗的**真实状态**（2026-10-09）：本机有没有缓存由盘说了算 */
   const [modelInfo, setModelInfo] = useState<CalibModel | null>(null)
   const [modelBusy, setModelBusy] = useState(false)
-  /* 打开模型那一步的错：留**整条**（人话 + 稳定码）—— 内容区那块"怎么办"按码出现
-     （见 StaleCatalogHelp 抬头：目录过期要人重启，文件真坏要人重下，只有码分得清） */
+  /* 打开模型那一步的错：留**整条**（人话 + 稳定码）—— 内容区那块说明按码出现
+     （见 StaleCatalogHelp 抬头：目录版本不同才给说明，文件真坏不给，只有码分得清） */
   const [modelErr, setModelErr] = useState<UiError | null>(null)
-  /* 打开模型用哪个切片软件：默认在设置页那格；模态框里可临时换（勾「仅这一次」就不写回） */
-  const [defaultSlicer, setDefaultSlicer] = useSlicerPref()
-  /* 设置页「其他应用…」指定的那个 —— 选着它时随 openModel 把路径带给壳（见 slicerArgsOf） */
-  const [slicerApp] = useSlicerAppPref()
-  const slicerPick = useSlicerPick(defaultSlicer, openModel !== null)
   const [pending, setPending] = useState<{ from: number; to: number } | null>(null)
   /* 预设抽屉要换一份、但本页有未保存草稿时，先把要换的那**一行**记下来等确认。
      ★ 记整行（含文件名 + 路径），不是只记 `机型/版本` —— 确认后要与「使用」走同一条
@@ -223,33 +239,36 @@ export default function PageHome({ density }: PageHomeProps) {
    * 这里同帧换基准 —— 不需要回页签对账（第一轮的补丁已拆，见 docs/APP-STATE.md）。
    */
   const activeEntry = useActivePreset()
-  /*
-   * ★★ **首屏闸门**（2026-10-31，作者逐帧截图点的那一下）：
-   *   启动 / Reload 时先闪一帧欢迎页（「MKP をかんたんに始める」），数据回来才换成
-   *   A1 正式版面 —— 根因就是下面这个 effect 之前，`sel` 一律是空的三级，而空三级
-   *   在渲染那一侧等于"用户没选过机型"。
-   *
-   * 判据只有两处（都是**真值**，页面不另算一套）：
-   *   `activeReady`       AppState 那一份落地了（`appState.loaded`；null 在里面才真的表示"没有"）
-   *   `catalog.attempted` 机型目录那一趟读完了（成功 / 失败 / 超时都算）
-   *
-   * 两件都到齐才敢让首页落地：**先在这一帧把 `sel` 和 `hydrated` 一起设掉**
-   * （同一个 effect、React 会合并成一次提交），于是"闸门打开"与"三级选择已是 A1"
-   * 发生在同一帧，中间不会再有欢迎页那一拍。
-   *
-   * ★ 读**失败**（`catalog.failed`）时不放行：那时目录是空的，放行就等于把"没读到"
-   *   当成"没机型"，又回到欢迎页 —— 那正是这次要消灭的错误中间态。失败留在启动画面，
-   *   由那一层的「重试」重新拉一次。
-   */
   const activeReady = useActivePresetReady()
-  const [hydrated, setHydrated] = useState(false)
-  useEffect(() => {
-    if (!activeReady || !catalog.attempted || catalog.failed) return
-    const next = selectionFromActive(catalog.machines, activeEntry)
-    if (next !== null) setSel(next)
-    /* 就绪之后这一条继续生效：预设页 / 抽屉换了「使用中」，这里照样同帧换基准 */
-    if (!hydrated) setHydrated(true)
-  }, [activeReady, catalog.attempted, catalog.failed, activeEntry, catalog.machines, hydrated])
+  /*
+   * 「正在用哪一台 / 哪一版」只在这一处派生：目录里查得到就用目录的显示名，
+   * 用户自己改的归属（如 `test`）就照文件头写下来的显示。三级选择、标题、选项都读它。
+   */
+  const activeIdentity = useMemo(
+    () => activeIdentityOf(catalog.machines, activeEntry),
+    [catalog.machines, activeEntry],
+  )
+  /*
+   * ★★ **首屏闸门** + 三级选择同步（首页 / 校准页共用 `useActiveSelection`）：
+   *   - `activeReady`（AppState 落地了，null 才真的表示"没有"）与 `catalog.attempted`
+   *     （目录那一趟读完了）都到齐才放行骨架，避免先闪一帧欢迎页再换成正式版面；
+   *   - 底账有值 → 反填三级；底账被撤（删除 / 撤销使用中那份）→ 清空选择，回到欢迎页；
+   *   - `catalog.failed` 不放行：目录没读到不等于没有机型，交给 BootFailure。
+   */
+  const selectionGate = activeReady && catalog.attempted && !catalog.failed
+  const {
+    selection: sel,
+    setSelection: setSel,
+    synced: hydrated,
+  } = useActiveSelection(catalog.machines, activeEntry, selectionGate)
+  /*
+   * 只对**当前正在看的那一条**自己改过归属的预设特殊处理：它是本机文件，
+   * 不对应目录套餐。底账还指着它、但用户切到别的目录版本时，这里必须回到普通套餐界面。
+   */
+  const selectedCustom =
+    activeIdentity.phase === 'custom' &&
+    sel.model === activeIdentity.machineId &&
+    sel.variant === activeIdentity.versionId
 
   // ---------- 预设：选哪一份由 sel 定；取件、等待、失败三态都在 usePreset 里 ----------
   const preset = usePreset(sel)
@@ -263,15 +282,17 @@ export default function PageHome({ density }: PageHomeProps) {
    *
    *   写在这里是因为这一页常驻挂：`activeEntry` 一变（换机型 / 换预设）它就跟上，
    *   下次冷启动第一帧就是对的。**不参与任何业务判断**，读不到也不影响任何东西。
+   *   使用中被撤（删除 / 撤销）时一并清掉，下次冷启动不再摆旧机型剪影。
    */
   useEffect(() => {
-    if (activeEntry === null) return
+    if (!activeReady) return
     try {
-      localStorage.setItem('mkpse.boot.machine', activeEntry.machineId)
+      if (activeEntry === null) localStorage.removeItem('mkpse.boot.machine')
+      else localStorage.setItem('mkpse.boot.machine', activeEntry.machineId)
     } catch {
       /* 存储被禁（隐私模式）：那就让骨架空着，绝不猜一台给用户看 */
     }
-  }, [activeEntry])
+  }, [activeEntry, activeReady])
 
 
 
@@ -325,6 +346,9 @@ export default function PageHome({ density }: PageHomeProps) {
     commitAll,
   } = calib
 
+  /* 预设目录换代 → 打开模型框里的缓存对照重读（不关框也实时变） */
+  const catalogRevision = useCatalogRevision()
+
   /* 「打开测试模型」弹窗：盘上有没有缓存查一次（下载区 + 旧缓存），失败照实说 */
   useEffect(() => {
     if (openModel === null) {
@@ -333,6 +357,9 @@ export default function PageHome({ density }: PageHomeProps) {
       setModelBusy(false)
       return
     }
+    /* 换模型：先把上一份的缓存现状清掉，避免新模型还挂着旧模型的「已有缓存」 */
+    setModelInfo(null)
+    setModelErr(null)
     let alive = true
     api.getCalibModels().then(
       (list) => {
@@ -345,13 +372,19 @@ export default function PageHome({ density }: PageHomeProps) {
     return () => {
       alive = false
     }
-  }, [openModel])
+  }, [openModel, catalogRevision])
+
+  /** 重查一次"本机有没有这份"（取回 / 清理之后那行状态要跟着变） */
+  const reloadModelInfo = async (id: string) => {
+    const list = await api.getCalibModels()
+    setModelInfo(list.find((m) => m.id === id) ?? null)
+  }
 
   /** 打开盘上那份（下载区或旧缓存）。没有缓存时按钮是灰的 —— 不给点了必报错的按钮 */
   const openCachedModel = () => {
     if (openModel === null) return
     setModelBusy(true)
-    api.openModel(openModel.id, slicerArgsOf(slicerPick, setDefaultSlicer, slicerApp)).then(
+    api.openModel(openModel.id, currentSlicerArgs()).then(
       () => {
         setModelBusy(false)
         setOpenModel(null)
@@ -368,12 +401,11 @@ export default function PageHome({ density }: PageHomeProps) {
     if (openModel === null || modelInfo === null) return
     setModelBusy(true)
     setModelErr(null)
-    /* 参数在点击这一刻就定下（含"写回默认"那一步）—— 与下面下载那一步的成败无关 */
-    const slicerArgs = slicerArgsOf(slicerPick, setDefaultSlicer, slicerApp)
+    const id = openModel.id
     void (async () => {
       try {
         await api.downloadCatalogFile(modelInfo.fileName)
-        await api.openModel(openModel.id, slicerArgs)
+        await api.openModel(id, currentSlicerArgs())
         setModelBusy(false)
         setOpenModel(null)
       } catch (e) {
@@ -382,6 +414,74 @@ export default function PageHome({ density }: PageHomeProps) {
       }
     })()
   }
+
+  /**
+   * 打开这份模型**所在的文件夹**并在里面选中它。
+   *
+   * 落点由壳自己算（与 `openModel` 同一个判据：下载区优先、退旧缓存），前端只给模型 id
+   * —— 界面上是"已有缓存"，这里就一定开得出东西。开不出来照实进标题右边那格。
+   */
+  const revealModel = () => {
+    if (openModel === null) return
+    api.revealModelFile(openModel.id).catch((e: unknown) => setModelErr(uiErrorOf(e)))
+  }
+
+  /**
+   * 还没有缓存时的同一颗按钮：先取回，再在文件夹里显示它。
+   *
+   * 顺序是死的 —— 盘上没有那份文件的时候打开文件夹只会点开一个空目录
+   * （所以文案也变成「下载并在访达中显示」）。
+   */
+  const downloadAndRevealModel = () => {
+    if (openModel === null || modelInfo === null) return
+    setModelBusy(true)
+    setModelErr(null)
+    const id = openModel.id
+    void (async () => {
+      try {
+        await api.downloadCatalogFile(modelInfo.fileName)
+        await api.revealModelFile(id)
+        await reloadModelInfo(id)
+      } catch (e) {
+        setModelErr(uiErrorOf(e))
+      } finally {
+        setModelBusy(false)
+      }
+    })()
+  }
+
+  /** 清掉本机这一份（下载区 / 旧缓存都清），回到「没有缓存」，随时能重新取回 */
+  const clearModelCache = () => {
+    if (openModel === null) return
+    setModelBusy(true)
+    setModelErr(null)
+    const id = openModel.id
+    void (async () => {
+      try {
+        await api.clearModelCache(id)
+        await reloadModelInfo(id)
+      } catch (e) {
+        setModelErr(uiErrorOf(e))
+      } finally {
+        setModelBusy(false)
+      }
+    })()
+  }
+
+  /*
+   * 本机缓存的现状（一行）：正在查 / 已有缓存（大小） / 没有缓存。
+   * 与「从缓存打开」「在访达中显示」同一个判据（`modelInfo.ready` 来自盘），
+   * 三者说的是同一件事，所以只有这一句。
+   */
+  const cacheText = modelBusy
+    ? tr('openModel.cache.busy')
+    : modelInfo === null
+      ? tr('openModel.cache.checking')
+      : modelInfo.ready
+        ? tr('openModel.cache.ready', {
+          size: modelInfo.size ?? tr('openModel.cache.sizeUnknown'),
+        })
+        : tr('openModel.cache.none')
 
   /** 有未保存的改动就把换页拦下（不分页 —— 三轴在哪一页都能改），等弹窗里给答案 */
   const canLeave = useCallback(
@@ -435,7 +535,7 @@ export default function PageHome({ density }: PageHomeProps) {
           })
       }
     },
-    [sel, activeForSel],
+    [sel, activeForSel, setSel],
   )
 
   /* ---------- 三级的清单：数据源是契约（getMachines），不再是手编表 ---------- */
@@ -444,17 +544,22 @@ export default function PageHome({ density }: PageHomeProps) {
     for (const m of catalog.machines) {
       if (!out.some((o) => o.id === m.brand)) out.push({ id: m.brand, label: brandLabel(m.brand) })
     }
-    return out
-  }, [catalog.machines, brandLabel])
+    return withCurrentOption(out, activeIdentity.brandId, activeIdentity.brandId)
+  }, [catalog.machines, brandLabel, activeIdentity.brandId])
 
   const modelOptions = useMemo<Option[]>(
-    () => catalog.machines.map((m) => ({ id: m.id, label: m.display })),
-    [catalog.machines],
+    () =>
+      withCurrentOption(
+        catalog.machines.map((m) => ({ id: m.id, label: m.display })),
+        activeIdentity.machineId,
+        activeIdentity.machineName,
+      ),
+    [catalog.machines, activeIdentity.machineId, activeIdentity.machineName],
   )
 
   const variantOptions = useMemo<Option[]>(() => {
     const machine = catalog.machines.find((m) => m.id === sel.model)
-    return (machine?.versions ?? []).map((v) => ({
+    const listed = (machine?.versions ?? []).map((v) => ({
       id: v.id,
       label: v.name,
       /* `catalog.machines` 已按语言摊开（useCatalog），角标直接用；
@@ -463,7 +568,10 @@ export default function PageHome({ density }: PageHomeProps) {
       badgeTone: TAG_TONE[v.tag ?? ''],
       note: v.description,
     }))
-  }, [catalog.machines, sel.model])
+    return sel.model === activeIdentity.machineId
+      ? withCurrentOption(listed, activeIdentity.versionId, activeIdentity.versionName)
+      : listed
+  }, [catalog.machines, sel.model, activeIdentity.machineId, activeIdentity.versionId, activeIdentity.versionName])
 
 
   /*
@@ -517,7 +625,7 @@ export default function PageHome({ density }: PageHomeProps) {
       }
       activateFile(row.fileName, row.ref)
     },
-    [catalog.machines, sel.model, sel.variant],
+    [catalog.machines, sel.model, sel.variant, setSel],
   )
 
   /*
@@ -531,8 +639,11 @@ export default function PageHome({ density }: PageHomeProps) {
 
   const brandName = sel.brand === null ? null : brandLabel(sel.brand)
   const modelNode = catalog.machines.find((m) => m.id === sel.model)
-  const modelName = modelNode?.display ?? null
-  const variantName = modelNode?.versions.find((v) => v.id === sel.variant)?.name ?? null
+  const modelName =
+    modelNode?.display ?? (sel.model === activeIdentity.machineId ? activeIdentity.machineName : null)
+  const variantName =
+    modelNode?.versions.find((v) => v.id === sel.variant)?.name ??
+    (sel.variant === activeIdentity.versionId ? activeIdentity.versionName : null)
   /* 大图：图位分层 品牌 → 机型 → 版本（版本缺则回落机型），URL 全部来自台账 path */
   const art = useMemo(
     () => pickArt(sel, modelNode, catalog.assets, catalog.brands),
@@ -648,8 +759,15 @@ export default function PageHome({ density }: PageHomeProps) {
    *   判不了（套餐没拿到 / 清单还没回来）= `unknown`：卡住，**不许**滑进「使用」。
    *   盘的现状与预设页同一套账（下载清单 + 漂移清单）；失败说人话，不编成功。
    */
-  const [applying, setApplying] = useState(false)
+  const [applyStage, setApplyStage] = useState<'download' | 'use' | null>(null)
+  const applying = applyStage !== null
   const [applyError, setApplyError] = useState<string | null>(null)
+  /*
+   * 这一趟「下载并使用」里取回失败的文件名。后端不记下载失败（事件账只收成功落盘，
+   * 批量下载的每份结局是一次性返回值），所以它是页面内存里的事实：换 combo、重新
+   * 取回成功、或别处把这份下到盘上之后就撤掉，不冒充盘上的长期状态。
+   */
+  const [failedFiles, setFailedFiles] = useState<Set<string>>(new Set())
   /*
    * 投递面代次（`deliveryState`）：**任何页面**把交付文件写下 / 移出本机之后 +1，
    * 这里重拉那两份单子 —— 页签常驻，本页不重挂载，不订阅就永远拿着首读那一份
@@ -702,13 +820,6 @@ export default function PageHome({ density }: PageHomeProps) {
       }))
   }, [pickerRows, sel.model, sel.variant, usage])
 
-  /* 选中的那份正被底账用着（用户线按路径比） */
-  const pickedActive =
-    pickedCopy !== null &&
-    activeEntry !== null &&
-    activeEntry.origin === 'local' &&
-    activeEntry.path === pickedCopy.path
-
 
 
   const bundle = useBundleFiles(sel.model, sel.variant)
@@ -726,6 +837,12 @@ export default function PageHome({ density }: PageHomeProps) {
    */
   const defaultName =
     sel.model !== null && sel.variant !== null ? fileOf(sel.model, sel.variant) : null
+  /*
+   * 本地那份孪生文件：按**文件名**认，不按 bucket 路径。用户自己改名 / 手动放进来的一份
+   * 与套餐同名时，就是"已经下载过了" —— 不能因为交付区没登记就说未下载。
+   */
+  const localTwin =
+    defaultName === null ? null : (copyList.find((c) => c.fileName === defaultName) ?? null)
 
   /*
    * 「默认」那一行是不是在用：底账指着**云端原件**，或指着 `presets-local/` 里**同名**
@@ -748,9 +865,17 @@ export default function PageHome({ density }: PageHomeProps) {
       api.getStaleFiles().catch(() => []),
     ]).then(([downloaded, stale]) => {
       if (!alive) return
+      const downloadedNames = downloaded.map((f) => f.fileName)
+      const staleNames = stale.map((f) => f.fileName)
       setOnDisk({
-        downloaded: new Set(downloaded.map((f) => f.fileName)),
-        stale: new Set(stale.map((f) => f.fileName)),
+        downloaded: new Set(downloadedNames),
+        stale: new Set(staleNames),
+      })
+      /* 盘上真有了（本页重下或别页下过）⇒ 失败那口气撤掉，标签回到「已下载」 */
+      const landed = new Set([...downloadedNames, ...staleNames])
+      setFailedFiles((prev) => {
+        const next = new Set([...prev].filter((name) => !landed.has(name)))
+        return next.size === prev.size ? prev : next
       })
     })
     return () => {
@@ -759,150 +884,83 @@ export default function PageHome({ density }: PageHomeProps) {
   }, [comboKey, deliveryRevision])
 
   /*
-   * 套餐这一批文件在盘上是什么样 —— 三态与「待下清单」都从这一处算。
-   *
-   * ★ 「在盘上」= **已下载 ∪ 漂移**：两张单子都只收**盘上真有**的文件
-   *   （`runtime::delivery::entries_in_status` 遍历目录登记再读盘：字节对得上进「下载区」，
-   *   对不上进「漂移」），**漂 ≠ 缺** —— 漂的那份是"在盘上但字节旧/坏了"。
-   *   把漂当成缺，就会把「更新并应用」说成「下载并应用」（探针逮到过）。
-   * ★ 待下 = 缺 ∪ 漂，**按文件名去重**（作者 2026-10-06 的纪律①）：同一份既缺又漂
-   *   （理论上不会，但别指望）只会下一次；实现上不许把两张单子各拼一段再连接。
-   * ★ `unknown` 是"判不了"，不是"全齐"（纪律②）—— 不许拿它当 ready。
+   * 首页状态**只在这一处派生**：套餐每份的状态、待下清单、主按钮的文案 / 禁用 / 动作，
+   * 全由 `homeState` 纯函数从真值 + 本次失败内存算出。页面不再各自判一套
+   * （之前散在 bundleState / bundleGap / gapLabelKey / actionTextKey / runAction 五处，
+   * 改一处漏一处，才有了那串「按钮写了下载并使用、点了却不下载」的返工）。
    */
-  const bundleState = useMemo(() => {
-    const files = bundle.files
-    if (files === null || bundle.problems.length > 0 || onDisk === null) {
-      return {
-        kind: 'unknown' as const,
-        todo: [] as string[],
-        missing: 0,
-        drift: 0,
-        /* 判不了时没有意义；调用方先看 `kind === 'unknown'`（见下面 defaultFileState） */
-        mkp: 'missing' as const,
-      }
-    }
-    const todo = new Set<string>()
-    let missing = 0
-    let drift = 0
-    /* 套餐里那份 MKP 自己的状态（「默认」那一行 / 主按钮要单独用到，`kind` 是整套餐的） */
-    let mkp: 'ready' | 'stale' | 'missing' = 'missing'
-    for (const f of files) {
-      const onDiskNow = onDisk.downloaded.has(f.fileName) || onDisk.stale.has(f.fileName)
-      const stale = onDiskNow && onDisk.stale.has(f.fileName)
-      if (f.kind === 'mkp_preset') mkp = !onDiskNow ? 'missing' : stale ? 'stale' : 'ready'
-      if (!onDiskNow) {
-        missing += 1
-        todo.add(f.fileName)
-        continue
-      }
-      if (stale) {
-        drift += 1
-        todo.add(f.fileName)
-      }
-    }
-    const kind = missing > 0 ? 'missing' : drift > 0 ? 'drift' : 'ready'
-    return { kind, todo: [...todo], missing, drift, mkp }
-  }, [bundle, onDisk])
+  const view = useMemo(
+    () =>
+      deriveHomeView({
+        files: bundle.files,
+        problems: bundle.problems,
+        presetFileName: bundle.presetFileName,
+        downloaded: onDisk?.downloaded ?? null,
+        stale: onDisk?.stale ?? null,
+        localTwin: localTwin !== null,
+        comboApplied,
+        selectedCustom,
+        hasPicked: pickedCopy !== null,
+        inUseStatus:
+          selectedCustom &&
+          activeEntry !== null &&
+          activeEntry.origin === 'local' &&
+          (pickedCopy === null || activeEntry.path === pickedCopy.path),
+        applying,
+        applyingStage: applyStage ?? undefined,
+        failedNames: failedFiles,
+      }),
+    [
+      bundle.files,
+      bundle.problems,
+      bundle.presetFileName,
+      onDisk,
+      localTwin,
+      comboApplied,
+      selectedCustom,
+      pickedCopy,
+      activeEntry,
+      applying,
+      applyStage,
+      failedFiles,
+    ],
+  )
+  const todo = view.todo
+  /*
+   * 批量下载只处理套餐里**别的**文件（切片器配置那一类）；
+   * MKP 预设永远由下面 `fetchCloudPreset` 单独负责（它会先复用交付区有效缓存，
+   * 没有缓存才联网），避免本地预设被删后批量这步又去网上下载一遍。
+   */
+  const batchTodo = todo.filter((name) => name !== presetFile)
 
   /*
-   * **「默认」那一份到底齐了没** —— 2026-10-30 作者截图：把 `presets-local/` 里那份删了，
-   * 行上什么状态都没有，主按钮还写「使用」。
+   * **「云端」那一行到底在不在手上** —— 按用户看得见的那份本机文件判：
+   * `presets-local/` 里有同名的那一份就算已下载（改名 / 手动放进来的也算）。
+   * 交付区那一格只用来区分「有更新」：同名本地文件在、交付区那版漂了 ⇒ stale。
    *
-   * 两件事一起看才算「已下载」（两件是这条链的两层，不是两个判据）：
-   *
-   *   1. **交付面**：套餐里那份 MKP 在不在下载区 / 是不是旧字节（`getDownloadedFiles` /
-   *      `getStaleFiles`，与 `bundleState` 同一份账）；
-   *   2. **本机工作副本**：`presets-local/<套餐文件名>.toml` 在不在 —— 校准 / 参数 /
-   *      抽屉读写的就是它。作者删的是它。
-   *
-   * 为什么第 2 条必须进判据：`fetchCloudPreset` 每次都**真联网**取云端当前版
-   * （`deliver_cloud_bytes` 不走"盘上有同 SHA 就复用"那条捷径，见 `AGENTS.md` §1.5），
-   * 所以本机副本不在了，点「使用」实际做的是一次下载 —— 文案不能还叫「使用」。
+   * 2026-12-08 作者改判：两行同名却一个「已下载」一个「未下载」是两套口径打架，
+   * 用户看到的本地文件就是"已经下载了"的证据，不再要求交付区也登记同名条目。
    */
-  const defaultCopyOnDisk =
-    defaultName !== null && localFiles.some((f) => f.path === `presets-local/${defaultName}`)
-
-  const defaultFileState: BundleCompanion['state'] =
-    bundleState.kind === 'unknown'
-      ? 'unknown'
-      : bundleState.mkp === 'missing' || !defaultCopyOnDisk
-        ? 'missing'
-        : bundleState.mkp === 'stale'
-          ? 'stale'
-          : 'ready'
-
-  /*
-   * 主按钮的「缺口」= 整个套餐 + 本机那份工作副本。`bundleState.kind` 只看交付面，
-   * 少了下面这一格就会在"本地副本被删"时还写「使用」（就是上面那条截图）。
-   */
-  const bundleGap: typeof bundleState.kind =
-    bundleState.kind === 'unknown'
-      ? 'unknown'
-      : bundleState.kind !== 'ready'
-        ? bundleState.kind
-        : defaultFileState === 'missing'
-          ? 'missing'
-          : 'ready'
-
-  /*
-   * **套餐里除 MKP 之外那几份**的盘上现状（2026-10-30，作者：「这一个不仅是包含这个
-   * 预设文件，它还包含了那个 JSON 对吧？……我觉得这个首页应该把那个切片器的也显示出来」）。
-   *
-   * 主按钮算的本来就是**整个套餐**（MKP 预设 + 切片器配置，见 `presets/bundles.toml`），
-   * 但此前上面只摆 MKP 一行 —— 预设页下过那份 TOML 之后回来看见"下载并使用"，
-   * 用户没法知道缺的是看不见的那份 JSON。这里照实摊开，状态与 `bundleState` 同一份账
-   * （已下载 / 漂移两张单子），不另算一套。
-   */
-  const companionRows = useMemo<BundleCompanion[]>(() => {
-    const files = bundle.files
-    if (files === null) return []
-    return files
-      .filter((f) => f.kind !== 'mkp_preset')
-      .map((f) => {
-        const state: BundleCompanion['state'] =
-          onDisk === null
-            ? 'unknown'
-            : onDisk.stale.has(f.fileName)
-              ? 'stale'
-              : onDisk.downloaded.has(f.fileName)
-                ? 'ready'
-                : 'missing'
-        return { fileName: f.fileName, state }
-      })
-  }, [bundle.files, onDisk])
-
-  /*
-   * 文案口径（作者 2026-10-17 第七轮）：「**下面的按钮从应用改成使用**」——
-   * 全站这件事的动词是「使用」（抽屉里那颗也叫「使用」、行上的状态叫「正在使用」），
-   * 这里原来叫「应用」，同一个动作两个词。
-   */
-  /*
-   * **主按钮该说哪句话**只由 `bundleGap` 答（整个套餐 + 本机那份工作副本，见上）。
-   * 存的是**字典键**而不是句子（2026-10-26）。
-   *
-   * 这里**不含**「正在使用 / 使用中」：那两档是"选中的那份文件"的事
-   *（`targetActive` / `applying`），在下面 `actionTextKey` 里判 —— 目标不同，
-   * 一句「使用」在两种情况下意思也不一样，别在这张表里混。
-   */
-  const gapLabelKey: StringKey =
-    bundleGap === 'unknown'
-      ? bundle.problems.length > 0
-        ? 'home.action.planMissing'
-        : 'home.action.loading'
-      : bundleGap === 'missing'
-        ? 'home.action.downloadUse'
-        : bundleGap === 'drift'
-          ? 'home.action.updateUse'
-          : 'home.action.use'
-  /* 主按钮的可用性在下面按「选中的那份文件」算（`actionOff`）——
-     combo 级的旧判据（`comboApplied || …`）不再直接使用，留着这一行只会误导。 */
+  /* 下面几行全部从同一份状态机派生，不再各自判：
+     「云端」那行的状态、配套文件那几行的状态。 */
+  const defaultFileState: BundleCompanionState = view.presetFileState
+  const companionRows: BundleCompanion[] = view.companions
 
   const applyCurrent = useCallback(async () => {
-    if (applying || bundleState.kind === 'unknown' || presetFile === null) return
-    setApplying(true)
+    if (applying || view.action.mode === 'none' || presetFile === null) return
+    setApplyStage(todo.length > 0 ? 'download' : 'use')
     setApplyError(null)
-    /* 预判：这一批里缺的与漂的（已去重）。空 = 全齐全新 —— 直接应用，一个字节都不重下 */
-    const todo = bundleState.todo
+    /* 待下清单来自状态机（缺 ∪ 漂去重，失败仍算缺）—— 不再在这里另算 */
+    /* 本趟 BBS 那份有没有没下成 —— MKP 仍可用时通知要照实说 */
+    let bbsFailed = false
+    /*
+     * 批量下载是**整批事务**：compat gate 一失败，整个 `downloadCatalogFiles` 抛错，
+     * 不是按份返回 outcome（日志：downloadCatalogFiles NOT_SUPPORTED）。mark 阶段
+     * 两档要分开：批量抛错 ⇒ 失败的是 todo 里那几份（本场景 = BBS 配置），
+     * fetch / apply 抛错 ⇒ 失败的是 MKP 本体。混了就会把 BBS 失败错记成 MKP，
+     * 首页那行徽章还是「未下载」。
+     */
+    let stage: 'batch' | 'preset' = 'preset'
     /*
      * ★ 2026-10-28（作者：「怎么我点了下载就出现……这个透明度通知感觉很劣质很廉价，
      *   通知都用右上角的吧，再也不需要下面的通知了」）：
@@ -911,16 +969,29 @@ export default function PageHome({ density }: PageHomeProps) {
      *   再浮一句就是重复；只报结果。
      */
     try {
-      if (todo.length > 0) {
-        /* 逐份看结局：**任何一份没成就停下、不应用** —— 套餐缺一份就是没齐（不编成功） */
-        const outcomes = await api.downloadCatalogFiles(todo)
+      /* 每趟先清上一趟的失败：这一趟成功下来的就不再是"下载失败" */
+      setFailedFiles(new Set())
+      if (batchTodo.length > 0) {
+        /*
+         * 逐份看结局，但**按份分流**（作者裁决）：MKP 那份没取回来 ⇒ 连正文都没有，
+         * 整趟停下、报错、不许使用；BBS 那份没取回来 ⇒ 记下来给那一行标「下载失败」，
+         * 但 MKP 照常取回并使用。不再用一句「套餐没下全」把两种失败抹平。
+         */
+        stage = 'batch'
+        const outcomes = await api.downloadCatalogFiles(batchTodo)
+        stage = 'preset'
         const failed = outcomes.filter((o) => !o.ok)
         if (failed.length > 0) {
-          throw new Error(
-            tr('home.note.partial', {
-              detail: failed.map((o) => `${o.fileName} (${o.message})`).join('; '),
-            }),
-          )
+          setFailedFiles(new Set(failed.map((o) => o.fileName)))
+          bbsFailed = failed.some((o) => o.fileName !== presetFile)
+          const mkpFailure = presetFile !== null && failed.some((o) => o.fileName === presetFile)
+          if (mkpFailure) {
+            throw new Error(
+              tr('home.note.partial', {
+                detail: failed.map((o) => `${o.fileName} (${o.message})`).join('; '),
+              }),
+            )
+          }
         }
       }
       /*
@@ -942,31 +1013,47 @@ export default function PageHome({ density }: PageHomeProps) {
        * （切片器配置那一类）。
        */
       const fetched = await api.fetchCloudPreset(presetFile)
+      /* 文件已在盘上，接下来只是把它设成使用中 */
+      setApplyStage('use')
       /* 本仓术语就是 `preset / local`（来源只有这两条线，见契约 ActiveOrigin） */
       await api.applyActivePreset(fetched.fileName, 'local', fetched.path)
       appStateMutated()
       /* 做完了报一句结果（这一趟是"下载并应用"还是"只应用"） */
       notify({
         kind: 'ok',
-        title:
-          bundleGap === 'ready'
+        title: bbsFailed
+          ? msg('home.note.usedBbsFailed')
+          : view.action.key === 'home.action.use'
             ? msg('home.note.used')
-            : bundleGap === 'drift'
+            : view.action.key === 'home.action.updateUse'
               ? msg('home.note.updated')
               : msg('home.note.downloaded'),
       })
     } catch (e) {
       const msg = errorText(e)
-      /* 失败留痕两条路：列里那行红字（带 traceId、常驻）+ 右上角通知（点击必须有回声） */
+      /*
+       * 批量那一趟整批抛错 ⇒ 失败的是 todo 里的文件：BBS 那份标「下载失败」，
+       * MKP 那份标失败锁按钮；本场景 todo 只有 BBS，所以徽章才会变红。
+       * fetch / apply 那一趟抛错 ⇒ 失败的是 MKP 本体，标它并锁按钮。
+       * 通知与红字照旧，带 traceId，不编成功。
+       */
+      if (stage === 'batch') {
+        const batchFailed = batchTodo
+        setFailedFiles(new Set(batchFailed))
+        bbsFailed = batchFailed.length > 0
+      } else if (presetFile !== null) {
+        setFailedFiles(new Set([presetFile]))
+      }
       setApplyError(msg)
-      notify({ kind: 'bad', title: msg, ttl: 6000 })
+      /* 通知卡只摆人话：长码留在下面那行红字里（够宽、能复制、能对日志） */
+      notify({ kind: 'bad', title: errorBrief(e), ttl: 6000 })
     } finally {
-      setApplying(false)
+      setApplyStage(null)
       /* 投递面广播：本页重读那两份单子（订阅在上面），**别的页**（预设页本地表 /
          BBS 交付面）也收得到 —— 成了一半也是变了，所以放在 finally 里 */
       deliveryMutated()
     }
-  }, [applying, bundleState, bundleGap, presetFile, tr])
+  }, [applying, view.action.key, view.action.mode, todo, batchTodo, presetFile, tr])
 
   /*
    * **用我选中的那份副本**（2026-10-17 晚）。
@@ -974,43 +1061,56 @@ export default function PageHome({ density }: PageHomeProps) {
    * 与上面那颗按钮的区别只有一句：不下载、不落副本 —— 它本来就在 `presets-local/`
    * 里，直接设成正在使用的那一份（与抽屉里那颗「使用」同一个后端动作）。
    */
-  const applyPickedCopy = useCallback(async () => {
-    if (pickedCopy === null || applying) return
-    setApplying(true)
-    setApplyError(null)
-    try {
-      await api.applyActivePreset(pickedCopy.fileName, 'local', pickedCopy.path)
-      appStateMutated()
-      notify({ kind: 'ok', title: msg('home.note.used') })
-    } catch (e) {
-      const msg = errorText(e)
-      setApplyError(msg)
-      notify({ kind: 'bad', title: msg, ttl: 6000 })
-    } finally {
-      setApplying(false)
-    }
-  }, [applying, pickedCopy])
+  const applyCopy = useCallback(
+    async (copy: { fileName: string; path: string } | null) => {
+      if (copy === null || applying) return
+      setApplyStage('use')
+      setApplyError(null)
+      try {
+        await api.applyActivePreset(copy.fileName, 'local', copy.path)
+        appStateMutated()
+        notify({ kind: 'ok', title: msg('home.note.used') })
+      } catch (e) {
+        const msg = errorText(e)
+        setApplyError(msg)
+        notify({ kind: 'bad', title: msg, ttl: 6000 })
+      } finally {
+        setApplyStage(null)
+      }
+    },
+    [applying],
+  )
+  const applyPickedCopy = useCallback(() => applyCopy(pickedCopy), [applyCopy, pickedCopy])
 
   /*
-   * 那颗主按钮的**目标**与**文字**（2026-10-17 晚，两改）：
-   *   选中了某份副本 → 使用它；选的是「默认」→ 走原来那套（缺就下载、有就直接用）。
-   *
-   * ★★ 「正在使用」必须按**选中的那份文件**判，不能按 combo：
-   *   同一版本下 `A1-fast copy.toml` 在用着、而这里选的是「默认」那份 —— 按 combo 判会
-   *   显示「正在使用」并把按钮禁掉（作者截图：「默认那个也要可以应用呀」）。
+   * 自己那条本地文件已经在使用中 ⇒ 底部只报状态，不再摆一颗点了没变化的「使用」。
+   * 只有选了另一份本地文件时才回到「使用」，让它成为真正的切换动作。
+   * （这也是状态机的 `inUseStatus` 事实，同一份口径。）
    */
-  const targetActive = pickedCopy !== null ? pickedActive : defaultActive
-  const actionTextKey: StringKey = applying
-    ? 'home.action.applying'
-    : targetActive
-      ? 'home.action.inUse'
-      : pickedCopy !== null
-        ? /* 选中的是副本：不下载、不落副本，直接设成正在使用 */
-          'home.action.use'
-        : gapLabelKey
+  const customInUse =
+    selectedCustom &&
+    activeEntry !== null &&
+    activeEntry.origin === 'local' &&
+    (pickedCopy === null || activeEntry.path === pickedCopy.path)
+  /* 主按钮的文案 / 禁用 / 点击动作三项，全部由状态机一处给出 */
+  const actionTextKey: StringKey = view.action.key
   const actionText = tr(actionTextKey)
-  const actionOff = applying || targetActive || (pickedCopy === null && bundleGap === 'unknown')
-  const runAction = pickedCopy === null ? applyCurrent : applyPickedCopy
+  const actionOff = view.action.disabled
+  const runAction = useCallback(() => {
+    switch (view.action.mode) {
+      case 'copy':
+        if (localTwin !== null) void applyCopy(localTwin)
+        break
+      case 'picked':
+        void applyPickedCopy()
+        break
+      case 'current':
+        void applyCurrent()
+        break
+      case 'none':
+        break
+    }
+  }, [view.action.mode, localTwin, applyCopy, applyCurrent, applyPickedCopy])
 
   /** 已经拿到的那一份预设；还在等 / 失败时为 null —— 不回退到 mock 里的默认那份 */
   const presetInfo = preset.status === 'ready' ? preset.preset : null
@@ -1173,6 +1273,11 @@ export default function PageHome({ density }: PageHomeProps) {
   const artAlt =
     [brandName, modelName].filter(Boolean).join(' ') || tr('home.entry.noMachine')
 
+  /* 教程那颗胶囊进底部按钮栏（复制脚本右边）：Z / XY / 测试模型三页才有 */
+  const { capsule: guideCapsule, modal: guideModal } = useGuideEntry(
+    sheetIndex >= CALIB_Z_INDEX,
+  )
+
   const sheets: Sheet[] = useMemo(
     () => [
       {
@@ -1196,8 +1301,18 @@ export default function PageHome({ density }: PageHomeProps) {
                 <button
                   type="button"
                   className={p.variant}
-                  onClick={() => deckRef.current?.jumpTo(1)}
-                  data-tip={tr('home.entry.changeTitle')}
+                  onClick={() => {
+                    if (displayName !== null && displayName !== '' && onOpenPreset !== undefined) {
+                      onOpenPreset(displayName)
+                    } else {
+                      deckRef.current?.jumpTo(1)
+                    }
+                  }}
+                  data-tip={
+                    displayName !== null && displayName !== '' && onOpenPreset !== undefined
+                      ? tr('home.entry.locatePreset')
+                      : tr('home.entry.changeTitle')
+                  }
                 >
                   {variantName ?? entryLabel}
                   <span aria-hidden="true">›</span>
@@ -1269,13 +1384,7 @@ export default function PageHome({ density }: PageHomeProps) {
                 </div>
               </div>
 
-              <StepRail
-                pickIndex={1}
-                zIndex={CALIB_Z_INDEX}
-                xyIndex={CALIB_XY_INDEX}
-                modelIndex={CALIB_MODEL_INDEX}
-                onGo={(i) => deckRef.current?.jumpTo(i)}
-              />
+              <StepRail />
             </div>
           </CardFrame>
         ),
@@ -1300,7 +1409,7 @@ export default function PageHome({ density }: PageHomeProps) {
                  『下一步』这个图标，否则它就容易没点下载应用就下一步了，导致没有参数」）：
                  没应用时右组**只剩这一颗** —— 它是唯一的主行动（绿底），「下一步」不出现在
                  用户眼前；应用完成之后「下一步」才亮起来。 */
-              ...(ready
+              ...(ready || selectedCustom
                 ? [
                     {
                       /* 选中了副本 ⇒ 目标就是那份副本（不下载、不落副本）；否则还是原口径 */
@@ -1345,20 +1454,32 @@ export default function PageHome({ density }: PageHomeProps) {
                 <div className={p.pickerPreset}>
                   <PresetStack
                     state={presetView}
+                    /* 自定义归属 = 本机文件展示，不走目录套餐那一套选择 */
+                    readOnly={selectedCustom}
                     /* 这一版套餐里那份预设的名字 —— 目录里同步就有，换一版当帧就在（见 prop 注释） */
                     fallbackName={defaultName}
                     inUse={inUseNote}
                     /* 这一版下我自己的副本（按后处理次数排）+ 选中态（见 PresetStack 头注释） */
                     copies={copyList}
+                    /* 云端行与本地行同名 = 同一份文件：共用选中态、互标「同一份」 */
+                    pairedPath={localTwin?.path ?? null}
                     /* 「正在使用」只挂在**这一版**的那份上：底账指着别版时不许在别版列表里乱标 */
                     activePath={
-                      comboApplied && activeEntry !== null && activeEntry.origin === 'local'
+                      !selectedCustom &&
+                      comboApplied &&
+                      activeEntry !== null &&
+                      activeEntry.origin === 'local'
                         ? (activeEntry.path ?? null)
                         : null
                     }
                     /* 第一行（默认那份）在用：底账指着云端原件，或指着本地同名那份 */
                     defaultActive={defaultActive}
-                    pickedPath={pickedCopy?.path ?? null}
+                    /* 自定义那份已在使用中：即使还没点过，也把那一行亮成选中 */
+                    pickedPath={
+                      selectedCustom && customInUse
+                        ? (activeEntry?.path ?? null)
+                        : (pickedCopy?.path ?? null)
+                    }
                     /* 「默认」那份的现状（交付面 + 本机那份工作副本）：与主按钮同一份判据 */
                     defaultState={defaultName === null ? null : defaultFileState}
                     /* 套餐里的配套文件（切片器配置）：主按钮的「下载并使用」缺的就是它 */
@@ -1378,7 +1499,7 @@ export default function PageHome({ density }: PageHomeProps) {
               {applyError !== null && <p className={p.applyError}>{applyError}</p>}
 
               {/* 套餐本身取不全（后端没这个组合 / 配置没配齐）—— 照实说，不假装"套餐没文件" */}
-              {bundle.problems.length > 0 && (
+              {!selectedCustom && bundle.problems.length > 0 && (
                 <p className={p.applyError}>{bundle.problems.join('；')}</p>
               )}
             </div>
@@ -1397,11 +1518,13 @@ export default function PageHome({ density }: PageHomeProps) {
             topAction={{
               label: tr('home.calib.openModel'),
               accent: true,
+              /* 操作引导第一站（`onboard/tours.ts`）：Z / XY 两张卡同一把钥匙 ——
+                 同一时刻只有一张在台上（SlideDeck 只渲当前页），所以不会两处同时冒提示 */
+              tour: 'calib-open-model',
               onClick: () =>
                 setOpenModel({
                   id: DEFAULT_VERSION_ID,
-                  name: msg('home.calib.zPlate'),
-                  versions: Z_VERSIONS,
+                  name: msg(modelVersionTitle(DEFAULT_VERSION_ID)),
                 }),
             }}
             corner={
@@ -1425,6 +1548,7 @@ export default function PageHome({ density }: PageHomeProps) {
             navs={[
               { label: tr('home.calib.back'), back: true, onClick: () => deckRef.current?.jumpTo(1) },
               scriptAction,
+              ...(guideCapsule ? [guideCapsule] : []),
             ]}
             actions={[
               { label: tr('home.calib.discard'), on: dirty, onClick: clearAll },
@@ -1497,11 +1621,11 @@ export default function PageHome({ density }: PageHomeProps) {
             topAction={{
               label: tr('home.calib.openModel'),
               accent: true,
+              tour: 'calib-open-model',
               onClick: () =>
                 setOpenModel({
                   id: DEFAULT_VERSION_ID,
-                  name: msg('home.calib.xyPlate'),
-                  versions: XY_VERSIONS,
+                  name: msg(modelVersionTitle(DEFAULT_VERSION_ID)),
                 }),
             }}
             corner={
@@ -1528,6 +1652,7 @@ export default function PageHome({ density }: PageHomeProps) {
                 onClick: () => deckRef.current?.jumpTo(CALIB_Z_INDEX),
               },
               scriptAction,
+              ...(guideCapsule ? [guideCapsule] : []),
             ]}
             actions={[
               { label: tr('home.calib.discard'), on: dirty, onClick: clearAll },
@@ -1589,12 +1714,9 @@ export default function PageHome({ density }: PageHomeProps) {
               label: tr('home.calib.openTest'),
               accent: true,
               onClick: () =>
-                /* 测试模型只有一份 —— `versions` 传空（`ModelVersionRow` 据此不出那一行）。
-                   漏了它就会 `undefined.length`：2026-11-12 作者点这颗按钮的崩溃。 */
                 setOpenModel({
                   id: TEST_MODEL_ID,
-                  name: msg('home.calib.testModel'),
-                  versions: [],
+                  name: msg(modelVersionTitle(TEST_MODEL_ID)),
                 }),
             }}
             navs={[
@@ -1604,6 +1726,7 @@ export default function PageHome({ density }: PageHomeProps) {
                 onClick: () => deckRef.current?.jumpTo(CALIB_XY_INDEX),
               },
               scriptAction,
+              ...(guideCapsule ? [guideCapsule] : []),
             ]}
             actions={[
               { label: tr('home.nav.home'), onClick: () => deckRef.current?.jumpTo(0) },
@@ -1635,6 +1758,8 @@ export default function PageHome({ density }: PageHomeProps) {
       artAlt,
       axisView,
       brandOptions,
+      selectedCustom,
+      customInUse,
       calibActive,
       calibFileName,
       canPick,
@@ -1646,6 +1771,7 @@ export default function PageHome({ density }: PageHomeProps) {
       dirty,
       displayName,
       displayPath,
+      onOpenPreset,
       draft,
       drop,
       entryLabel,
@@ -1681,6 +1807,7 @@ export default function PageHome({ density }: PageHomeProps) {
       defaultActive,
       defaultFileState,
       defaultName,
+      localTwin?.path,
       applyError,
       bundle,
       settle,
@@ -1691,6 +1818,7 @@ export default function PageHome({ density }: PageHomeProps) {
       zSelected,
       /* 语言换了这张表要重算（里面全是 `tr(...)` 的结果） */
       tr,
+      guideCapsule,
     ],
   )
 
@@ -1718,7 +1846,16 @@ export default function PageHome({ density }: PageHomeProps) {
 
   return (
     <div className={p.page} data-density={density}>
-      <SlideDeck ref={deckRef} sheets={sheets} density={density} canLeave={canLeave} />
+      <SlideDeck
+        ref={deckRef}
+        sheets={sheets}
+        density={density}
+        canLeave={canLeave}
+        onIndex={setSheetIndex}
+      />
+
+      {/* 教程弹窗常驻挂载：换页时胶囊收起，已经开着的框不跟着关 */}
+      {guideModal}
 
       {/* 预设抽屉：从左缘出（右边常驻露出卡，没地方）。有草稿时先问一句（`presetAsk` 那个确认框），
           确认后才换；抽屉挂在 .page（container 的布局包含块）上 */}
@@ -1761,50 +1898,58 @@ export default function PageHome({ density }: PageHomeProps) {
       {openModel && (
         <Modal
           open
-          size="sm"
+          size="md"
           title={tr('home.calib.openModel')}
+          subtitle={say(openModel.name)}
           onClose={() => setOpenModel(null)}
           footer={
             <>
               <Btn disabled={modelBusy || !modelInfo?.ready} onClick={openCachedModel}>
                 {tr('home.openModel.cached')}
               </Btn>
-              <Btn variant="primary" disabled={modelBusy || modelInfo === null} onClick={fetchAndOpenModel}>
-                {tr('home.openModel.cloud')}
-              </Btn>
+              {/* 操作引导第二站：`Btn` 不收任意 data-*，所以外面包一层当锚点
+                  （框一关它就不在 DOM 里 ⇒ 提示自己收起来，步骤不退）。
+                  `data-tour-variant` 让提示跟着"本机有没有缓存"换一句 ——
+                  已经有缓存时还说"还没下载"就是撒谎（见 `tours.ts` 的 `variants`）。 */}
+              <span
+                /* 本机有没有缓存还没查回来（按钮也还是灰的）就先不当锚点 ——
+                   这时候说什么都可能是错的，等查回来再指 */
+                data-tour={modelInfo === null ? undefined : 'open-model-cloud'}
+                data-tour-variant={modelInfo?.ready === true ? 'cached' : 'missing'}
+              >
+                <Btn variant="primary" disabled={modelBusy || modelInfo === null} onClick={fetchAndOpenModel}>
+                  {tr('home.openModel.cloud')}
+                </Btn>
+              </span>
             </>
           }
         >
           {/* 模型版本：换要打开的那份 3mf（与校准页同一个共用件，两页清单同源） */}
           <ModelVersionRow
-            versions={openModel.versions}
+            versions={MODEL_VERSIONS}
             value={openModel.id}
-            onChange={(next) => setOpenModel({ ...openModel, id: next })}
+            onChange={(next) =>
+              setOpenModel({ ...openModel, id: next, name: msg(modelVersionTitle(next)) })
+            }
           />
-          {/* 用哪个打开（默认在设置页「切片」那格；勾「仅这一次」就不写回） */}
-          <SlicerPickView
-            value={slicerPick.value}
-            once={slicerPick.once}
-            onChange={slicerPick.setValue}
-            onOnceChange={slicerPick.setOnce}
-          />
+          {/* 用哪个打开：与设置页同一份下拉，这里选了立即生效（也能当场从磁盘挑一个） */}
+          <SlicerPickView tourAnchor="open-model-slicer" />
           {/* 错误进标题右边那一格（`HeadNote`，与校准页那颗同一套 —— 见那边那段长注释：
               一句话的错误不该住进框身，它会把框撑高、还和正常状态一个颜色） */}
           {modelErr !== null && <HeadNote text={modelErr.text} tone="error" />}
-          <p className={p.note}>
-            {modelBusy
-              ? tr('home.openModel.working', { name: say(openModel.name) })
-              : modelInfo === null
-                ? tr('home.openModel.checking', { name: say(openModel.name) })
-                : modelInfo.ready
-                  ? tr('home.openModel.hasCache', {
-                      name: say(openModel.name),
-                      size: modelInfo.size ?? tr('home.openModel.sizeUnknown'),
-                    })
-                  : tr('home.openModel.noCache', { name: say(openModel.name) })}
-          </p>
-          {/* ★ 2026-10-19（作者）：**内容区要给"怎么办"** —— 标题格只说"出了什么事"，
-              下一步做什么住在这里。只在真能靠重启解决时才出现（判据是那个码，不是文案） */}
+          {/* 本机有没有这份 + 清理 / 去文件夹里看一眼（那颗按钮的说法跟着缓存走） */}
+          <ModelCacheRow
+            text={cacheText}
+            known={modelInfo !== null}
+            ready={modelInfo?.ready === true}
+            busy={modelBusy}
+            model={modelInfo}
+            onReveal={revealModel}
+            onDownloadReveal={downloadAndRevealModel}
+            onClear={clearModelCache}
+          />
+          {/* 标题格只说"出了什么事"，内容区这一块说明实际成因。
+              按码出现，不按文案猜（见 staleCatalog.ts） */}
           {isStaleCatalogError(modelErr) && <StaleCatalogHelp />}
         </Modal>
       )}

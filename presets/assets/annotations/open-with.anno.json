@@ -1,0 +1,43 @@
+{
+  "annoSchema": 2,
+  "id": "open-with",
+  "name": "打开方式引导",
+  "assetIds": [
+    "guide-open-with-light",
+    "guide-open-with-dark"
+  ],
+  "size": {
+    "w": 754,
+    "h": 904
+  },
+  "marks": [
+    {
+      "step": 1,
+      "at": {
+        "left": 18.8,
+        "top": 58.2,
+        "width": 62.3,
+        "height": 4.4
+      },
+      "note": "打开方式",
+      "style": {
+        "radius": 4.0
+      }
+    },
+    {
+      "step": 2,
+      "at": {
+        "left": 18.8,
+        "top": 68.4,
+        "width": 19.4,
+        "height": 4.4
+      },
+      "note": "全部更改",
+      "style": {
+        "radius": 4.0,
+        "badge": 18.0
+      }
+    }
+  ],
+  "updatedAt": "2026-12-05T04:34:30Z"
+}

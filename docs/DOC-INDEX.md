@@ -30,6 +30,7 @@
 | [`docs/PRESET-WORKFLOW.md`](PRESET-WORKFLOW.md) | **预设怎么做**：命令 / 状态顺序 / 失败恢复 / 验收五项（`AGENTS.md` 的"怎么做"那一半） | 现行 |
 | [`docs/DATA-ARCHITECTURE.md`](DATA-ARCHITECTURE.md) | **根规则**：四层世界 + 四铁律 + 十问 + 准入问句 | 现行 |
 | [`docs/PRESET-PRODUCT-RULES.md`](PRESET-PRODUCT-RULES.md) | 产品规则：本地 / 云端 / 下载 / 更新 / 修改 / SHA / 归档 | 现行（正文已就地吸收 2026-10-08 三次改判，含三条 ⚠️ 注记） |
+| [`docs/PRESET-LIST-FRAMEWORK.md`](PRESET-LIST-FRAMEWORK.md) | **预设列表的用户视角框架**：列表回答的三件事、切源的真实行为、来源分目录、双时间列、更新判据的人话解释、状态话术 | 现行（2026-12-06 新建；判据仍以 `PRESET-UPDATE-SPEC.md` 为准） |
 | [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) | 工程约束：目录、两层数据根、IPC、trace、原子写、权限 | 现行 |
 | [`docs/GIT-WORKFLOW.md`](GIT-WORKFLOW.md) | git 纪律：本地八道闸 + 服务端 ruleset + 发版 | 现行（其中的合并动作由作者执行，AI 只提交+推送） |
 | [`docs/PUBLISH-ARCHITECTURE.md`](PUBLISH-ARCHITECTURE.md) | **发布链根规则**：唯一源 → 发布根 → 客户端消费 | 现行（其替代的旧件 `PRESET-DELIVERY-CONTRACT` 已于 2026-10-11 删除） |
@@ -39,6 +40,9 @@
 | [`docs/DESIGN-SPACING.md`](DESIGN-SPACING.md) | 间距与动画原则（试验场搬来） | 现行 |
 | [`docs/COPY-STYLE.md`](COPY-STYLE.md) | **界面文字规范**：判据、字数硬指标、禁用写法、术语白话表、状态句与确认框模板。**只管文字，不管间距与组件** | 现行 |
 | [`docs/TOOLTIP-RULES.md`](TOOLTIP-RULES.md) | **悬停提示**：只允许哪五类、五类之外怎么处置、代码强制的「说了的不弹」、盘点命令与清理顺序（写法仍归 COPY-STYLE） | 现行（2026-11-19 新建） |
+| [`docs/BUG-INTAKE.md`](BUG-INTAKE.md) | **问题入口**：从截图 / 圈选到有证据的问题理解（五段、三层、`ui.log` 按 `opId`/`traceId` 查法、证据边界、阶段表、`issue.json` 约定、三栏报告模板） | 现行（2026-12-15 新建；补新流程/阶段表时同步） |
+| [`docs/DEBUG-IDS.md`](DEBUG-IDS.md) | **界面对象表**（生成物）：`data-debug-id` → 功能 / 页面 / 组件 / 文件（行号辅助）；改 ID 后跑 `npm run debug-ids` | 现行·生成物，不要手改 |
+| [`docs/PRESET-IDENTITY-SPEC.md`](PRESET-IDENTITY-SPEC.md) | **预设稳定身份与属性**：不随哈希变化的身份 ID、固定 / 当前版本 / 下载属性、精确版本兼容解析、合并与旧数据对账、事务边界 | 现行（2026-12-15 新建） |
 | [`docs/SOFTWARE-UPDATE-SPEC.md`](SOFTWARE-UPDATE-SPEC.md) | **软件更新「可更新」胶囊**：什么时候出现、点开的查看/忽略面板、什么时候消失（关自动检查 / 换渠道 / 忽略 / 复查无新版），唯一判据与状态表 | 现行（2026-11-21 新建） |
 | [`docs/3D-ASSET-CONTRACT.md`](3D-ASSET-CONTRACT.md) | 上游 3D 资产契约 v3（对外） | 现行（自标：contract v3 取代 v2） |
 | [`HANDOFF.md`](../HANDOFF.md) | **进度台账**：现在在哪、接下来去哪 | 现行·持续追加（最新到"增量之五十"，**未结账那张表在 §2.4**；增量之三十六~四十四已归档，头部 ⚠️ 注记：两条旧口径 + 2026-10-11 清理） |
@@ -61,6 +65,9 @@
 | [`I18N-MAP.md`](I18N-MAP.md) | 2026-10-26 | 文案对照表：四类「名字」各住哪、前缀 → 页面 → 文件、两本字典的分段约定 | 现行（本分支新增，随"英文界面还有中文"那一刀） |
 | [`copy-audit/`](copy-audit/README.md) | 2026-11-10 | 全站文案问题清单：按页分文件，逐条给问题类型与中/繁/日/英四版建议；另附首次使用摸底记录 | **待批注**：只改措辞，不删字段、不改布局；批完再落字典 |
 | [`GLUE-TRAVEL-Z-SAFETY-2026-10-20.md`](GLUE-TRAVEL-Z-SAFETY-2026-10-20.md) | 2026-10-20 | **胶笔移动安全余量权威结论**（高层炒面事故归因）：伸缩笔两态模型 / 逐段公式 + 真实代码行 / 实机账本 / 风险排序 / 未实施的修复方案 | 现行·结论文档（改抬升逻辑前必读；**只记录结论，本节不改代码**） |
+| [`GLUE-HEIGHT-STATE-MACHINE.md`](GLUE-HEIGHT-STATE-MACHINE.md) | 2026-12-19（2026-12-20 补） | **涂胶高度统一状态机**：G1/G2/G3 统一 `Curve` 几何、纯函数 `decide_target`、显式 `PenController`、机械性决策表、局部材料关系与移动子段拆分（§10）、参数相互影响矩阵、`glue_height` 前端分组与 51968.2/51968.5 样本验收；2026-12-20 补转移空走保留圆弧/`clip_iface` 输出笔位守卫、行级 `PathSource` 仅 Support ironing 免压模型与诊断采集（`_diag.json` / `;SupportEase` 注释） | 现行·规范（M1–M4 与 2026-12-20 两项修复已落地；改涂胶高度/边缘带/接触区/路径来源前必读） |
+| [`KERNEL-SNAPSHOT-DIAG.md`](KERNEL-SNAPSHOT-DIAG.md) | 2026-12-20 | **可复现处理记录**：五件套（原文件/产物/meta/编译期内核源码快照/涂胶诊断 JSON）、快照包格式与确定性哈希、未提交补丁记录、`;SupportEase` 内嵌注释格式、G-code Lab 读取与 `scripts/kernel-snapshot-verify.mjs` 校验 | 现行·规范（改归档/诊断/快照格式前必读） |
+| [`PROGRESS-ETA-STALL.md`](PROGRESS-ETA-STALL.md) | 2026-12-20 | **进度/ETA/卡顿观测**：真实百分比与条子平滑、近期速率 ETA 与停滞文案、2 分钟早警日志 + `progressTiming`/`pipeline[].phases` 记录、pass1 接触区空间索引与 51968.7 提速验收 | 现行·规范（改进度/ETA/看门狗/接触区索引前必读） |
 | [`PRINT-FAILURE-2026-11-04-A1-46MM-CRASH.md`](PRINT-FAILURE-2026-11-04-A1-46MM-CRASH.md) | 2026-11-04 | **46mm 崩飞归因**：三次几何扫描证明「G-code 没压模型/没撞模型」；自适应层高（0.2/0.2744 混用）与塔层厚写死 0.28 越走越不同步（139mm 处差 0.98）；顺手排除「涂胶落笔压深」误读；塔 `towerPos` 是移动前 | 现行·结论文档（**只记录归因与教训，本轮不改代码**，等作者关自适应层高做对照） |
 | [`REPORT-TOWER-AND-PREVIEW-2026-11-04.md`](REPORT-TOWER-AND-PREVIEW-2026-11-04.md) | 2026-11-04 | **擦料塔两小节 + 官方塔包围盒 + 两处预览显示**：模型段支撑被算成内墙的根因与修复（feature 上下文复位）、`prime_tower.rs` 的口径（为何必须排除「只有 E」的吐料行）、热床预涂胶那条锚点为何在预览里成了一条高处的长条 | 现行·实现记录（**几何一行未改**；预涂胶那条的观感需在切片器里再验一次） |
 | [`WORKBENCH-STATE-REARCH-2026-11-02.md`](WORKBENCH-STATE-REARCH-2026-11-02.md) | 2026-11-02 | **工作台状态模型重构报告**：影子树退场、改成「打开时快照 BASE + 编辑树 WORK」；徽章 `↩` 读到上一个值的真因（`rest_at` 读影子）；**Git 归因：10-31 `3babb63` 引入的回归**；§4.2 硬约束（保存阶段机 / 原子换名 / 外部冲突三选 / 写入入口归属）；10 刀迁移表 + 20 条回归判据 | **报告，待作者裁决**：不含代码改动；获准后另开分支按第五部分分刀实施 |
@@ -71,6 +78,7 @@
 | [`A07-PORT-LEDGER.md`](A07-PORT-LEDGER.md) | 2026-10-14 | a07 全量搬运台账 + **术语改造（官方/我的 → 云端/本地）施工单**（源 = frontend-lab a07 + lab/term-rename-local-cloud.md） | 两刀都已完成：界面同步 `b7ebafb` + 术语改造全量（2026-10-14，含 Rust/契约/`presets-local/`）；**剩作者走一遍验收**（§5） |
 | [`A43-PARAMS-PORT-LEDGER.md`](A43-PARAMS-PORT-LEDGER.md) | 2026-10-02 | A43 参数页 → A 真实数据的移植账（搬 UI 增量 + 接 A 的真数据链，`useParams` 不搬） | 记录（早于 a05 / a06 / a07 那一族） |
 | [`REPORT-DETAIL-FIELDS.md`](REPORT-DETAIL-FIELDS.md) | 2026-10-11 | 报告页字段清单（照搬 frontend-lab spec + 本仓口径两条） | 现行（本分支新增） |
+| [`PARAM-EFFECT-LEDGER.md`](PARAM-EFFECT-LEDGER.md) | 2026-11-28 | **参数「填了不生效」台账**：用户可见但内核不读的那几个键、已接上的、明确不接的、以及重扫方法 | 现行（2026-11-28 新建；本轮接上擦料塔挤出倍率与塔层高策略） |
 | [`PRESET-ASSET-LIBRARY.md`](PRESET-ASSET-LIBRARY.md) | 2026-10-08 | 预设资产库（一张表 · 来源降为轻标记） | 10-08 第三次改判（同日三次里的最后一次） |
 | [`PRESET-WORKING-COPY-2026-10-08.md`](PRESET-WORKING-COPY-2026-10-08.md) | 2026-10-08 | 下载即得工作副本 | **已被同日第三次改判退役**（"下载不再自动产生副本"，见 `PRESET-PRODUCT-RULES.md` ⚠️ 三条） |
 | [`PRESET-MULTI-VERSION.md`](PRESET-MULTI-VERSION.md) | 2026-10-08 | 多版本「我的预设」+ 参数对比台 | **已被取代**（文首自标：被 `PRESET-ASSET-LIBRARY.md` 改判） |

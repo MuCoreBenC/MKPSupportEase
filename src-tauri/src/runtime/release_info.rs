@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! release.json   软件版本     住发布根（presets/）上一级   这条链：软件更新
-//! catalog.json   预设数据     住 presets/delivery/          那条链：数据能不能读
+//! catalog.json   预设数据     住 preset-data/production/delivery/          那条链：数据能不能读
 //! ```
 //!
 //! 作者 2026-10-04 定死：**`release.json` 不参与发布闸的预设数据内容校验，也不进
@@ -254,6 +254,25 @@ pub fn parse(bytes: &[u8]) -> Result<ReleaseInfo, AppError> {
         )));
     }
     Ok(info)
+}
+
+/// **先验签、再解析**的唯一入口（客户端所有取清单路径都走它）。
+///
+/// 验签针对**原始字节**：先验过再由 [`parse`] 解析同一份字节，绝不重序列化。
+/// 签名缺失 / 格式坏 / 不匹配一律如实报错，不静默当「已是最新」，也不重试运输层。
+pub fn parse_verified(bytes: &[u8], signature_b64: &str) -> Result<ReleaseInfo, AppError> {
+    super::release_signature::verify_manifest(bytes, signature_b64)?;
+    parse(bytes)
+}
+
+/// 资产文件名是否带清单里的版本号（二道防线）。
+///
+/// 与发版侧防错脚本同一口径：清单说 0.9.4，资产名里含 `0.9.4` 才允许装；
+/// 堵住「version 升了但 url 仍指旧包」的反复重装循环（客户端运行时本来无
+/// 「你给我的其实是旧版」判断依据，这里借文件名把两者绑在一起）。
+pub fn asset_version_matches(name: &str, version: &str) -> bool {
+    let v = version.trim();
+    !v.is_empty() && name.contains(v)
 }
 
 /// 「当前这一台机器该不该提示更新」的**纯判定** —— 给界面用的结果形状。
@@ -579,6 +598,24 @@ mod tests {
 
     use super::*;
 
+    /// 资产名与清单版本绑定（二道防线）：旧包配新版本要被认出
+    #[test]
+    fn asset_version_matches_guards_against_old_installers() {
+        assert!(asset_version_matches(
+            "SupportEase_0.9.4_aarch64.app.zip",
+            "0.9.4"
+        ));
+        assert!(asset_version_matches(
+            "SupportEase_0.9.4_x64-setup.exe",
+            "0.9.4"
+        ));
+        assert!(!asset_version_matches(
+            "SupportEase_0.9.3_x64-setup.exe",
+            "0.9.4"
+        ));
+        assert!(!asset_version_matches("anything", ""));
+    }
+
     #[test]
     fn parses_a_well_formed_release() {
         let json = r#"{"version":"9.9.9","notes":"修了几个问题","url":"https://x.example.com"}"#;
@@ -745,7 +782,7 @@ mod tests {
     }
 
     /// ★ **落点**（2026-10-05 寻址改造裁定，总纲 §1②）：`release.json` 入住交付根
-    /// **`presets/delivery/release.json`** —— 它本来就是客户端消费的交付元数据，
+    /// **`preset-data/production/delivery/release.json`** —— 它本来就是客户端消费的交付元数据，
     /// 与 catalog / manifest / source 同边界；地址由 Source Manifest 的 `release`
     /// 声明给出（旧的"从 base 上跳一级"推导已废除）。
     ///
@@ -763,20 +800,22 @@ mod tests {
         for stray in [root.join("release.json"), root.join("presets/release.json")] {
             assert!(
                 !stray.exists(),
-                "{} 不该有 release.json —— 它住 presets/delivery/ 了",
+                "{} 不该有 release.json —— 它住 preset-data/production/delivery/ 了",
                 stray.display()
             );
         }
 
-        let bytes = std::fs::read(root.join("presets/delivery/release.json"))
-            .expect("presets/delivery/release.json 该存在（客户端按 Manifest 声明取它）");
+        let bytes = std::fs::read(root.join("preset-data/production/delivery/release.json"))
+            .expect(
+                "preset-data/production/delivery/release.json 该存在（客户端按 Manifest 声明取它）",
+            );
         let info = parse(&bytes).expect("这一份该解析得动");
         assert_eq!(info.release_schema, RELEASE_SCHEMA, "代次该是当前代次");
         assert!(!info.version.trim().is_empty(), "该写着一个版本号");
 
         // 地址由 Source Manifest 的 release 声明给出（交付根 = source.json 所在目录）
         let resolver = crate::runtime::resolver::SourceResolver::from_bootstrap(
-            "https://host/main/presets/delivery",
+            "https://host/main/preset-data/production/delivery",
             br#"{"sourceSchema":2,"catalog":"catalog.json","release":"release.json","filesRoot":".."}"#,
         )
         .expect("Manifest 该解析得动");
@@ -786,7 +825,7 @@ mod tests {
             .remote_or("软件发布信息（release）")
             .expect("该推得出地址");
         assert!(
-            url.ends_with("/presets/delivery/release.json"),
+            url.ends_with("/preset-data/production/delivery/release.json"),
             "客户端会去 {url} —— 它该是 delivery/release.json"
         );
     }
@@ -799,9 +838,11 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("src-tauri 上面就是仓库根");
-        let info =
-            parse(&std::fs::read(root.join("presets/delivery/release.json")).expect("该有清单"))
-                .expect("该解析得动");
+        let info = parse(
+            &std::fs::read(root.join("preset-data/production/delivery/release.json"))
+                .expect("该有清单"),
+        )
+        .expect("该解析得动");
         let gitee = info.asset_for_host(Some("gitee")).expect("Gitee 安装包");
         let github = info.asset_for_host(Some("github")).expect("GitHub 安装包");
         assert!(

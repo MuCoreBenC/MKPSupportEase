@@ -151,6 +151,23 @@
   opacity: 0.5;
 }
 
+/* 可定位的历史行：整行都是点击目标，悬停 / 聚焦只变底色（不画外圈） */
+.locatable {
+  cursor: pointer;
+}
+
+.locatable:hover,
+.locatable:focus-visible {
+  outline: none;
+  background: var(--hover-1);
+}
+
+/* 展开出来的子项本来就铺着 hover-1，悬停时再深一档才看得出可点 */
+.subItem.locatable:hover,
+.subItem.locatable:focus-visible {
+  background: var(--hover-2);
+}
+
 .itemOff .line {
   text-decoration: line-through;
 }

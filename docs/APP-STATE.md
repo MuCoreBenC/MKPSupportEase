@@ -168,6 +168,10 @@ TS 侧：唯一客户端（快照 + `subscribe` + `useSyncExternalStore` 钩子�
 `selCache`、预设页的启动快照（两个删除滞留 bug——`remove` / `removeRelease` 后横幅
 不更新——随事件通知自然消失）。
 
+首页与校准页的三级选择统一由 `src/app/home/activeSelection.ts` 的 `useActiveSelection`
+派生：底账有值 → 反填；底账从有到无（删除 / 撤销使用中那份）→ 清空选择、回到"没有使用"；
+用户自己浏览出来、底账本来就没有值的选择不动（浏览不等于使用）。
+
 「正在使用」与「正在编辑」就此解耦：`activePreset` 只喂"正在使用"显示，用户在参数页
 自选的 combo 不再被回页签弹回（A3 验收照出来的设计问题，就此按解耦落地）。
 

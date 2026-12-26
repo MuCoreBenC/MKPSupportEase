@@ -1,0 +1,1138 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>后处理结果 hero · 长按 / 按压动效选型</title>
+<style>
+/*
+ * 后处理结果四格 hero（`PostProcessModal` 的 `MetricsStrip`）的长按/按压动效原型。
+ * 几何与浅/深 token 直接照 App 的 `PostProcessModal.module.css` + `tokens.css` 复刻。
+ *
+ * 这一版保留 4 个长按动效（液面上涌 / 触点涟漪 / 描边一笔画完 / 压深+底边进度线），
+ * 并且把 App 原有的两种手势一起挂回来，方便看有没有冲突：
+ *   · 单击 / 按住：原有按压（130ms 压到 scale(0.972) + brightness(0.97)，松手 110ms 回弹）
+ *   · 双击：原有翻面（结果四格 ↔ 100% 进度 hero；旧块上滑 130ms，新块 240ms 弹入）
+ * 翻面改成「新面立刻出现、旧面压在上面滑出」——全程至少有一面在场，连续点击时卡片不再白掉。
+ */
+
+:root {
+  /* 页面 */
+  --page-bg: radial-gradient(1200px 620px at 50% -12%, #f8fafb, #e7ecef 72%);
+  --page-ink: #1a2128;
+  --page-ink-2: #56626e;
+  --page-ink-3: #6f7b87;
+  --card-bg: #ffffff;
+  --card-line: rgba(16, 24, 32, 0.06);
+  --card-shadow: 0 18px 44px rgba(20, 32, 45, 0.10), 0 2px 8px rgba(20, 32, 45, 0.05);
+
+  /* 指标条 · 浅色（照 App token） */
+  --text-1: #1a2128;
+  --text-2: #56626e;
+  --text-3: #6f7b87;
+  --line: rgba(16, 24, 32, 0.08);
+  --accent: #20b25a;
+  --accent-deep: #17924a;
+
+  /* 动效色（浅色） */
+  --fill-soft: rgba(32, 178, 90, 0.10);
+  --fill-strong: rgba(32, 178, 90, 0.22);
+  --ring: #1eae59;
+  --ring-track: rgba(32, 178, 90, 0.16);
+  --ring-glow: rgba(32, 178, 90, 0.34);
+  --press-shade: rgba(16, 24, 32, 0.20);
+  --ctrl-bg: #ffffff;
+  --ctrl-line: rgba(16, 24, 32, 0.12);
+}
+
+[data-theme='dark'] {
+  --page-bg: radial-gradient(1200px 620px at 50% -12%, #212121, #141414 72%);
+  --page-ink: #d6d8db;
+  --page-ink-2: #b4b8bf;
+  --page-ink-3: #8f949b;
+  --card-bg: #303030;
+  --card-line: rgba(255, 255, 255, 0.08);
+  --card-shadow: 0 18px 44px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.3);
+
+  /* 指标条 · 深色（照 App token） */
+  --text-1: #d6d8db;
+  --text-2: #b4b8bf;
+  --text-3: #8f949b;
+  --line: rgba(255, 255, 255, 0.09);
+  --accent: #2f9e5b;
+  --accent-deep: #279050;
+
+  /* 动效色（深色，提亮一档才看得见） */
+  --fill-soft: rgba(62, 201, 122, 0.12);
+  --fill-strong: rgba(62, 201, 122, 0.26);
+  --ring: #49c97f;
+  --ring-track: rgba(73, 201, 127, 0.22);
+  --ring-glow: rgba(73, 201, 127, 0.42);
+  --press-shade: rgba(0, 0, 0, 0.42);
+  --ctrl-bg: rgba(255, 255, 255, 0.07);
+  --ctrl-line: rgba(255, 255, 255, 0.14);
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; }
+
+body {
+  min-height: 100vh;
+  padding: 32px 24px 64px;
+  background: var(--page-bg);
+  color: var(--page-ink);
+  font-family: 'MKP Label', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    'Microsoft YaHei', 'PingFang SC', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  max-width: 1104px;
+  margin: 0 auto 14px;
+}
+
+.page-head h1 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+.page-head p {
+  margin: 0;
+  max-width: 720px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--page-ink-2);
+}
+
+.legend {
+  max-width: 1104px;
+  margin: 0 auto 24px;
+  padding: 10px 14px;
+  border: 1px solid var(--ctrl-line);
+  border-radius: 12px;
+  background: var(--ctrl-bg);
+  font-size: 11.5px;
+  line-height: 1.75;
+  color: var(--page-ink-2);
+}
+
+.legend b { color: var(--page-ink); font-weight: 600; }
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ctl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--page-ink-2);
+  background: var(--ctrl-bg);
+  border: 1px solid var(--ctrl-line);
+  border-radius: 999px;
+  padding: 7px 12px;
+}
+
+.ctl input[type='range'] {
+  width: 110px;
+  accent-color: var(--accent);
+}
+
+.ctl output {
+  min-width: 48px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--page-ink);
+}
+
+.tbtn {
+  appearance: none;
+  border: 1px solid var(--ctrl-line);
+  background: var(--ctrl-bg);
+  color: var(--page-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+.tbtn:hover { border-color: var(--accent); color: var(--accent-deep); }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(480px, 520px));
+  justify-content: center;
+  gap: 22px;
+  max-width: 1104px;
+  margin: 0 auto;
+}
+
+@media (max-width: 560px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.variant {
+  background: var(--card-bg);
+  border: 1px solid var(--card-line);
+  border-radius: 18px;
+  padding: 18px 24px 16px;
+  box-shadow: var(--card-shadow);
+  transition: background 0.25s ease, border-color 0.25s ease;
+}
+
+.vhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vnum {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  letter-spacing: 0.4px;
+}
+
+.vhead h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.1px;
+}
+
+.vtag {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent-deep);
+  background: var(--fill-soft);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+
+.vtag.ringtag {
+  color: var(--accent-deep);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ring-track);
+}
+
+.vnote {
+  margin: 6px 0 14px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--page-ink-2);
+}
+
+/* ============ 翻面容器：两面叠同一格（结果四格 / 100% 进度 hero） ============ */
+
+.hero-host {
+  display: grid;
+}
+
+/* 两面叠同一格；哪一面在场完全由 .hero-host[data-view] 决定（JS 只改 data-view，
+   不靠来回加/删 class —— 任何时刻 CSS 都保证恰有一面显示，不会出现"两面都隐身"的空白卡，
+   也不会因为残留的 pointer-events 状态导致点不了） */
+.face {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.hero-host[data-view='result'] .face-hero { display: none; }
+
+.hero-host[data-view='hero'] .face-result { display: none; }
+
+/* ============ 指标条本体（照 App：.strip + .stripFinal） ============ */
+
+.strip {
+  --p: 0;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 104px;
+  padding: 14px 8px;
+  border-radius: 12px;
+  background: rgb(16 24 32 / 3%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 252 246 / 95%),
+    inset 1px 0 0 rgb(255 252 246 / 55%),
+    inset 0 -1px 0 rgb(16 24 32 / 9%),
+    0 3px 5px rgb(16 24 32 / 14%),
+    0 0 0 1px rgb(16 24 32 / 5%);
+  overflow: visible;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-theme='dark'] .strip {
+  background: rgb(255 255 255 / 7%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 9%),
+    inset 1px 0 0 rgb(255 255 255 / 5%),
+    inset 0 -1px 0 rgb(0 0 0 / 30%),
+    0 8px 18px rgb(0 0 0 / 34%);
+}
+
+/* 内窗：上暗下亮、左暗右亮（照 App 的 .stripFinal::before） */
+.strip::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  z-index: 0;
+  border-radius: 9px;
+  background: rgb(16 24 32 / 3%);
+  box-shadow:
+    inset 0 1px 0 rgb(16 24 32 / 9%),
+    inset 0 3px 5px rgb(16 24 32 / 11%),
+    inset 1px 0 0 rgb(16 24 32 / 6%),
+    inset -1px 0 0 rgb(255 252 246 / 45%),
+    inset 0 -1px 0 rgb(255 252 246 / 85%);
+  pointer-events: none;
+}
+
+[data-theme='dark'] .strip::before {
+  background: rgb(0 0 0 / 16%);
+  box-shadow:
+    inset 0 1px 0 rgb(0 0 0 / 34%),
+    inset 0 -1px 0 rgb(255 255 255 / 7%);
+}
+
+.cell {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.cell + .cell {
+  border-left: 1px solid var(--line);
+}
+
+.strip-label {
+  position: relative;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.strip-value {
+  position: relative;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.strip-hot { color: var(--accent-deep); }
+
+/* ============ 100% 进度 hero（照 App：.hero + .heroSide） ============ */
+
+.hero {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  min-height: 104px;
+  justify-content: center;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2fcd71, #26b863);
+  box-shadow: 0 10px 24px rgb(21 138 70 / 22%);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-theme='dark'] .hero {
+  background: linear-gradient(135deg, #2f9e5b, #227544);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 34%);
+}
+
+.hero-num {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -1px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-meta {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  text-align: right;
+}
+
+.hero-step {
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.hero-eta {
+  font-size: 10.5px;
+  color: rgb(255 255 255 / 78%);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-bar {
+  flex: 1 0 100%;
+  position: relative;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgb(0 0 0 / 12%);
+  box-shadow:
+    inset 0 2px 3px rgb(0 0 0 / 32%),
+    inset 0 -1px 0 rgb(255 255 255 / 22%);
+}
+
+.hero-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 88%);
+}
+
+/* ============ 动效层通用 ============ */
+
+/* 会剪裁的填充层（inset 0 + 卡片同圆角），压在 ::before 之上、文字之下 */
+.fx-clip {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* ============ 01 液面上涌 ============ */
+
+.fx-clip.fx-inner {
+  inset: 6px;
+  border-radius: 9px;
+}
+
+.fx-rise {
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+  background: linear-gradient(to top, var(--fill-strong), var(--fill-soft));
+  box-shadow: 0 -1px 0 var(--ring-track);
+  opacity: calc(min(1, var(--p) * 10));
+  transform: translateY(calc((1 - var(--p)) * 100%));
+  will-change: transform;
+}
+
+/* ============ 02 触点涟漪 ============ */
+
+.fx-ripple {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, var(--fill-soft), var(--fill-strong));
+  clip-path: circle(calc(var(--p) * var(--r, 360px)) at var(--x, 50%) var(--y, 50%));
+  will-change: clip-path;
+}
+
+/* ============ 03 描边一笔画完（SVG 自绘） ============ */
+
+.fx-svg {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fx-svg rect {
+  fill: none;
+  stroke: var(--ring);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  filter: drop-shadow(0 0 3px var(--ring-glow));
+}
+
+/* ============ 04 压深 + 底边进度线 ============ */
+
+.fx-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 12px;
+  box-shadow:
+    inset 0 3px 8px var(--press-shade),
+    inset 0 1px 0 var(--press-shade);
+  opacity: var(--p);
+  pointer-events: none;
+}
+
+.fx-line {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 8px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--ring);
+  box-shadow: 0 0 6px var(--ring-glow);
+  transform-origin: left center;
+  transform: scaleX(var(--p));
+  opacity: calc(min(1, var(--p) * 8));
+  pointer-events: none;
+}
+
+/* ============ 提示条 ============ */
+
+.vhint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 14px;
+  font-size: 11px;
+  color: var(--page-ink-3);
+}
+
+.hdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--fill-soft);
+}
+
+.vstate b {
+  font-weight: 600;
+  color: var(--page-ink-2);
+}
+
+/* ============ 页面底部的交互日志（控制台同一份） ============ */
+
+.logbox {
+  max-width: 1104px;
+  margin: 22px auto 0;
+  background: var(--card-bg);
+  border: 1px solid var(--card-line);
+  border-radius: 14px;
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+  transition: background 0.25s ease, border-color 0.25s ease;
+}
+
+.loghead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  font-size: 11px;
+  color: var(--page-ink-3);
+  border-bottom: 1px solid var(--card-line);
+}
+
+.logclear {
+  appearance: none;
+  border: 1px solid var(--ctrl-line);
+  background: transparent;
+  color: var(--page-ink-2);
+  font: inherit;
+  font-size: 11px;
+  border-radius: 999px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+
+.logclear:hover { border-color: var(--accent); color: var(--accent-deep); }
+
+.loglist {
+  margin: 0;
+  padding: 10px 14px;
+  height: 150px;
+  overflow: auto;
+  font: 11px/1.65 ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace;
+  color: var(--page-ink-2);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <div>
+    <h1>后处理结果 hero · 长按 / 按压动效选型</h1>
+    <p>保留 4 个长按动效（液面上涌 / 触点涟漪 / 描边一笔画完 / 压深+底边进度线）。长按要按住满 420ms 才触发；单击 / 连点 / 双击全程不出现长按动画。哪一面在场改由 <code>data-view</code> + CSS 唯一决定，翻面不再有空档/残留态；页面底部实时记录交互日志（控制台同一份）。</p>
+  </div>
+  <div class="controls">
+    <label class="ctl">触发后填满
+      <input id="holdMs" type="range" min="300" max="1400" step="50" value="700" />
+      <output id="holdOut">700 ms</output>
+    </label>
+    <button id="themeBtn" type="button" class="tbtn">切到深色</button>
+  </div>
+</header>
+
+<div class="legend">
+  <b>单击 / 双击 / 长按怎么分（常见成熟做法）：</b>
+  按下只是普通按压（130ms 压到 scale 0.972 + 变暗，松手 110ms 回弹）；
+  <b>按住 ≥ 420ms</b> 才算长按 → 这时才开始长按动效（从 0 填满要再按住 700ms），提前松手 = 单击，一点动效都不出现；
+  按住期间位移 &gt; 10px 取消长按候选；满 420ms 触发后，这一下松手不再计入双击。
+  <b>双击</b>仍照 App：两次松手在 600ms 内且落点相距 &lt; 24px → 结果四格 ↔ 100% 进度 hero 翻面（切过去新面立刻弹入）。
+</div>
+
+<main id="grid" class="grid"></main>
+
+<section class="logbox" aria-label="交互日志">
+  <div class="loghead">
+    <span>交互日志（页面底部与浏览器控制台同一份；出问题把这框内容发我）</span>
+    <button id="logClear" type="button" class="logclear">清空</button>
+  </div>
+  <pre id="logList" class="loglist"></pre>
+</section>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const grid = document.getElementById('grid');
+  const themeBtn = document.getElementById('themeBtn');
+  const holdInput = document.getElementById('holdMs');
+  const holdOut = document.getElementById('holdOut');
+  let HOLD_MS = Number(holdInput.value);
+  const RELEASE_MS = 240;
+  /** 长按阈值：按住满这么久才进入长按、才开始播长按动效（常见系统 400~500ms） */
+  const LONG_PRESS_MS = 420;
+  /** 按住期间位移超过这个距离就不算长按（防误触 / 拖动） */
+  const MOVE_SLOP = 10;
+  const DOUBLE_TAP_MS = 600;
+  const DOUBLE_TAP_SLOP = 24;
+
+  /* ---- 交互日志：页面底部面板 + console.log 写同一份 ---- */
+  const logList = document.getElementById('logList');
+  const logRows = [];
+  const log = (...parts) => {
+    const line = (performance.now() / 1000).toFixed(2).padStart(8, ' ') + 's  ' + parts.join(' ');
+    logRows.push(line);
+    if (logRows.length > 140) logRows.shift();
+    if (logList) {
+      logList.textContent = logRows.join('\n');
+      logList.scrollTop = logList.scrollHeight;
+    }
+    console.log('[pp-hero-press]', parts.join(' '));
+  };
+  document.getElementById('logClear')?.addEventListener('click', () => {
+    logRows.length = 0;
+    if (logList) logList.textContent = '';
+  });
+
+  const CELLS = [
+    ['笔偏移 X', '-0.90 mm', false],
+    ['笔偏移 Y', '23.40 mm', false],
+    ['笔偏移 Z', '3.40 mm', false],
+    ['涂胶速度', '50 mm/s', true],
+  ];
+
+  const VARIANTS = [
+    {
+      fx: 'rise',
+      name: '液面上涌',
+      tag: '填充',
+      tagClass: '',
+      note: '按住时绿色底自下而上漫过内窗，到顶停住；松手退潮。',
+      fxMarkup: '<span class="fx-clip fx-inner"><span class="fx-rise"></span></span>',
+    },
+    {
+      fx: 'ripple',
+      name: '触点涟漪',
+      tag: '填充',
+      tagClass: '',
+      note: '从你按下的那一点向外扩散铺满整张卡，位置跟着手指 / 鼠标落点走。',
+      fxMarkup: '<span class="fx-clip"><span class="fx-ripple"></span></span>',
+    },
+    {
+      fx: 'draw',
+      name: '描边一笔画完',
+      tag: '描边',
+      tagClass: 'ringtag',
+      note: '用一笔圆头描边沿圆角轮廓画完整圈（自左上起笔顺时针），松手收回。',
+      fxMarkup: '<svg class="fx-svg" aria-hidden="true"><rect pathLength="1"></rect></svg>',
+    },
+    {
+      fx: 'depth',
+      name: '压深 + 底边进度线',
+      tag: '组合',
+      tagClass: 'ringtag',
+      note: '压下去的那一下直接用原有按压缩放（不另写 transform，免得和原按压互相顶掉），再叠一层内阴影变深 + 内窗底部一条绿色细线从左填满。',
+      fxMarkup: '<span class="fx-clip"><span class="fx-line"></span></span><span class="fx-shade"></span>',
+    },
+  ];
+
+  const cellsHTML = CELLS.map(
+    ([label, value, hot]) =>
+      `<span class="cell"><span class="strip-label">${label}</span>` +
+      `<span class="strip-value${hot ? ' strip-hot' : ''}">${value}</span></span>`,
+  ).join('');
+
+  grid.innerHTML = VARIANTS.map((v, i) => `
+    <article class="variant">
+      <header class="vhead">
+        <span class="vnum">${String(i + 1).padStart(2, '0')}</span>
+        <h2>${v.name}</h2>
+        <span class="vtag ${v.tagClass}">${v.tag}</span>
+      </header>
+      <p class="vnote">${v.note}</p>
+      <div class="hero-host" data-view="result">
+        <div class="face face-result">
+          <div class="strip" data-fx="${v.fx}" title="双击：回到刚才的进度">
+            ${v.fxMarkup}
+            ${cellsHTML}
+          </div>
+        </div>
+        <div class="face face-hero">
+          <div class="hero" title="双击：回到结果">
+            <span class="hero-num">100%</span>
+            <div class="hero-meta">
+              <span class="hero-step">写回文件</span>
+              <span class="hero-eta">正在收尾…</span>
+            </div>
+            <div class="hero-bar"><span class="hero-bar-fill"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="vhint"><i class="hdot"></i><span class="vstate">按住 420 ms 触发 · 700 ms 填满 · 双击翻面</span></div>
+    </article>
+  `).join('');
+
+  themeBtn.addEventListener('click', () => {
+    const dark = root.dataset.theme === 'dark';
+    root.dataset.theme = dark ? 'light' : 'dark';
+    themeBtn.textContent = dark ? '切到深色' : '切到浅色';
+  });
+
+  /**
+   * 原有按压效果（照 App 的 usePressFlash）：
+   * 按下 130ms 压到 scale(0.972) + 变暗（forwards 保持），松手 110ms 从当前档回弹。
+   * 全部走 WAAPI，和 App 里一样不过 CSS 级联。
+   */
+  const makePressFlash = (el) => {
+    let hold = null;
+    const clear = () => {
+      el.getAnimations().forEach((a) => a.cancel());
+    };
+    return {
+      down() {
+        hold?.cancel();
+        clear();
+        if (typeof el.animate !== 'function') return;
+        hold = el.animate(
+          [
+            { transform: 'scale(1)', filter: 'none' },
+            { transform: 'scale(0.972)', filter: 'brightness(0.97)' },
+          ],
+          { duration: 130, easing: 'ease-out', fill: 'forwards' },
+        );
+      },
+      up() {
+        if (hold === null) return;
+        hold.cancel();
+        hold = null;
+        clear();
+        if (typeof el.animate !== 'function') return;
+        el.animate(
+          [
+            { transform: 'scale(0.972)', filter: 'brightness(0.97)' },
+            { transform: 'scale(1)', filter: 'none' },
+          ],
+          { duration: 110, easing: 'ease-out' },
+        );
+      },
+      clear() {
+        hold?.cancel();
+        hold = null;
+        clear();
+      },
+    };
+  };
+
+  /** 自己判双击（照 App：600ms / 24px，不用系统 dblclick）；长按触发后 reset() 把上一次落点作废 */
+  const makeDoubleTap = (fn, tag, label) => {
+    let last = { at: 0, x: 0, y: 0 };
+    const handler = (e) => {
+      const now = performance.now();
+      const dt = now - last.at;
+      const near = Math.hypot(e.clientX - last.x, e.clientY - last.y) < DOUBLE_TAP_SLOP;
+      if (dt < DOUBLE_TAP_MS && near) {
+        last = { at: 0, x: 0, y: 0 };
+        log(tag, label, '双击触发（间隔 ' + Math.round(dt) + 'ms）');
+        fn();
+        return;
+      }
+      last = { at: now, x: e.clientX, y: e.clientY };
+      log(tag, label, '记录一次单击落点');
+    };
+    handler.reset = (why) => {
+      last = { at: 0, x: 0, y: 0 };
+      if (why) log(tag, label, '双击候选清空（' + why + '）');
+    };
+    return handler;
+  };
+
+  /* 03 的 SVG 描边：按元素实际尺寸画圆角矩形 */
+  const sizeSvg = (strip) => {
+    const svg = strip.querySelector('.fx-svg');
+    if (!svg) return;
+    const w = strip.clientWidth;
+    const h = strip.clientHeight;
+    const rect = svg.querySelector('rect');
+    rect.setAttribute('pathLength', '1');
+    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+    const inset = 1.2;
+    rect.setAttribute('x', String(inset));
+    rect.setAttribute('y', String(inset));
+    rect.setAttribute('width', String(Math.max(0, w - inset * 2)));
+    rect.setAttribute('height', String(Math.max(0, h - inset * 2)));
+    rect.setAttribute('rx', '10.8');
+    rect.setAttribute('ry', '10.8');
+  };
+
+  const ro = typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver((entries) => entries.forEach((en) => sizeSvg(en.target)))
+    : null;
+
+  const baseHintText = () =>
+    '按住 ' + LONG_PRESS_MS + ' ms 触发 · ' + HOLD_MS + ' ms 填满 · 双击翻面';
+
+  document.querySelectorAll('.hero-host').forEach((host, idx) => {
+    const tag = '#0' + (idx + 1);
+    const resultFace = host.querySelector('.face-result');
+    const heroFace = host.querySelector('.face-hero');
+    const strip = host.querySelector('.strip');
+    const hero = host.querySelector('.hero');
+    const variant = host.closest('.variant');
+    const hint = variant.querySelector('.vstate');
+    const svg = strip.querySelector('.fx-svg');
+    if (svg) {
+      sizeSvg(strip);
+      if (ro) ro.observe(strip);
+    }
+
+    const stripPress = makePressFlash(strip);
+    const heroPress = makePressFlash(hero);
+
+    /* ---- 长按动效：按住进度 p（0..1）驱动 --p ----
+     *
+     * ★ 按下 ≠ 触发长按：pointerdown 只记一个"待长按"候选（p 恒为 0，不画任何动效），
+     *   继续按住满 LONG_PRESS_MS（420ms）才进入 hold、动画才从 0 开始；
+     *   没到阈值就松手（单击 / 连点 / 双击的每一下）从头到尾不出现长按动画；
+     *   按住期间位移超过 MOVE_SLOP（10px）也取消这次长按候选。
+     *   长按真的触发后，这一下松手不再参与双击判定（长按 + 紧接一下点击 ≠ 双击）。
+     */
+    let p = 0;
+    let phase = 'idle'; /* idle | pressed(等阈值) | hold(已触发，正在填) | release */
+    let phaseFrom = 0;
+    let phaseStart = 0;
+    let raf = 0;
+    let pointerId = null;
+    let full = false;
+    let longFired = false;
+    let downAt = 0;
+    let downX = 0;
+    let downY = 0;
+
+    const setHint = (text) => {
+      if (hint) hint.textContent = text;
+    };
+
+    const render = () => {
+      strip.style.setProperty('--p', p.toFixed(4));
+      if (svg) {
+        const rect = svg.querySelector('rect');
+        rect.style.strokeDashoffset = String(1 - Math.min(1, p));
+        svg.style.opacity = String(Math.min(1, p * 6));
+      }
+    };
+
+    const loop = (ts) => {
+      raf = 0;
+      if (phase === 'pressed') {
+        if (ts - downAt < LONG_PRESS_MS) {
+          raf = requestAnimationFrame(loop);
+          return;
+        }
+        /* 到阈值：此刻动画才登场（此前 p 一直是 0，画面上只有原有按压） */
+        phase = 'hold';
+        phaseFrom = 0;
+        phaseStart = ts;
+        longFired = true;
+        stripDoubleTap.reset('长按触发');
+        log(tag, '长按触发 @' + Math.round(ts - downAt) + 'ms（开始播长按动效）');
+        setHint('长按已触发 · 继续按住填满');
+      }
+      if (phase !== 'hold' && phase !== 'release') return;
+      const dur = phase === 'hold' ? HOLD_MS : RELEASE_MS;
+      const t = Math.min(1, Math.max(0, (ts - phaseStart) / dur));
+      const ease = 1 - (1 - t) * (1 - t);
+      if (phase === 'hold') {
+        p = phaseFrom + (1 - phaseFrom) * ease;
+      } else {
+        p = phaseFrom * (1 - ease);
+      }
+      render();
+      const nowFull = phase === 'hold' && p >= 0.999;
+      if (nowFull !== full) {
+        full = nowFull;
+        if (full) {
+          log(tag, '长按填满 100%');
+          setHint('已满格 · 松手回弹');
+        } else if (phase === 'release') {
+          setHint(baseHintText());
+        }
+      }
+      if (t < 1) {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
+      if (phase === 'hold') {
+        p = 1;
+        phase = 'idle';
+      } else {
+        p = 0;
+        phase = 'idle';
+      }
+      render();
+    };
+
+    const kick = () => {
+      if (!raf) raf = requestAnimationFrame(loop);
+    };
+
+    const beginHold = (e) => {
+      if (pointerId !== null) return;
+      pointerId = e.pointerId;
+      downAt = performance.now();
+      downX = e.clientX;
+      downY = e.clientY;
+      longFired = false;
+      full = false;
+      p = 0;
+      const rect = strip.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      strip.style.setProperty('--x', x + 'px');
+      strip.style.setProperty('--y', y + 'px');
+      const r = Math.hypot(Math.max(x, rect.width - x), Math.max(y, rect.height - y));
+      strip.style.setProperty('--r', Math.ceil(r) + 8 + 'px');
+      phase = 'pressed';
+      phaseFrom = 0;
+      phaseStart = downAt;
+      setHint(baseHintText());
+      render();
+      kick();
+    };
+
+    const endHold = (e) => {
+      if (pointerId === null) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== pointerId) return;
+      pointerId = null;
+      if (full) {
+        full = false;
+        setHint(baseHintText());
+      }
+      if (phase === 'pressed' || phase === 'idle' || p <= 0.001) {
+        /* 没到阈值（单击 / 双击每一下）或已回弹完：什么动效都不播 */
+        if (phase === 'pressed') {
+          log(
+            tag,
+            '松手（仅 ' + Math.round(performance.now() - downAt) + 'ms，未到 ' + LONG_PRESS_MS + 'ms 阈值）→ 不播长按动画',
+          );
+        }
+        p = 0;
+        phase = 'idle';
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+        render();
+        return;
+      }
+      phase = 'release';
+      phaseFrom = p;
+      phaseStart = performance.now();
+      kick();
+    };
+
+    const resetHold = () => {
+      pointerId = null;
+      p = 0;
+      phase = 'idle';
+      full = false;
+      longFired = false;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      render();
+      setHint(baseHintText());
+    };
+
+    const onStripMove = (e) => {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      if (phase !== 'pressed') return;
+      const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (dist > MOVE_SLOP) {
+        /* 按着拖开了：取消这次长按候选（此时还没画任何东西） */
+        log(tag, '位移 ' + Math.round(dist) + 'px > ' + MOVE_SLOP + 'px → 取消长按候选');
+        phase = 'idle';
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      }
+    };
+
+    /* ---- 翻面：只改 host.dataset.view，哪一面在场由 CSS 决定 ----
+     *
+     * 以前靠来回加/删 face 的 is-active / is-leaving / zIndex（外加 WAAPI 的
+     * fill:forwards 淡出）来切面 —— 只要有一拍没接上，就可能出现"两面都不在场"的空白，
+     * 或残留不看点击的状态。现在唯一真源是 data-view：
+     *   .hero-host[data-view='result'] 只显示结果面；[data-view='hero'] 只显示 hero 面。
+     * CSS 保证任何时刻恰有一面在场，也不存在 JS 管出来的 pointer-events。
+     * 翻面后只在新面上叠一段 240ms 弹入（失败也不影响已切好的面）。 */
+    const POP_KEYS = [
+      { transform: 'translateY(16px) scale(0.94)' },
+      { transform: 'translateY(-3px) scale(1.018)', offset: 0.55 },
+      { transform: 'translateY(0) scale(1)' },
+    ];
+
+    const flip = (to) => {
+      const from = host.dataset.view || 'result';
+      if (from === to) return;
+      host.dataset.view = to;
+      log(tag, '翻面', from, '→', to);
+      try {
+        stripPress.clear();
+        heroPress.clear();
+        resetHold();
+        stripDoubleTap.reset('翻面');
+        heroDoubleTap.reset('翻面');
+        if (typeof host.animate === 'function') {
+          host.animate(POP_KEYS, { duration: 240, easing: 'ease-out' });
+        }
+      } catch (err) {
+        /* 附加动效/清理出错也不影响 data-view 已经切好的面 */
+        log(tag, '翻面附带步骤出错（面已切好）:', String(err));
+      }
+    };
+
+    /* ---- 结果四格：原有按压 + 阈值后的长按动效 + 双击翻面 ---- */
+    const stripDoubleTap = makeDoubleTap(() => flip('hero'), tag, '结果面');
+    const heroDoubleTap = makeDoubleTap(() => flip('result'), tag, 'hero面');
+
+    strip.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (pointerId !== null) {
+        log(tag, '按下被忽略（上一次 pointerId 还没收尾）');
+        return;
+      }
+      e.preventDefault();
+      log(tag, '按下', e.pointerType, '当前面=' + (host.dataset.view || 'result'));
+      stripPress.down();
+      beginHold(e);
+    });
+
+    const stripEnd = (e) => {
+      stripPress.up();
+      endHold(e);
+    };
+
+    strip.addEventListener('pointerup', (e) => {
+      const hitLong = longFired;
+      stripEnd(e);
+      longFired = false;
+      if (hitLong) {
+        log(tag, '松手（这一下刚触发过长按动效 → 不计入双击）');
+        return;
+      }
+      stripDoubleTap(e);
+    });
+    strip.addEventListener('pointercancel', (e) => {
+      log(tag, 'pointercancel');
+      stripEnd(e);
+      longFired = false;
+    });
+    strip.addEventListener('pointerleave', (e) => {
+      stripEnd(e);
+      longFired = false;
+    });
+    strip.addEventListener('pointermove', onStripMove);
+    strip.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    /* ---- 100% hero：原有按压 + 双击翻回结果 ---- */
+    hero.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      log(tag, 'hero 按下', e.pointerType);
+      heroPress.down();
+    });
+    hero.addEventListener('pointerup', (e) => {
+      heroPress.up();
+      heroDoubleTap(e);
+    });
+    hero.addEventListener('pointercancel', () => heroPress.up());
+    hero.addEventListener('pointerleave', () => heroPress.up());
+    hero.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
+
+  holdInput.addEventListener('input', () => {
+    HOLD_MS = Number(holdInput.value);
+    holdOut.textContent = HOLD_MS + ' ms';
+    document.querySelectorAll('.hero-host').forEach((host) => {
+      const variant = host.closest('.variant');
+      const hint = variant && variant.querySelector('.vstate');
+      if (hint && hint.textContent.indexOf('双击翻面') !== -1) {
+        hint.textContent = baseHintText();
+      }
+    });
+  });
+})();
+</script>
+
+</body>
+</html>

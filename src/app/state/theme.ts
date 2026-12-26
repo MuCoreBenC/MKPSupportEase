@@ -7,15 +7,11 @@
  *
  * - **主窗口**：`state/appState.ts` 读 AppState 的 theme 格 + 这里的解析 ⇒ 落
  *   `<html data-theme>`，全站 token 跟着翻；
- * - ★ **引导窗口**（`?guide=1`）：它**不跑 appState** —— 见 `main.tsx`，那扇窗是
- *   切片器旁边现开的一张小卡片，把整个状态链拖起来就慢一拍了。所以它得**自己落一次**
- *   `data-theme`；不落的话那张卡片只认**系统**深浅：用户在设置里选了「深色」而
- *   macOS 是浅色时，卡片会是白的（2026-10-15 作者报的就是这一档漏）。
- * - ★ **工作台窗口**（`workbench.html`，2026-10-16 做深色时补上）：同样**不跑 appState**
- *   （它与客户端是两棵不相干的树），同样得自己落一次 —— 见 `src/workbench/theme.ts`。
+ * - **工作台窗口**（`workbench.html`，2026-10-16 做深色时补上）：**不跑 appState**
+ *   （它与客户端是两棵不相干的树），自己落一次 —— 见 `src/workbench/theme.ts`。
  *   它有自己的设置页「外观」，那一档存在**工作台自己那棵数据根**里。
  *
- * 三处各写一遍解析 = 三个不同源的判据，迟早对不上 ⇒ 收在这里，谁要谁来取。
+ * 两处各写一遍解析 = 两个不同源的判据，迟早对不上 ⇒ 收在这里，谁要谁来取。
  *
  * # 规则只有一条
  *
@@ -28,9 +24,17 @@ import type { ThemePref } from '../../api/contract'
 /** 系统此刻是不是深色（webview 的真值）。 */
 export const prefersDark = window.matchMedia('(prefers-color-scheme: dark)')
 
-/** 档位 + 系统深浅 ⇒ 到底是不是深色。`null` = 用户还没选过 ⇒ 按「跟随系统」。 */
-export function resolveDark(pref: ThemePref | null): boolean {
-  return pref === 'dark' || (pref !== 'light' && prefersDark.matches)
+/**
+ * 档位 + 系统深浅 ⇒ 到底是不是深色。
+ * `systemDark` 默认取 webview 的 `prefers-color-scheme` 真值；调用方要订阅系统深浅
+ * 变化时把它自己的那一份传进来 —— 判据仍只在这里写一遍。
+ * `null` = 还没选过 / 这一趟还没读到 ⇒ 按「跟随系统」。
+ */
+export function resolveDark(
+  pref: ThemePref | null,
+  systemDark: boolean = prefersDark.matches,
+): boolean {
+  return pref === 'dark' || (pref !== 'light' && systemDark)
 }
 
 /**

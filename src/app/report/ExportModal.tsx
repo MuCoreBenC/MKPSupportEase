@@ -81,6 +81,20 @@
  *   一条记录的导出框，都从用户最后翻到的那一页起；软件关掉再开回到「文件」。
  *   落点是模块级变量（`sessionTab`），**不写 localStorage、不写 app-state** ——
  *   它和旁边那颗压缩开关不是一回事：那一格是跨重启的偏好，这一格是临时习惯。
+ *
+ * # 「打开位置」在导出之前就能点（2026-12-05 作者点的）
+ *
+ * 胶囊上写的是**落点**（`<保存位置>/<基名>/`），而落点那一层要等「确认导出」才建出来：
+ *
+ * > 他打开的不是这一个，因为这个我们还没创建，所以它打开的是上一级，
+ * > 所以说它其实就是查看父位置的感觉
+ *
+ * ⇒ 没导出过时主按钮左边多**一枚 ↗ 图标钮**（开保存目录本身，后端 `revealReportExportDir`），
+ *   主按钮仍是「更改位置」；导完之后这枚不画 —— 落点建出来了，主按钮自己翻成「打开位置」。
+ *
+ *   为什么是图标不是第二颗文字按钮（作者当天定的）：框只有 480 宽，两颗 4 字按钮会把
+ *   路径尾巴挤掉八个字，而这扇框的规矩是"往哪个文件夹里落"永远看得见。
+ *   多这一枚也不改变框身高度（它跟着主按钮的高度走）。
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -105,13 +119,21 @@ const KIND_LABEL: Record<ReportExportKind, StringKey> = {
   original: 'report.export.kindOriginal',
   processed: 'report.export.kindProcessed',
   meta: 'report.export.kindMeta',
+  kernelSrc: 'report.export.kindKernelSrc',
+  diag: 'report.export.kindDiag',
 }
 
 /**
- * 「量尺」要摆几行 —— **跟着三件套的份数走**（以后加一份就自动多一行，不会漏）。
+ * 清单默认露出的行数：超过 3 行就在清单区域里滚动，框身高度始终按 3 行算。
+ * 量尺也跟着摆 3 行，保证打开任何一条记录时框的尺寸（含标题栏位置）都不变。
+ */
+const LIST_VISIBLE_ROWS = 3
+
+/**
+ * 「量尺」要摆几行 —— 跟清单默认露出的行数一致。
  * 见下面 `.gauge`：它撑起的是"终态该有多高"，不是内容。
  */
-const GAUGE_ROWS = Object.keys(KIND_LABEL)
+const GAUGE_ROWS = Array.from({ length: LIST_VISIBLE_ROWS }, (_, i) => i)
 
 /** 撑开行盒的那一格空白（`&nbsp;`）：空 span 没有行盒、高度是 0，量尺就白摆了 */
 const NBSP = '\u00a0'
@@ -179,6 +201,18 @@ const PAPER_SHAPE = (
 const KIND_ICON: Record<ReportExportKind, ReactNode> = {
   original: PAPER_SHAPE,
   processed: PAPER_SHAPE,
+  kernelSrc: (
+    <>
+      {PAPER_SHAPE}
+      <path d="M8 11h8M8 14h8M8 17h5" />
+    </>
+  ),
+  diag: (
+    <>
+      {PAPER_SHAPE}
+      <path d="M8 11h8M8 14h8M8 17h5" />
+    </>
+  ),
   meta: (
     <>
       {PAPER_SHAPE}
@@ -275,8 +309,9 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
   }
   /** 「导出时启用压缩」：默认开，用户关过一次就记住（见 `STORAGE.clientReportExportZip`） */
   const [zip, setZip] = useStickyState<boolean>(STORAGE.clientReportExportZip, true)
-  /** 刚复制过哪一份的路径（1.4 秒后自己熄掉，那颗小按钮上就一句「已复制」） */
-  const [copied, setCopied] = useState<ReportExportKind | null>(null)
+  /** 刚复制过哪一份的路径（1.4 秒后自己熄掉，那颗小按钮上就一句「已复制」）；
+   *  `'brief'` = 页脚那颗「复制路径」（只复制处理后文件那一条代表路径） */
+  const [copied, setCopied] = useState<ReportExportKind | 'brief' | null>(null)
   /**
    * 刚成功的那一下**先僵一会儿**（2026-11-04 作者的原话：连点几次导出，「突然成功就点击到了
    * 完成按钮，模态框就关闭了，糟糕的体验」）。
@@ -495,6 +530,20 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
   const openExisting = revealTarget
 
   /**
+   * 「打开位置」（**导出之前**那一颗）：开的是保存目录本身。
+   *
+   * 落点那层目录（`<保存位置>/<基名>/`）要等「确认导出」才建出来 —— 所以这一刻
+   * 能开的就是上一级，也就是用户自己选的那个保存目录（见文件头那一节）。
+   */
+  const openSaveDir = () => {
+    if (dir === '') return
+    setFail(null)
+    api.revealReportExportDir(dir).catch((e: unknown) => {
+      setFail({ what: 'open', text: errorText(e) })
+    })
+  }
+
+  /**
    * 信息页那颗「复制路径」：复制的是**归档里那一份的绝对路径**。
    *
    * 剪贴板写不进去**不弹错**：路径正文本身就能拖选，那才是兜底；
@@ -508,6 +557,30 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
       },
       () => {
         /* 复制不了就算了 —— 路径就在那一行里，拖选照样能抄 */
+      },
+    )
+  }
+
+  /**
+   * 页脚那颗「复制路径」：只抄**处理后文件**那一条代表路径。
+   *
+   * 五份归档文件共用同一个目录与基名（`<基名>.gcode` / `_original.gcode` / `_meta.json` …），
+   * 给 AI 一条处理后文件路径，其余几份按同目录同名前后缀就能找到；不用一次贴五长串。
+   */
+  const copyBriefPath = () => {
+    if (plan === null) return
+    const target =
+      plan.files.find((f) => f.kind === 'processed') ??
+      plan.files.find((f) => f.exists) ??
+      plan.files[0]
+    if (target === undefined) return
+    void api.copyText(target.path).then(
+      () => {
+        setCopied('brief')
+        window.setTimeout(() => setCopied((now) => (now === 'brief' ? null : now)), 1400)
+      },
+      () => {
+        /* 复制不了就算了 —— 信息页每份路径都能拖选 / 单份复制 */
       },
     )
   }
@@ -642,8 +715,12 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
 
         {path !== null && (
           /*
-           * 整条是**显示**不是按钮：只有右边那颗改位置 / 开位置（作者 2026-10-11）。
+           * 整条是**显示**不是按钮：能点的只有右边那一两颗（作者 2026-10-11）。
            * 形状与日志导出那扇框共用同一件（`app/shared/PathPill`）。
+           *
+           * ★ 2026-12-05：没导出过时落点那层目录还没建出来 ⇒ 主按钮左边多一枚
+           * ↗「打开位置」图标钮，它开的是上一级（保存目录本身）；导完之后这枚不画 ——
+           * 那时落点真的在，主按钮自己就翻成「打开位置」。
            */
           <PathPill
             path={shownPath}
@@ -651,6 +728,9 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
             opened={exported}
             action={exported ? tr('report.export.open') : tr('report.export.change')}
             onAction={exported ? openFolder : changeDir}
+            openUp={
+              exported ? undefined : { label: tr('report.export.open'), onOpen: openSaveDir }
+            }
           />
         )}
       </div>
@@ -662,11 +742,13 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
       size="md"
       title={tr('report.export.title')}
       onClose={onClose}
+      bodyClass={s.host}
       footer={
         <>
           {/*
            * 左下角那一簇：**翻页那颗「信息」** 恒定在最左（`margin-right: auto`），
-           * 成了之后「已导出 N 个文件」跟在它右边 —— 两态页脚高度不变（按钮撑着）。
+           * 紧挨着是「复制路径」（只抄处理后文件那一条代表路径，方便贴给 AI 找同目录的
+           * 其余归档），成了之后「已导出 N 个文件」跟在右边 —— 两态页脚高度不变（按钮撑着）。
            */}
           <span className={s.footLeft}>
             {/* 翻页小钮走共用件（`PageToggle`）：钮上写"点它会去哪一页"，
@@ -676,6 +758,32 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
               pressed={tab === 'info'}
               onClick={() => chooseTab(tab === 'files' ? 'info' : 'files')}
             />
+            {/* 只抄一条代表路径：处理后文件；同目录其余文件按基名前缀就能找到 */}
+            <button
+              type="button"
+              className={s.copyBtn}
+              data-done={copied === 'brief'}
+              disabled={plan === null}
+              aria-label={tr('report.export.copyPath')}
+              data-tip={tr('report.export.copyBriefTip')}
+              onClick={copyBriefPath}
+            >
+              <Icon name={copied === 'brief' ? 'check' : 'copy'} size={12} />
+              <span className={s.copyLabel}>
+                <span
+                  className={copied === 'brief' ? s.copyGhost : undefined}
+                  aria-hidden={copied === 'brief'}
+                >
+                  {tr('report.export.copyPath')}
+                </span>
+                <span
+                  className={copied === 'brief' ? undefined : s.copyGhost}
+                  aria-hidden={copied !== 'brief'}
+                >
+                  {tr('report.export.copied')}
+                </span>
+              </span>
+            </button>
             {exported && (
               <span className={s.footNote}>
                 {/*
@@ -776,8 +884,8 @@ export default function ExportModal({ open, id, preload, onClose }: ExportModalP
         <div className={s.gauge} aria-hidden="true">
           <div className={s.pageTop}>
             <ul className={s.fileList}>
-              {GAUGE_ROWS.map((kind) => (
-                <li key={kind} className={s.fileItem}>
+              {GAUGE_ROWS.map((row) => (
+                <li key={row} className={s.fileItem}>
                   <span className={s.fileIcon} />
                   <span className={s.fileMeta}>
                     {/* 空 span 没有行盒（高度 0），一格 `&nbsp;` 才撑得出与真行一样的高度。

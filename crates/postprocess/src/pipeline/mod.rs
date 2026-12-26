@@ -36,9 +36,13 @@
 pub mod bed_glue;
 pub mod debug;
 pub mod hooks;
+pub(crate) mod origin;
 pub mod progress;
+pub mod zclamp;
 
-pub use progress::{NoProgress, ProgressEvent, ProgressSink, STEPS, Step, StepTiming};
+pub use progress::{
+    NoProgress, ProgressEvent, ProgressSink, STEPS, Step, StepPhaseTiming, StepTiming,
+};
 
 use std::path::{Path, PathBuf};
 
@@ -47,9 +51,11 @@ use sha2::{Digest, Sha256};
 use crate::config;
 use crate::diag::messages::MessageRef;
 use crate::diag::{CancelToken, PostprocError};
-use crate::ir::{Ir, TowerRelocateModeIr};
+use crate::gcode::postprocess::{is_motion_command, parse_g_code};
+use crate::ir::Ir;
 use crate::postproc::calibration::Mode;
 use crate::postproc::disk::{TowerAsk, TowerAskOutcome};
+use origin::{LineMeta, OutLines};
 
 /// write hooks 的偏好默认值（Go preferences/service.go:165-180；CLI 无偏好通道）。
 pub const DEFAULT_SKIP_VIBRATION: bool = true;
@@ -109,6 +115,12 @@ pub struct IrProcessRequest {
     ///
     /// 缺省 `Mode::None`（普通模型）：`Default` 就取它，免得每个构造点都得写一遍。
     pub calibration: crate::postproc::calibration::Mode,
+    /// **一盘里有多块校准板时**用这个（顺序即执行顺序，调用方已排好 Z → XY）。
+    ///
+    /// 空 = 退回上面那格单值。单块场景两者等价，保留单值是让旧调用点一个字都不用改。
+    pub calibrations: Vec<crate::postproc::calibration::Mode>,
+    /// 涂胶高度判定诊断采集（2026-12-20）。`None` = 不采集、不写注释（库调用与判据默认）。
+    pub trace: Option<crate::postproc::pass1::glue_trace::TraceOptions>,
 }
 
 impl Default for IrProcessRequest {
@@ -118,6 +130,19 @@ impl Default for IrProcessRequest {
             ir: Ir::default(),
             output_path: None,
             calibration: crate::postproc::calibration::Mode::None,
+            calibrations: Vec::new(),
+            trace: None,
+        }
+    }
+}
+
+impl IrProcessRequest {
+    /// 这一趟要跑的校准模式列表：`calibrations` 优先，空则退回单值。
+    fn calibration_modes(&self) -> Vec<Mode> {
+        if self.calibrations.is_empty() {
+            vec![self.calibration]
+        } else {
+            self.calibrations.clone()
         }
     }
 }
@@ -148,13 +173,13 @@ struct Job<'a> {
     /// 打印时间是纯报告数据，内核零读取，所以可以让常驻进程接手，钩子先退。
     /// 输出 G-code 与算了的那一版**逐字节相同** —— 延后的只是"填字段"。
     compute_print_time: bool,
-    /// 第 6 步撞了之后问谁（`None` = 没人问，直接 `Err(Collision)` —— 原行为）。
-    ///
-    /// 生命周期只活在本文件里：几张嘴（CLI / 钩子 / 判据）都是**并列入口**，
-    /// `IrProcessRequest` 那个按值传的公开结构体一个字都不用动。
-    tower_ask: Option<&'a mut dyn TowerAsk>,
-    /// 这一盘是什么校准件 —— **调用方定案**，管线只消费（见 [`IrProcessRequest::calibration`]）。
-    calibration: Mode,
+    /// 统一擦料塔事务撞了之后问谁（`None` = 没人问，按碰撞失败收场）。
+    tower_txn_ask: Option<&'a mut dyn crate::postproc::tower_txn::TowerTxnAsk>,
+    /// 这一盘要跑哪几块校准 —— **调用方定案**，管线只消费（见 [`IrProcessRequest::calibration`]）。
+    /// 顺序即执行顺序；空 = 不比。单块盘长度为 1。
+    calibration: Vec<Mode>,
+    /// 诊断采集选项（`None` = 关闭）。
+    trace: Option<crate::postproc::pass1::glue_trace::TraceOptions>,
 }
 
 /// 处理产物（printtime 只填字段，不作为 transform）。
@@ -173,17 +198,29 @@ pub struct ProcessResult {
     /// 调试那一趟的参数；普通那趟是 `None`。归档要写它，所以随结果带出来。
     pub debug: Option<crate::ir::types::DebugIr>,
     pub detail_facts: DetailFacts,
-    /// 输入 G-code 头部刮出来的 5 个事实（机型预设名 / 工艺预设名 / 熨平开关 / 3mf 名 /
+    /// 本次后处理的 10 条动作事实（报告「本次后处理」分组专用）。
+    pub actions: PostprocActions,
+    /// 输入 G-code 头部刮出来的 5 个事实（机型预设名 / 工艺预设名 / 支撑面熨烫开关 / 3mf 名 /
     /// 3MF 模型名）。
     ///
     /// 管线自己不消费它（见 [`HeaderFacts`]），但**执行记录要**：`_meta.json` 的
     /// `detail.slicer` 里那几个键就住在这里 —— 搭车出门，调用方不用为它再扫一遍输入。
     pub header_facts: HeaderFacts,
-    /// 校准这一趟**用了什么**（认到哪一档、实测多大、容差多少）。
+    /// 校准这一趟**用了什么**（认到哪一档、实测多大、容差多少）。一块一条。
     ///
-    /// 非校准件那一趟恒为 `None`。管线自己不消费它 —— 它是给执行记录的证据：
+    /// 非校准件那一趟恒为空。管线自己不消费它 —— 它是给执行记录的证据：
     /// 原来这些值在 `resolve_profile` 之后就被消费掉了，成功那趟一个字都不出门。
-    pub calibration_receipt: Option<crate::postproc::calibration::CalibrationReceipt>,
+    pub calibration_receipt: Vec<crate::postproc::calibration::CalibrationReceipt>,
+    /// 涂胶 Z 下限（0.1mm）钳制统计（2026-12-24）。
+    pub z_clamp: zclamp::ZClampFacts,
+    /// 涂胶高度判定诊断（请求带 `trace` 时才有；`None` = 本次未采集）。
+    pub glue_diag: Option<crate::postproc::pass1::glue_trace::GlueDiagDoc>,
+    /// 无稀疏层这一趟的记录（开关关着为 `None`；旧字段兼容保留）。
+    pub no_sparse_tower: Option<crate::postproc::compact_tower::CompactTowerRecord>,
+    /// 统一擦料塔事务记录（压缩/非压缩碰撞、跳过无塔运动层、挪塔与复检）。
+    pub tower_txn: Option<crate::postproc::tower_txn::TowerTxnRecord>,
+    /// 压缩事务这一趟算好的模型俯视几何；报告页 `modelMap` 复用它，不再二次扫描。
+    pub model_footprint: Option<crate::postproc::disk::collision::ModelFootprint>,
 }
 
 /// 出口事实集 —— **只搬运，不新算**。
@@ -201,6 +238,42 @@ pub struct ProcessResult {
 /// | `layer_index_len` | **删，且 `dump-ir` 也给不出**：它需要 pass1 的产物，而 `dump-ir` 不跑 pass1。它唯一的消费者是 GUI 的 `totalLayers` 在 `TotalLayerNumber == 0` 时的回退分支，CLI 没有这个展示面 |
 ///
 /// 剩下这 4 个留着，因为它们是**这条链上才有的事实**，别处无法重算。
+/// 本次后处理的 10 条动作事实 —— 报告里「本次后处理」那一组固定按这个顺序摆。
+///
+/// 每一项都可能是 `None`：表示这一趟没有这件事。报告端**字段不消失**，值用 `—` 占位。
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostprocActions {
+    /// 0 本次是不是校准模式（报告里第一行，决定下面校准那些行有没有意义）
+    pub is_calibration_mode: Option<bool>,
+    /// 强制校准模式开没开（宿主偏好，内核不读；由归档那层补上）
+    pub force_calibration_mode: Option<bool>,
+    /// 屏蔽 AMS 退料（本次是否真的屏蔽了）
+    pub suppress_ams_unload: Option<bool>,
+    /// 2 收尾横移前抬到的高度（mm）
+    pub end_stage_lift_mm: Option<f64>,
+    /// 3 末尾收笔（`M18` 之前）
+    pub end_stage_retract: Option<bool>,
+    /// 4 开头收笔
+    pub begin_stage_retract: Option<bool>,
+    /// 5 跳过震动检测
+    pub skip_vibration: Option<bool>,
+    /// 6 直接校准不装料（仅 direct）
+    pub direct_skip_load: Option<bool>,
+    /// 7 直接校准跳过调平（仅 direct）
+    pub direct_skip_bed_leveling: Option<bool>,
+    /// 8 直接校准跳过退料（仅 direct，固定例外）
+    pub direct_skip_unload: Option<bool>,
+    /// 9 直接校准移除模型（仅 direct）
+    pub direct_drop_model: Option<bool>,
+    /// 校准块（`ZOffset+Precise`；无校准 = `None`）
+    pub calibration_blocks: Option<String>,
+    /// Z 轴校准停留时间（秒）
+    pub z_calibration_dwell_sec: Option<i64>,
+    /// XY 轴校准停留时间（秒）
+    pub xy_calibration_dwell_sec: Option<i64>,
+}
+
 pub struct DetailFacts {
     /// 全量 IR 的**最终态**（12 步里被就地修改过）。
     pub ir: crate::ir::Ir,
@@ -339,40 +412,35 @@ pub fn process(
     process_with_cancel_interval(request, sink, cancel, DEFAULT_CANCEL_CHECK_INTERVAL)
 }
 
-/// 同 [`process`]，但 IR 由调用方给出（**钩子走这条**）、且第 6 步撞了可以停下来问人。
+/// 同 [`process`]，但 IR 由调用方给出（**钩子走这条**）、且擦料塔撞了可以停下来问人。
 ///
-/// 「IR 从哪来」与「要不要问人」在这里是**两个正交的轴**，但产品只需要两个组合：
-/// 本函数（立即算打印时间）与 [`process_with_ir_deferred_print_time_with_tower_ask`]
-/// （延后算）。所以 `process_with_ir` / `process_with_ir_and_cancel_interval` /
-/// `process_with_ir_deferred_print_time`（不带 ask）三个都不再单独存在 ——
-/// 2026-10-19 按"零产品调用方"删除。**别再为了对称感把它们加回来**：
-/// 多一层转发就多一个能在构造内部请求时悄悄丢参数的地方（那次 `Mode::None` 就是这么来的）。
-///
-/// 为什么需要「问人」这一轴（2026-10-18 方案 B）：那一问要发生在**真实进度 ~55%**（`Step::Collision` 入口），而且撞塔这件事
-/// 本来就在第 6 步判 —— 在管线之前再预检一遍等于把 擦料决策 / 碰撞扫描
-/// 各跑两次，还让用户看到"0% 就停住了"。
-///
-/// **为什么不往 `IrProcessRequest` 里塞这个回调**：那个结构体是按值传的，加一个
-/// `&mut dyn TowerAsk` 就得给它挂生命周期参数 ⇒ 所有构造点跟着改，而且以后每加一条缝
-/// 都要再来一次。**并列入口**只多一个函数，老入口一字不动。
-///
-/// `ask = None` ⇒ 与 [`process_with_ir`] **完全等价**（同一份 `run`，同一个短路分支）。
-pub fn process_with_ir_with_tower_ask(
+/// 漏斗只有一条：统一事务（`postproc::tower_txn`）在 pass1 之后一次完成
+/// 调度 → 碰撞判定 → 询问/自动挪塔 → 同判据复检 → 应用。
+pub fn process_with_ir(
     request: IrProcessRequest,
-    ask: Option<&mut dyn TowerAsk>,
     sink: &mut dyn ProgressSink,
     cancel: &CancelToken,
 ) -> Result<ProcessResult, PostprocError> {
+    process_with_ir_with_tower_txn(request, None, sink, cancel)
+}
+
+/// 统一擦料塔事务问句入口（单回调）。
+pub fn process_with_ir_with_tower_txn(
+    request: IrProcessRequest,
+    ask: Option<&mut dyn crate::postproc::tower_txn::TowerTxnAsk>,
+    sink: &mut dyn ProgressSink,
+    cancel: &CancelToken,
+) -> Result<ProcessResult, PostprocError> {
+    let calibration = request.calibration_modes();
     run(
         Job {
             gcode_path: request.gcode_path,
             output_path: request.output_path,
             ir_source: IrSource::Prebuilt(Box::new(request.ir)),
             compute_print_time: true,
-            tower_ask: ask,
-            /* ★ 透传 —— **这是 SupportEase 的正式主链**（`hook.rs` 非延后那一支）。
-            写死 `None` 等于把校准件当普通模型跑，且不会有任何报错。 */
-            calibration: request.calibration,
+            tower_txn_ask: ask,
+            calibration,
+            trace: request.trace,
         },
         sink,
         cancel,
@@ -380,43 +448,164 @@ pub fn process_with_ir_with_tower_ask(
     )
 }
 
-/// 同 [`process_with_ir`]，但**打印时间估算延后**（这一趟不算），且带上第 6 步那一问。
-///
-/// 打印时间是**纯报告数据**（内核零读取，见 `printtime` 模块头），所以可以让常驻
-/// 进程接手：钩子写完盘就退，切片器少等几百毫秒；执行记录先落一条
-/// `printTimeStatus: "computing"`，估算完成后由那一侧补全。
-///
-/// **输出 G-code 与 [`process_with_ir`] 逐字节相同** —— 延后的只是填字段这件事，
-/// 没有跳过任何 transform。没有界面接手时（无头场景）必须走 [`process_with_ir`]，
-/// 否则记录会永远停在"正在估算"。
-///
-/// ★ 2026-10-19：不带 `ask` 的那个版本（`process_with_ir_deferred_print_time`）
-/// 已删除 —— 产品与测试的调用方都是 0。它和本函数只差一个 `ask: None`，
-/// 留着就是第二个"看着能用、实际没人维护"的入口。钩子在无界面时走
-/// [`process_with_ir`]（见上面那句"没有界面接手时必须走它"），不需要这个中间态。
-/// 同 [`process_with_ir_deferred_print_time`]，但带上第 6 步那一问
-/// （理由与"并列入口"的取舍见 [`process_with_ir_with_tower_ask`]）。
-pub fn process_with_ir_deferred_print_time_with_tower_ask(
+/// 旧入口兼容：把原版 `TowerAsk` 适配到统一事务回调。
+pub fn process_with_ir_with_tower_ask(
     request: IrProcessRequest,
     ask: Option<&mut dyn TowerAsk>,
     sink: &mut dyn ProgressSink,
     cancel: &CancelToken,
 ) -> Result<ProcessResult, PostprocError> {
+    process_with_ir_with_tower_asks(request, ask, None, sink, cancel)
+}
+
+/// 旧入口兼容：原版 `TowerAsk` 与无稀疏层 `CompactTowerAsk` 适配到统一事务单回调。
+pub fn process_with_ir_with_tower_asks<'a>(
+    request: IrProcessRequest,
+    ask: Option<&'a mut dyn TowerAsk>,
+    compact_ask: Option<&'a mut dyn crate::postproc::compact_tower::CompactTowerAsk>,
+    sink: &mut dyn ProgressSink,
+    cancel: &CancelToken,
+) -> Result<ProcessResult, PostprocError> {
+    let mut adapter = DualLegacyAsk {
+        tower: ask,
+        compact: compact_ask,
+        last_compact: false,
+    };
+    process_with_ir_with_tower_txn(request, Some(&mut adapter), sink, cancel)
+}
+
+/// 同 [`process_with_ir`]，但打印时间估算延后（这一趟不算）。
+pub fn process_with_ir_deferred_print_time_with_tower_txn(
+    request: IrProcessRequest,
+    ask: Option<&mut dyn crate::postproc::tower_txn::TowerTxnAsk>,
+    sink: &mut dyn ProgressSink,
+    cancel: &CancelToken,
+) -> Result<ProcessResult, PostprocError> {
+    let calibration = request.calibration_modes();
     run(
         Job {
             gcode_path: request.gcode_path,
             output_path: request.output_path,
             ir_source: IrSource::Prebuilt(Box::new(request.ir)),
             compute_print_time: false,
-            tower_ask: ask,
-            /* ★ 透传 —— SupportEase 正式主链的另一支（`defer_print_time` 为真的那次）。
-            "打印时间延后算"与"这是什么校准件"是两件事，别顺手把后者也置空。 */
-            calibration: request.calibration,
+            tower_txn_ask: ask,
+            calibration,
+            trace: request.trace,
         },
         sink,
         cancel,
         DEFAULT_CANCEL_CHECK_INTERVAL,
     )
+}
+
+/// 旧入口兼容（延后打印时间 + 原版问句）。
+pub fn process_with_ir_deferred_print_time_with_tower_ask(
+    request: IrProcessRequest,
+    ask: Option<&mut dyn TowerAsk>,
+    sink: &mut dyn ProgressSink,
+    cancel: &CancelToken,
+) -> Result<ProcessResult, PostprocError> {
+    process_with_ir_deferred_print_time_with_tower_asks(request, ask, None, sink, cancel)
+}
+
+/// 旧入口兼容（延后打印时间 + 双问句）。
+pub fn process_with_ir_deferred_print_time_with_tower_asks<'a>(
+    request: IrProcessRequest,
+    ask: Option<&'a mut dyn TowerAsk>,
+    compact_ask: Option<&'a mut dyn crate::postproc::compact_tower::CompactTowerAsk>,
+    sink: &mut dyn ProgressSink,
+    cancel: &CancelToken,
+) -> Result<ProcessResult, PostprocError> {
+    let mut adapter = DualLegacyAsk {
+        tower: ask,
+        compact: compact_ask,
+        last_compact: false,
+    };
+    process_with_ir_deferred_print_time_with_tower_txn(request, Some(&mut adapter), sink, cancel)
+}
+
+/// 旧双问句回调 → 统一 `TowerTxnAsk` 适配器（只在旧入口使用）。
+struct DualLegacyAsk<'a> {
+    tower: Option<&'a mut dyn TowerAsk>,
+    compact: Option<&'a mut dyn crate::postproc::compact_tower::CompactTowerAsk>,
+    last_compact: bool,
+}
+
+fn map_tower_outcome(o: TowerAskOutcome) -> crate::postproc::tower_txn::TowerTxnAskOutcome {
+    use crate::postproc::tower_txn::TowerTxnAskOutcome;
+    match o {
+        TowerAskOutcome::Moved(p) => TowerTxnAskOutcome::Moved(p),
+        TowerAskOutcome::Declined => TowerTxnAskOutcome::Declined,
+        TowerAskOutcome::Cancelled => TowerTxnAskOutcome::Cancelled,
+        TowerAskOutcome::Failed { message } => TowerTxnAskOutcome::Failed { message },
+    }
+}
+
+fn map_compact_outcome(
+    o: crate::postproc::compact_tower::CompactTowerAskOutcome,
+) -> crate::postproc::tower_txn::TowerTxnAskOutcome {
+    use crate::postproc::compact_tower::CompactTowerAskOutcome as C;
+    use crate::postproc::tower_txn::TowerTxnAskOutcome as T;
+    match o {
+        C::Moved(p) => T::Moved(p),
+        C::Declined => T::Declined,
+        C::TimedOut => T::TimedOut,
+        C::Cancelled => T::Cancelled,
+        C::Failed { message } => T::Failed { message },
+    }
+}
+
+impl crate::postproc::tower_txn::TowerTxnAsk for DualLegacyAsk<'_> {
+    fn ask(
+        &mut self,
+        record: &crate::postproc::tower_txn::TowerTxnRecord,
+        candidate: Option<[f64; 2]>,
+        current: [f64; 2],
+        tower_height: f64,
+    ) -> crate::postproc::tower_txn::TowerTxnAskOutcome {
+        use crate::postproc::tower_txn::TowerTxnAskOutcome;
+        let compression = record
+            .collision
+            .as_ref()
+            .is_some_and(|c| c.mode == "compact");
+        self.last_compact = compression;
+        if compression {
+            let Some(inner) = self.compact.as_deref_mut() else {
+                return TowerTxnAskOutcome::Declined;
+            };
+            let facts = record
+                .collision
+                .as_ref()
+                .and_then(|c| c.compact.clone())
+                .unwrap_or_default();
+            return map_compact_outcome(inner.ask(&facts, candidate, current));
+        }
+        let Some(inner) = self.tower.as_deref_mut() else {
+            return TowerTxnAskOutcome::Declined;
+        };
+        let facts = record
+            .collision
+            .as_ref()
+            .and_then(|c| c.legacy.clone())
+            .unwrap_or_default();
+        map_tower_outcome(inner.ask(&facts, candidate, current, tower_height))
+    }
+
+    fn verified(&mut self, after: Option<&crate::postproc::tower_txn::TowerTxnRecord>) {
+        if self.last_compact {
+            if let Some(inner) = self.compact.as_deref_mut() {
+                let facts = after
+                    .and_then(|r| r.collision.as_ref())
+                    .and_then(|c| c.compact.as_ref());
+                inner.verified(facts);
+            }
+        } else if let Some(inner) = self.tower.as_deref_mut() {
+            let facts = after
+                .and_then(|r| r.collision.as_ref())
+                .and_then(|c| c.legacy.as_ref());
+            inner.verified(facts);
+        }
+    }
 }
 
 /// 判据缝：显式指定 pass 循环内协作检查的节流间隔。
@@ -442,8 +631,9 @@ pub fn process_with_cancel_interval(
                 overrides: request.overrides,
             },
             compute_print_time: true,
-            tower_ask: None,
-            calibration: Mode::None,
+            tower_txn_ask: None,
+            calibration: Vec::new(),
+            trace: None,
         },
         sink,
         cancel,
@@ -465,9 +655,18 @@ fn run(
         output_path,
         ir_source,
         compute_print_time,
-        tower_ask,
-        calibration: calib_mode,
+        tower_txn_ask,
+        calibration: calib_modes,
+        trace,
     } = job;
+
+    /* 单值消费点（碰撞检测、涂胶边界、报告标题）用第一块校准；多块的真跑在
+     * step 7 / step 10 里循环。列表为空 = 普通模型。 */
+    let calib_mode = calib_modes
+        .iter()
+        .copied()
+        .find(|m| *m != Mode::None)
+        .unwrap_or(Mode::None);
 
     /*
      * 边缘带调试转储的落点（2026-11-16）：`MKP_EDGE_DEBUG=1` 时写到**这一趟产物旁边** ——
@@ -509,6 +708,11 @@ fn run(
         .lines()
         .map(|l| l.trim_end_matches('\r').to_string())
         .collect();
+    /* 涂胶高度诊断采集：只在调用方明确带 `trace` 时开启（默认关闭，输出逐字节不变）。 */
+    let trace_opts = trace;
+    let _trace_guard = trace_opts
+        .as_ref()
+        .map(|opts| crate::postproc::pass1::glue_trace::start_capture(opts.clone(), &content));
 
     // ---- step 2: config —— 读 TOML（结构 = Ir）+ 覆盖项 + 机型归一 ----
     // 与来源的唯一结构性差异：这里**没有**预设读取、两层校验与 1,130 行映射。
@@ -561,12 +765,29 @@ fn run(
     G-code 里再不会有身份，扫也只会得到 `None`，那正是"钩子认对了、管线却当普通模型跑"
     的来路。擦料决策仍要扫正文，所以这一步照样和它并行。 */
     let decision = crate::postproc::support::decide_wiping(&preferred, calib_mode, &content);
-    ir.safety.is_calibration_mode = crate::postproc::calibration::is_any(calib_mode);
-    // **无条件**取一次校准模式串（只在 is_dynamic 分支里算 ⇒ 非动态模式下出口没有
-    // 这个事实）。零新计算，只是提早取。
-    let calibration_mode = crate::postproc::calibration::mode_to_calibration_string(calib_mode);
-    /* 第 7 步认档的回执（非校准件恒为 `None`）。只承载事实，不参与任何判定。 */
-    let mut calib_receipt: Option<crate::postproc::calibration::CalibrationReceipt> = None;
+    ir.safety.is_calibration_mode = calib_modes
+        .iter()
+        .any(|m| crate::postproc::calibration::is_any(*m));
+    /* 无条件取一次校准模式串（只在 is_dynamic 分支里算 ⇒ 非动态模式下出口没有
+     * 这个事实）。多块时按执行顺序拼成 `ZOffset+Precise`，报告那边直接当字符串用。 */
+    let calibration_mode = calib_modes
+        .iter()
+        .copied()
+        .filter(|m| crate::postproc::calibration::is_any(*m))
+        .map(crate::postproc::calibration::mode_to_calibration_string)
+        .collect::<Vec<_>>()
+        .join("+");
+    /* 第 7 步与第 10 步认档的回执（非校准件恒为空）。只承载事实，不参与任何判定。 */
+    let mut calib_receipts: Vec<crate::postproc::calibration::CalibrationReceipt> = Vec::new();
+    /* 多块盘才按对象分段取每块自己的盒子；单块保持整盘口径，输出与改动前逐字节一致。 */
+    let plate_matches: Vec<crate::postproc::calib_models::PlateMatch> = if calib_modes.len() > 1 {
+        crate::postproc::machine_dims::tables()
+            .calibration_models()
+            .map(|ps| crate::postproc::calib_models::detect_plates(&content, ps))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
 
     // ---- step 5: support —— ApplyWipingDecision ----
     checkpoint(cancel)?;
@@ -574,124 +795,14 @@ fn run(
     executed.push(Step::Support);
     let wiping_applied = crate::postproc::support::apply_wiping_decision(&mut ir, &decision);
 
-    // ---- step 6: collision ----
+    // ---- 明显越界先拦（碰撞判定等到 pass1 后与压缩塔调度一起做） ----
     checkpoint(cancel)?;
-    timer.begin(Step::Collision, "碰撞检测...");
-    executed.push(Step::Collision);
-    /*
-     * **明显越界先拦**（2026-11-18）：真正的闸是 `process_gcode_offset`，它要跑到
-     * Pass1 出事那一行才响。这里在这一步开头先看一眼全文 X/Y 极值 —— 越界就停，
-     * 这一步只花这次扫描的零点几秒（报告里写「避让检查 · 停在这一步」，语义就是
-     * "这一关没让过"）；放过的边缘情况仍交给逐行那道闸。
-     */
     crate::postproc::offset::check_xy_bounds_early(
         &content,
         &ir,
         crate::postproc::offset::EARLY_BOUNDARY_MARGIN_MM,
+        crate::postproc::path_role::PathFact::model_stroke(),
     )?;
-    /* 调试那一趟整段产物都要被替换掉，碰撞结论没有去处；而且它会在调试之前
-     * 就把这一趟判成失败（作者 2026-11-12：调试模式下这些都别管）。 */
-    if ir.debug.is_none() && crate::postproc::calibration::need_collision_check(calib_mode) {
-        let collision = crate::postproc::disk::detect_tower_collision(&content, &ir);
-        if collision.has_collision {
-            /* 码仍是 `E_GCODE_COLLISION_001`，句子在 `messages.toml`（旧形态把码拼进正文，
-            用户在一句话里读到两遍码 —— 见 `diag/error.rs` 的 `Collision`）。
-            **2026-10-18**：这一支带上"撞在哪 + 建议挪多少 + 俯视图几何"，
-            让报告页能回答"挪多少、撞在哪"，不再只有"撞了"两个字。
-            **2026-11-04**：`auto_tower_position == Auto`（"开"那一档）时**不问** ——
-            直接把候选位置套上、复检、接着跑；只有 `Ask` 这一档才走下面那条问句。 */
-            /*
-             * ★ **先算候选位置**（2026-11-04）：`Auto` 档直接用它，
-             * `Ask` 档把它作为"自动挪塔"那颗按钮的落点。摆在分岔之前算一次 ——
-             * 两条路用的是同一个函数（同一份 occupancy / 塔高）。
-             */
-            let facts = collision.facts(&ir);
-            let current = [ir.wiping.wiper_x, ir.wiping.wiper_y];
-            let candidate = crate::postproc::disk::auto_tower_position_for_facts(
-                &ir,
-                &facts,
-                &collision.occupancy,
-                collision.tower_height,
-            );
-            /*
-             * **开（Auto）**：不问，直接按候选位置挪 —— "开就是开"（作者 2026-11-04：
-             * 「真正的开是直接替用户确认了直接移动塔的位置」）。板上一处都摆不下时
-             * 没有位置可替用户确认，只能按"挪不动"收场（`Declined`）。
-             *
-             * ★ `ask` 在 Auto 档**只用来回告复检结果**（归档里那笔"挪过塔"），
-             *   一声都不问；没有界面时它是 `None`，Auto 照样挪（只是不记账）。
-             */
-            let mut ask = tower_ask;
-            let outcome = match (ir.prefs.auto_tower_position, candidate) {
-                /* 开 + 摆得下 ⇒ **替用户确认了**，直接挪 */
-                (TowerRelocateModeIr::Auto, Some(pos)) => TowerAskOutcome::Moved(pos),
-                (TowerRelocateModeIr::Off, _) => {
-                    /* 关：一律按碰撞收场 —— **不问**、也不许被谁挪（作者：「关就是关」） */
-                    return Err(PostprocError::Collision {
-                        facts: Box::new(facts),
-                    });
-                }
-                _ => {
-                    let Some(asker) = ask.as_deref_mut() else {
-                        /* **没人问**（CLI / 没装界面 / 设置页关着 / 开但板上摆不下）⇒
-                        一字不差的原行为 */
-                        return Err(PostprocError::Collision {
-                            facts: Box::new(facts),
-                        });
-                    };
-                    /*
-                     * ★★ **停下来问人**（方案 B 的落点，2026-10-18）：进度条此刻停在第 6 步
-                     * 入口那一帧（`timer.begin` 已经发过事件），等待期间**一条事件都没发** ——
-                     * "停在这里等人"就是它该有的样子，前端不需要任何改动。
-                     *
-                     * 取消先看一眼：按了停止就别把问句推上去了。
-                     */
-                    checkpoint(cancel)?;
-                    asker.ask(&facts, candidate, current, collision.tower_height)
-                }
-            };
-            match outcome {
-                /* 用户按了停止 ⇒ 取消，**不是**碰撞失败（外层按 `Cancelled` 归档） */
-                TowerAskOutcome::Cancelled => {
-                    return Err(PostprocError::Cancelled {
-                        message: "用户已取消后处理".to_string(),
-                    });
-                }
-                /* 自己挪模型 / 超时 / 界面上没有这一问 ⇒ 这一趟按"撞了"收场 */
-                TowerAskOutcome::Declined => {
-                    return Err(PostprocError::Collision {
-                        facts: Box::new(facts),
-                    });
-                }
-                /* 交互本身坏了 ⇒ 明确失败，不拿"撞了"顶替 */
-                TowerAskOutcome::Failed { message } => {
-                    return Err(PostprocError::Processing { message });
-                }
-                TowerAskOutcome::Moved([x, y]) => {
-                    ir.wiping.wiper_x = x;
-                    ir.wiping.wiper_y = y;
-                    /*
-                     * ★★ **复检**（作者真机：「点了自动移动塔位置了，但是还是碰撞了」）：
-                     * 同一个 `detect_tower_collision`、改完之后的 IR。仍撞就**不静默继续** ——
-                     * 把"挪后的事实"交出去，外层按"挪了还撞"那句收场（并如实归档）。
-                     */
-                    let after = crate::postproc::disk::detect_tower_collision(&content, &ir);
-                    if after.has_collision {
-                        let after_facts = after.facts(&ir);
-                        if let Some(asker) = ask {
-                            asker.verified(Some(&after_facts));
-                        }
-                        return Err(PostprocError::Collision {
-                            facts: Box::new(after_facts),
-                        });
-                    }
-                    if let Some(asker) = ask {
-                        asker.verified(None);
-                    }
-                }
-            }
-        }
-    }
 
     // ---- step 7: calib-check —— 仅动态校准：BBox + 质心 + dry-run ----
     //
@@ -699,24 +810,50 @@ fn run(
     // 容差多少。原来这些全在内核里被消费掉，执行记录只能记"校准模式: ZOffset"，
     // 于是"为什么这次用了加长版的基准"永远无法解释（2026-10-18 补的证据链）。
     checkpoint(cancel)?;
-    if crate::postproc::calibration::is_dynamic(calib_mode, &ir) {
+    /* 这一趟命中的校准档里有没有「中途插入」档（`insertBeforeZ` 非空：zoffset-ease /
+     * zoffset-ease2 / xy-ease）—— 校准件擦料塔只对这一类生效。 */
+    let mut mid_insert_calibration = false;
+    if calib_modes
+        .iter()
+        .any(|m| crate::postproc::calibration::is_dynamic(*m, &ir))
+    {
         timer.begin(Step::CalibCheck, "校准模型检测...");
         executed.push(Step::CalibCheck);
-        let bbox = crate::postproc::disk::compute_bbox(&content)?;
-        let centroid = centroid_of(&content);
-        let mode_str = crate::postproc::calibration::mode_to_calibration_string(calib_mode);
-        let mut receipt = crate::postproc::calibration::CalibrationReceipt::default();
-        crate::postproc::disk::generate_calibration_gcode_with_centroid_rec(
-            mode_str,
-            &machine_type,
-            &ir,
-            Some(&bbox),
-            centroid,
-            DEFAULT_Z_DWELL_SEC,
-            DEFAULT_XY_DWELL_SEC,
-            Some(&mut receipt),
-        )?;
-        calib_receipt = Some(receipt);
+        for mode in calib_modes
+            .iter()
+            .copied()
+            .filter(|m| crate::postproc::calibration::is_dynamic(*m, &ir))
+        {
+            let (bbox, centroid) = target_geometry(mode, &plate_matches, &content)?;
+            let mode_str = crate::postproc::calibration::mode_to_calibration_string(mode);
+            if crate::postproc::disk::calibration::insert_before_z_of(mode_str, bbox.as_ref())
+                .is_some()
+            {
+                mid_insert_calibration = true;
+            }
+            let mut receipt = crate::postproc::calibration::CalibrationReceipt::default();
+            crate::postproc::disk::generate_calibration_gcode_with_centroid_rec(
+                mode_str,
+                &machine_type,
+                &ir,
+                bbox.as_ref(),
+                centroid,
+                DEFAULT_Z_DWELL_SEC,
+                DEFAULT_XY_DWELL_SEC,
+                /* dry-run 只拿回执，装饰与落盘无关 */
+                crate::postproc::disk::BlockOrnaments::FULL,
+                Some(&mut receipt),
+            )?;
+            calib_receipts.push(receipt);
+        }
+    }
+    /* 校准件擦料塔：中途插入的一次性校准档且开关开着时，这一趟按普通模型生成擦料塔
+     * —— 置 `safety.calibration_tower`（pass2 据此走正常塔生成链路），并确保
+     * `use_towers` 为真（统一擦料塔事务只在 `use_towers` 为真时跑碰撞判定 / 询问挪塔 /
+     * 复检 / 应用；关着开关时不强行开塔）。 */
+    if mid_insert_calibration && ir.prefs.calibration_tower_wipe_enabled {
+        ir.tower.use_towers = true;
+        ir.safety.calibration_tower = true;
     }
 
     // ---- step 8: pass1 ----
@@ -731,7 +868,7 @@ fn run(
             message: msg,
         });
     };
-    let p1 = crate::postproc::pass1::first_pass(
+    let mut p1 = crate::postproc::pass1::first_pass(
         &content,
         &mut ir,
         &toml_machine,
@@ -741,6 +878,21 @@ fn run(
     )?;
     let final_tower_height = p1.stats.max_z_height;
     let mut pass1_stats = p1.stats.clone();
+    timer.set_phases(Step::Pass1, p1.phase_timings.clone());
+
+    /* ---- 统一擦料塔事务：pass1 之后一次完成调度、碰撞判定、询问/挪塔与复检 ---- */
+    checkpoint(cancel)?;
+    timer.begin(Step::Collision, "碰撞检测...");
+    executed.push(Step::Collision);
+    let txn_ask = tower_txn_ask;
+    let (compact_schedule, tower_txn, model_footprint) = if ir.debug.is_none() {
+        let txn =
+            crate::postproc::tower_txn::execute(&content, &mut p1.lines, &mut ir, txn_ask, cancel)?;
+        (txn.schedule, txn.record, txn.model_footprint)
+    } else {
+        (None, None, None)
+    };
+    let no_sparse_tower = tower_txn.as_ref().and_then(|r| r.to_compact_record());
 
     // ---- step 9: pass2（消耗式吃 Pass1Output）----
     checkpoint(cancel)?;
@@ -754,18 +906,35 @@ fn run(
         });
     };
     let mut pass2_stats = crate::postproc::pass1::ProcessStats::default();
-    let p2 = crate::postproc::pass2::second_pass(
+    /* 无稀疏层：斜肋/护套外扩与塔框都按压缩塔顶算；关闭开关 / 门控跳过时仍用原始高度。 */
+    let effective_tower_height = compact_schedule
+        .as_ref()
+        .map(|s| s.final_top_z)
+        .unwrap_or(final_tower_height);
+    let p2 = crate::postproc::pass2::second_pass_with_schedule(
         p1,
         &mut ir,
-        final_tower_height,
+        effective_tower_height,
         &toml_machine,
         &mut p2_fwd,
         &mut pass2_stats,
         cancel,
         cancel_check_interval,
+        compact_schedule.as_ref(),
     )?;
     let tower_height = p2.tower_height;
-    let mut out_lines = p2.lines;
+    /* 带塔校准件（EASE 一次性）收笔后的塔上擦嘴段与塔片同一套定位偏移：塔框按 pass2
+     * 同一口径算（无稀疏层时按压缩塔顶；校准模式不走压缩，等价最终件高）。 */
+    let tower_bbox = crate::postproc::tower::calculate_tower_bbox(
+        &ir.wiping.outer_structure,
+        ir.sheath.base_expand,
+        ir.rib.extra_length,
+        ir.rib.width,
+        effective_tower_height,
+        ir.machine.nozzle_diameter,
+        ir.machine.first_layer_height,
+    );
+    let mut out_lines = OutLines::from_slicer(p2.lines);
 
     /* 塔片比喷嘴允许的层高还厚：塔片按本层 Z 增量打，正常切片不会出现
     （模型层本身就比上限厚才会），所以这条是**兜底闸**，报的是一件事：
@@ -789,17 +958,29 @@ fn run(
 
     // ---- step 10: calibration —— 校准插入（内存行序列）----
     checkpoint(cancel)?;
-    if crate::postproc::calibration::is_any(calib_mode) {
+    if calib_modes
+        .iter()
+        .any(|m| crate::postproc::calibration::is_any(*m))
+    {
         timer.begin(Step::Calibration, "校准 G-code 插入...");
         executed.push(Step::Calibration);
-        let (bbox, centroid) = if crate::postproc::calibration::is_dynamic(calib_mode, &ir) {
-            (
-                Some(crate::postproc::disk::compute_bbox(&content)?),
-                centroid_of(&content),
-            )
-        } else {
-            (None, crate::postproc::disk::CentroidResult::default())
-        };
+        let mut targets: Vec<crate::postproc::calibration::CalibrationTarget> = Vec::new();
+        for mode in calib_modes
+            .iter()
+            .copied()
+            .filter(|m| crate::postproc::calibration::is_any(*m))
+        {
+            let (bbox, centroid) = if crate::postproc::calibration::is_dynamic(mode, &ir) {
+                target_geometry(mode, &plate_matches, &content)?
+            } else {
+                (None, crate::postproc::disk::CentroidResult::default())
+            };
+            targets.push(crate::postproc::calibration::CalibrationTarget {
+                mode,
+                bbox,
+                centroid,
+            });
+        }
         /* 停留秒数读**用户设置**（2026-10-17 之前这里是写死的两个常量，
         于是设置页那两格"改了也不生效"）。量程已在 `PrefsIr` 那层夹过。
         先取出来再传：`&mut ir` 已经借出去了，表达式里不能再读它的字段。 */
@@ -807,9 +988,19 @@ fn run(
             ir.prefs.z_calibration_dwell_sec,
             ir.prefs.xy_calibration_dwell_sec,
         );
-        out_lines = crate::postproc::calibration::insert_calibration_gcode(
-            out_lines, calib_mode, &mut ir, bbox, centroid, z_dwell, xy_dwell,
+        let (lines, receipts) = crate::postproc::calibration::insert_calibration_blocks_tracked(
+            out_lines,
+            &targets,
+            &mut ir,
+            z_dwell,
+            xy_dwell,
+            Some(tower_bbox),
         )?;
+        out_lines = lines;
+        /* 第 7 步没跑（静态校准）时这里才拿得到回执；两边都有就以后者为准（同一次认档）。 */
+        if !receipts.is_empty() {
+            calib_receipts = receipts;
+        }
     }
 
     /* 调试模式：把前面那套结果整段换成「只跑动作」的骨架。
@@ -818,6 +1009,9 @@ fn run(
      * 直接替换 `out_lines`；写盘、MKP 标记收尾、sha 与正常那一趟共用同一条路。
      * 代价是白跑了一遍后处理 —— 换来的是零分叉，不会出现两套写盘逻辑。 */
     if let Some(dbg) = ir.debug.clone() {
+        /* 驻点必须落在可打印区里（两端各留 10 mm）：那条虚拟挤出在它外面 0.1 mm，
+         * 贴着边缘就会落到床外，整盘又被切片器判「路径在床外」。 */
+        debug::check_anchor(&content, &ir, &dbg)?;
         tracing::info!(
             machine = machine_type.as_str(),
             wait = dbg.wait_x,
@@ -829,8 +1023,12 @@ fn run(
             test_unmount = dbg.test_unmount,
             "调试模式：生成动作测试产物"
         );
-        out_lines = debug::build_debug_gcode(&content, &dbg);
+        out_lines = OutLines::from_slicer(debug::build_debug_gcode(&content, &dbg));
     }
+
+    /* 本次是不是「直接校准」—— 报告事实与退料段的固定例外都读它。 */
+    let is_direct_calibrate =
+        ir.safety.calibration_execution_mode == crate::ir::CALIBRATION_EXEC_DIRECT_CALIBRATE;
 
     // ---- step 11: write —— 三个 hooks + .part + rename ----
     // 最后一道取消检查点：此后开始落盘，写就写完。
@@ -839,25 +1037,52 @@ fn run(
     executed.push(Step::Write);
     /* 这三处以前各读一个 `DEFAULT_*` 常量 —— 也就是"设置页那几档从来没被读过"。
     现在全部走 `ir.prefs`（`runtime::postproc_prefs::apply_to_ir` 是唯一写入点）。 */
+
     /* 调试产物自带归零与动作，这三个钩子一律不跑：
      * 再插一次收笔块 / 涂胶 / 跳过震动，都会往调试产物里塞它不需要的东西。 */
     if ir.debug.is_none() {
-        out_lines = hooks::apply_begin_stage_retract(
+        out_lines = hooks::apply_begin_stage_retract_tracked(
             out_lines,
             &ir,
             ir.prefs.begin_stage_retract_enabled,
             ir.prefs.begin_stage_retract_z_lift_mm,
         );
-        out_lines =
-            hooks::apply_skip_vibration_calibration(out_lines, ir.prefs.skip_vibration_calibration);
+        out_lines = hooks::apply_skip_vibration_calibration_tracked(
+            out_lines,
+            ir.prefs.skip_vibration_calibration,
+        );
         /* 热床预涂胶：钩子那个空壳换成真实现（`bed_glue.rs`，2026-10-17 从原口径移植） */
-        out_lines = bed_glue::apply_bed_glue(out_lines, &ir, calib_mode);
+        out_lines = bed_glue::apply_bed_glue_tracked(out_lines, &ir, calib_mode);
+        /* 收尾再收一次笔：复用开头那张机型表，只横向走到笔架，不归零也不碰 Z。
+         * 抬 Z 在收尾第一条横移之前；收笔块在最后一条 `M18` 之前。 */
+        out_lines = hooks::apply_end_stage_retract_tracked(
+            out_lines,
+            &ir,
+            ir.prefs.end_stage_retract_enabled,
+        );
+        /* 屏蔽 AMS 收尾退料：放在最后 —— 校准块（step 10 已插）与涂胶块都可能落在它前面，
+         * 这一步只按标记删收尾那一段，与前面几位互不影响。
+         *
+         * ★ 直接校准是固定例外：那一趟不打模型，校准块挪到退料段之后，退料段就落到了
+         *   开头，里面的 `X181` 切料位还会碰笔。所以无论开关怎么设都整段不写；
+         *   正常打印完全按 `SuppressAmsUnload` 走，一个字节都不多动。 */
+        out_lines = hooks::apply_ams_end_unload_tracked(
+            out_lines,
+            ir.prefs.suppress_ams_unload || is_direct_calibrate,
+            hooks::retract_machine_type(&ir),
+        );
     }
+
+    // 涂胶 Z 下限保护（2026-12-24）：只处理 Generated（校准块/预涂胶等）与
+    // `;MKP_BEGIN paint` 普通涂胶块里的 Z；切片器模型打印行一律不碰。
+    // 放在 finalize 之前：收尾统计与落盘行一致，钳制日志/事实随结果出门。
+    let (mut out_lines, z_clamp) = crate::pipeline::zclamp::apply_z_floor(out_lines);
 
     // MKP 标记协议 v1 收尾：ev 按落盘行序重编号 + 文件头 ;MKP_INFO + 文件尾 ;MKP_STATS，
     // 同时把层数声明改成与成品内容一致。
     // 必须是最后一道行变换 —— STATS 数的就是落盘的那份，STATS_MATCH 靠这个成立。
-    let finalized = crate::postproc::marks::finalize(out_lines, &machine_type)?;
+    let (finalized_out, finalized) =
+        crate::postproc::marks::finalize_tracked(out_lines, &machine_type)?;
     if finalized.header_added {
         ir.warnings.push(MessageRef::new(
             "postproc.header_layer_declared",
@@ -881,7 +1106,35 @@ fn run(
     }
     // 报告与文件必须说同一个层数：采集侧改过声明，统计也跟着实测值走。
     pass1_stats.total_layer_number = finalized.layers;
-    out_lines = finalized.lines;
+    out_lines = finalized_out;
+
+    // 写盘前硬闸：成品一旦在收尾下潜就整批失败，原文件与 .part 都不碰。
+    check_final_tail_no_dive(&out_lines)?;
+
+    /* 诊断：结尾把文件头 `;SupportEase` 注释插到最前面（纯注释，独立命名空间），
+     * 然后按移动注释回填最终输出行号。开关关闭时这里什么都不动。 */
+    let mut glue_diag = None;
+    if let Some(opts) = trace_opts.as_ref() {
+        if opts.embed_diag {
+            let header2 = format!(
+                ";SupportEase record={} input_sha256={} param_snapshot={} schema={}",
+                opts.record_id,
+                input_sha256,
+                opts.param_snapshot_id.as_deref().unwrap_or("-"),
+                crate::postproc::pass1::glue_trace::SCHEMA_VERSION
+            );
+            let header1 = format!(
+                ";SupportEase kernel={} commit={} snapshot={}",
+                opts.kernel_version, opts.kernel_commit, opts.kernel_snapshot_id
+            );
+            out_lines.insert_generated(0, header2);
+            out_lines.insert_generated(0, header1);
+        }
+        if let Some(mut doc) = crate::postproc::pass1::glue_trace::finish_capture(&input_sha256) {
+            crate::postproc::pass1::glue_trace::map_output_lines(&mut doc, out_lines.lines());
+            glue_diag = Some(doc);
+        }
+    }
 
     let final_output_path = match &output_path {
         Some(p) if p != &gcode_path => p.clone(),
@@ -890,7 +1143,7 @@ fn run(
     // **一次 join，两处共用**（写盘 + printtime）：旧实现写盘 join 一次、
     // printtime 又 `out_lines.join("\n")` 一次 —— 26MB 的拼接做了两遍。
     // 先 join 再放掉行序列，峰值内存也低一档。
-    let mut out_text = out_lines.join("\n");
+    let mut out_text = out_lines.lines().join("\n");
     out_text.push('\n');
     drop(out_lines);
 
@@ -922,6 +1175,33 @@ fn run(
     };
 
     let step_timings = timer.finish();
+    /* 10 条动作事实：只记「本次生效的设置 + 条件」，不另开通道统计行数。
+     * 收尾抬升只在收笔开关开着时真的写进 G-code，所以同源取这一档。 */
+    let actions = PostprocActions {
+        is_calibration_mode: Some(ir.safety.is_calibration_mode),
+        force_calibration_mode: None,
+        suppress_ams_unload: Some(ir.prefs.suppress_ams_unload || is_direct_calibrate),
+        end_stage_lift_mm: ir
+            .prefs
+            .end_stage_retract_enabled
+            .then(|| crate::postproc::disk::calibration::calibration_safe_z(&ir)),
+        end_stage_retract: Some(ir.prefs.end_stage_retract_enabled),
+        begin_stage_retract: Some(ir.prefs.begin_stage_retract_enabled),
+        skip_vibration: Some(ir.prefs.skip_vibration_calibration),
+        direct_skip_load: is_direct_calibrate.then_some(ir.prefs.direct_skip_load),
+        direct_skip_bed_leveling: is_direct_calibrate.then_some(ir.prefs.direct_skip_bed_leveling),
+        direct_skip_unload: is_direct_calibrate.then_some(true),
+        direct_drop_model: is_direct_calibrate.then_some(true),
+        calibration_blocks: (!calibration_mode.is_empty()).then(|| calibration_mode.clone()),
+        z_calibration_dwell_sec: ir
+            .safety
+            .is_calibration_mode
+            .then_some(ir.prefs.z_calibration_dwell_sec),
+        xy_calibration_dwell_sec: ir
+            .safety
+            .is_calibration_mode
+            .then_some(ir.prefs.xy_calibration_dwell_sec),
+    };
     Ok(ProcessResult {
         output_path: final_output_path,
         stats: Stats {
@@ -940,13 +1220,46 @@ fn run(
             fallback_objects: wiping_applied.fallback_objects,
             calibration_mode: calibration_mode.to_string(),
         },
+        actions,
         header_facts: header,
-        calibration_receipt: calib_receipt,
+        calibration_receipt: calib_receipts,
+        z_clamp,
+        glue_diag,
+        no_sparse_tower,
+        tower_txn,
+        model_footprint,
     })
 }
 
+/// 一块校准用哪份几何：多块盘优先用它自己的分段盒子，认不出来才退回整盘口径。
+///
+/// 整盘合并盒子喂给两块中的任何一块都会让形变检测（`E_CAL_MISMATCH_002`）误报 ——
+/// 两块板叠在一起的外形对不上任何一档。
+///
+/// 退回口径量的是**模型包围盒/质心**（排除 `FEATURE: Support*` 的挤出）：校准图案
+/// 要跟着模型走，不能随切片器生成的支撑漂移（旧校准板没有支撑特征，结果与整盘同值）。
+fn target_geometry(
+    mode: Mode,
+    plates: &[crate::postproc::calib_models::PlateMatch],
+    content: &[String],
+) -> Result<
+    (
+        Option<crate::postproc::disk::BBox>,
+        crate::postproc::disk::CentroidResult,
+    ),
+    PostprocError,
+> {
+    if let Some(p) = plates.iter().find(|p| p.mode == mode) {
+        return Ok((Some(p.bbox), p.centroid));
+    }
+    Ok((
+        Some(crate::postproc::disk::compute_model_bbox(content)?),
+        centroid_of(content),
+    ))
+}
+
 fn centroid_of(content: &[String]) -> crate::postproc::disk::CentroidResult {
-    match crate::postproc::disk::compute_extrusion_centroid(content) {
+    match crate::postproc::disk::compute_model_extrusion_centroid(content) {
         Ok((cx, cy)) => crate::postproc::disk::CentroidResult {
             centroid_x: cx,
             centroid_y: cy,
@@ -970,6 +1283,8 @@ struct StepTimer<'a> {
     timings: Vec<StepTiming>,
     /// 当前步：`(步骤, 入点时刻, 该步最后一条消息)`。
     current: Option<(Step, std::time::Instant, String)>,
+    /// 各步由内核上报的子阶段耗时（如 pass1 的接触区索引/主扫描）。
+    phases: std::collections::HashMap<Step, Vec<StepPhaseTiming>>,
 }
 
 impl<'a> StepTimer<'a> {
@@ -979,6 +1294,7 @@ impl<'a> StepTimer<'a> {
             // 步骤数上界 = STEPS.len()，账本一次分配到位
             timings: Vec::with_capacity(STEPS.len()),
             current: None,
+            phases: std::collections::HashMap::new(),
         }
     }
 
@@ -993,6 +1309,13 @@ impl<'a> StepTimer<'a> {
         self.current = Some((step, std::time::Instant::now(), message.to_string()));
     }
 
+    /// 给当前步挂上子阶段耗时（在内核子步骤完成、下一步 `begin` 之前调用）。
+    fn set_phases(&mut self, step: Step, phases: Vec<StepPhaseTiming>) {
+        if !phases.is_empty() {
+            self.phases.insert(step, phases);
+        }
+    }
+
     /// 结算当前步。幂等：`current` 取走之后再调不会重复记账。
     fn settle(&mut self) {
         if let Some((step, started, message)) = self.current.take() {
@@ -1000,6 +1323,7 @@ impl<'a> StepTimer<'a> {
                 step,
                 elapsed_ms: started.elapsed().as_millis() as u64,
                 message,
+                phases: self.phases.remove(&step).unwrap_or_default(),
             });
         }
     }
@@ -1022,6 +1346,171 @@ impl ProgressSink for StepTimer<'_> {
         }
         self.sink.emit(event);
     }
+}
+
+/// 写盘前硬闸：两道检测，命中都在写 `.part` 之前拒绝整批。
+///
+/// 闸 A（`E_GCODE_FINAL_DIVE_001`）：只在**切片器原始行**里找收尾锚点（收尾段
+/// 第一条纯 Z 抬升），锚点之后任何切片器原始行低于锚点即失败；后处理插入的
+/// 校准块 / 收笔块 / 抬 Z 行不参与锚点与 Z 比较（校准块内部本来就有低位动作）。
+///
+/// 闸 B（`E_GCODE_FINAL_DIVE_002`）：以成品里**最后一条** `TailRaise`（校准块
+/// 收尾抬到 Z100、低模型收尾补的抬 Z）为锚，其后到文件末尾（不限来源）任何一行
+/// 低于该高度即失败。校准块内部低位动作位于锚点之前，不参与判定。
+///
+/// 两道都报成品里的 1-based 行号。
+fn check_final_tail_no_dive(out: &OutLines) -> Result<(), PostprocError> {
+    check_slicer_tail_no_dive(out.lines(), out.meta())?;
+    check_owned_tail_no_dive(out.lines(), out.meta())
+}
+
+/// 闸 A：切片器原始收尾里不许抬 Z 之后再下潜。
+///
+/// 锚点查找与 Z 推进都只看 `LineMeta::Slicer` 行；命中行号仍是成品里那一行的
+/// 1-based 下标（成品里夹着的生成行把行号顶开也照实报）。
+fn check_slicer_tail_no_dive(lines: &[String], meta: &[LineMeta]) -> Result<(), PostprocError> {
+    let mut start_idx: Option<usize> = None;
+    for (idx, line) in lines.iter().enumerate() {
+        if !meta[idx].is_slicer() {
+            continue;
+        }
+        if line.contains("MACHINE_END_GCODE_START") {
+            start_idx = Some(idx);
+            break;
+        }
+        if start_idx.is_none()
+            && line.contains(crate::gcode::MARKER_FILAMENT_END)
+            && !line.contains('=')
+        {
+            start_idx = Some(idx);
+        }
+    }
+    let Some(start_idx) = start_idx else {
+        return Ok(());
+    };
+
+    let mut anchor_idx: Option<usize> = None;
+    let mut anchor_z: Option<f64> = None;
+    for idx in start_idx..lines.len() {
+        if !meta[idx].is_slicer() {
+            continue;
+        }
+        if hooks::is_pure_z_lift(&lines[idx])
+            && let Some(z) = hooks::pure_z_lift_z(&lines[idx])
+        {
+            anchor_idx = Some(idx);
+            anchor_z = Some(z);
+            break;
+        }
+    }
+    let (Some(anchor_idx), Some(anchor_z)) = (anchor_idx, anchor_z) else {
+        return Ok(());
+    };
+
+    let mut absolute = lines[..anchor_idx]
+        .iter()
+        .zip(meta[..anchor_idx].iter())
+        .fold(true, |mut abs, (line, tag)| {
+            if !tag.is_slicer() {
+                return abs;
+            }
+            match parse_g_code(line).0.as_str() {
+                "G90" => abs = true,
+                "G91" => abs = false,
+                _ => {}
+            }
+            abs
+        });
+    let mut current_z = anchor_z;
+    for idx in anchor_idx + 1..lines.len() {
+        if !meta[idx].is_slicer() {
+            continue;
+        }
+        let (code, params) = parse_g_code(&lines[idx]);
+        match code.as_str() {
+            "G90" => {
+                absolute = true;
+                continue;
+            }
+            "G91" => {
+                absolute = false;
+                continue;
+            }
+            _ => {}
+        }
+        if !is_motion_command(&code) {
+            continue;
+        }
+        let Some(z) = params.get("Z") else {
+            continue;
+        };
+        current_z = if absolute { *z } else { current_z + *z };
+        if current_z < anchor_z - 1e-6 {
+            return Err(PostprocError::FinalDive {
+                anchor_z,
+                actual_z: current_z,
+                line_no: idx + 1,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// 闸 B：我们自己的收尾安全抬高之后到文件末尾不许再下潜。
+///
+/// 锚点 = 最后一条 `TailRaise`；之后扫描全部行（含切片器行与生成行），相对模式
+/// 按 `G91` 累加。没有 `TailRaise` 时闸 B 不生效（高模型切片器抬升已够高、收尾
+/// hook 不补抬，走各自的原始收尾）。
+fn check_owned_tail_no_dive(lines: &[String], meta: &[LineMeta]) -> Result<(), PostprocError> {
+    let Some((anchor_idx, anchor_z)) =
+        meta.iter()
+            .enumerate()
+            .rev()
+            .find_map(|(idx, tag)| match tag {
+                LineMeta::TailRaise { z } => Some((idx, *z)),
+                _ => None,
+            })
+    else {
+        return Ok(());
+    };
+    let mut absolute = lines[..anchor_idx].iter().fold(true, |mut abs, line| {
+        match parse_g_code(line).0.as_str() {
+            "G90" => abs = true,
+            "G91" => abs = false,
+            _ => {}
+        }
+        abs
+    });
+    let mut current_z = anchor_z;
+    for (offset, line) in lines[anchor_idx + 1..].iter().enumerate() {
+        let (code, params) = parse_g_code(line);
+        match code.as_str() {
+            "G90" => {
+                absolute = true;
+                continue;
+            }
+            "G91" => {
+                absolute = false;
+                continue;
+            }
+            _ => {}
+        }
+        if !is_motion_command(&code) {
+            continue;
+        }
+        let Some(z) = params.get("Z") else {
+            continue;
+        };
+        current_z = if absolute { *z } else { current_z + *z };
+        if current_z < anchor_z - 1e-6 {
+            return Err(PostprocError::FinalDiveAfterOwnTail {
+                anchor_z,
+                actual_z: current_z,
+                line_no: anchor_idx + 2 + offset,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// `<out>.part` → rename 原子替换；rename 失败回退复制。
@@ -1155,5 +1644,240 @@ mod tests {
         assert!(scarf_viewer_is_affected("BambuStudio"));
         /* 两段式版本号：第三段按 0 算 */
         assert!(!scarf_viewer_is_affected("BambuStudio 02.07"));
+    }
+
+    fn tail_lines(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// 成品里锚点之后降到锚点以下 ⇒ 拒绝提交，并报出成品行号。
+    #[test]
+    fn final_dive_is_rejected_with_line_number() {
+        let lines = tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "G1 Z141.4 F900 ; lower z a little",
+            "G1 Z14.2 F1200",
+            "G1 X0 Y86 F18000",
+        ]);
+        let out = OutLines::from_slicer(lines);
+        let err = check_final_tail_no_dive(&out).expect_err("下潜必须被拦住");
+        assert_eq!(err.code(), "E_GCODE_FINAL_DIVE_001");
+        match err {
+            PostprocError::FinalDive {
+                anchor_z,
+                actual_z,
+                line_no,
+            } => {
+                assert_eq!(anchor_z, 141.4);
+                assert_eq!(actual_z, 14.2);
+                assert_eq!(line_no, 3);
+            }
+            other => panic!("不该走到别的错误支：{other:?}"),
+        }
+    }
+
+    /// 低模型抬到安全高度、末尾相对下降 1mm 都不算下潜。
+    #[test]
+    fn final_tail_lift_and_relative_drop_are_allowed() {
+        let lines = tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "G1 Z0.8 F900 ; lower z a little",
+            "G1 Z14.2 F1200",
+            "G1 X0 Y86 F18000",
+            "G1 Z180 F600",
+            "G91",
+            "G1 Z-1 F600",
+            "G90",
+        ]);
+        let out = OutLines::from_slicer(lines);
+        check_final_tail_no_dive(&out).expect("低模型抬升与 Z180 之后的 -1 都应放行");
+    }
+
+    /// 校准块（生成行）里的低位动作不参与闸 A，哪怕它落在收尾段里。
+    #[test]
+    fn generated_calibration_low_z_is_not_a_tail_dive() {
+        let mut out = OutLines::from_slicer(tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "; filament end gcode",
+            "G1 X0 Y86 F18000",
+        ]));
+        // 校准块插在收尾段前面：抬到 14.3 后降到 3.4（浮动 Z）
+        let inserted = out.splice_generated(
+            3,
+            tail_lines(&[
+                "G1 Z14.3 F1200",
+                "G1 X100.1 Y100 Z14.3 E0.001",
+                "G1 Z3.4",
+                "G1 Z5",
+                "G1 X100 Y100 Z100",
+            ]),
+        );
+        out.register_tail_raise(inserted.start + 4, 100.0);
+        check_final_tail_no_dive(&out).expect("校准块内部低位动作不算收尾下潜");
+    }
+
+    /// 闸 B：自有收尾抬高（TailRaise）之后又降到锚点以下 ⇒ 002。
+    #[test]
+    fn own_tail_raise_dive_is_rejected_with_002() {
+        let mut out = OutLines::from_slicer(tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "; filament end gcode",
+            "G1 Z0.8 F900 ; lower z a little",
+        ]));
+        let inserted = out.splice_generated(3, tail_lines(&["G1 Z100", "G1 Z5"]));
+        out.register_tail_raise(inserted.start, 100.0);
+        let err = check_final_tail_no_dive(&out).expect_err("自有收尾之后下潜必须被拦住");
+        assert_eq!(err.code(), "E_GCODE_FINAL_DIVE_002");
+        match err {
+            PostprocError::FinalDiveAfterOwnTail {
+                anchor_z,
+                actual_z,
+                line_no,
+            } => {
+                assert_eq!(anchor_z, 100.0);
+                assert_eq!(actual_z, 5.0);
+                assert_eq!(line_no, 5);
+            }
+            other => panic!("不该走到别的错误支：{other:?}"),
+        }
+    }
+
+    /// 闸 B：切片器高抬（Z{max+100} 一类的相对下降）高于自有抬高锚点时不误报。
+    #[test]
+    fn own_tail_raise_allows_higher_tail_moves() {
+        let mut out = OutLines::from_slicer(tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "; filament end gcode",
+            "G1 Z0.8 F900 ; lower z a little",
+            "G1 Z100.4 F600",
+            "G91",
+            "G1 Z1 F600",
+            "G90",
+        ]));
+        let inserted = out.splice_generated(3, tail_lines(&["G1 X100 Y100 Z100"]));
+        out.register_tail_raise(inserted.start, 100.0);
+        check_final_tail_no_dive(&out).expect("高于锚点的尾部动作应放行");
+    }
+    /// 默认屏蔽 AMS 退料时，Z 偏移校准块插在收尾段前面；块内浮动 Z 降到 3.4
+    /// 不能再被两道硬闸误判（旧版 E_GCODE_FINAL_DIVE_001 就是栽在这）。
+    #[test]
+    fn zoffset_calibration_tail_passes_both_gates() {
+        crate::postproc::machine_dims::install_repo_tables_for_tests();
+        let raw = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/ir/golden_42274_2.json"),
+        )
+        .expect("读不到 IR 夹具");
+        let mut ir: Ir = serde_json::from_str(&raw).expect("IR 反序列化失败");
+        ir.safety.calibration_execution_mode = "print_then_calibrate".to_string();
+        let content = tail_lines(&[
+            "; FEATURE: Outer wall",
+            "G1 X80.0 Y80.0 E0.5",
+            "; MACHINE_END_GCODE_START",
+            "; filament end gcode",
+            "G1 Z0.8 F900 ; lower z a little",
+            "G1 X0 Y86 F18000",
+            "M104 S0",
+        ]);
+        let bbox = Some(crate::postproc::disk::BBox {
+            x_min: 50.0,
+            x_max: 150.0,
+            y_min: 50.0,
+            y_max: 150.0,
+        });
+        let centroid = crate::postproc::disk::CentroidResult {
+            centroid_x: 100.0,
+            centroid_y: 100.0,
+            valid: true,
+        };
+        let out = crate::postproc::calibration::insert_calibration_gcode_with_receipt_tracked(
+            OutLines::from_slicer(content),
+            crate::postproc::calibration::Mode::ZOffset,
+            &mut ir,
+            bbox,
+            centroid,
+            2,
+            3,
+            None,
+            None,
+        )
+        .expect("校准插入失败");
+        assert!(
+            out.lines().iter().any(|l| l.trim() == "G1 Z3.4"),
+            "A1_MINI 的浮动 Z 段应在成品里"
+        );
+        assert!(
+            out.meta()
+                .iter()
+                .any(|m| matches!(m, LineMeta::TailRaise { .. })),
+            "校准块收尾抬高应登记 TailRaise"
+        );
+        check_final_tail_no_dive(&out).expect("Z 偏移校准成品不该被判收尾下潜");
+    }
+
+    /// 保留 AMS 退料时，校准块挪到 M621 之后，两道闸同样都要放行。
+    #[test]
+    fn zoffset_calibration_with_ams_unload_passes_both_gates() {
+        crate::postproc::machine_dims::install_repo_tables_for_tests();
+        let raw = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/ir/golden_42274_2.json"),
+        )
+        .expect("读不到 IR 夹具");
+        let mut ir: Ir = serde_json::from_str(&raw).expect("IR 反序列化失败");
+        ir.safety.calibration_execution_mode = "print_then_calibrate".to_string();
+        ir.prefs.suppress_ams_unload = false;
+        let content = tail_lines(&[
+            "; MACHINE_END_GCODE_START",
+            "; filament end gcode",
+            "G1 Z0.8 F900 ; lower z a little",
+            "G1 X0 Y86 F18000",
+            "; pull back filament to AMS",
+            "M620 S255",
+            "T255",
+            "M621 S255",
+            "M104 S0",
+            "G1 Z100.4 F600",
+            "G1 Z98.4",
+        ]);
+        let bbox = Some(crate::postproc::disk::BBox {
+            x_min: 50.0,
+            x_max: 150.0,
+            y_min: 50.0,
+            y_max: 150.0,
+        });
+        let centroid = crate::postproc::disk::CentroidResult {
+            centroid_x: 100.0,
+            centroid_y: 100.0,
+            valid: true,
+        };
+        let out = crate::postproc::calibration::insert_calibration_gcode_with_receipt_tracked(
+            OutLines::from_slicer(content),
+            crate::postproc::calibration::Mode::ZOffset,
+            &mut ir,
+            bbox,
+            centroid,
+            2,
+            3,
+            None,
+            None,
+        )
+        .expect("校准插入失败");
+        let m621 = out
+            .lines()
+            .iter()
+            .position(|l| l.contains("M621 S255"))
+            .expect("退料段应保留");
+        let runtime = out
+            .lines()
+            .iter()
+            .position(|l| l == "; Calibration Runtime: retract and cool down")
+            .expect("应插校准块");
+        assert!(runtime > m621, "校准块必须在退料段之后");
+        assert!(
+            out.lines().iter().any(|l| l == "G28 X Y"),
+            "退料后先归 XY 再挂笔"
+        );
+        check_final_tail_no_dive(&out).expect("保留退料时校准成品同样不该被判下潜");
     }
 }

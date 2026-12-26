@@ -29,12 +29,13 @@
  * 判据是「关掉之后还要不要回来」，不是「内容多不多」。
  */
 
-import { useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { modalShortcutGate, modalStack } from './shortcutGate'
 import s from './Modal.module.css'
 import { track } from '../../../app/log/track'
+import { ModalOwnerContext, useModalSession } from '../../../components/modal/modalSession'
 
 export interface ModalProps {
   open: boolean
@@ -97,7 +98,7 @@ export default function Modal({
   headerExtra,
   size = 'md',
   bodyScroll = true,
-  closeOnScrim = true,
+  closeOnScrim = false,
   host = null,
   footLead,
   closeTitle,
@@ -113,6 +114,13 @@ export default function Modal({
 
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  const { owner, active: ownerActive } = useContext(ModalOwnerContext)
+  const ownsScrim = useModalSession({
+    open,
+    owner,
+    active: ownerActive,
+    close: () => closeRef.current(),
+  })
 
   /* 与客户端同一处收口：开哪扇框、关哪扇框进 ui.log */
   const titleRef = useRef(title)
@@ -125,7 +133,7 @@ export default function Modal({
 
   /* 快捷键闸 + 栈序号：开一票、关一票 —— 外壳的 Cmd+Z / Cmd+S 在 blocking() 时装没听见 */
   useEffect(() => {
-    if (!open) return
+    if (!open || !ownerActive) return
     modalShortcutGate.enter(shellShortcuts)
     const token = modalStack.push()
     stackToken.current = token
@@ -134,7 +142,7 @@ export default function Modal({
       modalStack.pop(token)
       stackToken.current = null
     }
-  }, [open, shellShortcuts])
+  }, [open, ownerActive, shellShortcuts])
 
   useEffect(() => {
     if (!open) {
@@ -144,14 +152,15 @@ export default function Modal({
       if (back !== null && document.body.contains(back)) back.focus()
       return
     }
+    if (!ownerActive) return
     const active = document.activeElement
     returnTo.current = active instanceof HTMLElement ? active : null
     /* 焦点进框里 —— 打开了却还停在外面，Esc 之外的键都打到背后去了 */
     boxRef.current?.focus()
-  }, [open])
+  }, [open, ownerActive])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || !ownerActive) return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return
       /* 嵌套框只关最上面那层 —— 底下的框连着人家正在改的东西 */
@@ -161,7 +170,7 @@ export default function Modal({
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open])
+  }, [open, ownerActive])
 
   if (!open) return null
 
@@ -195,9 +204,10 @@ export default function Modal({
     <div
       className={s.scrim}
       role="presentation"
+      data-scrim-owner={ownsScrim ? 'true' : 'false'}
       onMouseDown={(e) => {
         /* 只认落在遮罩自己身上的那一下 —— 从框里开始拖到外面松手不算 */
-        if (closeOnScrim && e.target === e.currentTarget) onClose()
+        if (closeOnScrim && ownsScrim && e.target === e.currentTarget) onClose()
       }}
     >
       <div
@@ -253,7 +263,7 @@ export default function Modal({
    * 抽屉在它下面（20），其余浮层（90 那层里的兄弟）不受影响 —— 这一层只装模态框。
    */
   const mounted = (
-    <div className={s.hostLayer}>
+    <div className={s.hostLayer} data-modal-active={ownerActive ? 'true' : 'false'}>
       {scrim}
     </div>
   )

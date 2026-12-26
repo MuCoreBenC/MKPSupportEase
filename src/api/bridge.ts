@@ -2,9 +2,15 @@ import { invoke, Channel } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 
 import { armedFaultFor } from '../app/dev/fault'
-import { track } from '../app/log/track'
+import { trackUi } from '../app/log/track'
 import { t } from '../i18n'
-import { isAppError, type AppError, type MkpApi, type MkpApiMethod } from './contract'
+import {
+  isAppError,
+  type AppError,
+  type DownloadReceipt,
+  type MkpApi,
+  type MkpApiMethod,
+} from './contract'
 
 /**
  * IPC 桥：把契约里的方法映射到 Rust 侧的 command。
@@ -81,20 +87,26 @@ function safeStringify(v: unknown): string {
  * 查询在**这一层**而不是散在各页面：产品逻辑一行不改，一个开关覆盖所有走这个方法的
  * 界面（详见 `src/app/dev/fault.ts` 抬头）。正式包里那张表恒空 —— 恒不命中。
  */
-async function call<T>(method: MkpApiMethod, command: string, args?: Record<string, unknown>) {
+async function call<T>(
+  method: MkpApiMethod,
+  command: string,
+  args?: Record<string, unknown>,
+  opId?: string,
+) {
   try {
     const injected = armedFaultFor(method)
     if (injected !== null) throw injected
     const out = await invoke<T>(command, args)
     /* 每一次命令都留一笔（成功只记方法名 —— 参数里可能是预设名或路径）。
-       上报日志自己那条不记：它是每 400 ms 一次的搬运工，记了等于自己刷自己。 */
-    if (method !== 'logUiEvents') track('api.ok', method)
+       上报日志自己那条不记：它是每 400 ms 一次的搬运工，记了等于自己刷自己。
+       主链路命令带 opId：同一次点击打出的几条命令靠它串起来（不靠时间相邻猜）。 */
+    if (method !== 'logUiEvents') trackUi({ event: 'api.ok', opId, detail: method })
     return out
   } catch (err) {
     const app = normalizeError(err, method)
     console.error(`[api] ${method} 失败`, app)
     /* 失败连同错误码与 traceId 一起进日志：用户截图里的那一串，就是按它去捞 */
-    track('api.fail', `${method} ${app.code} ${app.traceId}`)
+    trackUi({ event: 'api.fail', opId, detail: `${method} ${app.code} ${app.traceId}` })
     throw app
   }
 }
@@ -140,6 +152,10 @@ export const bridgeApi: MkpApi = {
       /* 「从磁盘指定的那个」：只在这一档给路径（壳读不到 webview 的 localStorage） */
       slicerApp: opts?.slicerApp ?? null,
     }),
+  /* 打开这份模型所在的文件夹（选中它）—— 与「从缓存打开」同一个落点判据 */
+  revealModelFile: (modelId) => call('revealModelFile', 'reveal_model_file', { modelId }),
+  /* 清掉本机这一份（下载区 + 旧缓存），回到「没有缓存」 */
+  clearModelCache: (modelId) => call('clearModelCache', 'clear_model_cache', { modelId }),
   /*
    * 「其他应用…」—— 从磁盘挑一个切片软件（2026-10-13 第二刀）。
    *
@@ -199,9 +215,20 @@ export const bridgeApi: MkpApi = {
   getMachines: () => call('getMachines', 'get_machines'),
   getVersionFiles: (machineId, versionId) =>
     call('getVersionFiles', 'get_version_files', { machineId, versionId }),
+  resolveAssetVersions: (requests, client) =>
+    call('resolveAssetVersions', 'resolve_asset_versions', { requests, client }),
+  checkActivePresetSupport: () =>
+    call('checkActivePresetSupport', 'check_active_preset_support'),
   getLocalFiles: () => call('getLocalFiles', 'get_local_files'),
   /* 用户线：用户自己的预设（住 <appDataDir>/user/presets-local） */
   getLocalPresetFiles: () => call('getLocalPresetFiles', 'get_local_preset_files'),
+  getPresetFileHistory: (identityId, path, opId) =>
+    call(
+      'getPresetFileHistory',
+      'get_preset_file_history',
+      { identityId: identityId ?? null, path: path ?? null, opId: opId ?? null },
+      opId,
+    ),
   /* 备注覆盖账（副标题）+ 改归属（文件头 # machine/# variant 两行） */
   getPresetRemarks: () => call('getPresetRemarks', 'get_preset_remarks'),
   setPresetRemark: (key, remark) =>
@@ -212,47 +239,64 @@ export const bridgeApi: MkpApi = {
       machineId,
       versionId,
     }),
+  rebindDevSnapshot: (path) =>
+    call('rebindDevSnapshot', 'rebind_dev_snapshot', { path }),
   readLocalPresetText: (path) => call('readLocalPresetText', 'read_local_preset_text', { path }),
   /* 临时编辑那条链：改的是临时文件，原件全程不动（保存才落用户根：云端另存 / 本地写回） */
-  beginPresetEdit: (fileName, origin, path) =>
-    call('beginPresetEdit', 'begin_preset_edit', { fileName, origin, path }),
+  beginPresetEdit: (fileName, origin, path, contentId) =>
+    call('beginPresetEdit', 'begin_preset_edit', { fileName, origin, path, contentId }),
   putPresetDraft: (text) => call('putPresetDraft', 'put_preset_draft', { text }),
   patchPresetDraft: (paramKey, value) =>
     call('patchPresetDraft', 'patch_preset_draft', { paramKey, value }),
   /* 一次手势的多项改动：一条命令、一次写盘（见 contract 里那段"为什么不能分两条发"） */
-  patchPresetDraftBatch: (edits) =>
-    call('patchPresetDraftBatch', 'patch_preset_draft_batch', { edits }),
+  patchPresetDraftBatch: (edits, allowInsertKeys, removeKeys) =>
+    call('patchPresetDraftBatch', 'patch_preset_draft_batch', {
+      edits,
+      ...(allowInsertKeys !== undefined && allowInsertKeys.length > 0
+        ? { allowInsertKeys }
+        : {}),
+      ...(removeKeys !== undefined && removeKeys.length > 0 ? { removeKeys } : {}),
+    }),
   discardPresetDraft: () => call('discardPresetDraft', 'discard_preset_draft'),
   /* 冷启动接回草稿层：后端草稿还在，界面那一层（内存）没了 —— 差异由后端按参数算 */
   readPresetDraftChanges: () => call('readPresetDraftChanges', 'read_preset_draft_changes'),
   /* 修改历史账本（2026-10-17）：一份文件一本，盘上留着、重开软件还在 */
-  getPresetHistory: (origin, id) => call('getPresetHistory', 'get_preset_history', { origin, id }),
+  getPresetHistory: (origin, id, contentId) =>
+    call('getPresetHistory', 'get_preset_history', { origin, id, contentId }),
   /* 「哪份用得最多」：只读；写在后端"应用预设"那一步（2026-10-17） */
   getPresetUsage: () => call('getPresetUsage', 'get_preset_usage'),
-  putPresetHistory: (origin, id, history) =>
+  putPresetHistory: (origin, id, history, contentId) =>
     call('putPresetHistory', 'put_preset_history', {
       origin,
       id,
+      contentId,
       batches: history.batches,
       entries: history.entries,
       prevSaved: history.prevSaved,
     }),
-  clearPresetHistory: (origin, id) =>
-    call('clearPresetHistory', 'clear_preset_history', { origin, id }),
+  clearPresetHistory: (origin, id, contentId) =>
+    call('clearPresetHistory', 'clear_preset_history', { origin, id, contentId }),
   /*
    * 备份与恢复（2026-10-17）：设置页，zip 快照 + 全量覆盖。
    *
    * 两条都要挂一条 Channel（Rust 侧是必填参数，见 `withTick` 头注）—— 备份几百 MB
    * 时界面要的正是那条水位：`scan` → 一跳一跳的 `pack`。
    */
-  createBackup: (destDir, includePresets, includeHistory, onTick) =>
+  createBackup: (destDir, includeSettings, includePresets, includeHistory, onTick) =>
     call(
       'createBackup',
       'create_backup',
-      withTick({ destDir, includePresets, includeHistory }, onTick),
+      withTick({ destDir, includeSettings, includePresets, includeHistory }, onTick),
     ),
+  inspectBackup: (zipPath) => call('inspectBackup', 'inspect_backup', { zipPath }),
   restoreBackup: (zipPath, scope, onTick) =>
     call('restoreBackup', 'restore_backup', withTick({ zipPath, scope }, onTick)),
+  restoreBackupBlocks: (zipPath, includeSettings, includePresets, includeHistory, onTick) =>
+    call(
+      'restoreBackupBlocks',
+      'restore_backup_blocks',
+      withTick({ zipPath, includeSettings, includePresets, includeHistory }, onTick),
+    ),
   /* 备份框的默认落点（桌面）与成功之后那颗「打开位置」（2026-11-09） */
   defaultBackupDir: () => call('defaultBackupDir', 'default_backup_dir'),
   revealBackup: (path) => call('revealBackup', 'reveal_backup', { path }),
@@ -285,6 +329,17 @@ export const bridgeApi: MkpApi = {
   restoreLocalPreset: (id) => call('restoreLocalPreset', 'restore_local_preset', { id }),
   purgeRecovery: (id) => call('purgeRecovery', 'purge_recovery', { id }),
   emptyRecovery: () => call('emptyRecovery', 'empty_recovery'),
+  readRecoveryText: (id) => call('readRecoveryText', 'read_recovery_text', { id }),
+  readRecoveryParams: (id) => call('readRecoveryParams', 'read_recovery_params', { id }),
+  listDeletedPresets: () => call('listDeletedPresets', 'list_deleted_presets'),
+  clearDeletedPresets: () => call('clearDeletedPresets', 'clear_deleted_presets'),
+  removeDeletedPreset: (id) =>
+    call('removeDeletedPreset', 'remove_deleted_preset', { id }),
+  replaceLegacyPreset: (path, cloudFile) =>
+    call('replaceLegacyPreset', 'replace_legacy_preset', {
+      path,
+      cloudFile: cloudFile ?? null,
+    }),
   /* 第十一层：本地文件 → 本地文件（字节复制；不覆盖、不碰任何状态） */
   copyLocalPreset: (path, newName) =>
     call('copyLocalPreset', 'copy_local_preset', { path, newName }),
@@ -333,6 +388,9 @@ export const bridgeApi: MkpApi = {
 
   /* ——— 新数据世界（第一圈）：运行时 catalog + 下载管道，走真 command ——— */
   getRuntimeCatalog: () => call('getRuntimeCatalog', 'get_runtime_catalog'),
+  getAssetState: (assetId) => call('getAssetState', 'get_asset_state', { assetId }),
+  loadGuideAsset: (assetId, onTick) =>
+    call('loadGuideAsset', 'load_guide_asset', withTick({ assetId }, onTick)),
   getDownloadedFiles: () => call('getDownloadedFiles', 'get_downloaded_files'),
   getStaleFiles: () => call('getStaleFiles', 'get_stale_files'),
   /* 第 6 层：盘上这几份认得出是哪一版吗（旧版本 / 查不出它是哪一版）—— 只列有事的 */
@@ -350,11 +408,12 @@ export const bridgeApi: MkpApi = {
     call<void>('deleteDeliveryFile', 'delete_delivery_file', { fileName }),
   /* `place` 一律显式发一个布尔（缺省 true）：Rust 侧是 `Option<bool>`，
      不发的老口径与"下完就放进切片器"是同一件事，但显式说清免得两处各记一份默认 */
-  downloadCatalogFile: (fileName, onTick, place) =>
-    call<void>(
+  downloadCatalogFile: (fileName, onTick, place, opId) =>
+    call<DownloadReceipt>(
       'downloadCatalogFile',
       'download_runtime_file',
-      withTick({ fileName, place: place ?? true }, onTick),
+      withTick({ fileName, place: place ?? true, opId: opId ?? null }, onTick),
+      opId,
     ),
   downloadCatalogFiles: (fileNames, onTick, place) =>
     call(
@@ -367,9 +426,12 @@ export const bridgeApi: MkpApi = {
   getPresetSource: () => call('getPresetSource', 'get_preset_source'),
   // ★ 双源（2026-10-05）：选的是 `mode`；`customUrl` 只在 `custom` 时有意义。
   //   参数名用 `mode` / `customUrl`（Rust 侧 `Option<String>` 收 `customUrl`）。
-  setPresetSource: (mode, customUrl) =>
-    call('setPresetSource', 'set_preset_source', { mode, customUrl: customUrl ?? null }),
+  setPresetSource: (mode, customUrl, opId) =>
+    call('setPresetSource', 'set_preset_source', { mode, customUrl: customUrl ?? null, opId: opId ?? null }, opId),
   clearPresetSource: () => call('clearPresetSource', 'clear_preset_source'),
+  setPresetBranch: (branch) =>
+    call('setPresetBranch', 'set_preset_branch', { branch: branch ?? null }),
+  listPresetBranches: () => call('listPresetBranches', 'list_preset_branches'),
   /* 前端那两格偏好的出厂档（2026-11-18）：切片器 / 重新切片提示住在 localStorage，
      壳读不到 ⇒ 出厂值从 `presets/client-defaults.toml` 的 `[Client]` 段递过来 */
   getClientDefaults: () => call('getClientDefaults', 'get_client_defaults'),
@@ -400,6 +462,23 @@ export const bridgeApi: MkpApi = {
   getCopiesFollowCloud: () => call('getCopiesFollowCloud', 'get_copies_follow_cloud'),
   setCopiesFollowCloud: (enabled) =>
     call('setCopiesFollowCloud', 'set_copies_follow_cloud', { enabled }),
+  setPresetUpdateBinding: (identityId, path, binding) =>
+    call('setPresetUpdateBinding', 'set_preset_update_binding', {
+      identityId: identityId ?? null,
+      path: path ?? null,
+      binding,
+    }),
+  rebindPresetUpstream: (identityId, path, assetKey) =>
+    call('rebindPresetUpstream', 'rebind_preset_upstream', {
+      identityId: identityId ?? null,
+      path: path ?? null,
+      assetKey,
+    }),
+  setLogicalPresetName: (logicalKey, name) =>
+    call('setLogicalPresetName', 'set_logical_preset_name', {
+      logicalKey,
+      name: name ?? null,
+    }),
   /* 预设页偏好第二项（2026-11-01）：「使用之后自动复制后处理脚本」—— 同一格 presets。
      后端只保管这一档；换完「使用中」要不要顺手抄一遍，判断在前端 `autoCopy.ts` */
   getAutoCopyScript: () => call('getAutoCopyScript', 'get_auto_copy_script'),
@@ -422,9 +501,11 @@ export const bridgeApi: MkpApi = {
   /* 重置后处理状态（设置页那一颗按钮）：先让钩子别等，再清界面状态 */
   resetPostProcessState: () => call('resetPostProcessState', 'reset_post_process_state'),
   /* 应用本体那三条（2026-10-17 两条 / 2026-11-01 加「清理数据」）：
-     「预设位置」打开目录；「清理数据」删数据、本体留着；「卸载」删本体、
-     `cleanData` 点名时连数据一起删。清理与卸载后端都是**删完就退**。 */
+     「预设位置」打开目录；「清理数据」框默认清执行记录（不退出），
+     框里二级入口才调 `clearAppData` 删整棵树并退出；「卸载」删本体、
+     `cleanData` 点名时连数据一起删（同样删完就退）。 */
   openPresetFolder: () => call('openPresetFolder', 'open_preset_folder'),
+  getDataUsage: () => call('getDataUsage', 'get_data_usage'),
   clearAppData: () => call<void>('clearAppData', 'clear_app_data'),
   uninstall: (cleanData) => call<void>('uninstall', 'uninstall', { cleanData }),
   /* 界面语言（2026-10-25）：落 locale 格；只换文案，不动任何业务判据 */
@@ -436,10 +517,6 @@ export const bridgeApi: MkpApi = {
   setPin: (pin, onBbs) => call('setPin', 'set_pin', { pin, onBbs }),
   applyPin: (onBbs, askTop) => call('applyPin', 'apply_pin', { onBbs, askTop }),
   setCompact: (compact) => call('setCompact', 'set_compact', { compact }),
-  /* 屏幕引导（2026-10-15）：改了参数之后指给用户看那一步 —— 只读坐标，不替用户点 */
-  locateBedTypeControl: () => call('locateBedTypeControl', 'locate_bed_type_control'),
-  guideShow: () => call('guideShow', 'guide_show'),
-  guideClose: () => call<void>('guideClose', 'guide_close'),
   /* ——— 云端版本账 + 对比台（2026-10-08）———
      云端版本列表（已下载 / 新版本，**不是过时判定**）与对比台读/写用户预设的参数。
      baseline 是隐藏内部存储，前端拿不到它的路径。 */
@@ -453,26 +530,54 @@ export const bridgeApi: MkpApi = {
      ★ `fetchMissing` 只有用户明确点「更新 / 选择要更新的参数」那一刻才给 true
      （2026-10-20 作者裁定：没点之前不替他去取云端新版字节）。
      `null` = 这一份不认云端（复制出来的，且那个开关关着）。 */
-  getPresetParamSync: (path, fetchMissing) =>
-    call('getPresetParamSync', 'get_preset_param_sync', {
-      path,
-      fetchMissing: fetchMissing ?? false,
-    }),
-  applyPresetParamDecisions: (path, decisions) =>
-    call('applyPresetParamDecisions', 'apply_preset_param_decisions', { path, decisions }),
+  getPresetParamSync: (path, fetchMissing, contentId, opId) =>
+    call(
+      'getPresetParamSync',
+      'get_preset_param_sync',
+      {
+        path,
+        fetchMissing: fetchMissing ?? false,
+        contentId,
+        opId: opId ?? null,
+      },
+      opId,
+    ),
+  applyPresetParamDecisions: (path, decisions, contentId, opId) =>
+    call(
+      'applyPresetParamDecisions',
+      'apply_preset_param_decisions',
+      {
+        path,
+        decisions,
+        contentId,
+        opId: opId ?? null,
+      },
+      opId,
+    ),
   getActivePreset: () => call('getActivePreset', 'get_active_preset'),
   /* 两条线一个入口：`origin` 说这一份住哪条线，用户线还要给出它在用户根里的路径 */
-  applyActivePreset: (fileName, origin, path) =>
-    call('applyActivePreset', 'apply_active_preset', { fileName, origin, path }),
+  applyActivePreset: (fileName, origin, path, contentId, opId) =>
+    call(
+      'applyActivePreset',
+      'apply_active_preset',
+      { fileName, origin, path, contentId, opId: opId ?? null },
+      opId,
+    ),
   /* 云端表那两个动作（2026-10-09 改判）：下载 / 更新 = 取回交付预设 + 落一份我的工作副本（都不改当前使用） */
-  fetchCloudPreset: (fileName, renameIfTaken) =>
-    call('fetchCloudPreset', 'fetch_cloud_preset', { fileName, renameIfTaken }),
+  fetchCloudPreset: (fileName, renameIfTaken, releaseVersion, opId) =>
+    call(
+      'fetchCloudPreset',
+      'fetch_cloud_preset',
+      { fileName, renameIfTaken, releaseVersion, opId: opId ?? null },
+      opId,
+    ),
   clearActivePreset: () => call('clearActivePreset', 'clear_active_preset'),
   checkRemoteUpdate: () => call('checkRemoteUpdate', 'check_remote_update'),
   applyRemoteUpdate: () => call('applyRemoteUpdate', 'apply_remote_update'),
   /* ——— 软件更新（release.json）—— 与预设数据两条链 ——— */
   getAppVersion: () => call('getAppVersion', 'get_app_version'),
-  getInstallFlavor: () => call('getInstallFlavor', 'get_install_flavor'),
+  getClientIdentity: () => call('getClientIdentity', 'get_client_identity'),
+  getAboutInfo: () => call('getAboutInfo', 'get_about_info'),
   checkSoftwareUpdate: () => call('checkSoftwareUpdate', 'check_software_update'),
   /* 应用内更新（第五刀）：命令名与前端一一对应，后端在 `ipc/update.rs` */
   getUpdateSnapshot: () => call('getUpdateSnapshot', 'get_update_snapshot'),
@@ -507,13 +612,22 @@ export const bridgeApi: MkpApi = {
   /* ——— 报告页：后处理执行报告与历史（读 gcode_history 的真账 + 一处导出写）——— */
   getReportList: () => call('getReportList', 'get_report_list'),
   getReportDetail: (id) => call('getReportDetail', 'get_report_detail', { id }),
+  getReportHistoryUsage: () => call('getReportHistoryUsage', 'get_report_history_usage'),
+  clearReportHistory: (keepRecentDays) =>
+    call('clearReportHistory', 'clear_report_history', { keepRecentDays }),
   getReportExportPlan: (id) => call('getReportExportPlan', 'get_report_export_plan', { id }),
   exportReportArchive: (id, dir, compress, overwrite) =>
     call('exportReportArchive', 'export_report_archive', { id, dir, compress, overwrite }),
   revealReportExport: (id, dir) =>
     call('revealReportExport', 'reveal_report_export', { id, dir }),
+  /* 导出**之前**那颗「打开位置」：落点那层目录还没建出来，开的是保存目录本身 */
+  revealReportExportDir: (dir) =>
+    call('revealReportExportDir', 'reveal_report_export_dir', { dir }),
   revealReportSource: (id, kind) =>
     call('revealReportSource', 'reveal_report_source', { id, kind }),
+  /* 「文件与校验」三行那颗「打开位置」：只给 id + role，路径由后端从记录里读 */
+  revealReportPath: (id, role) =>
+    call('revealReportPath', 'reveal_report_path', { id, role }),
   /*
    * 导出框那颗「更改位置」：与 `pickImportFiles` 同一半权限（`dialog:allow-open` ——
    * 选目录与选文件在插件里是同一个 `open`，这里只是多个 `directory`）。
@@ -528,10 +642,11 @@ export const bridgeApi: MkpApi = {
     return typeof picked === 'string' ? picked : null
   },
 
-  /* ——— 交互记录 + 导出日志（2026-11-12）——— */
+  /* ——— 交互记录 + 导出诊断包 + 打开日志目录 ——— */
   logUiEvents: (events) => call('logUiEvents', 'log_ui_events', { events }),
   logExportPlan: () => call('logExportPlan', 'log_export_plan'),
   defaultLogDir: () => call('defaultLogDir', 'default_log_dir'),
+  openLogFolder: () => call<string>('openLogFolder', 'open_log_folder'),
   exportLogs: (destDir) => call('exportLogs', 'export_logs', { destDir }),
   revealLogExport: (path) => call<void>('revealLogExport', 'reveal_log_export', { path }),
 }

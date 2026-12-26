@@ -4,7 +4,7 @@
 //!
 //! 工作台发布（`wb_publish`）把 `dist/catalog.json` 与交付文件一起产出——
 //! 与客户端首屏读的那份 [`super::Catalog`] **同一个类型、同一个 schema、同一套指纹**。
-//! 所以"检查更新"看两件事：`revision`（内容）与 `publishSerial`（发布身份）——
+//! 所以"检查更新"看两件事：`revision`（内容）与 正式 Tag（发布身份）——
 //! 任一前进都算有新目录。**只看 revision 会漏掉"只盖身份、不动字节"的那次发布**
 //! （第 1 号就是这种，客户端因此一直拿着没有身份的旧目录）。
 //! 这是[`super::delivery::Source`]（拿文件）之外的第二半个远端口子：拿**清单**。
@@ -38,11 +38,11 @@ pub struct RemoteUpdate {
 ///
 /// 两个来源都必须看（2026-10-29 修正）：
 /// - **内容**：多出新文件、少了文件、换了字节 ⇒ `revision` 变化；
-/// - **发布身份**：`catalogId` / `publishSerial` 前进 ⇒ 也是一代新目录，**哪怕内容一字未变**。
+/// - **发布身份**：`catalogId` / 正式 Tag 前进 ⇒ 也是一代新目录，**哪怕内容一字未变**。
 ///
 /// ★ 只看 `revision` 会漏掉"只盖身份、不动内容"的那次发布（第 1 号就是这种）：
 ///   `revision` 刻意不含身份（[`super::catalog`] 模块头），于是客户端永远拿不到
-///   带 `catalogId` / `publishSerial` 的目录，每份文件都被判成"版本关系未知" ——
+///   带 `catalogId` / 正式 Tag 的目录，每份文件都被判成"版本关系未知" ——
 ///   作者 2026-10-29 真机上撞到的死循环就是这个。
 ///
 /// 顺带答一件**独立**的事：这一代远端目录本构建读不读得懂（`readable`）。
@@ -61,26 +61,39 @@ pub fn check(local: &Catalog, remote: &Catalog) -> RemoteUpdate {
 
 /// 远端这一代比本机手里那份"更靠后"吗。
 ///
-/// 两种"更靠后"：内容变了（`revision` 不同），或发布身份前进了（同内容重发的第 N 号）。
+/// 两种"更靠后"：内容变了（`revision` 不同），或正式 Tag 集合变了（同内容重发新一代）。
 /// 发布线的口径与 `runtime::local::based_on` 一致：
-/// - 远端没有身份 ⇒ 没发布过，不构成"新目录"（不许因此反复惊动用户）；
-/// - 两条**不同的线**不比序号（各自数各自的号）；
-/// - 本机没有身份 ⇒ 老目录 / 随包 bootstrap，远端有身份就是换了一代。
+/// - 远端没有 Tag ⇒ 没发布过，不构成"新目录"（不许因此反复惊动用户）；
+/// - 两条**不同的线**不比 Tag（各自发布各自的）；
+/// - 本机没有 Tag ⇒ 老目录 / 随包 bootstrap，远端有 Tag 就是换了一代。
 fn is_newer_generation(local: &Catalog, remote: &Catalog) -> bool {
     if local.revision != remote.revision {
         return true;
     }
-    let Some(remote_serial) = remote.publish_serial else {
-        return false;
-    };
+    /* 开发快照身份不进 revision（它是发布元数据，不是内容）。
+    只有完整 SHA 能当身份：远端完整、本地摘要/无 ⇒ 换代；
+    两端完整且不同 ⇒ 换代；远端摘要 ⇒ 不据此换代，避免把身份降级。 */
+    fn full(raw: Option<&String>) -> Option<&str> {
+        let s = raw?;
+        let sha = s.strip_prefix("dev-rev-").unwrap_or(s.as_str());
+        super::asset_release::is_full_sha(sha).then_some(sha)
+    }
+    if let Some(theirs) = full(remote.development_revision.as_ref()) {
+        if full(local.development_revision.as_ref()) != Some(theirs) {
+            return true;
+        }
+    }
     if let (Some(mine), Some(theirs)) = (&local.catalog_id, &remote.catalog_id) {
         if mine != theirs {
             return false;
         }
     }
-    local
-        .publish_serial
-        .map_or(true, |mine| remote_serial > mine)
+    let local_tags = local.asset_tags();
+    let remote_tags = remote.asset_tags();
+    if remote_tags.is_empty() {
+        return false;
+    }
+    local_tags != remote_tags
 }
 
 #[cfg(test)]
@@ -95,6 +108,32 @@ mod tests {
         }
     }
 
+    /// 造一份带正式 Tag 的目录（身份 = asset_releases[].tag）
+    fn with_tag(mut c: Catalog, tag: &str) -> Catalog {
+        c.asset_releases
+            .push(crate::runtime::catalog::AssetRelease {
+                asset_kind: crate::runtime::catalog::AssetKind::Mkp,
+                asset_key: "A1/fast".to_owned(),
+                field_manifest: None,
+                source_path: None,
+                size: None,
+                target_client_versions: Vec::new(),
+                content_kind: String::new(),
+                required_fields: Vec::new(),
+                tag: tag.to_owned(),
+                commit_sha: "c".to_owned(),
+                version: tag.trim_start_matches("preset-v").to_owned(),
+                base_client_version: None,
+                compatibility: None,
+                sha256: "d".to_owned(),
+                client_version_range: None,
+                required_structure_signature: None,
+                status: crate::runtime::catalog::ReleaseStatus::Active,
+                published_at: "2026-01-01T00:00:00Z".to_owned(),
+            });
+        c
+    }
+
     #[test]
     fn same_revision_is_up_to_date() {
         let r = check(&catalog("aaa"), &catalog("aaa"));
@@ -107,6 +146,56 @@ mod tests {
         let r = check(&catalog("aaa"), &catalog("bbb"));
         assert!(!r.up_to_date);
         assert_eq!(r.remote_revision, "bbb");
+    }
+
+    #[test]
+    fn full_dev_revision_advances_but_digest_does_not() {
+        let full = "dev-rev-a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+        let other = "dev-rev-0b60b3d8a7eaa8f8ccae9960f512dc49504df8eb";
+        let short = "dev-rev-3875878dc706";
+
+        let local = Catalog {
+            development_revision: Some(short.to_owned()),
+            ..catalog("same")
+        };
+        let remote = Catalog {
+            development_revision: Some(full.to_owned()),
+            ..catalog("same")
+        };
+        assert!(!check(&local, &remote).up_to_date, "摘要→完整 SHA 是换代");
+
+        let local = Catalog {
+            development_revision: Some(full.to_owned()),
+            ..catalog("same")
+        };
+        let remote = Catalog {
+            development_revision: Some(other.to_owned()),
+            ..catalog("same")
+        };
+        assert!(!check(&local, &remote).up_to_date, "完整 SHA 变化是换代");
+
+        let local = Catalog {
+            development_revision: Some(full.to_owned()),
+            ..catalog("same")
+        };
+        let remote = Catalog {
+            development_revision: Some(short.to_owned()),
+            ..catalog("same")
+        };
+        assert!(
+            check(&local, &remote).up_to_date,
+            "完整→摘要不是升级，不许降级"
+        );
+
+        let local = Catalog {
+            development_revision: Some(full.to_owned()),
+            ..catalog("same")
+        };
+        let remote = Catalog {
+            development_revision: Some(full.to_owned()),
+            ..catalog("same")
+        };
+        assert!(check(&local, &remote).up_to_date, "同一完整 SHA 不换代");
     }
 
     /// ★ **`readable` 与"有没有更新"是两件事**：指纹不同（有更新）但结构读不懂时，
@@ -133,71 +222,50 @@ mod tests {
         assert!(!r.readable, "签名不命中且版本不够 = 读不懂");
     }
 
-    /// ★ **同内容重发也是一代新目录**（2026-10-29）：第 1 号发布只盖身份、不动一个字节，
-    /// 若只看 `revision`，客户端永远发现不了它 —— 那之后每份文件都判"版本关系未知"。
+    /// ★ **同内容的新 Tag 也是一代新目录**：只盖 Tag、不动一个字节，
+    /// 若只看 `revision`，客户端永远发现不了它。
     #[test]
-    fn a_new_publish_identity_is_an_update_even_when_the_bytes_are_the_same() {
-        let local = catalog("aaa"); // 老目录：没有身份
-        let remote = Catalog {
-            catalog_id: Some("support-ease".to_owned()),
-            publish_serial: Some(1),
-            ..catalog("aaa")
-        };
+    fn a_new_release_tag_is_an_update_even_when_the_bytes_are_the_same() {
+        let local = catalog("aaa"); // 老目录：没有 Tag
+        let remote = with_tag(catalog("aaa"), "preset-v0.19.1.1");
         assert!(
             !check(&local, &remote).up_to_date,
-            "本机没有身份、远端有 = 换了一代"
+            "本机没有 Tag、远端有 = 换了一代"
         );
     }
 
-    /// 同一代（同线、同号、同内容）⇒ 已是最新，不许每次启动都重拉一遍
+    /// 同一代（同线、同 Tag、同内容）⇒ 已是最新，不许每次启动都重拉一遍
     #[test]
-    fn the_same_identity_is_up_to_date() {
-        let same = Catalog {
-            catalog_id: Some("support-ease".to_owned()),
-            publish_serial: Some(1),
-            ..catalog("aaa")
-        };
+    fn the_same_release_tag_is_up_to_date() {
+        let same = with_tag(catalog("aaa"), "preset-v0.19.1.1");
         assert!(check(&same, &same).up_to_date);
     }
 
-    /// 同一条线上序号前进（内容没变）⇒ 有新目录
+    /// 同一条线上 Tag 前进（内容没变）⇒ 有新目录
     #[test]
-    fn a_forward_serial_on_the_same_line_is_an_update() {
-        let local = Catalog {
-            catalog_id: Some("support-ease".to_owned()),
-            publish_serial: Some(1),
-            ..catalog("aaa")
-        };
-        let remote = Catalog {
-            publish_serial: Some(2),
-            ..local.clone()
-        };
+    fn a_forward_release_tag_on_the_same_line_is_an_update() {
+        let local = with_tag(catalog("aaa"), "preset-v0.19.1.1");
+        let remote = with_tag(catalog("aaa"), "preset-v0.19.1.2");
         assert!(!check(&local, &remote).up_to_date);
     }
 
-    /// 远端没有身份（从没发布过）⇒ 不构成"新目录"，不许凭空惊动
+    /// 远端没有 Tag（从没发布过）⇒ 不构成"新目录"，不许凭空惊动
     #[test]
     fn an_unpublished_remote_is_not_an_update() {
-        let local = Catalog {
-            catalog_id: Some("support-ease".to_owned()),
-            publish_serial: Some(1),
-            ..catalog("aaa")
-        };
+        let local = with_tag(catalog("aaa"), "preset-v0.19.1.1");
         assert!(check(&local, &catalog("aaa")).up_to_date);
     }
 
-    /// 不是同一条发布线 ⇒ 序号没有可比性（各数各的号）
+    /// 不是同一条发布线 ⇒ Tag 没有可比性（各自发各自的）
     #[test]
-    fn another_lines_serial_does_not_count() {
+    fn another_lines_tag_does_not_count() {
         let local = Catalog {
             catalog_id: Some("support-ease".to_owned()),
-            publish_serial: Some(1),
-            ..catalog("aaa")
+            ..with_tag(catalog("aaa"), "preset-v0.19.1.1")
         };
         let remote = Catalog {
             catalog_id: Some("someone-else".to_owned()),
-            publish_serial: Some(99),
-            ..catalog("aaa")
+            ..with_tag(catalog("aaa"), "preset-v9.9.9.9")
         };
         assert!(check(&local, &remote).up_to_date);
     }

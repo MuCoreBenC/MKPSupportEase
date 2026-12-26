@@ -77,7 +77,7 @@ const TOWER_MODES: {
 /**
  * 「智能塔位置」那一行是**深链落点**（2026-11-04）。
  *
- * 这一行只负责挂一个 id（常量住在 `settings/targets.ts`）：滚过去、铺绿底、停 6 秒
+ * 这一行只负责挂一个 id（常量住在 `settings/targets.ts`）：滚过去、铺绿底、停 10 秒
  * 淡出全部由 `components/scroll/locate` 一件办完。这里不再接 `flash` prop、也不挂
  * `data-flash` —— 高亮是共用件直接演在这行自己的背景上，组件不参与时序。
  */
@@ -183,6 +183,70 @@ export default function PostprocModeSection() {
           checked={r.glueBottomEnabled}
           ariaLabel={tr('settings.postproc.glueBottom')}
           onChange={(next) => void set({ glueBottomEnabled: next }, on)}
+        />
+      </div>
+
+      {/* 屏蔽 AMS 退料（AMS / AMS lite / BMCU）：切片器自带收尾里那段「切料 → 挤出 → 回抽」。
+          出厂开 —— 那一段要热态喷嘴才走得完，而校准件为了让喷嘴不滴料会先降到 30 °C，
+          留着它机器就卡在加热等待上。关掉时校准块会被挪到退料之后，趁热先退料。 */}
+      <div className={`${s.field} ${s.fieldRow}`}>
+        <div className={s.fieldText}>
+          <div className={s.fieldTitle}>
+            {tr('settings.postproc.amsUnload')}
+            <Tip text={tr('settings.postproc.amsUnloadNote')} />
+          </div>
+        </div>
+        <Switch
+          checked={r.suppressAmsUnload}
+          ariaLabel={tr('settings.postproc.amsUnload')}
+          onChange={(next) => void set({ suppressAmsUnload: next }, on)}
+        />
+      </div>
+
+      {/* 直接校准不装料：那一趟不打模型、校准全程不出料，起始段的 AMS 装料
+          （含耗材判断、切料换号、加热到 250 与两次 50 mm 挤料）整段去掉。 */}
+      <div className={`${s.field} ${s.fieldRow}`}>
+        <div className={s.fieldText}>
+          <div className={s.fieldTitle}>
+            {tr('settings.postproc.directSkipLoad')}
+            <Tip text={tr('settings.postproc.directSkipLoadNote')} />
+          </div>
+        </div>
+        <Switch
+          checked={r.directSkipLoad}
+          ariaLabel={tr('settings.postproc.directSkipLoad')}
+          onChange={(next) => void set({ directSkipLoad: next }, on)}
+        />
+      </div>
+
+      {/* 直接校准跳过调平：校准靠归零定位（`G28` / `G380` 保留），不用热床网格。 */}
+      <div className={`${s.field} ${s.fieldRow}`}>
+        <div className={s.fieldText}>
+          <div className={s.fieldTitle}>
+            {tr('settings.postproc.directSkipLeveling')}
+            <Tip text={tr('settings.postproc.directSkipLevelingNote')} />
+          </div>
+        </div>
+        <Switch
+          checked={r.directSkipBedLeveling}
+          ariaLabel={tr('settings.postproc.directSkipLeveling')}
+          onChange={(next) => void set({ directSkipBedLeveling: next }, on)}
+        />
+      </div>
+
+      {/* 收尾收笔：退料段之后把笔送回笔架。与开头那块是同一张机型表，区别是不归零、
+          不碰 Z —— 收尾开头切片器已经把 Z 抬到最高层之上，再动 Z 就是往下撞。 */}
+      <div className={`${s.field} ${s.fieldRow}`}>
+        <div className={s.fieldText}>
+          <div className={s.fieldTitle}>
+            {tr('settings.postproc.endRetract')}
+            <Tip text={tr('settings.postproc.endRetractNote')} />
+          </div>
+        </div>
+        <Switch
+          checked={r.endStageRetractEnabled}
+          ariaLabel={tr('settings.postproc.endRetract')}
+          onChange={(next) => void set({ endStageRetractEnabled: next }, on)}
         />
       </div>
 

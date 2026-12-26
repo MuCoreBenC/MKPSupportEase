@@ -275,7 +275,8 @@
   width: clamp(132px, 9.8px + 19.09vw, 216px);
 }
 
-@media (width >= 1080px) {
+/* 2026-12-06：宽档退役（全站固定 compact 一套），条件置不可达 */
+@media (width >= 99999px) {
   .searchSlot[data-row='bar'] {
     width: clamp(216px, 124.6px + 8.46vw, 260px);
   }
@@ -391,7 +392,7 @@
 
 /* 草稿那一行没落盘 / 这份没有可编辑文件时的提示（比 .ok 显眼一档，是"要处理"的话） */
 .warn {
-  margin: 0 var(--pad) 10px;
+  margin: 0 calc(var(--pad) + 10px) 10px;
   font-size: var(--fs-label);
   /* 与 `.danger` 那颗按钮同一个红 —— 项目里没有 --danger 变量，直接写值 */
   color: #d13438;
@@ -426,7 +427,7 @@
 .syncBarText {
   flex: 1;
   min-width: 0;
-  color: var(--warn-ink);
+  color: var(--sync-ink, var(--warn-ink));
 }
 
 /* 「忽略」是次要动作：做成下划线文字，不跟主按钮抢位置 */
@@ -485,23 +486,52 @@
   flex-shrink: 0;
   height: 26px;
   padding: 0 12px;
-  border: 1px solid var(--warn-line);
+  border: 1px solid var(--sync-line, var(--warn-line));
   border-radius: var(--r-sm);
   background: var(--surface-solid);
   font: inherit;
   font-size: var(--fs-label);
-  color: var(--warn-ink);
+  color: var(--sync-ink, var(--warn-ink));
   cursor: pointer;
 }
 
 .syncBarBtn:hover {
-  background: var(--warn-surface);
+  background: var(--sync-surface, var(--warn-surface));
 }
 
 .syncBarBtn:focus-visible {
   outline: none;
-  border-color: var(--warn-ink);
-  box-shadow: inset 0 0 0 1px var(--warn-ink);
+  border-color: var(--sync-ink, var(--warn-ink));
+  box-shadow: inset 0 0 0 1px var(--sync-ink, var(--warn-ink));
+}
+
+/* 已表态后紧挨「已选择」那颗保存：与底栏主按钮同一档，只收成横幅的高度 */
+.syncBarSave {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--btn-primary-bg);
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--btn-primary-fg);
+  cursor: pointer;
+}
+
+.syncBarSave:hover {
+  background: var(--btn-primary-hover);
+}
+
+.syncBarSave:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--btn-primary-fg);
+}
+
+.syncBarSave:disabled {
+  background: var(--surface-sunken);
+  color: var(--text-3);
+  cursor: not-allowed;
 }
 
 /* ---------- 卡片区 + 固定抽屉 ---------- */
@@ -542,16 +572,19 @@
   min-height: 0;
 }
 
-/* 卡片之间留两倍 gap：靠留白让「这几条是一伙的」看得出来 */
+/*
+ * 卡片之间的空档与组标题到卡身同一刻度（约 10px）；第一张卡另留一档顶部
+ * 呼吸位，不贴着分类胶囊条。
+ */
 .scroll {
   flex: 1;
   min-height: 0;
   min-width: 0;
   overflow-y: auto;
-  padding: 0 calc(var(--pad) + 10px) calc(var(--pad) * 2);
+  padding: var(--gap) calc(var(--pad) + 10px) calc(var(--pad) * 2);
   display: flex;
   flex-direction: column;
-  gap: calc(var(--gap) * 2);
+  gap: calc(var(--gap) * 0.8);
 }
 
 /*
@@ -563,11 +596,11 @@
   min-height: 0;
   min-width: 0;
   overflow-y: auto;
-  padding: 0 calc(var(--pad) + 10px) calc(var(--pad) * 2);
+  padding: var(--gap) calc(var(--pad) + 10px) calc(var(--pad) * 2);
   display: flex;
   flex-direction: row;
   align-items: flex-start;
-  gap: calc(var(--gap) * 2);
+  gap: var(--gap);
 }
 
 .col {
@@ -575,7 +608,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: calc(var(--gap) * 2);
+  gap: calc(var(--gap) * 0.8);
 }
 
 .empty {
@@ -732,6 +765,10 @@
   cursor: pointer;
 }
 
+.primary:hover:not(:disabled) {
+  background: var(--btn-primary-hover, var(--accent));
+}
+
 .primary:disabled {
   background: var(--surface-sunken);
   color: var(--text-3);
@@ -748,7 +785,8 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgb(16 24 32 / 46%);
+  /* 与其它模态框同一支遮罩 token：弹中弹不该自己调出一支蓝灰。 */
+  background: var(--scrim);
 }
 
 .sheet {
@@ -906,6 +944,11 @@
   cursor: pointer;
 }
 
+.ghost:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
 .danger {
   height: 28px;
   padding: 0 14px;
@@ -931,7 +974,7 @@
  * 分类条自己会横向收缩（.group 有 overflow-x: auto），搜索框吃剩下的空间，
  * 宽度随窗口连续变，不是固定值。缝从 12 收到 8，把空间留给搜索框。
  */
-[data-density='mini'] .bar {
+[data-density='compact'] .bar {
   gap: 8px;
 }
 
@@ -947,17 +990,17 @@
  * 状态文案变长（「N 处未保存 · 保存后会覆盖 xxx.toml」）挤不下了，整组右栏换到
  * 第二行、靠 `margin-left: auto` 贴右 —— 和一行时是同一个位置，不跳到左边去。
  */
-[data-density='mini'] .foot {
+[data-density='compact'] .foot {
   flex-wrap: nowrap;
   gap: 8px;
 }
 
-[data-density='mini'] .footLeft {
+[data-density='compact'] .footLeft {
   flex: 0 0 auto;
   justify-content: flex-start;
 }
 
-[data-density='mini'] .footRight {
+[data-density='compact'] .footRight {
   flex: 1 1 auto;
   min-width: 0;
   margin-left: auto;
@@ -969,58 +1012,68 @@
  * 高度跳。`min-width: 0` 才允许它缩到内容宽以下，缩不过去就省略号 ——
  * 配合上面那句 `nowrap`，底栏高度在 mini 档恒定。
  */
-[data-density='mini'] .state {
+[data-density='compact'] .state {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 /* 主按钮宽度就是它的字（+ 内衬），不拉满 */
-[data-density='mini'] .primary {
+[data-density='compact'] .primary {
   flex: 0 0 auto;
   text-align: center;
 }
 
 /*
- * 没有数据包时的空态：它**不是错误**（红字），是「还没有东西可画」——
- * 所以是一块居中说明 + 一条去获取数据包的路（作者要求：这一页不编假数据）。
+ * 读不到目录时的空态：整块在正文区居中，不再画一块比底色更深的黑卡。
+ * 图标与标题居中，说明与后端原因左对齐，共用一条 520px 的基线。
  */
-.emptyBox {
-  max-width: 560px;
-  margin: 48px auto 0;
-  padding: 20px 22px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md, 10px);
-  background: var(--bg-1, #fff);
-  text-align: center;
+.emptyWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px var(--pad) calc(var(--pad) * 3);
+}
+
+.emptyMark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--surface-sunken);
+  color: var(--text-3);
 }
 
 .emptyTitle {
-  margin: 0 0 8px;
-  font-size: calc(var(--fs-body) + 1px);
+  margin: 0;
+  font-size: calc(var(--fs-body) + 4px);
   font-weight: 600;
   color: var(--text-1);
 }
 
-.emptyText {
-  margin: 0 0 6px;
-  font-size: var(--fs-label);
-  line-height: 1.7;
-  color: var(--text-3);
+.emptyText,
+.emptyReason {
+  max-width: 520px;
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.75;
+  color: var(--text-2);
 }
 
-.emptyBtn {
-  margin-top: 10px;
-  height: 30px;
-  padding: 0 14px;
-  border: 1px solid var(--accent, #2f6b4f);
+.emptyReason {
+  margin-top: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: var(--bg-1, #fff);
-  color: var(--accent, #2f6b4f);
+  background: var(--surface-sunken);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--fs-label);
-  cursor: pointer;
-}
-
-.emptyBtn:hover {
-  background: rgb(47 107 79 / 6%);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
 }

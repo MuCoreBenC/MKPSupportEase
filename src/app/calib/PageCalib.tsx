@@ -13,10 +13,8 @@
  * （PresetPickerDrawer，与参数页同颗）。壳最小窗 600×500（App.tsx），
  * 下缘在任何宽度一行（容器查询两档收紧）。其余（弹窗 / 状态机）沿用 v029 那套。
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import CalibPlate from './CalibPlate'
-import { VIEW_BOX as Z_VIEW_BOX } from '../../calib/zoffset-calibration.generated'
-import { VIEW_BOX as XY_VIEW_BOX } from '../../calib/precise-calibration.generated'
 import PlateZoom from './PlateZoom'
 import ResliceNotice from '../guide/ResliceNotice'
 import PresetPickerDrawer from '../params/PresetPickerDrawer'
@@ -24,21 +22,26 @@ import type { PresetPickerRow } from '../params/PresetPickerDrawer'
 import { useLocalPickerRows, useLocalPresetFiles } from '../presets/localPickerRows'
 import { useDrawerWidth } from '../shared/useDrawerWidth'
 import { StaleCatalogHelp } from '../shared/StaleCatalogHelp'
+import { useDevPreview } from '../dev/useDevPreview'
+import { useCatalogRevision } from '../state/deliveryState'
 import { isStaleCatalogError } from '../shared/staleCatalog'
 import { STORAGE } from '../../api/storageKeys'
 import { Btn } from '../ui/Controls'
 import ModelVersionRow from '../shared/ModelVersionRow'
-import { XY_VERSIONS, Z_VERSIONS } from '../shared/calibVersions'
+import ModelCacheRow from '../shared/ModelCacheRow'
+import { MODEL_VERSIONS, TEST_MODEL_ID, modelVersionTitle } from '../shared/calibVersions'
+import TutorialModal from '../guide/TutorialModal'
+import { localizeTutorial, tutorialById, tutorialFigures, type TutorialViewDef } from '../guide/tutorials'
 /* 模态框**只有一套**（2026-10-10 作者：两套"不行……强制去统一只能用一种"）——
    稿内那套 `ui/Modal` 退场，一律用通用居中框 */
 import { HeadNote, Modal } from '../../components/modal'
 import { api, uiErrorOf } from '../../api'
 import type { CalibModel, UiError } from '../../api'
-import { useT, type StringKey } from '../../i18n'
+import { useLocale, useT, type StringKey } from '../../i18n'
 import {
   activeForSelection,
   localActiveForSelection,
-  selectionFromActive,
+  useActiveSelection,
 } from '../home/activeSelection'
 import { activateFile, useActivePreset, useActivePresetReady } from '../state/appState'
 import { useCatalog } from '../home/useCatalog'
@@ -48,19 +51,26 @@ import {
   NEED_PRESET_TITLE_KEY,
   Z_LEGEND_KEY,
   Z_TIP_KEY,
-  xyHitLabel,
-  zHitLabel,
 } from './calibAxes'
 import { presetForCalibration, useCalibration } from './useCalibration'
+import {
+  defaultPatternId,
+  patternById,
+  patternsFor,
+  type CalibPattern,
+  type CalibStep,
+} from './calibPatterns'
 import { usePreset } from './usePreset'
-import type { Selection } from '../home/MachinePicker'
 import CalibReadings from './CalibReadings'
 /* 测试模型那一屏的合影：**界面自带素材**（不进 Catalog / Delivery）。
    与首页第五步用的是同一张，取图那一步（浅 / 深两张）收在 `heroPileSource` 里 */
 import { heroPileSource } from '../assets/hero/heroPile'
 import { useIsDark } from '../state/appState'
-import { slicerArgsOf, useSlicerAppPref, useSlicerPick, useSlicerPref } from '../shared/slicer'
+import { currentSlicerArgs } from '../shared/slicer'
 import { SlicerPickView } from '../shared/SlicerPickView'
+/* 手动刷新云端目录：与预设页共用同一内核与状态机（只刷目录与对照，不下载模型） */
+import { refreshRemoteCatalog, useCatalogRefresh } from '../shared/catalogRefresh'
+import RefreshSpin from '../shared/RefreshSpin'
 /* 药丸宽度那套"弹簧 + 果冻"（2026-11-11 搬到共用，预设页刷新按钮也用同一套） */
 import { islandWidth, MIN_DELTA } from '../shared/springWidth'
 import s from './PageCalib.module.css'
@@ -76,8 +86,6 @@ import s from './PageCalib.module.css'
    它必须原样是中文，换语言也不能动。界面上的说法另走 `calib.theme.*`。 */
 const PLATE_THEME_OF = { dark: '深色', light: '浅色' } as { dark: string; light: string }
 
-const EMPTY: Selection = { brand: null, model: null, variant: null }
-
 type Step = 'z' | 'xy' | 'models'
 
 /*
@@ -91,60 +99,48 @@ const STEPS: { id: Step; label: StringKey }[] = [
   { id: 'models', label: 'calib.tab.models' },
 ]
 
+/* 板面图案（新型 / 一次性）走 calibPatterns.ts；这里只留与步骤和「打开模型」有关的口径 */
 const PLATE = {
   z: {
     axis: 'z',
-    model: 'zoffset',
     title: 'calib.board.z',
-    /* 2026-10-20 作者口径：现在只有「原版」与「加长版」两块，加长版是默认那块，
-     * 所以它排第一、也是打开时预选的那一版。 */
     calibId: 'combined',
-    /*
-     * Z 板有三版：**整体版**（2026-11-12，Z 与 XY 合在一个 3mf 里，默认）、
-     * 加长版（v2，实测 15.272）与原版（打印区深 13.063）。
-     * 板面预览共用现有那张（`src/calib/zoffset-calibration.generated.ts`），
-     * 选哪版只换**要打开的那份 3mf**（id → 交付文件名在 Rust 的 `MODEL_DEFS` 里），
-     * 校准流程与读数完全不变。后处理侧认这几版靠 `presets/calibration_models.toml`；
-     * 整体版那一份的身份是 `Combined`，每盘按实测外形定到具体档。
-     */
-    versions: Z_VERSIONS,
-    hitLabel: zHitLabel,
-    mm: { w: Z_VIEW_BOX[2], h: Z_VIEW_BOX[3] },
   },
   xy: {
     axis: 'xy',
-    model: 'precise',
     title: 'calib.board.xy',
-    /* 与 Z 板同一口径（作者 2026-10-20）：加长版排第一、打开时预选它。 */
     calibId: 'combined',
-    /*
-     * XY 板同样三版（默认整体版）：原版（打印区 50.5）、加长版（右侧 / 上侧各多 5mm ⇒ 55.5）
-     * 与 2026-11-12 的整体版（与 Z 板合在同一个 3mf）。
-     * 刻度槽相对板子左下角的位置没动，所以板面预览仍共用这一张
-     * （`src/calib/precise-calibration.generated.ts`），选哪版只换要打开的那份 3mf。
-     * 后处理侧认它靠 `presets/calibration_models.toml` 的 `xy-square-50` / `xy-square-55`。
-     */
-    versions: XY_VERSIONS,
-    hitLabel: xyHitLabel,
-    mm: { w: XY_VIEW_BOX[2], h: XY_VIEW_BOX[3] },
   },
 } as const
 
-/** 「打开模型」要开的那一份：`versions` 至少一条 —— 多于一条时模态框里给版本选择。 */
+/**
+ * 「打开模型」要开的那一份：只存 id —— 模型清单统一走 `MODEL_VERSIONS`
+ * （Z / XY / 测试模型三个入口共用一张表，打开后也能在框里跨组切换）。
+ */
 type OpeningModel = {
   id: string
-  /**
-   * 这一份的**字典键**（不是翻译好的句子）。
-   *
-   * ★ 存 `tr()` 的结果就是一张快照：日语时打开的那扇弹窗，切回中文还挂着日语
-   *   （2026-11-12 作者截图：「我换了语言之后还残留着之前的」）。渲染时才翻。
-   */
-  name: StringKey
-  /** `note` = 版本说明（下拉选项右侧那一列小字，`SelectField` 的 `FieldOption.note`） */
-  versions: readonly { id: string; label: StringKey; note?: StringKey }[]
 }
 
-const TEST_MODEL_ID = 'test-models'
+/** 测试模型那一份图片教程（`presets/tutorials.toml` 的 id） */
+const TEST_MODEL_TUTORIAL_ID = 'test-model'
+
+/**
+ * 开发台「打开模型 · 校验码对不上」那一格的对照样例（只摆出来给看，不动真缓存）。
+ * 两侧 sha 一致、大小一致 —— 与真机撞上"云端只换了文件、哈希没同步"那一屏同形。
+ */
+const DEV_SHA_MODEL: CalibModel = {
+  id: TEST_MODEL_ID,
+  name: 'Calibration_Combined.3mf',
+  desc: '',
+  fileName: 'Calibration_Combined.3mf',
+  size: '826 KB',
+  ready: true,
+  cachedSize: 845824,
+  cachedSha256: '1a0c6956' + '0'.repeat(50) + '428777',
+  cloudSize: 845824,
+  cloudSha256: '1a0c6956' + '0'.repeat(50) + '428777',
+  cacheState: 'same',
+}
 
 /** 点击不让它拿焦点：拿了焦点浏览器会把它滚进可视区，整页就跟着挪。键盘 Tab 不受影响 */
 const noFocus = (e: { preventDefault: () => void }) => e.preventDefault()
@@ -173,40 +169,53 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   /* 测试模型那张合影：白件在深底上要暗一档，所以深浅各一张位图（见 heroPile.ts） */
   const pile = heroPileSource(isDark)
   const [step, setStep] = useState<Step>(initialStep ?? 'z')
-  const [sel, setSel] = useState<Selection>(EMPTY)
-  /* 「先回『选择机型』……」只在没有基准**成为事实**之后才许出现 ——
-     挂载初期选择还在路上（目录/底账没回来），这时候那句提示是错的建议，
-     而且数据一到它又得消失，页脚就这么闪一下。 */
-  const [noSelection, setNoSelection] = useState(false)
+  /* 每步各记一份图案选择：默认「新型」，切 step 时互不串台 */
+  const [patternByStep, setPatternByStep] = useState<Record<CalibStep, string>>({
+    z: defaultPatternId('z'),
+    xy: defaultPatternId('xy'),
+  })
+  const pattern = step === 'models'
+    ? null
+    : patternById(patternByStep[step], step)
 
   const catalog = useCatalog()
+  const locale = useLocale()
+  /* 预设目录换代 → 打开模型框里的缓存对照重读（不关框也实时变） */
+  const catalogRevision = useCatalogRevision()
+  const [tutorialOpen, setTutorialOpen] = useState(false)
+  const testTutorial = tutorialById(catalog.tutorials, TEST_MODEL_TUTORIAL_ID)
+  const testTutorialView = testTutorial === null ? null : localizeTutorial(testTutorial, locale)
+  /* 旧目录 / 还没同步时也照常出按钮：退回一段同内容的文字版教程（目录里有就按目录的来） */
+  const tutorialForModal: TutorialViewDef =
+    testTutorial !== null && testTutorialView !== null
+      ? testTutorialView
+      : {
+        title: tr('calib.tutorialTitle'),
+        lead: tr('calib.testCaption'),
+        steps: [{ text: tr('calib.tutorialPending') }],
+        pages: [],
+      }
 
   /*
-   * 对准「正在使用的那一条」（AppState 的 activePreset 格）—— 与首页同一套反填。
-   * 底账从唯一客户端订阅：应用 / 撤销 / 删除一发生这里同帧换基准，
-   * 不需要回页签对账（第一轮的 selCache + 回页签补丁已拆，见 docs/APP-STATE.md）。
-   * 首读没落地前不动选择 —— 那时的 null 是"还没读到"，不是"没有已应用"。
+   * 对准「正在使用的那一条」（AppState 的 activePreset 格）—— 与首页共用
+   * `useActiveSelection`：底账有值反填、底账被撤（删除 / 撤销使用中那份）清空，
+   * 不拿旧基准冒充。`synced` 之前不把"还没读到"当"没有选择"。
    */
   const activeEntry = useActivePreset()
   const activeReady = useActivePresetReady()
-  useEffect(() => {
-    if (!activeReady || catalog.machines.length === 0) return
-    const next = selectionFromActive(catalog.machines, activeEntry)
-    if (next !== null) {
-      setSel(next)
-    } else {
-      /* 底账里没有已应用：残留的选择一并撤掉，别拿旧基准冒充 */
-      setSel((prev) => (prev.model === null ? prev : EMPTY))
-      setNoSelection(true)
-    }
-  }, [activeReady, activeEntry, catalog.machines])
-
-  /* 真选上了就撤掉「没有基准」那句 */
-  useEffect(() => {
-    if (sel.model !== null && sel.variant !== null) {
-      setNoSelection(false)
-    }
-  }, [sel])
+  const {
+    selection: sel,
+    setSelection: setSel,
+    synced,
+  } = useActiveSelection(
+    catalog.machines,
+    activeEntry,
+    activeReady && catalog.machines.length > 0,
+  )
+  /* 「先回『选择机型』……」只在没有基准**成为事实**之后才许出现 ——
+     挂载初期选择还在路上（目录/底账没回来），这时候那句提示是错的建议，
+     而且数据一到它又得消失，页脚就这么闪一下。 */
+  const noSelection = synced && sel.model === null
 
   /*
    * **校准的基准**只认「正在使用 + 本机那份」（与首页两张校准卡同一条判据，
@@ -229,8 +238,10 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     canSave,
     zSelected,
     xySelected,
+    multiSelected,
     pickZ,
     pickXY,
+    pickMulti,
     typeAxis,
     revertAxis,
     resetAxis,
@@ -238,7 +249,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     commitAll,
     resliceAsk,
     dismissReslice,
-  } = useCalibration(presetForCalibration(preset, calibActive))
+  } = useCalibration(presetForCalibration(preset, calibActive), pattern ?? undefined)
 
   /* 预设抽屉（与 G06-8 同一颗） */
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -270,11 +281,6 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   const pillFileName = calibActive?.fileName ?? null
 
   const [opening, setOpening] = useState<OpeningModel | null>(null)
-  /* 打开模型用哪个切片软件：默认在设置页那格；模态框里可临时换（勾「仅这一次」就不写回） */
-  const [defaultSlicer, setDefaultSlicer] = useSlicerPref()
-  /* 设置页「其他应用…」指定的那个 —— 选着它时随 openModel 把路径带给壳（见 slicerArgsOf） */
-  const [slicerApp] = useSlicerAppPref()
-  const slicerPick = useSlicerPick(defaultSlicer, opening !== null)
   const [pending, setPending] = useState<Step | null>(null)
   /** 待确认"要不要丢掉草稿再换"的那一行（null = 没在问） */
   const [presetAsk, setPresetAsk] = useState<PresetPickerRow | null>(null)
@@ -291,8 +297,8 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
    */
   const [modelInfo, setModelInfo] = useState<CalibModel | null>(null)
   const [modelBusy, setModelBusy] = useState(false)
-  /* 打开模型那一步的错：留**整条**（人话 + 稳定码）—— 内容区那块"怎么办"按码出现
-     （见 StaleCatalogHelp 抬头：目录过期要人重启，文件真坏要人重下，只有码分得清） */
+  /* 打开模型那一步的错：留**整条**（人话 + 稳定码）—— 内容区那块说明按码出现
+     （见 StaleCatalogHelp 抬头：目录版本不同才给说明，文件真坏不给，只有码分得清） */
   const [modelErr, setModelErr] = useState<UiError | null>(null)
 
   useEffect(() => {
@@ -302,6 +308,9 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
       setModelBusy(false)
       return
     }
+    /* 换模型：先把上一份的缓存现状清掉，避免新模型还挂着旧模型的「已有缓存」 */
+    setModelInfo(null)
+    setModelErr(null)
     let alive = true
     api.getCalibModels().then(
       (list) => {
@@ -314,30 +323,72 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     return () => {
       alive = false
     }
-  }, [opening])
+  }, [opening, catalogRevision])
+
+  /* 模态框的副标题：这一扇框开的是哪一份模型（跟着下拉里选中的那一份走） */
+  const openingSubtitle = opening === null ? undefined : tr(modelVersionTitle(opening.id))
 
   /*
-   * 模态框里那句文案用的名字：多版时带上当前选中的那一版（「Z 偏移校准板 · 加长版」），
-   * 单版就只是标题本身。选版本 = 改 `opening.id`，上面那个 effect 会跟着重查缓存。
+   * 本机缓存的现状（一行）：正在查 / 已有缓存（大小） / 没有缓存。
+   * 与「从缓存打开」「在访达中显示」同一个判据（`modelInfo.ready` 来自盘），
+   * 三者说的是同一件事，所以只有这一句。
    */
-  const openingVersion =
-    opening !== null && opening.versions.length > 1
-      ? opening.versions.find((v) => v.id === opening.id)
-      : undefined
-  const openingLabel =
-    opening === null
-      ? ''
-      : openingVersion === undefined
-        ? tr(opening.name)
-        /* ★ `label` 是字典键，**必须过 `tr`**：不过就是屏幕上那一串
-         * `calib.board.combined`（2026-11-12 作者截图里那行就是这么来的）。 */
-        : tr(opening.name) + tr('calib.opening', { version: tr(openingVersion.label) })
+  const cacheText = modelBusy
+    ? tr('openModel.cache.busy')
+    : modelInfo === null
+      ? tr('openModel.cache.checking')
+      : modelInfo.ready
+        ? tr('openModel.cache.ready', {
+          size: modelInfo.size ?? tr('openModel.cache.sizeUnknown'),
+        })
+        : tr('openModel.cache.none')
+
+  /*
+   * 开发台「打开模型 · 校验码对不上」那一格：只顶替**展示值**，不动真 `opening` /
+   * `modelInfo` / `modelErr`，也不点真业务 —— 全是真组件、真标题、真琥珀块，
+   * 那条错还是客户端进程按真值代码造的（`hook_ui::run_preview` 带过来）。
+   */
+  const devSha = useDevPreview('open-model-sha-mismatch')
+  const shownOpening = devSha.on ? { id: DEV_SHA_MODEL.id } : opening
+  const shownModel = devSha.on ? DEV_SHA_MODEL : modelInfo
+  const shownErr = devSha.on
+    ? (devSha.error === null ? null : uiErrorOf(devSha.error))
+    : modelErr
+  const shownSubtitle = devSha.on
+    ? tr(modelVersionTitle(DEV_SHA_MODEL.id))
+    : openingSubtitle
+  const shownCacheText = devSha.on
+    ? tr('openModel.cache.ready', { size: DEV_SHA_MODEL.size ?? '' })
+    : cacheText
+  const closeOpenModel = () => {
+    setOpening(null)
+    devSha.close()
+  }
+
+  /** 重查一次"本机有没有这份"（取回 / 清理之后那行状态要跟着变） */
+  const reloadModelInfo = async (id: string) => {
+    const list = await api.getCalibModels()
+    setModelInfo(list.find((m) => m.id === id) ?? null)
+  }
+
+  /*
+   * 模态框左下那颗圆钮的手动刷新——与预设页共用 `useCatalogRefresh` 内核与状态机：
+   * 只向云端要一次目录（换代才换本地 catalog + 广播），并重读本机缓存对照，
+   * **绝不自动下载任何模型**；失败原因进标题右边那一格（与别处同一落点）。
+   * 目录换代后 `catalogRevision` 变化会触发上面的 effect 自动重读对照，同一代时靠
+   * `local` 那半重读一次本机缓存（比如用户在别处清过缓存）。
+   */
+  const { phase: refreshPhase, run: refreshCatalog } = useCatalogRefresh({
+    local: () => (opening === null ? Promise.resolve() : reloadModelInfo(opening.id)),
+    cloud: () => refreshRemoteCatalog(),
+    onFailure: (e) => setModelErr(uiErrorOf(e)),
+  })
 
   /** 打开盘上那份（下载区或旧缓存）。没有缓存时按钮是灰的 —— 不给点了必报错的按钮 */
   const openCachedModel = () => {
     if (opening === null) return
     setModelBusy(true)
-    api.openModel(opening.id, slicerArgsOf(slicerPick, setDefaultSlicer, slicerApp)).then(
+    api.openModel(opening.id, currentSlicerArgs()).then(
       () => {
         setModelBusy(false)
         setOpening(null)
@@ -349,22 +400,74 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     )
   }
 
+  /**
+   * 打开这份模型**所在的文件夹**并在里面选中它。
+   *
+   * 落点由壳自己算（与 `openModel` 同一个判据：下载区优先、退旧缓存），前端只给模型 id
+   * —— 界面上是"已有缓存"，这里就一定开得出东西。开不出来照实进标题右边那格。
+   */
+  const revealModel = () => {
+    if (opening === null) return
+    api.revealModelFile(opening.id).catch((e: unknown) => setModelErr(uiErrorOf(e)))
+  }
+
   /** 取回（走交付下载管道）再打开。两步都可能失败，失败就在弹窗里照实说，不吞 */
   const fetchAndOpenModel = () => {
     if (opening === null || modelInfo === null) return
     setModelBusy(true)
     setModelErr(null)
-    /* 参数在点击这一刻就定下（含"写回默认"那一步）—— 与下面下载那一步的成败无关 */
-    const slicerArgs = slicerArgsOf(slicerPick, setDefaultSlicer, slicerApp)
+    const id = opening.id
     void (async () => {
       try {
         await api.downloadCatalogFile(modelInfo.fileName)
-        await api.openModel(opening.id, slicerArgs)
+        await api.openModel(id, currentSlicerArgs())
         setModelBusy(false)
         setOpening(null)
       } catch (e) {
         setModelBusy(false)
         setModelErr(uiErrorOf(e))
+      }
+    })()
+  }
+
+  /**
+   * 还没有缓存时的同一颗按钮：先取回，再在文件夹里显示它。
+   *
+   * 顺序是死的 —— 盘上没有那份文件的时候打开文件夹只会点开一个空目录
+   * （所以文案也变成「下载并在访达中显示」）。
+   */
+  const downloadAndRevealModel = () => {
+    if (opening === null || modelInfo === null) return
+    setModelBusy(true)
+    setModelErr(null)
+    const id = opening.id
+    void (async () => {
+      try {
+        await api.downloadCatalogFile(modelInfo.fileName)
+        await api.revealModelFile(id)
+        await reloadModelInfo(id)
+      } catch (e) {
+        setModelErr(uiErrorOf(e))
+      } finally {
+        setModelBusy(false)
+      }
+    })()
+  }
+
+  /** 清掉本机这一份（下载区 / 旧缓存都清），回到「没有缓存」，随时能重新取回 */
+  const clearModelCache = () => {
+    if (opening === null) return
+    setModelBusy(true)
+    setModelErr(null)
+    const id = opening.id
+    void (async () => {
+      try {
+        await api.clearModelCache(id)
+        await reloadModelInfo(id)
+      } catch (e) {
+        setModelErr(uiErrorOf(e))
+      } finally {
+        setModelBusy(false)
       }
     })()
   }
@@ -412,7 +515,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
       }
       activateFile(row.fileName, row.ref)
     },
-    [catalog.machines, dirty, sel.model, sel.variant],
+    [catalog.machines, dirty, sel.model, sel.variant, setSel],
   )
 
   const plate = step === 'models' ? null : PLATE[step]
@@ -426,16 +529,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   const actions = plate ? (
     <span className={s.actions}>
       {/* 打开模型是这一步的主入口（作者 10-03：绿底给打开模型，预设 pill 退暗） */}
-      <Btn
-        variant="accent"
-        onClick={() =>
-          setOpening({
-            id: plate.calibId,
-            name: plate.title,
-            versions: plate.versions,
-          })
-        }
-      >
+      <Btn variant="accent" onClick={() => setOpening({ id: plate.calibId })}>
         {tr('calib.openModel')}
       </Btn>
     </span>
@@ -627,15 +721,24 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     )
   })
 
-  const plateView = plate && (
-    <PlateZoom resetKey={step} fill mm={plate.mm}>
+  const patternDef: CalibPattern | null = plate ? pattern : null
+  const plateView = plate && patternDef && (
+    <PlateZoom resetKey={`${step}:${patternDef.id}`} fill mm={patternDef.mm}>
       <CalibPlate
-        model={plate.model}
+        model={patternDef.model}
         theme={plateTheme}
         label={tr(plate.title)}
-        onPick={step === 'z' ? pickZ : pickXY}
-        picked={step === 'z' ? zSelected : xySelected}
-        hitLabel={plate.hitLabel}
+        onPick={
+          patternDef.pickMode === 'multi'
+            ? pickMulti
+            : step === 'z' ? pickZ : pickXY
+        }
+        picked={
+          patternDef.pickMode === 'multi'
+            ? multiSelected
+            : step === 'z' ? zSelected : xySelected
+        }
+        hitLabel={patternDef.hitLabel}
       />
     </PlateZoom>
   )
@@ -696,7 +799,34 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
          * XY 方板吃满剩余高居中（板内自带整段说明，不给字）。
          */}
         {plate ? (
-          <div className={s.hudBoard} data-step={step}>
+          <div
+            className={s.hudBoard}
+            data-step={step}
+            style={{ '--plate-aspect': `${patternDef?.mm.w ?? 1} / ${patternDef?.mm.h ?? 1}` } as CSSProperties}
+          >
+            {/* 板面图案选择器：与步骤条同一套胶囊语言，默认「新型」，可切「一次性」及以后更多 SVG */}
+            <div className={s.patternBar}>
+              <span className={s.patternLabel}>{tr('calib.pattern.label')}</span>
+              <div className={s.patternSeg} role="group" aria-label={tr('calib.pattern.label')}>
+                {patternsFor(plate.axis === 'z' ? 'z' : 'xy').map((it) => (
+                  <button
+                    key={it.id}
+                    type="button"
+                    className={s.patternBtn}
+                    data-on={it.id === patternDef?.id}
+                    onMouseDown={noFocus}
+                    onClick={() =>
+                      setPatternByStep((prev) => ({ ...prev, [step]: it.id }))
+                    }
+                  >
+                    {tr(it.label)}
+                  </button>
+                ))}
+              </div>
+              {patternDef?.pickMode === 'multi' && (
+                <span className={s.patternTip}>{tr('calib.pattern.tip.once')}</span>
+              )}
+            </div>
             {/*
              * 悬浮药丸（2026-10-11 第四轮，作者：「圈起来的要贴着下对齐……
              * svg 可以上移，缩小一点的，提前预留下面位置给悬浮药丸」）——
@@ -714,7 +844,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
              */}
             {changeBar}
             {plateView}
-            {step === 'z' && (
+            {step === 'z' && patternDef?.pickMode === 'single' && (
               <>
                 <p className={s.legend}>{tr(Z_LEGEND_KEY)}</p>
                 <p className={s.tip}>{tr(Z_TIP_KEY)}</p>
@@ -775,12 +905,8 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
           <div className={s.hudBottom}>
             <p className={s.caption}>{tr('calib.testCaption')}</p>
             <span className={s.actions}>
-              <Btn
-                variant="accent"
-                onClick={() =>
-                  setOpening({ id: TEST_MODEL_ID, name: 'calib.tab.models', versions: [] })
-                }
-              >
+              <Btn onClick={() => setTutorialOpen(true)}>{tr('calib.tutorial')}</Btn>
+              <Btn variant="accent" onClick={() => setOpening({ id: TEST_MODEL_ID })}>
                 {tr('calib.openModel')}
               </Btn>
             </span>
@@ -820,14 +946,30 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
         drag={pickerDrag}
       />
 
-      {opening !== null && (
+      {shownOpening !== null && (
         <Modal
           open
-          size="sm"
+          size="md"
           title={tr('calib.openModel')}
-          onClose={() => setOpening(null)}
+          subtitle={shownSubtitle}
+          onClose={closeOpenModel}
           footer={
             <>
+              {/*
+               * 左下角那颗固定宽度的圆钮：手动刷新目录与本机缓存对照（与预设页同一内核），
+               * 不展开、只转图标；不自动下载模型。靠 `margin-right: auto` 顶到页脚左缘。
+               */}
+              <button
+                type="button"
+                className={s.openModelRefresh}
+                onClick={refreshCatalog}
+                aria-disabled={refreshPhase === 'busy'}
+                aria-busy={refreshPhase === 'busy'}
+                title={tr('openModel.refresh.tip')}
+                aria-label={tr('openModel.refresh.action')}
+              >
+                <RefreshSpin busy={refreshPhase === 'busy'} className={s.openModelRefreshSpin} />
+              </button>
               <Btn disabled={modelBusy || !modelInfo?.ready} onClick={openCachedModel}>
                 {tr('calib.openCached')}
               </Btn>
@@ -839,46 +981,52 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
         >
           {/* 模型版本：选它 = 换要打开的那份 3mf（共用件，首页那颗也是它） */}
           <ModelVersionRow
-            versions={opening.versions}
-            value={opening.id}
-            onChange={(next) => setOpening({ ...opening, id: next })}
+            versions={MODEL_VERSIONS}
+            value={shownOpening.id}
+            onChange={(next) => setOpening({ id: next })}
           />
-          {/* 用哪个打开（默认在设置页「切片」那格；勾「仅这一次」就不写回） */}
-          <SlicerPickView
-            value={slicerPick.value}
-            once={slicerPick.once}
-            onChange={slicerPick.setValue}
-            onOnceChange={slicerPick.setOnce}
-          />
+          {/* 用哪个打开：与设置页同一份下拉，这里选了立即生效（也能当场从磁盘挑一个） */}
+          <SlicerPickView />
           {/*
-           * ★ 2026-10-19：错误搬进**标题右边那一格**（`HeadNote`，与后处理 / 导出 /
-           *   重切提示同一个件）。原来它和"本机有没有缓存"共用这行 `.note` 挤在框身里：
-           *   一条 SHA 对不上的错带着两串 64 位摘要 + 两个 revision，十几行字把框撑高、
-           *   还和正常状态一个颜色 —— 作者截图里那一团就是这么来的。
-           *   现在：回执永远一行（超出省略号、全文在 title 上），框身只留**中性状态**，
-           *   字数不影响框的任何尺寸。
+           * 错误搬进**标题右边那一格**（`HeadNote`，与后处理 / 导出 / 重切提示同一个件）：
+           * 回执永远一行（超出省略号、全文在 title 上），框身只留中性状态，
+           * 字数不影响框的任何尺寸。
            */}
-          {modelErr !== null && <HeadNote text={modelErr.text} tone="error" />}
-          <p className={s.note}>
-            {modelBusy
-              ? tr('calib.cache.busy', { label: openingLabel })
-              : modelInfo === null
-                ? tr('calib.cache.checking', { label: openingLabel })
-                : modelInfo.ready
-                  ? tr('calib.cache.ready', {
-                    label: openingLabel,
-                    size: modelInfo.size ?? tr('calib.cache.sizeUnknown'),
-                  })
-                  : tr('calib.cache.none', {
-                    label: openingLabel,
-                    fetch: tr('calib.fetchCloud'),
-                  })}
-          </p>
-          {/* ★ 2026-10-19（作者）：**内容区要给"怎么办"** —— 标题格只说"出了什么事"，
-              下一步做什么住在这里。只在真能靠重启解决时才出现（判据是那个码，不是文案） */}
-          {isStaleCatalogError(modelErr) && <StaleCatalogHelp />}
+          {shownErr !== null && <HeadNote text={shownErr.text} tone="error" />}
+          {/* 本机有没有这份 + 清理 / 去文件夹里看一眼（那颗按钮的说法跟着缓存走） */}
+          <ModelCacheRow
+            text={shownCacheText}
+            known={shownModel !== null}
+            ready={shownModel?.ready === true}
+            busy={modelBusy}
+            model={shownModel}
+            onReveal={revealModel}
+            onDownloadReveal={downloadAndRevealModel}
+            onClear={clearModelCache}
+          />
+          {/* 标题格只说"出了什么事"，内容区这一块说明实际成因。
+              按码出现，不按文案猜（见 staleCatalog.ts） */}
+          {isStaleCatalogError(shownErr) && <StaleCatalogHelp />}
         </Modal>
       )}
+
+      <TutorialModal
+        open={tutorialOpen}
+        tutorial={tutorialForModal}
+        figures={
+          testTutorial !== null && testTutorialView !== null
+            ? tutorialFigures(
+              testTutorial,
+              testTutorialView,
+              catalog.assets,
+              catalog.catalogFiles,
+              catalog.assetLqip,
+            )
+            : []
+        }
+        host={typeof document === 'undefined' ? null : document.body}
+        onClose={() => setTutorialOpen(false)}
+      />
 
       {pending !== null && (
         <Modal

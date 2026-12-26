@@ -6,12 +6,41 @@
 ## 1. 权威源在 `presets/`
 
 - 参数唯一来源是 `presets/` 下的源 TOML（机型 / 参数 / 套餐 / 资产）。
-- `presets/delivery/` 是生成产物；`crates/preset/assets/presets/` 是入库产物真字节。
+- **唯一正式交付面是 `preset-data/production/delivery/`**（全部由单一生成器从 `presets/` 一次产出）。
+- `crates/preset/assets/presets/` 与 `src-tauri/src/runtime/catalog.generated.json` 是同一次生成产出的随包产物。
+- 旧 `presets/delivery/` 交付链已彻底退役（2026-12-18），不保留兼容投影。
 - 可以直接改源 TOML，不必先开工作台；改完走 §2。
 - 只改产物不改源 ⇒ 下次生成会覆盖。`presets diff` 能看出"产物与源不同源"。
 
+## 1.2 资产库与数据空间联动
+
+- 工作台「资产库」的唯一真源是 `presets/assets.toml` + `presets/assets/**`；它不是另一本账。
+- 不许在资产目录自造文件：`presets/assets/**` 里的交付字节必须在 `assets.toml` 有条目，
+  SHA / size 只能由字节生成，不许手填。`guides/source/**`、`.anno.json`、`.DS_Store`
+  是保留源稿；引导图的压缩 / 渲染派生稿只能从已登记成品名派生。
+- `assets.toml`、启用的 `machines/*.toml`、`bundles.toml` 一改，必须通过单一生成器
+  重新生成正式的 `preset-data/production/delivery/{catalog,manifest,source}.json`、
+  `mkp/presets/*.toml`、随包 `crates/preset/assets/presets/*.toml` 与
+  `src-tauri/src/runtime/catalog.generated.json`；不许手工改交付目录和清单。
+  交付空间只有 `production`：分支即隔离，不再有 development / testing 空间。
+- **两条链路彻底分离**（2026-12-18）：
+  - 普通预设同步 `npm run preset:sync`（默认预演零写入；`--confirm` 生成 → 只读数据/SHA 校验
+    → 提交「已生成、未发布」快照 → 快进推送当前功能分支）。它**不得**调用 `presets publish`、
+    **不得**修改 `preset-data/production/publish-tag.json`、不得建正式 Tag 或做正式发布审计。
+  - 正式预设发布唯一入口 `npm run preset:publish`（默认预演零写入；`--confirm` 走正式发布事务：
+    审计 → 写账本/Tag → 提交 → 快进推送当前功能分支；只允许功能分支，禁止 main / force）。
+    它不是 `preset:sync` 的某个参数，两者脚本与执行链独立；正式 Tag 只由它 / `ship` 推进。
+- 闸：`check-file-truth.mjs`、`check-data-spaces.mjs`、`check-artifact-boundary.mjs` 等只读检查；
+  `scripts/hooks/pre-commit` 闸⑧只检查、不自动生成/修改产物。生成器失败或检查失败就停，
+  不许自动改生成物凑绿。
+- AI 改过预设源 TOML / 交付字节后，必须同笔生成、对齐发布凭据（工作台「更新发布凭据」或
+  `presets generate`）、跑 `presets verify`；不许手改 `manifest.json`，也不许把
+  「凭据失效」当成可发布的正常状态。
+
 ## 1.5 客户端存储
 
+- **更新决策机械规则（2026-12-16 第三轮）**：普通更新与「移入回收站并更新」替换的边界只由 `runtime::preset_update_policy` 判定。用户改参数/备注/修改历史不触发替换；内容结构探针不兼容（未知字段/旧段名/类型不匹配/必需字段或 machine 头缺失/语法损坏/不支持的 schema_version）、旧目录布局、关键来源映射不完整才走替换；可修复管理元数据（下载时间、最近事务、客户端版本/构建类型、来源账备注、基线镜像、可恢复别名等）在普通更新时补齐，不因元数据缺失移入回收站；无法可信定位云端对应文件时提示无法定位，不按文件名猜测。旧版是否修改过只作替换框附加提醒；暂停跟随不自动认领/更新/改绑定。规则表见 `docs/PRESET-UPDATE-SPEC.md`。
+- **预设生命周期（2026-12-16 定死）**：当前预设 = 唯一工作区；移入回收站 = 唯一保留区；永久删除只留删除记录（墓碑，仅元数据，无 TOML/参数）。**不引入“归档”区域，不做旧目录自动迁移、镜像重复实例自动合并或逻辑键自动修补**。旧版预设保留显示与云端关联；用户点击更新走「移入回收站并更新」替换流程（全新目录 / 全新 PID / 全新基线），或主动移入回收站后重新下载；参数对比统一支持当前预设、回收站（只读来源）与删除记录展示，用于找回旧参数。软件管理当前有效预设，用户决定旧预设去留。
 - 云端原文只存一份：`<appDataDir>/content/<sha256>.toml`，同 SHA 多路径共享。
 - 当前目录是一张索引：`run/delivery-index.json` 记 `path → 手上这一版的 sha`；换代只换索引。
 - **换代顺序是死的**：先入库 → 再换目录 → 最后换索引 + 按引用清理。换目录前先用
@@ -24,6 +53,20 @@
   同步移除 `run/provenance.json` 那一条。
 - 清理按引用：当前索引、`history[].sha256`、回收记录、待处理更新引用的 SHA 不删；
   30 天或 20 份先到先清。不许为了目录干净整批删基线。
+- **稳定身份与属性**：唯一真源是 `run/preset-identities.json`（`runtime::identity`）——
+  `pid_<uuid v7>` 不随内容哈希 / 更新变化；文件尾 `[mkp_source].identity_id` 是锚点。
+  更新 / 改名 / 使用保持同一 ID；复制 / 导入生成新 ID；删除恢复原 ID。
+- **兼容声明不再读下载流水的快照**：只认身份 `current_version.compatibility` 与当前版本
+  的精确发布声明（`runtime::identity::current_compat`）；版本变化整套替换、同版本只补空，
+  精确匹配不到保持 unknown。下载流水只作事务历史；旧 `compatibility` 字段不参与运行期判定。
+- **`contentId`（含哈希）不再是稳定键**：行键 / 置顶 / 备注 / 用量 / 使用中 / 决定账认
+  `identityId`，旧键经身份别名回退。
+- **身份账不变量（2026-12-18）**：live 身份账里同一 `path` 只能有一条身份；任何 live 身份的
+  `id` 不得出现在另一条身份的 `aliases.content_ids` 里。判据统一走 `resolve_path`（文件尾
+  `identity_id` 锚点优先）；删除 / 重建按「路径 + 锚点」清掉绑定的全部身份（替换时保留新 ID），
+  读本地列表时由 `reconcile_local_files → converge_identities` 收敛（影子并入锚点、清 pid 别名与死条目）。
+- **更新状态三层独立**：版本发现（`UpdateState.none/available/blocked`）、兼容性判断（后端 `latestVersion/latestCompat/要求范围/lastCompatibleVersion`）、执行能力（`UpdateAction` 派生）互不替代；不得删除 `fallbackBlockedBy` 保护，不得用“不兼容”隐藏“有更新”。
+- **下载/更新历史单一真源 = `PresetIdentity.transactions`**：每次成功下载/更新（含零项、部分更新）同原子事务追加；`download-records.json` 仅旧数据迁移且新流程停写；文件尾 download 戳仅来源凭据；`preset_events.json` 只记交付区事件；参数修改历史独立。详情“最近事务”读最新事务，“最初下载时间”只认最早 download 事务。
 
 ## 1.6 出厂值只属于工作台
 
@@ -57,40 +100,77 @@
 
 ## 2. 验证
 
+- 本机目录代次用 `npm run check:local-catalog` 只读诊断；不要靠删用户数据证明下发成功。
+- 正式目录生成后必须自检 revision、补齐发布版本并推到两端 main 分支（见 `docs/PRESET-WORKFLOW.md` §2a）。
+- 双远端提交用 `npm run check:remotes` 只读核对；分歧就先对齐，不许 force push。
+
+**检查触发规则唯一来源是 `scripts/lib/check-policy.mjs`**（Hook / `preset:sync` / `run.mjs` /
+`ci-plan.mjs` 都消费它，别处不得再写第二套路径分类）：
+
+- 按**本次实际变更**判定（暂存区 / pre-push 本次推送范围 `remote_sha..local_sha` / PR diff）；
+  不许用 `origin/main...HEAD` 的分支累计历史决定检查范围。
+- 日常流程（pre-commit / pre-push / `preset:sync`）只允许快速白名单：
+  **不跑 `cargo test`、不调 `check:rust` / `check:web` / `check:full`、不碰 `presets publish`**。
+- 全量测试只在显式 `npm run check:full`（唯一全量入口；`check:all` 已退役）与 CI 运行。
+- 永久行为验收表（由 `scripts/check/check-policy.test.mjs` 与 `scripts/check-hook-policy.mjs`
+  持续验证，改动必须让它们仍绿）：
+
+| 修改内容 | 必须执行 | 不应该执行 |
+| --- | --- | --- |
+| 只改参数 / TOML | 生成、SHA、数据检查 | Rust 全量测试、正式发布 |
+| 改预设生成逻辑 | 生成器测试、数据检查 | 软件完整发版 |
+| 改 Rust 代码 | 相关 Rust 检查（fmt + 按 package 限定的 clippy） | 无条件重复全量测试 |
+| 改前端代码 | 相关前端检查 | 无关 Rust 检查 / 测试 |
+| PR 合并到 main | 完整集成检查 | — |
+| 正式交付 | 版本、Tag、发布审计（仅显式入口） | — |
+
 ```text
 presets check      # 结构 / 引用 / 交付约束
 presets diff       # 盘上与"真生成会写成什么"的差异
-presets generate   # 刷新交付产物（不推进发布序号）
+presets generate   # 刷新交付产物（不推进发布序号 / Tag）
 presets verify     # catalog / manifest / 账本 / SHA 一致性
+npm run preset:sync            # 日常同步：生成 + 数据校验 + 普通提交推送（不写账本）
+npm run preset:publish         # 正式发布：预演；--confirm 走正式发布事务
+npm run check:full             # 显式全量（web + rust 含 cargo test）；日常流程不得调用
 ```
 
 `diff` 有差异不算失败（退出码 0），但必须看过。
 
 ## 3. 发布元数据只能由命令产生
 
-不许手改 `presets/delivery/catalog.json`、`manifest.json`、`publish-serial.json`，
-也不许伪造 `revision` / `publishSerial` / `catalogId`。它们只由 `presets generate`（沿用）
-与 `presets publish`（分配）产生。
+不许手改 `preset-data/production/delivery/catalog.json`、`manifest.json`、
+`preset-data/production/publish-tag.json`，也不许伪造 `revision` / `catalogId`。
+`catalog` / `manifest` 由单一生成器产生（普通同步 `preset:sync` 可提交生成未发布快照）；
+`publish-tag.json` 只由正式发布事务 `preset:publish` 产生。
 
 ## 3.5 三层生成物不许顺手带上
 
 ```text
-presets/…（源）→ crates/preset/assets/presets/*（include_str! 进客户端）
-              → presets/delivery/**（客户端 Bootstrap 读的那一份）
+presets/…（唯一权威源）→ 单一生成器一次产出：
+  preset-data/production/delivery/**（唯一正式交付面，客户端 bootstrap 读它）
+  crates/preset/assets/presets/*（include_str! 随包）
+  src-tauri/src/runtime/catalog.generated.json（随包 catalog）
 ```
 
 - 测试时生成过、不想发 ⇒ `git restore`，别提交。
-- 真要发 ⇒ `npm run presets -- publish`（分配序号 + 目录与账本同一笔提交）。
-- 闸：`npm run check:artifacts`（pre-push + CI）。正式发布只有 `presets publish` 一条路。
+- 普通同步 `npm run preset:sync -- --confirm`（生成 → 数据校验 → 提交「生成未发布」快照 → 快进推送功能分支；交付与 `presets/` 源同批，`publish-tag.json` 不动）。
+- 真要正式发布 ⇒ `npm run preset:publish -- --confirm`（生成 → 检查 → 目录与账本同一笔提交 → 快进推送功能分支）。
+- 闸：`npm run check:artifacts`（pre-commit / pre-push 本次推送范围 + CI）。普通同步只有 `preset:sync` 一条路；正式预设发布只有 `preset:publish` 一条路；软件发版只有 `ship`。
 
-## 4. 序号只由发布推进
+## 4. 序号只由发布推进（参数类才占号）
 
-| 动作 | 推进 `publishSerial` |
+| 动作 | 推进预设批次号 `preset-v…` |
 |---|---|
-| 改源 TOML / `presets generate` / `publish --dry-run` | 否 |
-| `presets publish` | 是（唯一一处） |
+| 改源 TOML / `presets generate` / `preset:sync` / `publish --dry-run` | 否 |
+| `presets publish`（仅经 `npm run preset:publish -- --confirm`），本轮 **MKP 预设内容有变化**（参数类） | 是（+1，唯一一处） |
+| `presets publish`，本轮只动 **资源类**（引导图 / 教程 / 资产 / 切片器配置等，MKP 预设字节没变） | 否（放行：刷新目录内容与发布戳，账本记一条资源修订摘要） |
 
-"生成成功"≠"发布了"。不得因为检查通过、测试通过就升级为发布。
+机械分类只在 `workbench::app::release_state::derive` 派生（判据
+`runtime::asset_release::mkp_content_changed`），发布事务 / 预演 / 审计 / 校验都读这一份；
+资源类发布不分配新 `preset-v…`，客户端靠目录 `revision` 变化拿到新图/教程，预设行不出现更新。
+
+"生成成功"≠"发布了"。`preset:sync` 只提交「已生成、未发布」快照，不推进发布身份；
+不得因为检查通过、测试通过就升级为发布。
 
 ## 4.5 软件版本（客户端 `.app`）
 
@@ -120,16 +200,27 @@ presets/…（源）→ crates/preset/assets/presets/*（include_str! 进客户�
 
 - 工作台那份配置的产物叫 `mkp-workbench`（`mainBinaryName`），客户端叫 `mkp-support-ease`。
   两档 cargo 产物目录分开：客户端 `target/`，工作台 `target-workbench/`。
+- **目录由 feature 决定，不由心情决定**：任何 `--features workbench` 的 cargo 命令——
+  包括手敲的 `cargo test … --features workbench`、IDE 里点单条测试——产物一律进
+  `target-workbench/`（走 `npm run presets` / `preview:*` / `ship`，或设 `CARGO_TARGET_DIR`）。
+  唯一出处是 `scripts/target-dirs.mjs`；`cargo-workbench.mjs` 是它的 cargo 入口。
+- 判据：跑完工作台档命令，`target/debug/deps/libmkp_support_ease_lib-*.rlib` 的 mtime 不变。
+  变了说明有人绕过了上面那条，理由与现场见 `docs/ARCHITECTURE.md` §11。
+- **`[profile.dev] incremental = false` 不许开回来**：开着会让某个刚改过的 crate 留下自相矛盾的
+  目标文件，报 `ld: symbol(s) not found` + 缺 `_anon.*.llvm.<id>`，只有 `cargo clean -p` 能解。
+  机理与判据见 `docs/ARCHITECTURE.md` §11.2。
 - 不许绕过 `npm run tauri:workbench:build` 手敲
   `tauri build --config src-tauri/tauri.workbench.conf.json`：工作台配置的 `app.windows`
   是空数组，那颗二进制装上去进程起得来、没有窗。
 - `npm run tauri -- build` 开跑前两道闸：盘上 `target/release/mkp-support-ease` 带工作台标记
-  ⇒ 拒；工作区脏（版本派生那四个文件除外）⇒ 拒。要发出去的包必须对应一个提交。
+  ⇒ 拒；工作区脏（`version.toml` 与四个派生文件除外）⇒ 拒。要发出去的包必须对应一个提交；
+  版本号源与派生同进同出，其余源码一律要干净。
 
 ## 5. 发布前与发布时
 
 - 发布只 stage 白名单路径；无关改动不许混进来。
-- 先 `presets publish --dry-run`，把结果给人看，**等明确授权**再真发。
+- 先 `npm run preset:publish`（默认预演：检查 + 差异 + 远端状态，零写入），把结果给人看，
+  **等明确授权**再 `--confirm`。
 - 失败保留现场，按 `docs/PRESET-WORKFLOW.md` 处理；不许为"让它过去"而放宽闸门、改测试、
   手工补元数据。
 
@@ -139,7 +230,7 @@ presets/…（源）→ crates/preset/assets/presets/*（include_str! 进客户�
 
 | | 做什么 | tag | 安装包 | 写 `release.json` |
 |---|---|---|---|---|
-| **数据发布** `presets publish` | 预设目录换代、序号 +1 | 否 | 否 | 否 |
+| **数据发布** `npm run preset:publish` | 预设目录换代、发布身份/账本 | 否 | 否 | 否 |
 | **软件发版** `npm run ship` | 冻结源码 → 多平台构建 → 暂存 → 清单 PR → **最后封版打 tag** | 是（封版时） | 是 | 是 |
 
 - 代码里的确认位：`TxOptions.confirmed` / `ReleaseOptions.confirmed` 默认 `false`，
@@ -170,6 +261,18 @@ presets/…（源）→ crates/preset/assets/presets/*（include_str! 进客户�
 - 进号分支（`chore/next-preview-*`、`chore/version-*`、`chore/next-dev-version`）不建 PR。
 
 `scripts/pr.mjs` 已按本节实现；判据自检在 `node scripts/check-pr.mjs`。
+
+## 5.7 发布索引与多设备合并（铁律）
+
+- 发布索引的**唯一真源**是 `preset-data/production/release-index.jsonl`（管理台账，与 `publish-tag.json` 同层，不进 `delivery/`、客户端不直接读取）；`preset-data/production/delivery/catalog.json` 里的 `assetReleases` 是由单一派生函数从 jsonl 生成的**交付投影**（客户端协议不变）。
+- **jsonl 只追加**：每批发布一行（`schema/kind/tag?/publishedAt/commitSha/releases`）；已有行不删不改；git 冲突时两侧新增行**全部保留**（不得取边、不得删行）。同一组行无论物理行顺序如何，派生出的 `assetReleases` 必须逐字节相同；同身份不同 SHA 直接报 `E_RELEASE_INDEX_CONFLICT_001`。
+- **写权限只归正式发布事务与恢复工具**：追加 jsonl 行 + 写 `catalog.json` + 写账本必须同笔提交（`presets publish` / `npm run preset:publish -- --confirm`）；`generate` / `preset:sync` 只读 jsonl 并派生 catalog，绝不写 jsonl；恢复只允许 `presets rebuild-index --confirm` 写 jsonl，随后必须 `presets generate`。
+- **只增不减**：已有 `(tag, assetKey)` 身份不得消失、其 `sha256` 不得改、状态只允许 `Active → Withdrawn`；账本 `entries` 不减、`latestTag` 与 `publishSerial` 不回退；jsonl 中带批次 Tag 的参数行必须已记入账本 `entries`。
+- **坏状态必须当场红**：账本记过历史而 jsonl 缺失/为空/解析失败/冲突 ⇒ 生成 `E_RELEASE_INDEX_LOST_001`、发布 `E_PUBLISH_INDEX_LOST_002`；发布定稿后比发布前少/改 SHA ⇒ `E_PUBLISH_INDEX_LOST_003`；`catalog.assetReleases` 与 jsonl 派生不一致 ⇒ `E_RELEASE_INDEX_LOST_001`。`presets verify` / `presets check`、pre-commit / pre-push / `preset:sync` / CI 发布闸跑同一张判据表（Rust `release_index*.rs` 与 `scripts/check-preset-release.mjs` 镜像）：索引文件可解析 / 索引文件无冲突 / 索引派生一致 / 索引批次 Tag 已入账 / 索引文件相对基线不收缩 / 索引覆盖已发布快照 / 索引与历史无 SHA 冲突 / 账本不自减 / 改动须经发布或合法恢复。
+- **只走工具恢复**：`presets rebuild-index --check` → `--confirm`（写 jsonl，不改 catalog/账本/时间戳）→ `presets generate`（派生 catalog 并重算 revision）。首选账本摘要定位的最新已发布目录快照，找不到再回退 jsonl/catalog 历史并集；`historyOnly` 只报告不自动并入。禁止手贴/手改 catalog 的 `assetReleases` 或 jsonl。
+- **生成物冲突**按 `docs/GIT-WORKFLOW.md` §4d 处理：保留两侧 jsonl 行 → `rebuild-index --check` → `generate` → 三条自检。
+- **同一分支不并行发布**：固定一台发布机跑 `preset:publish` 或一台设备独占工作区；另一台设备接手前先 `git fetch` + `rebase`；有未提交改动不许 `pull`/`rebase`。
+- 诊断口径：`presets rebuild-index --check` 报来源摘要/提交、`jsonl` 行数与派生条数、缺失摘要、`historyOnly`；`node scripts/check-preset-release.mjs` 报具体判据与差异，全绿才算可提交。
 
 ## 6. 判定口径
 
@@ -228,8 +331,13 @@ docs/PRESET-UPDATE-SPEC.md   「动作 × 决定 → 状态」的唯一规格
 
 ### 8.2 测试只跑改动相关的；全量要先问
 
-- 只跑对应模块的 `cargo test <模块>`、改到的文件的 eslint / tsc、相关的那几条 vitest。
-- 跑全量**先问**，并说清为什么非全量不可；跑完贴数字（`753 + 1271`），不要只说"绿了"。
+- 日常提交 / 推送 / 预设同步只跑快速白名单（由 `scripts/lib/check-policy.mjs` 决定）：
+  改 TOML 跑数据检查、改 Rust 只跑 fmt + 按 package 限定的 clippy、改前端跑相关前端检查。
+  不许把 `cargo test` / `check:rust` / `check:web` / `check:full` 加回 Hook 或普通脚本。
+- 全量测试只在显式 `npm run check:full` 或 CI 运行；AI 不得在普通流程自调 `check:full`。
+  跑全量**先问**，并说清为什么非全量不可；跑完贴数字（`753 + 1271`），不要只说"绿了"。
+- 定向验证仍可直接跑对应模块的 `cargo test <模块>`、改到的文件的 eslint / tsc、相关 vitest；
+  不得为了通过检查临时修改 Hook、跳过检查或删除失败记录。
 - 版本 / 发布 / 更新链的改动、交付前最后一次，按 §2 走全量。
 
 ### 8.3 临时文件放 `.scratch/`
@@ -237,10 +345,35 @@ docs/PRESET-UPDATE-SPEC.md   「动作 × 决定 → 状态」的唯一规格
 探针、日志、截图一律放仓库根 `.scratch/`（git 忽略）。做完主动问要不要删；
 不往 `src/`、`scripts/`、`docs/` 里放。
 
+### 8.5 说「测试三个编译」就走 SOP
+
+用户说「测试三个编译」「编三个让我试试」，按 [`docs/SOP-BUILD-THREE.md`](docs/SOP-BUILD-THREE.md) 执行：
+**起点往后三个**、只出 `.app`、编完版本号停在起点。起点优先用用户说的号，没说才读 `version.toml`。
+不要反问「是不是 dev/安装/绿色三种」，也不要从当前版本往前推。
+
 ### 8.4 注释只写现状，不写历史
 
 注释答"现在为什么是这样"，不写"以前怎样、哪天谁改的、作者当时说了什么"。
 历史在 `git log -p`。判据名与错误文案同理。
+
+### 8.6 问题定位纪律（截图 / 圈选 / 文字）
+
+用户用截图、圈选或一句现象指出问题时，**先定位对象、再动手**。按
+[`docs/BUG-INTAKE.md`](docs/BUG-INTAKE.md) 走，不靠猜：
+
+1. **先对象**：`data-debug-id` → `docs/DEBUG-IDS.md` → 组件 / 页面 / 功能；找不到标识就不猜组件。
+   新的主链路控件补 `data-debug-id` 后重跑 `npm run debug-ids`（闸在 `npm run lint`）。
+2. **先出五段再改码**：`对象 / 功能 / 代码入口 / 已证实证据 / 未知`。
+   证据不足时**不得自行认定原因，也不得直接开始修改**；只出理解报告，等作者确认范围。
+3. **三层分开**：已证实事实 / 合理推测 / 未知。每条判断要能追到具体证据（`opId` / `traceId` /
+   文件路径 + SHA / 文档章节 / 日志行）；推测不许写成事实。
+4. **缺日志 ≠ 函数没执行**：`ui.log` 没那一行，可能没走到、也可能写失败或滚掉了。
+   必须用其他证据交叉验证：文件 SHA、文件尾 `[mkp_source]`、`run/provenance.json`、
+   `run/download-records.json`、`run/download-tx/`、`run/app-state.json` 与源码分支。
+   `op.stage` 里明写 `result=skipped` + `reason` 的才是「明确没走那条分支」。
+5. **不为单个 Bug 造专用日志**：阶段记录写进现有 `ui.log` 流（`op.start` / `op.stage` /
+   `op.end`），不改业务行为、不新建持久账本。
+
 ## 9. 界面文字
 
 **文字是布局的补丁。** 判据只有一句：删掉它，用户会不会做错？不会就删。

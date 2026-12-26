@@ -492,9 +492,7 @@ impl<'a> Book<'a> {
     /// 根用 `presets.root()` —— 与本 `Book` 读的数据同一棵树），不许第二处自拼。
     fn product_bytes(&self, uid: &str) -> Option<String> {
         let v = self.version(uid)?;
-        let path = self
-            .product_root
-            .join(crate::workbench::paths::DELIVERY_SUBDIR)
+        let path = crate::workbench::paths::delivery_root_at(&self.product_root)
             .join(crate::workbench::paths::MKP_PRESETS_DIR)
             .join(&v.mkp_file);
         std::fs::read_to_string(path).ok()
@@ -507,7 +505,7 @@ impl<'a> Book<'a> {
     ///
     /// ★ 为什么产物路径不能直接用 `presets.root()`（2026-11-01）：
     /// `Book` 读的常常是**影子树**（`workbench/.draft/presets/`），而产物写在
-    /// **真仓库**（`presets/delivery/…`）。影子树里压根没有 `delivery/`，
+    /// **真仓库**（`preset-data/production/delivery/…`）。影子树里压根没有 `delivery/`，
     /// 于是"盘上产物"永远读不到 → 全部判成待更新。所以产物根单独给
     /// （[`Book::with_product_root`]），默认仍取 `presets.root()`。
     fn render_text(&self, uid: &str) -> Option<String> {
@@ -2463,10 +2461,7 @@ mod tests {
             let b = Book::new(&f.presets, &c, &d);
             b.version("A1/STANDARD").unwrap().mkp_file.clone()
         };
-        let product = f
-            .presets
-            .root()
-            .join(crate::workbench::paths::DELIVERY_SUBDIR)
+        let product = crate::workbench::paths::delivery_root_at(f.presets.root())
             .join(crate::workbench::paths::MKP_PRESETS_DIR)
             .join(&mkp);
         std::fs::create_dir_all(product.parent().unwrap()).unwrap();
@@ -2508,10 +2503,7 @@ mod tests {
             .unwrap()
             .mkp_file
             .clone();
-        let product = f
-            .presets
-            .root()
-            .join(crate::workbench::paths::DELIVERY_SUBDIR)
+        let product = crate::workbench::paths::delivery_root_at(f.presets.root())
             .join(crate::workbench::paths::MKP_PRESETS_DIR)
             .join(&mkp);
         std::fs::create_dir_all(product.parent().unwrap()).unwrap();
@@ -2558,10 +2550,7 @@ mod tests {
             let b = Book::new(&f.presets, &c, &d);
             b.version("A1/STANDARD").unwrap().mkp_file.clone()
         };
-        let product = f
-            .presets
-            .root()
-            .join(crate::workbench::paths::DELIVERY_SUBDIR)
+        let product = crate::workbench::paths::delivery_root_at(f.presets.root())
             .join(crate::workbench::paths::MKP_PRESETS_DIR)
             .join(&mkp);
         std::fs::create_dir_all(product.parent().unwrap()).unwrap();
@@ -2625,10 +2614,7 @@ mod tests {
             .expect("fixture 里有 A1/STANDARD")
             .mkp_file
             .clone();
-        let target = f
-            .presets
-            .root()
-            .join(crate::workbench::paths::DELIVERY_SUBDIR)
+        let target = crate::workbench::paths::delivery_root_at(f.presets.root())
             .join(crate::workbench::paths::MKP_PRESETS_DIR)
             .join(&mkp_file);
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
@@ -3665,10 +3651,7 @@ mod tests {
         for u in uids {
             let b = Book::new(&f.presets, &c, &d);
             let mkp = b.version(u).unwrap().mkp_file.clone();
-            let target = f
-                .presets
-                .root()
-                .join(crate::workbench::paths::DELIVERY_SUBDIR)
+            let target = crate::workbench::paths::delivery_root_at(f.presets.root())
                 .join(crate::workbench::paths::MKP_PRESETS_DIR)
                 .join(&mkp);
             std::fs::create_dir_all(target.parent().unwrap()).unwrap();

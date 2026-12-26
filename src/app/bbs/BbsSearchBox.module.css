@@ -80,7 +80,8 @@
 }
 
 /* 窄档：框本身窄到 120，叉照旧 16px，padding 已经留够 */
-@media (width <= 900px) {
+/* 2026-12-06：窄版常驻（全站固定一套） */
+@media (width <= 99999px) {
   .box[data-variant='fixed'] {
     width: 140px;
   }

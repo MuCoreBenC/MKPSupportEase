@@ -1,0 +1,238 @@
+/*
+ * 旧版替换弹窗：同一对卡片跨两态，位置 / 宽度 / 容器高度走 CSS transition，
+ * 卡片内的图标与文字各叠两层只做透明度切换。
+ */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--text-1);
+}
+
+/* 文件名行 */
+.fileLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.fileTag {
+  color: var(--text-3);
+  font-size: 12px;
+  flex: none;
+}
+
+.fileName {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copy {
+  display: grid;
+}
+
+.copyLayer {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.copyLayer[data-show='true'] {
+  opacity: 1;
+  transition: opacity 220ms ease 110ms;
+}
+
+.ask {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.reason {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.error {
+  margin-top: 2px;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/*
+ * 两张卡始终挂载在同一个稳定定位容器里：
+ *   确认态并排半宽 → 完成态上下整宽。
+ *
+ * 不用 Grid 模板切换：grid-template-columns 在 2 列 ↔ 1 列之间不可插值，
+ * grid-column / grid-row 的换位也是离散跳变，无法给出连续的空间轨迹。
+ * 这里把起终点写成可过渡的 left / top / width，容器高度跟着右卡下落同步过渡，
+ * 卡片节点不卸载不重建，位移与宽度变化各自连续。
+ *
+ * 时间顺序（去程）：
+ *   0–320ms  右卡先落到第二行（容器同步长高，右卡底边始终贴着容器底边）
+ *   120–540ms 右卡落地后，两张卡再一起长成整宽 —— 错开这段时间，
+ *            两张半透明底的卡不会在交叉处叠出边框；容器已提前让出行高。
+ * 回程把顺序倒过来：先并回左右半宽，再让右卡升回第一行。
+ */
+.cards {
+  --step-h: 58px;
+  --step-gap: 8px;
+  --step-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --step-drop: 320ms;
+  --step-move: 420ms;
+  --step-move-delay: 120ms;
+  --step-drop-delay: 260ms;
+  position: relative;
+  height: var(--step-h);
+  transition: height var(--step-drop) var(--step-ease) var(--step-drop-delay);
+}
+
+.body[data-done='true'] .cards {
+  height: calc(var(--step-h) * 2 + var(--step-gap));
+  transition: height var(--step-drop) var(--step-ease) 0ms;
+}
+
+.stepCard {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: calc(50% - var(--step-gap) / 2);
+  height: var(--step-h);
+  padding: 10px 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  transition:
+    top var(--step-drop) var(--step-ease) var(--step-drop-delay),
+    left var(--step-move) var(--step-ease),
+    width var(--step-move) var(--step-ease);
+}
+
+/* 右卡在确认态落在第二列：half + gap/2 */
+.stepCard[data-step='install'] {
+  left: calc(50% + var(--step-gap) / 2);
+}
+
+/* 完成态：两张卡都整宽，第二张落到下一行 */
+.body[data-done='true'] .stepCard {
+  width: 100%;
+  transition:
+    top var(--step-drop) var(--step-ease) 0ms,
+    left var(--step-move) var(--step-ease) var(--step-move-delay),
+    width var(--step-move) var(--step-ease) var(--step-move-delay);
+}
+
+.body[data-done='true'] .stepCard[data-step='install'] {
+  top: calc(var(--step-h) + var(--step-gap));
+  left: 0;
+}
+
+.stepIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-2);
+}
+
+.iconLayer {
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.iconLayer[data-show='true'] {
+  opacity: 1;
+  transition: opacity 220ms ease 110ms;
+}
+
+.iconDone {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.stepText {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.textLayer {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.textLayer[data-show='true'] {
+  opacity: 1;
+  transition: opacity 220ms ease 110ms;
+}
+
+.stepTitle {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepSub {
+  display: block;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cards,
+  .body[data-done='true'] .cards,
+  .stepCard,
+  .body[data-done='true'] .stepCard,
+  .copyLayer,
+  .copyLayer[data-show='true'],
+  .iconLayer,
+  .iconLayer[data-show='true'],
+  .textLayer,
+  .textLayer[data-show='true'] {
+    transition: none;
+  }
+}

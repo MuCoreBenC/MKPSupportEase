@@ -1,16 +1,7 @@
 /*
  * **图片引导**（2026-10-16 作者提的）—— 一张**系统窗口的截图** + 图上几块**框选**（带编号）
- * + 几步文字，装在模态框里。给"这一步得照着做、但那扇窗不在我们手里"的地方用。
- *
- * # 与 `GuideCard` 是两件事，别混（都叫"引导"）
- *
- *   `GuideCard`（屏幕引导）  贴到**切片器那扇活窗口**旁边，箭头指着控件，
- *                            位置由 AX 跟着窗口走（`ipc/guide.rs`）—— 用户**当场**照着点
- *   这里（图片引导）          拿一张**截图**讲步骤：对象是系统窗口（访达的「显示简介」
- *                            那种），我们开得出来、摆不了卡，只能给张图
- *
- * 两件事共用一个词是作者的话（「后续很多步骤要不要也用图片去引导用户呢」），
- * 所以名字里都带"引导"，靠前缀分（屏幕 / 图片）。
+ * + 几步文字，装在模态框里。给"这一步得照着做、但那扇窗不在我们手里"的地方用：
+ * 拿一张**截图**讲步骤，对象是系统窗口（访达的「显示简介」那种），开得出来、摆不了卡。
  *
  * # 作者对它的要求（2026-10-16）
  *
@@ -45,9 +36,12 @@
  * 交互定式（FLIP + WAAPI / wheel 三分流 / Esc 先收这层）全住在那边，别在这再写一份。
  */
 
-import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode, Ref } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode, Ref } from 'react'
 
+import { api } from '../../api'
+import type { GuideImageSource } from '../assets/guideAsset'
+import { displayFor, hasLoaded, loadGuideImage, sourceKeyOf } from './guideImageStore'
 import { useT } from '../../i18n'
 import { useIsDark } from '../state/appState'
 import { Btn } from '../ui/Controls'
@@ -94,10 +88,10 @@ function markVars(style: GuideMarkStyle | undefined): CSSProperties {
 
 /** 一处图片引导的图（浅 / 深两张同裁切）＋ 标注 */
 export interface GuideFigureSpec {
-  /** 浅色模式那张 */
-  light: string
+  /** 浅色模式那张（字符串 = 随包直链；对象 = 云端按 SHA 缓存） */
+  light: GuideImageSource
   /** 深色模式那张（**与浅色那张同尺寸同裁切**，否则标注会飘） */
-  dark: string
+  dark: GuideImageSource
   /** 这张图在说什么（无障碍那句，也是图没加载出来时能读到的） */
   alt: string
   marks: GuideMark[]
@@ -119,6 +113,67 @@ export interface GuideStep {
   note?: string
 }
 
+/** 云端图的状态机：内存缓存 → 取图 → 成功淡入 / 失败留旧图或等待位重试。 */
+function useGuideImage(source: GuideImageSource) {
+  const key = sourceKeyOf(source)
+  const [attempt, setAttempt] = useState(0)
+  /*
+   * 画面上的这一张是谁：**换图（翻页）在这一帧就换掉**，不等 effect ——
+   * 否则会先画一帧上一页的图，看着又是一次闪。
+   */
+  const [shown, setShown] = useState(() => ({ key, display: displayFor(source) }))
+  if (shown.key !== key) setShown({ key, display: displayFor(source) })
+  const display = shown.display
+
+  const sourceRef = useRef(source)
+  sourceRef.current = source
+
+  useEffect(() => {
+    let alive = true
+    const current = sourceRef.current
+    if (typeof current === 'string') return () => { alive = false }
+
+    /* 内存里已经有这一张（渲染期就是从它开始画的）⇒ 不用再问后端 */
+    if (attempt === 0 && hasLoaded(current)) return () => { alive = false }
+
+    setShown((prev) =>
+      prev.key === key && prev.display.phase === 'loading'
+        ? prev
+        : { key, display: { phase: 'loading', src: null, fresh: false } },
+    )
+
+    void loadGuideImage(current)
+      .then((next) => {
+        if (alive) setShown({ key, display: next })
+      })
+      .catch(() => {
+        if (!alive) return
+        /* 取不到时先问一句"本机还有什么"：有上一张就显示上一张，没有才是失败 */
+        void api
+          .getAssetState(current.assetId)
+          .then((state) => {
+            if (!alive) return
+            setShown({
+              key,
+              display:
+                state.staleDataUrl !== null
+                  ? { phase: 'stale', src: state.staleDataUrl, fresh: true }
+                  : { phase: 'failed', src: null, fresh: false },
+            })
+          })
+          .catch(() => {
+            if (alive) setShown({ key, display: { phase: 'failed', src: null, fresh: false } })
+          })
+      })
+    return () => {
+      alive = false
+    }
+  }, [key, attempt])
+
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  return { display, retry }
+}
+
 /**
  * 图 + 框。**只画图与标注**，文案由下面的模态框摆 —— 图也可以单独用在别处。
  *
@@ -126,39 +181,84 @@ export interface GuideStep {
  * 同一个组件、同一份标注，只是换了两条边界的最大值 —— 大图上的框与小图上的框
  * 是同一套百分比画出来的，所以对得上。
  *
- * `onBroken`：**字节取不到**（地址在、404；云端失效那种）时报给上层。
- * 上层据此把这一处当成"没有图"——**整块不画**，而不是留一个裂图框（作者 2026-10-16：
- * 「如果云端失效的时候，这个图片显示不出来是怎么样子的……要不然就留空吧」）。
+ * 云端图还没到时不占地方：透明底 + 一枚居中的小转圈（不铺色块、不铺模糊底）；
+ * 取不到才换成一句短状态 + 重试，有旧图就继续显示旧图。
  */
 export function GuideFigure({
   figure,
   big = false,
   innerRef,
   onBroken,
+  onRequestZoom,
+  zoomBtnRef,
 }: {
   figure: GuideFigureSpec
   big?: boolean
   /** 放大那一层拿它做 FLIP（量"原来在哪 / 现在在哪"）—— 别处不用给 */
   innerRef?: Ref<HTMLDivElement>
-  /** 图取不到时喊一声（不重试、不写 console —— 失败就是失败，留空） */
+  /** 图真的画不出来时知会一声；状态仍留在图块里，不再整块隐藏 */
   onBroken?: () => void
+  /**
+   * 传了才让这图能点开看大（放大层里那张不传）。
+   * ★ **没图（等待位 / 取不到）时整块不可点** —— 点"重试"那下也不该把空块放大：
+   *   放大按钮只在真有图时才挂，事件就不会从重试冒泡到放大。
+   */
+  onRequestZoom?: () => void
+  /** 放大层收起时量"缩回哪里"的那颗按钮 —— 与 `onRequestZoom` 一起传 */
+  zoomBtnRef?: Ref<HTMLButtonElement>
 }) {
   const isDark = useIsDark()
-  return (
-    <div className={s.frame} ref={innerRef}>
-      <img
-        className={big ? `${s.shot} ${s.zoomShot}` : s.shot}
-        src={isDark ? figure.dark : figure.light}
-        alt={figure.alt}
-        onError={onBroken}
-        /* ★ 禁掉原生拖图（2026-10-17）：放大层里按住一拖，WebKit 起的是"拖走这张图"，
-           pointer 序列当场断掉 ⇒ 平移就废了（与工作台标注台同一条病） */
-        draggable={false}
-      />
+  const tr = useT()
+  const source = isDark ? figure.dark : figure.light
+  const { display, retry } = useGuideImage(source)
+  const warning = display.phase === 'failed' || display.phase === 'stale'
+
+  /* 重试是图块里的另一颗按钮，点它只重试，绝不能冒泡把图放大 */
+  const retryOnly = (e: ReactMouseEvent) => {
+    e.stopPropagation()
+    retry()
+  }
+
+  const frame = (
+    <div className={s.frame} ref={innerRef} data-phase={display.phase}>
+      {display.src !== null && (
+        <img
+          className={`${big ? `${s.shot} ${s.zoomShot}` : s.shot} ${display.fresh ? s.shotIn : ''}`}
+          src={display.src}
+          alt={figure.alt}
+          onError={onBroken}
+          /* ★ 禁掉原生拖图：放大层里按住一拖会断掉 pointer 序列 */
+          draggable={false}
+        />
+      )}
+      {/* 还没图可画：透明底，只摆一枚转圈（取不到时才换成一句短状态 + 重试） */}
+      {display.src === null && (
+        <div className={s.stage}>
+          {display.phase === 'loading' ? (
+            <span className={s.spinner} role="status" aria-label={tr('guide.asset.loading')} />
+          ) : (
+            <span className={s.stageNote}>
+              {tr('guide.asset.failed')}
+              <button type="button" className={s.retry} onClick={retryOnly}>
+                {tr('guide.asset.retry')}
+              </button>
+            </span>
+          )}
+        </div>
+      )}
+      {/* 有图可画、但不是这一版（上次那张 / 随包老图）：状态压在图上，不挡图 */}
+      {display.src !== null && display.phase !== 'ready' && (
+        <span className={`${s.stateTag} ${warning ? s.stateWarn : ''}`}>
+          {display.phase === 'stale' ? tr('guide.asset.stale') : tr('guide.asset.failed')}
+          {warning && (
+            <button type="button" className={s.retry} onClick={retryOnly}>
+              {tr('guide.asset.retry')}
+            </button>
+          )}
+        </span>
+      )}
       {/*
-       * ★ **成品图不再叠画框**（2026-10-16 方案 A）：`figure.rendered` 为真时，
-       * 框早就烧进像素里了 —— 再画一层就是双份（百分比取整还会差一点点，像重影）。
-       * 原图（没重渲过的成员资产）时照旧按 `marks` 现画。
+       * ★ **成品图不再叠画框**：`figure.rendered` 为真时框早烧进像素，再画一层就是重影。
        */}
       {!figure.rendered &&
         figure.marks.map((m) => (
@@ -170,7 +270,6 @@ export function GuideFigure({
               top: `${m.at.top}%`,
               width: `${m.at.width}%`,
               height: `${m.at.height}%`,
-              /* 样式随标注走（每条可以不一样）；不写 = CSS 里的缺省值 */
               ...markVars(m.style),
             }}
           >
@@ -178,6 +277,21 @@ export function GuideFigure({
           </span>
         ))}
     </div>
+  )
+
+  /* 没图 / 放大层里那张：不挂放大按钮，纯画框 */
+  if (onRequestZoom === undefined || display.src === null) return frame
+
+  return (
+    <button
+      ref={zoomBtnRef}
+      type="button"
+      className={s.figBtn}
+      onClick={() => onRequestZoom()}
+      aria-label={tr('guide.zoomAria', { alt: figure.alt })}
+    >
+      {frame}
+    </button>
   )
 }
 
@@ -217,22 +331,8 @@ export default function GuideImageModal({
   const fromRef = useRef<DOMRect | null>(null)
   const figBtnRef = useRef<HTMLButtonElement>(null)
 
-  /**
-   * **图取不到**（台账里查不到那条资产 ⇒ `figure === null`；地址在、字节 404 ⇒ 这里）。
-   * 两条路落到同一处：**整块图不画**，右列文字自己占满整幅宽
-   * （作者 2026-10-16：「要不然就留空吧，不要让它显示」——不留裂图、不留灰块、不写一个字）。
-   */
-  const [imgBroken, setImgBroken] = useState(false)
-  /* 换一处引导 / 切深浅（换了一张 URL）都要复位 —— 否则上一张坏了会把这一张也藏起来 */
-  useEffect(() => {
-    setImgBroken(false)
-  }, [figure?.light, figure?.dark, open])
-  /* 放大那一层里才坏掉的话，也把它收掉（回到"无图"那一态，文字照常） */
-  useEffect(() => {
-    if (imgBroken) setZoom(false)
-  }, [imgBroken])
-
-  const usable = figure !== null && !imgBroken ? figure : null
+  /* 台账里根本没有这条资产时 `figure === null`，那一处只剩文字；有资产就把状态留在图块里 */
+  const usable = figure
 
   /* 模态框一关，放大那一层也跟着收（不然下次打开还是放大的） */
   useEffect(() => {
@@ -253,7 +353,7 @@ export default function GuideImageModal({
             onGone={() => setZoom(false)}
             label={tr('guide.zoomClose')}
           >
-            <GuideFigure figure={usable} big onBroken={() => setImgBroken(true)} />
+            <GuideFigure figure={usable} big />
           </ZoomLayer>
         ) : undefined
       }
@@ -271,21 +371,16 @@ export default function GuideImageModal({
         */}
       <div className={s.split}>
         {usable !== null && (
-          /* 图可点（小窗里它只剩 ~200px 宽，用户要能点开看大的）—— 皮扒干净，只留"能点"。
-             ★ 不摆"点一下放大"那种提示（作者 2026-10-16：不要出现那个提示）；能点的意思
-             由光标（`cursor: zoom-in`）与那一下过渡自己说。 */
-          <button
-            ref={figBtnRef}
-            type="button"
-            className={s.figBtn}
-            onClick={() => {
+          /* 放大按钮由 `GuideFigure` 只在真有图时挂上：没图（等待位 / 重试）点不动，
+             重试那下也不会冒泡把空块放大。 */
+          <GuideFigure
+            figure={usable}
+            onRequestZoom={() => {
               fromRef.current = figBtnRef.current?.getBoundingClientRect() ?? null
               setZoom(true)
             }}
-            aria-label={tr('guide.zoomAria', { alt: usable.alt })}
-          >
-            <GuideFigure figure={usable} onBroken={() => setImgBroken(true)} />
-          </button>
+            zoomBtnRef={figBtnRef}
+          />
         )}
         <div className={s.side}>
           <p className={s.status}>{status}</p>

@@ -3,13 +3,12 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
 
-import { api } from '../api'
+import { api, listen } from '../api'
 import { FieldLayer } from '../components/field'
 import { msg, useT } from '../i18n'
 import NotifyHost from './notify/NotifyHost'
@@ -20,15 +19,21 @@ import { SETTINGS_TARGET_UPDATE } from './settings/targets'
 import { useDensity } from '../hooks/useDensity'
 import { detectPlatform } from '../hooks/usePlatform'
 import ResizeEdges from './components/ResizeEdges'
+import AboutModal, { ABOUT_EVENT } from './about/AboutModal'
 import BreezeBackdrop from './components/BreezeBackdrop'
-import { useUnsavedDraft } from './state/useUnsavedDraft'
 import { installUiTracking, setUiPage, track } from './log/track'
 /* 提示气泡（2026-10-30）：全站唯一一份，挂在根上认 `data-tip` */
 import { TipLayer } from '../components/tooltip'
+/* 应用内操作引导（2026-11-30）：贴着目标按钮的悬浮提示，自己 portal 到 body */
+import TourLayer from './onboard/TourLayer'
+/* 「重看引导」要清掉的进度与入口位置：入口在设置页，落地在首页第三步 */
+import { resetOnboard } from './onboard/onboardPref'
+/* 切页要先把还开着的放大预览收掉（登记表在那边） */
+import { closeAllZoomPreviews } from '../components/zoom/zoomPreview'
 import TopTabs from './components/TopTabs'
 import { tabs } from './constants/tabs'
 import PageHome from './home/PageHome'
-import Skeleton from './home/Skeleton'
+import Skeleton from './shared/Skeleton'
 
 /*
  * ★★ **首屏只装首页，其余五页在第一次点开时才取**（2026-10-19，Windows 白屏那一刀）。
@@ -63,12 +68,9 @@ import type { SettingsTarget, SettingsTargetId } from './settings/targets'
    ★ 那一趟的状态**在 App 这一层读一次**（`usePostProcessRun`），同时喂给两处：
      那一屏模态框 + 标题栏那枚小胶囊（「后台运行」收起来之后总得有个入口回得去）。 */
 import PostProcessModal from './postprocess/PostProcessModal'
-import {
-  SETTINGS_FOLD_MS,
-  asksForAnswer,
-  postProcessScene,
-  postProcessSettingsFold,
-} from './postprocess/facts'
+import type { PostProcessCollapse } from './postprocess/PostProcessModal'
+import { asksForAnswer, canCollapsePostProcess } from './postprocess/facts'
+import { ModalOwnerContext } from '../components/modal/modalSession'
 import { usePostProcessRun } from './postprocess/usePostProcessRun'
 import { usePinPref } from './state/appState'
 import { usePostprocPrefs } from './state/usePostprocPrefs'
@@ -77,6 +79,9 @@ import s from './App.module.css'
 
 /* 平台只影响标题栏把窗口按钮画在左边还是右边，一次探测就够，不必进 state */
 const PLATFORM = detectPlatform()
+
+/* 页签指示条过渡 170ms；收起从切页中段起步，先让新页接手再让结果框退场 */
+const TAB_SWITCH_COLLAPSE_MS = 90
 
 /**
  * 应用根组件。
@@ -104,10 +109,10 @@ const PLATFORM = detectPlatform()
 /**
  * 懒加载页那一瞬的占位（见文件头 `PagePresets` 那几条 `lazy`）。
  *
- * 与 `home/Skeleton` 同一条规矩：**灰条就是灰条，不预先填字**。它只在"第一次点开
+ * 与 `shared/Skeleton` 同一条规矩：**灰条就是灰条，不预先填字**。它只在"第一次点开
  * 某一页、那一页的模块还在下载/编译"时出现；模块到了整棵换成真页面。
  */
-type PageLayout = 'list' | 'wizard' | 'split' | 'form'
+type PageLayout = 'list' | 'calib' | 'bbs' | 'report' | 'wizard' | 'split' | 'form'
 
 /**
  * 每种页型一具轮廓 —— 点开「预设」看到的是一张表的形状，点开「校准」看到的是
@@ -155,6 +160,114 @@ function PageLoading({ layout }: { layout: PageLayout }) {
           </div>
           <div className={s.skFoot}>
             <Skeleton width="55%" />
+          </div>
+        </>
+      )}
+      {layout === 'calib' && (
+        <>
+          <div className={s.skRow}>
+            <Skeleton width="4.2em" />
+            <Skeleton width="4.2em" />
+            <Skeleton width="4.2em" />
+            <span className={s.skGrow} />
+            <Skeleton width="7em" />
+          </div>
+          <div className={s.skCalibBoard} />
+          <div className={s.skCalibBottom}>
+            <div className={s.skCalibAxes}>
+              {[0, 1, 2].map((i) => (
+                <div key={i} className={s.skAxis}>
+                  <Skeleton width="2.4em" />
+                  <Skeleton width="4.2em" />
+                  <Skeleton width="1.6em" />
+                </div>
+              ))}
+            </div>
+            <Skeleton width="8em" />
+          </div>
+        </>
+      )}
+      {layout === 'bbs' && (
+        <>
+          <div className={s.skRow}>
+            <Skeleton width="4em" />
+            <Skeleton width="14em" />
+            <span className={s.skGrow} />
+            <Skeleton width="12em" />
+          </div>
+          <div className={s.skRow}>
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} width={i === 1 ? '6.4em' : '4.2em'} />
+            ))}
+            <span className={s.skGrow} />
+            <Skeleton width="3.4em" />
+          </div>
+          <div className={s.skBbsBody}>
+            <div className={s.skBbsDrawer}>
+              {[0, 1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} width={i === 2 ? '84%' : '66%'} />
+              ))}
+            </div>
+            <div className={s.skBbsMain}>
+              {[0, 1, 2].map((g) => (
+                <div key={g} className={s.skBbsGroup}>
+                  <Skeleton width="7em" />
+                  {[0, 1, 2, 3].map((r) => (
+                    <div key={r} className={s.skBbsRow}>
+                      <Skeleton width="10em" />
+                      <Skeleton width="14em" />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      {layout === 'report' && (
+        <>
+          <div className={s.skRow}>
+            <Skeleton width="20em" />
+            <span className={s.skGrow} />
+            <Skeleton width="4em" />
+            <Skeleton width="5.4em" />
+            <Skeleton width="4em" />
+          </div>
+          <div className={s.skReportBody}>
+            <div className={s.skReportSide}>
+              <Skeleton width="72%" />
+              <div className={s.skReportSearch} />
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className={s.skReportItem}>
+                  <Skeleton width={i === 1 ? '86%' : '70%'} />
+                  <Skeleton width="42%" />
+                </div>
+              ))}
+            </div>
+            <div className={s.skReportMain}>
+              <div className={s.skRow}>
+                <Skeleton width="14em" />
+                <Skeleton width="4em" />
+                <span className={s.skGrow} />
+                <Skeleton width="12em" />
+              </div>
+              <div className={s.skRow}>
+                {[0, 1, 2, 3].map((i) => (
+                  <Skeleton key={i} width="5em" />
+                ))}
+              </div>
+              {[0, 1, 2].map((g) => (
+                <div key={g} className={s.skReportGroup}>
+                  <Skeleton width="8em" />
+                  {[0, 1, 2].map((r) => (
+                    <div key={r} className={s.skBbsRow}>
+                      <Skeleton width="9em" />
+                      <Skeleton width="60%" />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
         </>
       )}
@@ -242,10 +355,13 @@ function PageLoading({ layout }: { layout: PageLayout }) {
 function PageSlot({
   hidden,
   page,
+  owner,
   layout = 'list',
   children,
 }: {
   hidden: boolean
+  /** owner 是页签 id（与 tab 同值）；这一页里开的 Modal 都归它 */
+  owner: string
   /**
    * a02：非首页槽带 `data-page` —— 共享 UI 原语（ui.module.css）的圆润化
    * 只作用在带标记的槽里，首页槽（含它的弹窗）保持原样。
@@ -256,10 +372,12 @@ function PageSlot({
   children: ReactNode
 }) {
   return (
-    <div className={s.pageSlot} data-hidden={hidden || undefined} data-page={page}>
-      {/* 懒加载页第一次挂载时会 suspend —— 这一层兜住那一瞬（见 `PageLoading`） */}
-      <Suspense fallback={<PageLoading layout={layout} />}>{children}</Suspense>
-    </div>
+    <ModalOwnerContext.Provider value={{ owner, active: !hidden }}>
+      <div className={s.pageSlot} data-hidden={hidden || undefined} data-page={page}>
+        {/* 懒加载页第一次挂载时会 suspend —— 这一层兜住那一瞬（见 `PageLoading`） */}
+        <Suspense fallback={<PageLoading layout={layout} />}>{children}</Suspense>
+      </div>
+    </ModalOwnerContext.Provider>
   )
 }
 
@@ -267,6 +385,36 @@ export default function App() {
   const rootRef = useRef<HTMLDivElement>(null)
   const density = useDensity(rootRef)
   const [tab, setTab] = useState('machine')
+
+  /* 原生菜单「关于 SupportEase」：事件到了就在这扇窗里弹模态框，不开新窗 */
+  const [aboutOpen, setAboutOpen] = useState(false)
+  useEffect(() => {
+    let alive = true
+    let off: (() => void) | undefined
+    void listen(ABOUT_EVENT, () => {
+      if (alive) setAboutOpen(true)
+    }).then((un) => {
+      off = un
+      if (!alive) un()
+    })
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [])
+
+  /*
+   * **切页的唯一出口**：先收掉所有还开着的放大预览，再换页。
+   *
+   * 放大层 portal 到 `body`，页面切走只是 `PageSlot` 给一层 `hidden`（组件还挂着）——
+   * 不先收的话，报告页点开的板子图会跟着停在新页上。登记表在
+   * `components/zoom/zoomPreview.ts`；顶栏、跨页跳转、开发台都走这里。
+   */
+  const switchTab = useCallback((next: string) => {
+    closeAllZoomPreviews()
+    /* 页面框按 owner 隐藏 / 回归，不在这里 close；全局框自然不受影响 */
+    setTab(next)
+  }, [])
 
   /* 置顶档位（工艺页那枚胶囊点出来的）；落到窗口上的是下面 `postProcess` 之后那条 effect */
   const pin = usePinPref()
@@ -283,21 +431,32 @@ export default function App() {
   }, [tab])
 
   /*
-   * **关窗 / 刷新前拦一下**（2026-10-31）：只有**参数草稿**会拦。
+   * **把拖窗口当成一件单独的事管**（2026-12-06 作者：「做成一个窗口拖动缩放的事物去
+   * 管理，尽最少可能地让它避免重渲染」）：
    *
-   * 改名 / 删除 / 复制 / 备注 / 归属是立即执行的，它们不会留下"未保存"状态，
-   * 所以这里不该因为它们拦人 —— 拦的判据只有一条：后端说草稿是脏的。
+   * 拖动期间只给 `.shell` 挂一个 `data-resizing`，CSS 里把过渡 / 动画全停 ——
+   * 此时唯一该发生的是布局本身。松手 160ms 后才摘掉，恢复动效。
+   *
+   * 只写 DOM 属性，不走 state：拖一次窗口不应该让 App 重渲染。
    */
-  const unsaved = useUnsavedDraft()
   useEffect(() => {
-    if (!unsaved.dirty) return
-    const guard = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
+    const el = rootRef.current
+    if (el === null) return
+    let timer = 0
+    const mark = () => {
+      if (el.dataset.resizing !== 'true') el.dataset.resizing = 'true'
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        delete el.dataset.resizing
+      }, 160)
     }
-    window.addEventListener('beforeunload', guard)
-    return () => window.removeEventListener('beforeunload', guard)
-  }, [unsaved.dirty])
+    window.addEventListener('resize', mark, { passive: true })
+    return () => {
+      window.removeEventListener('resize', mark)
+      window.clearTimeout(timer)
+      delete el.dataset.resizing
+    }
+  }, [])
 
   /*
    * 预设页右键「在 BBS 预设查看器中打开」要跨页带一个目标过去。
@@ -313,8 +472,8 @@ export default function App() {
 
   const openBbs = useCallback((name: string) => {
     setPendingBbs((prev) => ({ name, nonce: (prev?.nonce ?? 0) + 1 }))
-    setTab('bbs')
-  }, [])
+    switchTab('bbs')
+  }, [switchTab])
 
   /*
    * 反方向那一条（2026-10-13，工艺页 → 预设页）：工艺页「MKP 工艺」档里那几份
@@ -322,15 +481,64 @@ export default function App() {
    * 「切片器配置 → 云端」那一栏（下载在那儿）。
    *
    * 与 `openBbs` 同一个形状：**跨页跳转的出口由外壳给**，页面只把"我要去"交出去；
-   * `nonce` 同样是"再点一次也要重新触发"。带的那点意图（切到切片器那一栏）
-   * 由预设页自己认（见 `PagePresets` 的 `pending`）。
+   * `nonce` 同样是"再点一次也要重新触发"。带的那点意图（切到切片器那一栏 /
+   * 定位到某一文件）由预设页自己认（见 `PagePresets` 的 `pending`）。
    */
-  const [pendingPresets, setPendingPresets] = useState<{ nonce: number } | null>(null)
+  const [pendingPresets, setPendingPresets] = useState<{
+    nonce: number
+    /** 要定位的那一份本地文件名（首页版本胶囊跳转）；不填 = 旧的「切片器 → 云端」意图 */
+    locate?: string
+    /**
+     * 后处理结果四格「长按满格」跳过来（2026-12-26）：打开这一份本地预设的「修改参数」。
+     * `path` 是钩子报的 `--Toml` 落点（相对用户根 `presets-local/…`，或绝对路径），`fileName` 兜底。
+     */
+    openParams?: { path: string | null; fileName: string }
+  } | null>(null)
 
   const openPresetsForSlicer = useCallback(() => {
     setPendingPresets((prev) => ({ nonce: (prev?.nonce ?? 0) + 1 }))
-    setTab('preset')
-  }, [])
+    switchTab('preset')
+  }, [switchTab])
+
+  /** 首页版本胶囊 → 预设页并定位到当前这份预设（清筛选后滚动 + 闪行，见 `PagePresets`） */
+  const openPresetAt = useCallback(
+    (fileName: string) => {
+      setPendingPresets((prev) => ({ nonce: (prev?.nonce ?? 0) + 1, locate: fileName }))
+      switchTab('preset')
+    },
+    [switchTab],
+  )
+
+  /**
+   * 后处理结果四格「长按满格」→ 预设页打开**这一趟所用预设**的「修改参数」模态框（2026-12-26）。
+   * 与 `openPresetAt` 同一形状：出口由外壳给，带 `openParams` 意图交给 `PagePresets` 认
+   * （清筛选 → 等那一行本地预设出现 → 走 `openParams` 开框；找不到就不猜、不开）。
+   */
+  const openPresetParamsFromPostProcess = useCallback(
+    (req: { path: string | null; fileName: string }) => {
+      setPendingPresets((prev) => ({
+        nonce: (prev?.nonce ?? 0) + 1,
+        openParams: req,
+      }))
+      switchTab('preset')
+    },
+    [switchTab],
+  )
+
+  /*
+   * 「重看引导」（设置页那一颗）：清掉走完的进度 → 换到首页 → 落到校准那一步。
+   *
+   * 与 `openBbs` / `openPresetsForSlicer` 同一条规矩：**跨页跳转的出口由外壳给**，
+   * 页面只把"我要重看"交出去。到首页那一步由 `PageHome` 的 `pending` 接（nonce 让
+   * 连点两下也能再跳一次）。不这么做的话，人在设置页点完什么都看不见 —— 用户
+   * 2026-11-30 原话：「点了要有一些效果才对」。
+   */
+  const [pendingGuide, setPendingGuide] = useState<{ nonce: number } | null>(null)
+  const replayGuide = useCallback(() => {
+    resetOnboard()
+    switchTab('machine')
+    setPendingGuide((prev) => ({ nonce: (prev?.nonce ?? 0) + 1 }))
+  }, [switchTab])
 
   /*
    * 预设页那句「此预设需要更新版 SupportEase」的「去更新」出口：切到设置页。
@@ -350,9 +558,9 @@ export default function App() {
    */
   const [settingsTarget, setSettingsTarget] = useState<SettingsTarget | null>(null)
   const openSettings = useCallback((target?: SettingsTargetId) => {
-    setTab('settings')
+    switchTab('settings')
     setSettingsTarget(target === undefined ? null : { id: target, nonce: Date.now() })
-  }, [])
+  }, [switchTab])
 
   /*
    * 右上角「有新版本」通知（2026-11-05，作者：「点击了就跳转过去定位」）。
@@ -391,8 +599,14 @@ export default function App() {
   /*
    * 后处理那一屏的「看报告」出口（跨页跳转的出口由外壳给，与 `openBbs` / `openSettings` 同类）。
    * 失败也照样进报告页 —— 那一条执行记录里写着原因与错误码（见 `app/postprocess/`）。
+   *
+   * 报告页常驻挂载，导出框开着切走再跳回来会一直盖着内容；这个 nonce 让报告页收起它。
    */
-  const openReport = useCallback(() => setTab('report'), [])
+  const [dismissExportNonce, setDismissExportNonce] = useState<number | null>(null)
+  const openReport = useCallback(() => {
+    switchTab('report')
+    setDismissExportNonce((prev) => (prev ?? 0) + 1)
+  }, [switchTab])
 
   /* 后处理那一趟：读一次，两处用（见 import 处那条注释） */
   /*
@@ -443,44 +657,70 @@ export default function App() {
   }, [pin, tab, askTop])
 
   /*
-   * **设置页上的「完成」：成功摆 10 秒再折成胶囊**（作者 2026-11-13）。
-   *
-   * 三条口径（判据住在 `postprocess/facts.ts` 的 `postProcessSettingsFold`）：
-   *   · 人本来就停在设置页、成功刚出来 ⇒ 先摆 10 秒（得看得见成没成），到点折；
-   *     失败 / 取消当场折（作者：「只想给成功」）；
-   *   · 从别的页切进设置页 ⇒ 立刻折（他已经看过那一屏，来这儿是要改开关）；
-   *   · 折了之后点胶囊 ⇒ 就开着，不再计时（上一帧已经是 `finished`）。
-   * 跑着 / 机型不匹配 / 点位测试不归这条管：优先级最高，照常盖在设置页上。
-   *
-   * ★ 用 `useLayoutEffect`：切页签那一帧要在上屏之前折好，不能让结论屏闪一下。
+   * 收起口径只有三条，不再给设置页单开一套：
+   *   · 点空白 / Esc；
+   *   · 点任意顶栏页签（包括设置页）；
+   *   · 用户自己点「后台运行」/「关闭」。
+   * 结果到了就一直摆在屏上，直到用户做上面这些动作。
    */
-  const scene = postProcessScene(postProcess.run)
-  /* 「完成」那一幕是不是成功那趟；不是完成幕时恒 false（宽限只给成功） */
-  const succeeded = postProcess.run?.finished?.ok === true
-  const prevOnSettings = useRef(tab === 'settings')
-  const prevScene = useRef(scene)
   const parkPostProcess = postProcess.park ?? postProcess.dismiss
-  useLayoutEffect(() => {
-    const fold = postProcessSettingsFold({
-      scene,
-      dismissed: postProcess.dismissed,
-      succeeded,
-      onSettings: tab === 'settings',
-      prevOnSettings: prevOnSettings.current,
-      prevScene: prevScene.current,
-    })
-    prevOnSettings.current = tab === 'settings'
-    prevScene.current = scene
-
-    if (fold === 'now') {
-      parkPostProcess()
-      return
-    }
-    if (fold !== 'grace') return
-    const id = window.setTimeout(parkPostProcess, SETTINGS_FOLD_MS)
-    return () => window.clearTimeout(id)
-  }, [tab, scene, succeeded, postProcess.dismissed, parkPostProcess])
-
+  /*
+   * 后处理那一屏把统一收起入口挂到这里。
+   * 页签 / 设置页折叠不再直接改业务状态 —— 那样会跳过 morph，看起来就是"直接消失"。
+   */
+  const postProcessCollapseRef = useRef<PostProcessCollapse | null>(null)
+  const tabSwitchCollapseTimerRef = useRef<number | null>(null)
+  const cancelTabSwitchCollapse = useCallback(() => {
+    if (tabSwitchCollapseTimerRef.current === null) return
+    window.clearTimeout(tabSwitchCollapseTimerRef.current)
+    tabSwitchCollapseTimerRef.current = null
+  }, [])
+  const registerPostProcessCollapse = useCallback((collapse: PostProcessCollapse | null) => {
+    postProcessCollapseRef.current = collapse
+  }, [])
+  /* 切页错峰：页签切换排在切页中段 */
+  const scheduleTabSwitchCollapse = useCallback(() => {
+    cancelTabSwitchCollapse()
+    tabSwitchCollapseTimerRef.current = window.setTimeout(() => {
+      tabSwitchCollapseTimerRef.current = null
+      const collapse = postProcessCollapseRef.current
+      if (collapse !== null) collapse()
+      else parkPostProcess()
+    }, TAB_SWITCH_COLLAPSE_MS)
+  }, [cancelTabSwitchCollapse, parkPostProcess])
+  /*
+   * **顶栏页签那一下 = 收起后处理那一屏**（2026-12-06 作者：「点击任意的都收起，
+   * 比如就在报告页面，我还点击报告，也收起」）。
+   *
+   * 落点与「去设置」同一条：停驻进右上角胶囊（`park`），不是 `close` —— 收起之后
+   * 还得点得回来。正在等回答的那一问不收（`screenDismissed` 本来也会把它顶回来，
+   * 见 `facts.ts`）。只挂顶栏这一处：`openBbs` / `openPresetsForSlicer` 是程序
+   * 自己换页，不该顺手关掉人正看着的框。
+   *
+   * ★ **只在那一屏真在屏上时才收**（`!dismissed`）：已经点过「关闭」/「后台运行」的，
+   *   `park` 会把那枚停驻胶囊重新叫出来 —— 用户明明关掉了，切个页签又冒出一枚
+   *   「已完成」，像没关干净。
+   */
+  const onTopTab = useCallback(
+    (next: string) => {
+      if (
+        postProcess.run !== null &&
+        !postProcess.dismissed &&
+        canCollapsePostProcess(postProcess.run)
+      ) {
+        /*
+         * 先切页：点下去立刻换页，让新页先接管这一帧。
+         * 收起放在页签过渡中段（约 90ms），不再等整个 morph 结束才响应页签。
+         */
+        switchTab(next)
+        scheduleTabSwitchCollapse()
+        return
+      }
+      cancelTabSwitchCollapse()
+      switchTab(next)
+    },
+    [cancelTabSwitchCollapse, postProcess.dismissed, postProcess.run, scheduleTabSwitchCollapse, switchTab],
+  )
   return (
     <div ref={rootRef} className={s.shell} data-density={density} data-tab={tab}>
       {/* 浅色窗底那层微风：**只有设置页要它**（作者 2026-11-18：切页时它跟到别的页面上，
@@ -490,18 +730,15 @@ export default function App() {
           （见 `app/dev/preview.tsx`）—— 放最外层，各页的模态框都能认领自己的那一格 */}
       <DevPreviewProvider>
       {/* 开发台：把那一格所在的页签切到前台（认领方在别的页签上时，光开框看不见） */}
-      <DevPreviewTabs onTab={setTab} />
+      <DevPreviewTabs onTab={switchTab} />
       {/* 通用导入入口（第十二层）包在最外层：拖拽事件要落在外壳上、重名那一格要盖全窗 */}
       <FileImportProvider>
-        {/* 浮层层要在最外面：它给所有弹出物提供挂载点与坐标基准 */}
-        <FieldLayer>
-          <TopTabs
+        <TopTabs
             tabs={tabs}
             active={tab}
-            onChange={setTab}
+            onChange={onTopTab}
             density={density}
             platform={PLATFORM}
-            fluid
             /* 后台跑着的那一趟：喂给标题栏那枚小胶囊（**不再是页签下面一条横条**，
                那条一出现就把整页往下推 —— 作者 2026-10-17 否了它的位置）。
                ★ 设置页也给（作者 2026-11-13：「也留胶囊」「还可以在设置页点开胶囊」）：
@@ -523,15 +760,21 @@ export default function App() {
            * 高度、也不用问平台（两平台的外壳结构本来就一样，见 `App.module.css` 的 `.stage`）。
            */}
           <div className={s.stage}>
+            {/*
+             * 浮层层住在内容区里（不是整扇窗）：它的 `.layer` 是 `inset: 0`，于是自动等于
+             * **标题栏以下** —— 右键菜单 / 下拉的碰撞边距也据此算，菜单不会压到标题栏。
+             */}
+            <FieldLayer>
             {/* 导入结果 / 重名那一格（2026-10-13 起是模态框，不再是标签栏下面那条横幅）：
                 有结果才出现；遮罩跟着 `.stage` 走 —— 与其它模态框同一条中线 */}
             <ImportBanner />
+            <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
 
             <main className={s.body}>
-              <PageSlot hidden={tab !== 'machine'}>
-                <PageHome density={density} />
+              <PageSlot hidden={tab !== 'machine'} owner="machine">
+                <PageHome density={density} pendingGuide={pendingGuide} onOpenPreset={openPresetAt} />
               </PageSlot>
-              <PageSlot hidden={tab !== 'preset'} page="presets" layout="list">
+              <PageSlot hidden={tab !== 'preset'} page="presets" owner="preset" layout="list">
                 <PagePresets
                   density={density}
                   onOpenBbs={openBbs}
@@ -539,23 +782,26 @@ export default function App() {
                   pending={pendingPresets}
                 />
               </PageSlot>
-              <PageSlot hidden={tab !== 'calib'} page="calib" layout="wizard">
+              <PageSlot hidden={tab !== 'calib'} page="calib" owner="calib" layout="calib">
                 <PageCalib />
               </PageSlot>
-              <PageSlot hidden={tab !== 'bbs'} page="bbs" layout="split">
+              <PageSlot hidden={tab !== 'bbs'} page="bbs" owner="bbs" layout="bbs">
                 <PageBbs
                   density={density}
                   pending={pendingBbs}
                   onNeedDownload={openPresetsForSlicer}
                 />
               </PageSlot>
-              <PageSlot hidden={tab !== 'report'} page="report" layout="list">
+              <PageSlot hidden={tab !== 'report'} page="report" owner="report" layout="report">
                 {/* 碰撞那一趟会多一句"去设置里打开智能塔位置"—— 出口由外壳给，与预设页同一条规矩 */}
-                <PageReport onOpenSettings={openSettings} />
+                <PageReport
+                  onOpenSettings={openSettings}
+                  dismissExportNonce={dismissExportNonce}
+                />
               </PageSlot>
-              <PageSlot hidden={tab !== 'settings'} page="settings" layout="form">
+              <PageSlot hidden={tab !== 'settings'} page="settings" owner="settings" layout="form">
                 {/* 落点：从报告页的「去设置」跳进来时滚到「智能塔位置」那一行并闪一下 */}
-                <PageSettings target={settingsTarget} />
+                <PageSettings target={settingsTarget} onReplayGuide={replayGuide} />
               </PageSlot>
             </main>
             {/* 设置页上「完成」那一幕由上面那条 effect 折成胶囊；跑着 / 问句照常弹。
@@ -564,9 +810,13 @@ export default function App() {
               view={postProcess}
               onOpenReport={openReport}
               onOpenSettings={openSettings}
+              onOpenCalib={() => switchTab('calib')}
+              onOpenPresetParams={openPresetParamsFromPostProcess}
+              onRegisterCollapse={registerPostProcessCollapse}
+              onCollapseStart={cancelTabSwitchCollapse}
             />
-          </div>
-        </FieldLayer>
+          </FieldLayer>
+        </div>
       </FileImportProvider>
       </DevPreviewProvider>
 
@@ -577,6 +827,10 @@ export default function App() {
       {/* 通知停泊区（右上角）。**挂在根部一次**就够 —— 它自己 portal 到 body，
           与这里的 DOM 层级无关（见 `notify/NotifyHost.tsx` 头注释） */}
       <NotifyHost />
+
+      {/* 操作引导的提示层：同样自己 portal 到 body（它要量视口坐标，
+          不能落在带 transform 的外壳里）。没有引导可走时它什么都不画 */}
+      <TourLayer />
 
       {/* 提示气泡：全站唯一的那个（2026-10-30）。
           认 `data-tip` 元素（`Btn` 已把 `title` 转成它），位置与避让都在它里面算。

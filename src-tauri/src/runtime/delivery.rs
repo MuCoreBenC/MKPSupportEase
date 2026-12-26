@@ -112,7 +112,7 @@ pub enum FileOnDisk {
 }
 
 pub fn file_status(internal_root: &Path, file: &CatalogFile) -> FileOnDisk {
-    if is_preset(file) {
+    if is_content_backed(file) {
         let Some(entry) = delivery_index::entry(internal_root, &file.path) else {
             return FileOnDisk::Absent;
         };
@@ -124,15 +124,19 @@ pub fn file_status(internal_root: &Path, file: &CatalogFile) -> FileOnDisk {
             _ => FileOnDisk::Current,
         };
     }
-    match std::fs::read(internal_root.join(&file.path)) {
-        Ok(bytes) => status_of(file, &bytes),
-        Err(_) => FileOnDisk::Absent,
+    match super::resolver::local_path(internal_root, file)
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+    {
+        Some(bytes) => status_of(file, &bytes),
+        None => FileOnDisk::Absent,
     }
 }
 
-/// 预设走内容仓库，其余（资源 / 模型 / 图标）仍按 `file.path` 存。
-fn is_preset(file: &CatalogFile) -> bool {
-    file.kind == super::catalog::kind::PRESET
+/// 是否走内容仓库。判据唯一来自 Catalog 的存储策略：预设正文进内容仓库，
+/// 模型 / 图标 / 引导图等固定资产按 `file.path` 存。
+fn is_content_backed(file: &CatalogFile) -> bool {
+    super::catalog::storage_policy(&file.kind) == super::catalog::StoragePolicy::Content
 }
 
 /// 本机手上这一份的字节。
@@ -140,11 +144,11 @@ fn is_preset(file: &CatalogFile) -> bool {
 /// 预设：索引里记的 SHA → `content/<sha>.toml`；索引没有 / 内容丢了 ⇒ `None`。
 /// 其余：旧路径读盘（不动它们）。
 pub fn stored_bytes(internal_root: &Path, file: &CatalogFile) -> Option<Vec<u8>> {
-    if is_preset(file) {
+    if is_content_backed(file) {
         let entry = delivery_index::entry(internal_root, &file.path)?;
         return content::read_bytes(internal_root, &entry.sha256);
     }
-    std::fs::read(internal_root.join(&file.path)).ok()
+    std::fs::read(super::resolver::local_path(internal_root, file).ok()?).ok()
 }
 
 /// [`file_status`] 的字节已在手的版本（`entries_in_status` 一份字节只用读一次）
@@ -209,11 +213,10 @@ fn sha_mismatch_message(file: &CatalogFile, stale: Option<&(String, String)>) ->
 /// 抄第二份文案的话，改一处就漂一处，演示出来的反而是错的那句。
 pub(crate) fn sha_mismatch_sentence(name: &str, stale: Option<&(String, String)>) -> String {
     match stale {
-        // 已定位到目录过期：说清是哪一步，给一个动作
-        Some((remote, local)) => ::postprocess::diag::messages::text(
-            "ui.runtime.delivery.sha_stale",
-            &[("name", name), ("local", local), ("remote", remote)],
-        ),
+        // 已定位到目录版本不同：说清是文件与校验码对不上，不把责任推给本机
+        Some(_) => {
+            ::postprocess::diag::messages::text("ui.runtime.delivery.sha_stale", &[("name", name)])
+        }
         // 取不到远端（没配源 / 离线）时照保守说：**不拿本机目录当"远端"**，
         // 那会把"没联网"误报成"文件坏了"
         None => ::postprocess::diag::messages::text(
@@ -259,16 +262,14 @@ fn remote_revision(internal_root: &Path) -> Option<String> {
 /// 校验只在**目录给了期望值**时做：随包 bootstrap 目录不登记期望值
 /// （见 [`CatalogFile`]），那就照收 —— 拿一个空 SHA"比一比"看着像校验、其实什么都没验，
 /// 还会把好文件判成坏的。真正的校验等 OTA 目录生效后那次下载。
-pub fn deliver(
+/// 校验下载字节（SHA + 大小），不碰盘。批量事务与单份 deliver 共用这道闸。
+pub fn validate_bytes(
     internal_root: &Path,
     file: &CatalogFile,
-    source: &dyn Source,
-) -> Result<PathBuf, AppError> {
-    let bytes = source.fetch(file)?;
-
-    // 校验在落盘之前：期望值来自 catalog（发布时对真字节算的），字节不对就不碰盘
+    bytes: &[u8],
+) -> Result<(), AppError> {
     if let Some(want) = file.expected_sha() {
-        let got = hex(&Sha256::digest(&bytes));
+        let got = hex(&Sha256::digest(bytes));
         if got != want {
             return Err(sha_mismatch_error(internal_root, file, &got));
         }
@@ -284,6 +285,17 @@ pub fn deliver(
                 )));
         }
     }
+    Ok(())
+}
+
+pub fn deliver(
+    internal_root: &Path,
+    file: &CatalogFile,
+    source: &dyn Source,
+) -> Result<PathBuf, AppError> {
+    let bytes = source.fetch(file)?;
+    // 校验在落盘之前：期望值来自 catalog（发布时对真字节算的），字节不对就不碰盘
+    validate_bytes(internal_root, file, &bytes)?;
 
     // 防穿越：catalog 是我们自己写的，但路径判据不信任任何来源（总纲 §1③）
     let target = resolve_in(internal_root, &file.path)?;
@@ -320,9 +332,15 @@ pub fn deliver(
      *   **不再写 `delivery/<path>`**。其余资源仍按 `file.path` 落盘。
      *   先写内容、再写索引：任何一步失败都不会出现"索引说有、内容没有"。
      */
-    if is_preset(file) {
+    if is_content_backed(file) {
         content::ensure(internal_root, &new_sha, &bytes)?;
-        delivery_index::record_file(internal_root, &file.path, &new_sha, file.expected_size())?;
+        delivery_index::record_content(
+            internal_root,
+            &file.kind,
+            &file.path,
+            &new_sha,
+            file.expected_size(),
+        )?;
     } else if is_update || old.is_none() {
         atomic_write(&target, &bytes)?;
     }
@@ -362,7 +380,11 @@ pub fn deliver(
         Some(_) => {}
     }
     /* 预设的真实落点是内容仓库；其余仍是 `file.path` */
-    Ok(if is_preset(file) { stored } else { target })
+    Ok(if is_content_backed(file) {
+        stored
+    } else {
+        target
+    })
 }
 
 /* ---------- 版本身份（字节指纹 → 哪一代目录、那一代何时发布） ---------- */
@@ -495,7 +517,7 @@ fn bootstrap_events(internal_root: &Path, catalog: &super::Catalog) {
     /* 下载区存量：认得出出身的记「下载」—— 但**来历已经被替换事件解释过的不再记**
      * （盘上那份就是那次替换换上去的新字节；一份字节只有一种来路，硬规则①） */
     for f in &catalog.files {
-        let (sha, at) = if is_preset(f) {
+        let (sha, at) = if is_content_backed(f) {
             let Some(entry) = delivery_index::entry(internal_root, &f.path) else {
                 continue;
             };
@@ -647,7 +669,7 @@ pub fn delete_downloaded(
      * 预设：删的是**本机索引里这一条**，字节留在内容仓库（还可能被别的 path /
      * 用户来源记录 / 回收记录引用）。`gc` 会按引用关系决定内容去留。
      */
-    if is_preset(file) {
+    if is_content_backed(file) {
         delivery_index::remove(internal_root, &file.path)?;
         if let Err(e) = content::gc(internal_root) {
             tracing::warn!("内容清理没跑完（不影响这次删除）：{}", e.message);
@@ -706,7 +728,7 @@ pub fn restore_archived(
     let bytes = std::fs::read(&source)
         .map_err(|_| AppError::not_found(messages::text("ui.ipc.catalog.069", &[("rel", path)])))?;
     let sha = hex(&Sha256::digest(&bytes));
-    if !is_preset(file) {
+    if !is_content_backed(file) {
         let target = resolve_in(internal_root, &file.path)?;
         return atomic_write(&target, &bytes);
     }
@@ -714,7 +736,13 @@ pub fn restore_archived(
         return Ok(());
     }
     content::ensure(internal_root, &sha, &bytes)?;
-    delivery_index::record_file(internal_root, &file.path, &sha, Some(bytes.len() as u64))
+    delivery_index::record_content(
+        internal_root,
+        &file.kind,
+        &file.path,
+        &sha,
+        Some(bytes.len() as u64),
+    )
 }
 
 /// 删一个文件；不存在 = 已是目标状态，照实成功（幂等）
@@ -824,7 +852,7 @@ pub fn other_known_versions(internal_root: &Path, file: &CatalogFile) -> Vec<Kno
 
 /// 盘上这一份是哪一版（[`FileTrust`] 四档），以及认得出时**证据在哪**。
 fn inspect(internal_root: &Path, file: &CatalogFile) -> (FileTrust, Option<String>) {
-    let got = if is_preset(file) {
+    let got = if is_content_backed(file) {
         let Some(entry) = delivery_index::entry(internal_root, &file.path) else {
             return (FileTrust::Absent, None);
         };
@@ -834,7 +862,10 @@ fn inspect(internal_root: &Path, file: &CatalogFile) -> (FileTrust, Option<Strin
         }
         entry.sha256
     } else {
-        let Ok(bytes) = std::fs::read(internal_root.join(&file.path)) else {
+        let Ok(path) = super::resolver::local_path(internal_root, file) else {
+            return (FileTrust::Absent, None);
+        };
+        let Ok(bytes) = std::fs::read(path) else {
             return (FileTrust::Absent, None);
         };
         hex(&Sha256::digest(&bytes))
@@ -898,7 +929,7 @@ pub fn trust_entries(internal_root: &Path, catalog: &super::Catalog) -> Vec<File
 /// 被改过（SHA 对不上）的那些不给 —— 它的字节存疑，修复它的动作是**重新下载**，
 /// 不许拿它当原文去改（改完另存成用户文件，等于把可疑内容洗成"我改过的那一份"）。
 pub fn cloud_text(internal_root: &Path, file: &CatalogFile) -> Result<String, AppError> {
-    let bytes = if is_preset(file) {
+    let bytes = if is_content_backed(file) {
         /*
          * 预设：先按**目录登记的 SHA** 找（当前云端版本的唯一真值；同内容被别的
          * path 下过也能直接共用），再退回索引里"手上这一版"。
@@ -916,7 +947,11 @@ pub fn cloud_text(internal_root: &Path, file: &CatalogFile) -> Result<String, Ap
             ))
         })?
     } else {
-        std::fs::read(internal_root.join(&file.path)).map_err(|_| {
+        std::fs::read(
+            super::resolver::local_path(internal_root, file)
+                .map_err(|e| AppError::io(e.message.clone()))?,
+        )
+        .map_err(|_| {
             AppError::not_found(messages::text(
                 "ui.runtime.delivery.387",
                 &[("v1", &file.file_name.to_string())],
@@ -1077,7 +1112,7 @@ fn entries_in_status(
         .files
         .iter()
         .filter_map(|f| {
-            let (sha, status, at) = if is_preset(f) {
+            let (sha, status, at) = if is_content_backed(f) {
                 let entry = delivery_index::entry(internal_root, &f.path)?;
                 /* 内容丢了 / 坏了 ⇒ 这份不算"在" */
                 content::read_bytes(internal_root, &entry.sha256)?;
@@ -1142,6 +1177,7 @@ mod tests {
             version_id: "STANDARD".to_owned(),
             sha256: Some(hex(&Sha256::digest(content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         }
     }
 
@@ -1155,6 +1191,7 @@ mod tests {
             version_id: "STANDARD".to_owned(),
             sha256: None,
             size: None,
+            ..Default::default()
         }
     }
 
@@ -1467,16 +1504,19 @@ mod tests {
     fn stale_catalog_gets_a_different_message_than_a_bad_file() {
         let file = entry("A1-standard.toml", "真内容".as_bytes());
 
-        // ① 两个 revision 不同 → 说"目录过期"，并给出行动建议
+        // ① 两个 revision 不同 → 说"文件与校验码对不上"，不把责任推给本机
         let stale = sha_mismatch_message(&file, Some(&("remote-rev".into(), "local-rev".into())));
         assert!(
-            stale.contains("local-rev") && stale.contains("remote-rev"),
-            "两个 revision 都要摆出来：{stale}"
+            stale.contains("校验码对不上"),
+            "要说清校验码对不上：{stale}"
         );
-        assert!(stale.contains("检查更新"), "要给行动建议：{stale}");
+        assert!(
+            !stale.contains("检查更新") && !stale.contains("本机目录停在"),
+            "别让用户去更新本机或认旧：{stale}"
+        );
         assert!(
             !stale.contains("传坏了"),
-            "已定位到目录过期，就别说文件坏了：{stale}"
+            "已定位到目录版本不同，就别说文件坏了：{stale}"
         );
         assert_eq!(sha_mismatch_code(true), "E_DELIVERY_STALE_001");
 
@@ -2208,6 +2248,7 @@ mod tests {
             version_id: "FAST".to_owned(),
             sha256: Some(hex(&Sha256::digest(content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         }
     }
 

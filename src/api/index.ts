@@ -4,7 +4,7 @@ import { listenMock, mockApi } from './mock'
 
 export type { AppError, Axes, CalibModel, ErrorCode, MkpApi, Preset } from './contract'
 export { isAppError } from './contract'
-export { errorText, NotImplementedError, uiErrorOf } from './errors'
+export { errorBrief, errorText, NotImplementedError, uiErrorOf } from './errors'
 export type { UiError } from './errors'
 
 /*

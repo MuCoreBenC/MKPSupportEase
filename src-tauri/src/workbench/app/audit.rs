@@ -81,6 +81,9 @@ pub struct AuditItem {
     pub affected_files: Vec<String>,
     /// 界面上那颗「去修」的入口
     pub fix_hint: String,
+    /// 兼容详情（结构签名、范围、字段级判定理由），逐条展开在工作台
+    #[serde(default)]
+    pub compat_detail: Vec<String>,
 }
 
 impl AuditItem {
@@ -93,6 +96,7 @@ impl AuditItem {
             details: String::new(),
             affected_files: Vec::new(),
             fix_hint: fix_hint.to_owned(),
+            compat_detail: Vec::new(),
         }
     }
 
@@ -154,14 +158,16 @@ pub struct PublishAudit {
      */
     /// 这一代要写的发布线（`support-ease`）。空串 = 账本坏了，读不出来
     pub catalog_id: String,
-    /// 这一代要写的序号（第几号）。0 = 读不出来
-    pub publish_serial: u64,
+    /// 这一代要写的正式 Tag。读不出来 = `None`（资源类发布不分配新预设批次号）
+    pub publish_tag: Option<String>,
+    /// 统一派生出的本次发布类别：`params` / `resources` / `none`。
+    pub release_kind: String,
     /// 发布账本**现在**存在吗 —— `false` = 首次发布，会新建一本
     pub ledger_exists: bool,
     /// 目录**现在**的发布线（`None` = 老目录 / 还没发过，这次会从"无"变成"有"）
     pub identity_now: Option<String>,
-    /// 目录**现在**的序号
-    pub serial_now: Option<u64>,
+    /// 目录**现在**的正式 Tag
+    pub tag_now: Option<String>,
     /// **什么都不用发**：盘上这一代内容与已发布的那一号完全相同（账本说"同一代"）。
     ///
     /// `true` 时那次发布会被事务判成 `NoChange`（零写入、序号不推进）——
@@ -182,10 +188,13 @@ impl PublishAudit {
 
 /* ---------- 入口 ---------- */
 
-/// **跑一遍发布闸**。纯读：不写盘、不动 git、不发网络请求。
+/// **跑一遍发布闸**。纯读：不写盘、不 fetch、不发网络请求。
 ///
 /// 与 `wb_publish` 共用同一个会话上下文（`with_ctx`），所以「闸里看到的」与
 /// 「发布时会写出去的」是同一份数据 —— 不存在"检查的是一个状态、发布的是另一个"。
+///
+/// 定号基准只读**当前分支盘上的账本与目录索引**（不依赖 `origin/main`）：
+/// 功能分支是正常发布分支，不需要合并/切换 main 才能确定下一版本。
 pub fn publish_audit() -> Result<PublishAudit, AppError> {
     with_ctx(audit_with)
 }
@@ -298,13 +307,14 @@ pub(super) fn audit_with(ctx: &super::Ctx) -> Result<PublishAudit, AppError> {
      * 一回事：工作区干净时它恒为 0，可目录身份 / 账本 / manifest 定稿照样要变。
      * 所以另给一组**真的在描述本次发布**的数：谁、第几号、账本是新建还是沿用。
      *
-     * 只读：`inspect` 读账本与 catalog，`next_after` 是纯算术 —— 预演与真发走同一处分配，
-     * 所以这里说"第 1 号"，真发就一定是第 1 号。
+     * 只读：`inspect` 读当前分支账本与目录，`next_publish_tag` 是纯算术 —— 预演与真发走同一处
+     * 分配，所以这里说"下一号"，真发就一定是这一号。
      */
     let plan = identity_plan(&delivery_root);
-    let (catalog_id, publish_serial, ledger_exists, nothing_to_publish) = (
+    let (catalog_id, publish_tag, release_kind, ledger_exists, nothing_to_publish) = (
         plan.catalog_id,
-        plan.next_serial,
+        plan.next_tag,
+        plan.release_kind,
         plan.ledger_exists,
         plan.nothing_to_publish,
     );
@@ -320,43 +330,53 @@ pub(super) fn audit_with(ctx: &super::Ctx) -> Result<PublishAudit, AppError> {
         min_version,
         can_publish,
         catalog_id,
-        publish_serial,
+        publish_tag,
+        release_kind,
         ledger_exists,
         identity_now: identity_now.catalog_id,
-        serial_now: identity_now.serial,
+        tag_now: identity_now.tag,
         nothing_to_publish,
     })
 }
 
 /* ---------- 交付定稿检查（②）与序号预演共用 ---------- */
 
-/// 「下一次正式发布会写成第几号」—— 发布闸与交付定稿检查**同一处算法**。
+/// 「下一次正式发布会写成哪个 Tag」—— 发布闸与交付定稿检查**同一处算法**。
 ///
-/// 纯读：`inspect` 读账本与 catalog，`next_after` 是纯算术。**不分配、不落盘**。
+/// 纯读：`inspect` 读账本与 catalog，`next_publish_tag` 是纯算术。**不分配、不落盘**。
+/// 基准只来自当前分支的账本与目录索引，不读 `origin/main`。
 pub(super) struct IdentityPlan {
     pub catalog_id: String,
-    pub next_serial: u64,
+    pub next_tag: Option<String>,
+    /// 统一派生出的本次发布类别：`params` / `resources` / `none`。
+    pub release_kind: String,
     pub ledger_exists: bool,
     /// 同一代 + 已有身份 ⇒ 发与不发没有区别（事务会判 `NoChange`）
     pub nothing_to_publish: bool,
-    /// 账本与盘上 catalog 不是同一代（`State::Stale`），**而且不是因为"还没发布"**
-    /// —— 号都对不上 / 盘上那份没有身份。发布闸的 `publish/identity` 会在发布时拦
+    /// 账本与盘上 catalog 不是同一代（`State::Stale`）且不是"还没发布"
     pub ledger_out_of_step: bool,
-    /// 目录比账本新：同一个号、内容变了 = 生成过、还没发布（常规中间态）。
-    /// 发布一次就回到同一代，所以它不算"错代"，只是"待发布"
+    /// 目录比账本新：同 Tag 内容变了 = 生成过还没发布（常规中间态）
     pub pending_publish: bool,
 }
 
 pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
     use super::publish_book::State;
+    let release = super::publish_book::release_plan(delivery_root);
+    let planned = release.as_ref().and_then(|s| s.next_publish_tag.clone());
+    let release_kind = release
+        .as_ref()
+        .map(|s| s.change.as_str())
+        .unwrap_or("params")
+        .to_owned();
     match super::publish_book::inspect(delivery_root, super::delivery::NEW_CATALOG_FILE) {
         Ok(state) => {
             let identity = super::delivery::PublishIdentity::inherit_from(delivery_root);
-            let on_disk = identity.serial;
+            let on_disk = identity.tag;
             match state {
                 State::NoBook => IdentityPlan {
                     catalog_id: super::publish_book::DEFAULT_LINE.to_owned(),
-                    next_serial: 1,
+                    next_tag: planned,
+                    release_kind,
                     ledger_exists: false,
                     nothing_to_publish: false,
                     ledger_out_of_step: false,
@@ -364,31 +384,31 @@ pub(super) fn identity_plan(delivery_root: &std::path::Path) -> IdentityPlan {
                 },
                 State::InSync(b) => IdentityPlan {
                     catalog_id: b.catalog_id.clone(),
-                    next_serial: b.next_after(on_disk),
+                    next_tag: planned.or(b.latest_tag),
+                    release_kind,
                     ledger_exists: true,
                     nothing_to_publish: identity.catalog_id.is_some() && on_disk.is_some(),
                     ledger_out_of_step: false,
                     pending_publish: false,
                 },
                 State::Stale(b) => {
-                    /* 内容变了但**号还是同一个** ⇒ 生成改了目录、没发过新版：常规中间态。
-                    号一变（或盘上那份根本没号）⇒ 两处确实错代，那是真问题。 */
-                    let same_serial = on_disk == Some(b.serial);
+                    /* 账本 hash 对不上盘上目录 ⇒ 生成过、还没发布，常规中间态 */
                     IdentityPlan {
                         catalog_id: b.catalog_id.clone(),
-                        next_serial: b.next_after(on_disk),
+                        next_tag: planned.or(b.latest_tag),
+                        release_kind,
                         ledger_exists: true,
                         nothing_to_publish: false,
-                        ledger_out_of_step: !same_serial,
-                        pending_publish: same_serial,
+                        ledger_out_of_step: false,
+                        pending_publish: true,
                     }
                 }
             }
         }
-        /* 账本坏了：闸别处会报，这里如实说"读不出来"，不编一个号 */
         Err(_) => IdentityPlan {
             catalog_id: String::new(),
-            next_serial: 0,
+            next_tag: planned,
+            release_kind,
             ledger_exists: false,
             nothing_to_publish: false,
             ledger_out_of_step: true,
@@ -417,7 +437,7 @@ pub(super) fn finalize_checks(delivery_root: &std::path::Path) -> Vec<AuditItem>
 /// ★ 它**不是第二套发布闸**，三个固定：
 ///   · **时机固定** —— 只挂在定稿之后这一处，不是又一个可以随时跑的入口判定器；
 ///   · **清单固定** —— 就这三项，**刻意不含 ⑮ git/clean**：定稿后的工作区理应带着
-///     `presets/delivery/` 的改动，那正是这次要提交的东西，拿它拦自己又是死锁；
+///     `preset-data/production/delivery/` 的改动，那正是这次要提交的东西，拿它拦自己又是死锁；
 ///   · **语义固定** —— 红 = 内部错误或并发改动（定稿刚写下的账不该对不上），
 ///     调用方 Err 短路，绝不产生半截发布提交。
 pub(super) fn finalize_consistency(
@@ -446,34 +466,32 @@ pub(super) fn finalize_consistency(
 pub(super) fn assert_release_identity(
     state: &super::publish_book::State,
     catalog_id: &str,
-    next_serial: u64,
+    next_tag: Option<&str>,
 ) -> Result<(), AppError> {
     use super::publish_book::State;
     let book = match state {
-        State::NoBook => return Ok(()), // 这条线第一次发布，没有可冲突的历史
+        State::NoBook => return Ok(()),
         State::InSync(b) | State::Stale(b) => b,
     };
     if book.catalog_id != catalog_id {
         return Err(AppError::invalid_argument(format!(
-            "账本属于发布线 `{}`，这一次要发的是 `{catalog_id}` —— 换了线，序号不能跨线复用",
+            "账本属于发布线 `{}`，这一次要发的是 `{catalog_id}` —— 换了线，Tag 不能跨线复用",
             book.catalog_id
         ))
         .with_detail(
             "确认发布线没被改错；真要换线，得先把账本里的 catalogId 手工改定，再重发".to_owned(),
         ));
     }
-    /*
-     * 下一号必须**严格大于**账本记住的那一号。等于/小于说明分配逻辑坏了，
-     * 或者有人在两次发布之间手工动过账本 —— 两种都不许往前走。
-     */
-    if next_serial <= book.serial {
-        return Err(AppError::internal(format!(
-            "分配到的序号 {next_serial} 不比账本里的 {} 大 —— 序号只增不减",
-            book.serial
-        ))
-        .with_detail(
-            "这通常是账本被手工改过，或两次发布并行跑了。先确认发布线，再重发".to_owned(),
-        ));
+    /* Tag 唯一不可变：本次 Tag 若已登记，内容摘要必须一致，否则拒绝复用。
+    具体摘要比对在 publish_book::Book::record 里完成（E_PUBLISH_TAG_REUSE_001）。 */
+    if let Some(tag) = next_tag {
+        if let Some(old) = book.entry_of(tag) {
+            if old.content_digest.is_empty() {
+                return Err(AppError::internal(format!(
+                    "Tag {tag} 的账本条目缺内容摘要，拒绝发布"
+                )));
+            }
+        }
     }
     Ok(())
 }
@@ -870,18 +888,9 @@ fn registered_paths_reachable(
         presets,
         &delivery_root.join(delivery::MKP_PRESETS_DIR),
     );
-    let publish_root = match delivery_root.parent() {
-        Some(p) => p,
-        None => {
-            return item.fail(
-                "交付根没有父目录（发布根）—— 布局不对".to_owned(),
-                Vec::new(),
-            )
-        }
-    };
     let mut unreachable: Vec<String> = Vec::new();
     for f in &catalog.files {
-        if !publish_root.join(&f.path).is_file() {
+        if !delivery::catalog_file_on_disk(delivery_root, f).is_file() {
             unreachable.push(f.path.clone());
         }
     }
@@ -916,17 +925,13 @@ fn catalog_sha_size(delivery_root: &std::path::Path) -> AuditItem {
     let Ok(catalog) = serde_json::from_slice::<crate::runtime::catalog::Catalog>(&bytes) else {
         return item.fail("delivery/catalog.json 解析不出来".to_owned(), Vec::new());
     };
-    let publish_root = match delivery_root.parent() {
-        Some(p) => p,
-        None => return item.fail("交付根没有父目录".to_owned(), Vec::new()),
-    };
     let mut bad: Vec<String> = Vec::new();
     for f in &catalog.files {
         let (Some(want_sha), Some(want_size)) = (f.expected_sha(), f.expected_size()) else {
             bad.push(format!("{}（没登记 SHA / 大小）", f.path));
             continue;
         };
-        let Ok(got) = std::fs::read(publish_root.join(&f.path)) else {
+        let Ok(got) = std::fs::read(delivery::catalog_file_on_disk(delivery_root, f)) else {
             bad.push(format!("{}（文件不在）", f.path));
             continue;
         };
@@ -1056,12 +1061,7 @@ fn structure_gate(delivery_root: &std::path::Path) -> (AuditItem, Option<String>
         AuditSeverity::Blocker,
         "在 presets/structure-signatures.toml 里登记这一代的签名与最低客户端版本",
     );
-    let Some(publish_root) = delivery_root.parent() else {
-        return (
-            item.fail("交付根没有父目录 —— 定位不到发布根".to_owned(), Vec::new()),
-            None,
-        );
-    };
+    let publish_root = delivery::presets_root_of(delivery_root);
     let sample = match serde_json::from_slice::<serde_json::Value>(crate::runtime::EMBEDDED_CATALOG)
     {
         Ok(v) => v,
@@ -1079,7 +1079,7 @@ fn structure_gate(delivery_root: &std::path::Path) -> (AuditItem, Option<String>
     let epoch = structure::STRUCTURE_EPOCH;
     let rel = structure::RULES_REL_PATH.to_owned();
 
-    let rules = match structure::RuleTable::load(publish_root) {
+    let rules = match structure::RuleTable::load(&publish_root) {
         Ok(t) => t,
         Err(e) => {
             return (
@@ -1123,13 +1123,68 @@ fn structure_gate(delivery_root: &std::path::Path) -> (AuditItem, Option<String>
         );
     }
 
-    (
+    /*
+     * 发布闸查的是「内嵌目录的字段表有没有把规则表登记的基线字段丢掉」：
+     * 规则表的基线字段是目录 JSON 口径（`bedSize` / `files`…），与预设正文的
+     * `parsed` 不是同一个域，不能互比。`clientFields` 那层"发布方登记客户端能力"
+     * 已退役，这里只做发布自洽检查。
+     */
+    let manifest =
+        serde_json::from_slice::<crate::runtime::Catalog>(crate::runtime::EMBEDDED_CATALOG)
+            .ok()
+            .and_then(|c| c.field_manifest);
+    let present: std::collections::BTreeSet<String> = manifest
+        .as_ref()
+        .map(|m| {
+            m.fields
+                .iter()
+                .filter_map(|f| f.path.rsplit('.').next().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let unknown_fields: Vec<String> = rule
+        .baseline_fields
+        .iter()
+        .filter(|f| !present.contains(f.as_str()))
+        .cloned()
+        .collect();
+    let mut item = if !unknown_fields.is_empty() {
+        item.fail(
+            format!(
+                "结构代次 {epoch} · 签名 {signature} · 基线字段在内嵌目录字段表里找不到：{}",
+                unknown_fields.join("、")
+            ),
+            vec![rel.clone()],
+        )
+    } else {
         item.pass(format!(
             "结构代次 {epoch} · 签名 {signature} · 最低正式客户端版本 {}（{}）",
             rule.min_client, rule.note
-        )),
-        Some(rule.min_client.clone()),
-    )
+        ))
+    };
+    item.compat_detail = vec![
+        format!("结构签名：{signature}"),
+        format!(
+            "客户端适用范围：{} ～ {}",
+            rule.min_client,
+            rule.max_client_exclusive.as_deref().unwrap_or("无上限")
+        ),
+        format!("结构版本：{}", rule.schema_version),
+        format!(
+            "必需能力：{}",
+            if rule.required_capabilities.is_empty() {
+                "无".to_owned()
+            } else {
+                rule.required_capabilities.join("、")
+            }
+        ),
+        if unknown_fields.is_empty() {
+            "基线字段：内嵌目录字段表全部包含".to_owned()
+        } else {
+            format!("基线字段缺失（拦截发布）：{}", unknown_fields.join("、"))
+        },
+    ];
+    (item, Some(rule.min_client.clone()))
 }
 
 /// ⑬ Bootstrap（source.json）：认得出来 + 它指的那个 catalog 真在交付根里
@@ -1187,7 +1242,7 @@ fn source_correct(delivery_root: &std::path::Path) -> AuditItem {
 
 /// ⑯ **客户端视角 URL 对账**（`docs/RESOURCE-ADDRESSING-ROADMAP.md` §6.2）。
 ///
-/// 模拟真实客户端：`workbench/bootstrap.json` 的内置地址 → 交付根 → 交付根里的
+/// 模拟真实客户端：`workbench/data-spaces.json` 的内置地址 → 交付根 → 交付根里的
 /// Manifest → 用**生产 Resolver**（与客户端同一处实现）逐条拼 URL → 折回仓库
 /// 相对路径 → 与磁盘真实文件对账。catalog 全部条目 + 固定物（catalog / release /
 /// manifest / content/*）都过一遍。
@@ -1205,27 +1260,40 @@ fn client_url_reconciliation(
         AuditSeverity::Blocker,
         "锚点错位 = 发布出去的每个文件客户端都 404（见总纲 §7；修锚点，别修这条闸）",
     );
-    // ① 内置 bootstrap 地址（工作台配置；Gitee 与 GitHub 同内容，对账 GitHub 一份即可）
-    let bootstrap_path = repo_root.join("workbench").join("bootstrap.json");
-    let Ok(text) = std::fs::read_to_string(&bootstrap_path) else {
+    // ① 内置源地址：从 workbench/data-spaces.json 的 production/github 身份派生
+    //    （与 build.rs 编译期注入同一份配置；Gitee 与 GitHub 同路径，对账 GitHub 一份即可）。
+    let spaces_path = repo_root.join("workbench").join("data-spaces.json");
+    let Ok(text) = std::fs::read_to_string(&spaces_path) else {
         return item.fail(
-            format!("读不到 {} —— 内置源没配", bootstrap_path.display()),
+            format!("读不到 {} —— 内置源没配", spaces_path.display()),
             Vec::new(),
         );
     };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
         return item.fail(
-            "workbench/bootstrap.json 不是合法 JSON".to_owned(),
+            "workbench/data-spaces.json 不是合法 JSON".to_owned(),
             Vec::new(),
         );
     };
-    let Some(bootstrap_url) = v.get("bootstrapUrl").and_then(|x| x.as_str()) else {
+    let Some(id) = v.pointer("/spaces/production/github") else {
         return item.fail(
-            "workbench/bootstrap.json 没有 bootstrapUrl".to_owned(),
+            "workbench/data-spaces.json 缺少 production/github 身份".to_owned(),
             Vec::new(),
         );
     };
-    let delivery_url = match crate::runtime::source::bootstrap_delivery_url(bootstrap_url) {
+    let (Some(owner), Some(repo), Some(branch), Some(path)) = (
+        id.get("owner").and_then(|x| x.as_str()),
+        id.get("repo").and_then(|x| x.as_str()),
+        id.get("branch").and_then(|x| x.as_str()),
+        id.get("path").and_then(|x| x.as_str()),
+    ) else {
+        return item.fail(
+            "workbench/data-spaces.json 的 production/github 身份不完整".to_owned(),
+            Vec::new(),
+        );
+    };
+    let bootstrap_url = format!("https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}");
+    let delivery_url = match crate::runtime::source::bootstrap_delivery_url(&bootstrap_url) {
         Ok(u) => u,
         Err(e) => return item.fail(e.message.clone(), Vec::new()),
     };
@@ -1258,6 +1326,10 @@ fn client_url_reconciliation(
         Ok(a) => a,
         Err(e) => return item.fail(e.message.clone(), Vec::new()),
     };
+    let repo_anchor = anchor_files
+        .strip_suffix("/preset-data/production")
+        .unwrap_or(&anchor_files)
+        .to_owned();
     // URL 是百分号编码过的；折回仓库路径要解回来（文件名实测有空格）
     let decode = |s: &str| -> String {
         let bytes = s.as_bytes();
@@ -1288,12 +1360,14 @@ fn client_url_reconciliation(
     {
         let check = |url: String, what: String, bad: &mut Vec<String>| {
             let repo_rel = if let Some(rest) = url.strip_prefix(&format!("{anchor_delivery}/")) {
-                format!("presets/delivery/{rest}")
+                format!("preset-data/production/delivery/{rest}")
             } else if let Some(rest) = url.strip_prefix(&format!("{anchor_files}/")) {
-                format!("presets/{rest}")
+                format!("preset-data/production/{rest}")
+            } else if let Some(rest) = url.strip_prefix(&format!("{repo_anchor}/")) {
+                rest.to_owned()
             } else {
                 bad.push(format!(
-                    "{what}：客户端会取 {url} —— 不落在仓库布局（交付根 / 发布根）内"
+                    "{what}：客户端会取 {url} —— 不落在仓库布局（交付目录 / 资产唯一源）内"
                 ));
                 return;
             };
@@ -1484,14 +1558,16 @@ fn manifest_correct_strict(delivery_root: &std::path::Path) -> AuditItem {
     }
 }
 
-/// ⑮ Git 工作区：**除 `presets/delivery/` 之外**没有别的改动，而且不在游离 HEAD 上。
+/// ⑮ Git 工作区：**除发布产物白名单之外**没有别的改动，而且不在游离 HEAD 上。
 ///
-/// `presets/delivery/` 必须排除 —— 它就是这次要提交的产物本身，拿它的未跟踪状态
-/// 去拦自己的发布是个死锁 —— 同一口径也写在 `scripts/check-artifact-boundary.mjs` 里。
+/// 发布产物白名单与发布提交 stage 的白名单共用 [`super::git::STAGE_ALLOWLIST`]
+/// （`preset-data/production/delivery/` 等就是这次要提交的产物本身，拿它们的未跟踪状态
+/// 去拦自己的发布是个死锁）。检查目的不是限制分支：功能分支是正常发布分支；
+/// 它只确保本发布提交不会把无关源码改动卷进来。
 ///
 /// 返回值第二部分 = 「这次发布会让 `presets/` 怎么变」的计数（新增/改动/删除，
 /// 弹窗顶上那三个数），**从原始 porcelain 状态码解析** —— 不许再从结论行反推。
-/// 口径：`presets/` 前缀**含 `presets/delivery/`**（交付物本身就是"发布会动它几份"
+/// 口径：`presets/` 前缀**含 `preset-data/production/delivery/`**（交付物本身就是"发布会动它几份"
 /// 要数的对象）；新增 = `?`/`A`，删除 = `D`，其余非空格 = 改动（含 `R`/`C`）。
 fn git_clean() -> (AuditItem, usize, usize, usize) {
     git_clean_at(&paths::repo_root())
@@ -1503,7 +1579,7 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
         "git/clean",
         "Git 工作区干净",
         AuditSeverity::Blocker,
-        "把无关改动提交或收起来；从 main 起发（一次性分支由发布流程自己建）",
+        "把无关改动先提交或收起来（当前功能分支即可，不需要切到 main）；发布提交只包含发布产物",
     );
     let branch = git(repo, &["symbolic-ref", "--short", "HEAD"]);
     let dirty = git(
@@ -1543,7 +1619,7 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
         if code.starts_with('R') || code.starts_with('C') {
             tokens.next(); // 消费 origPath，不让它冒充独立条目
         }
-        if path.starts_with("presets/") {
+        if path.starts_with("presets/") || path.starts_with("preset-data/production/delivery/") {
             if code.contains('?') || code.contains('A') {
                 added += 1;
             } else if code.contains('D') {
@@ -1552,7 +1628,9 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
                 changed += 1;
             }
         }
-        if !path.starts_with("presets/delivery/") {
+        /* 生成器产物/发布产物本身就是这次要提交的东西：不拿它们的未提交状态拦发布自己。
+         * 与发布提交的 `STAGE_ALLOWLIST` 共用同一份白名单，避免审计和 stage 口径漂移。 */
+        if !super::git::is_allowed(&path) {
             outside.push(path);
         }
     }
@@ -1560,7 +1638,10 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
     if !outside.is_empty() {
         return (
             item.fail(
-                format!("`presets/delivery/` 之外还有 {} 处改动", outside.len()),
+                format!(
+                    "发布产物白名单之外还有 {} 处改动（非发布产物需先提交/收起，当前功能分支即可）",
+                    outside.len()
+                ),
                 outside,
             ),
             counts.0,
@@ -1570,7 +1651,7 @@ fn git_clean_at(repo: &std::path::Path) -> (AuditItem, usize, usize, usize) {
     }
     (
         item.pass(format!(
-            "在 `{}` 上，除交付产物外没有别的改动",
+            "在功能分支 `{}` 上，除发布产物外没有别的改动",
             branch.trim()
         )),
         counts.0,
@@ -2159,7 +2240,13 @@ mod tests {
                 stamp: "2026-10-05T00:00:00Z".to_owned(),
                 channel: "stable".to_owned(),
                 version: String::new(),
-                identity: Some(delivery::PublishIdentity::new_line("support-ease", 1)),
+                identity: Some(delivery::PublishIdentity::new_line(
+                    "support-ease",
+                    format!(
+                        "preset-v{}.0",
+                        crate::runtime::asset_release::current_release_base()
+                    ),
+                )),
                 /* 夹具里没有 git ⇒ 没有"上一代是哪一笔"可说 */
                 commit_sha: None,
             };
@@ -2191,7 +2278,7 @@ mod tests {
     /// **发布时刻进目录**（2026-10-06）：发布写的 catalog.json 带 `publishedAt`，
     /// 而且与 manifest 的 `updated` 是**同一个戳** —— 一次发布事件只有一个时间，
     /// 客户端云端表的「时间」列（`catalog.publishedAt`）显示的就是它。
-    /// 随包 bootstrap 目录刻意不带这一格（`gen-catalog` 产物逐字节可复现），那是另一条路的裁决。
+    /// 随包 bootstrap 目录刻意不带这一格（单一生成器 产物逐字节可复现），那是另一条路的裁决。
     #[test]
     fn the_published_catalog_carries_the_publish_stamp() {
         let fx = Delivery::published();
@@ -2248,7 +2335,10 @@ mod tests {
             stamp: "2026-10-05T01:00:00Z".to_owned(),
             channel: "stable".to_owned(),
             version: String::new(),
-            identity: Some(delivery::PublishIdentity::new_line("support-ease", 2)),
+            identity: Some(delivery::PublishIdentity::new_line(
+                "support-ease",
+                "preset-v0.0.1.2",
+            )),
             commit_sha: None,
         };
         delivery::publish_into(&fx.delivery_root(), fx.asset_root.path(), &book, &meta)
@@ -2329,7 +2419,7 @@ mod tests {
         dir
     }
 
-    /// **场景 B**：`presets/delivery/` 之外的源码未提交 —— ⑮ 依旧是 Blocker，
+    /// **场景 B**：`preset-data/production/delivery/` 之外的源码未提交 —— ⑮ 依旧是 Blocker，
     /// 发布照样拦。这次修复只把交付账本挪到事务里，**不放宽源状态**。
     #[test]
     fn uncommitted_source_outside_dist_still_blocks_the_publish() {
@@ -2351,7 +2441,10 @@ mod tests {
                 "git {args:?} 失败"
             );
         };
-        write("presets/delivery/mkp/presets/A1-fast.toml", b"v1");
+        write(
+            "preset-data/production/delivery/mkp/presets/A1-fast.toml",
+            b"v1",
+        );
         write("src/lib.rs", b"code");
         git(&["add", "-A"]);
         git(&["commit", "-q", "-m", "baseline"]);
@@ -2377,7 +2470,7 @@ mod tests {
     }
 
     /// **场景 D**：弹窗那三个数 = **真实 Git 状态**。老实现恒 0/0/0：
-    /// 从结论行反推，而结论行剥掉了状态码、又按定义不含 `presets/delivery/`，双重错位。
+    /// 从结论行反推，而结论行剥掉了状态码、又按定义不含 `preset-data/production/delivery/`，双重错位。
     #[test]
     fn git_counts_reflect_real_presets_changes() {
         let dir = git_repo();
@@ -2399,9 +2492,18 @@ mod tests {
             );
         };
         // 基线：两份交付物 + 一份源 + 一份将被改名的交付物
-        write("presets/delivery/mkp/presets/A1-fast.toml", b"v1");
-        write("presets/delivery/mkp/presets/gone.toml", b"bye");
-        write("presets/delivery/mkp/presets/old-name.toml", b"old");
+        write(
+            "preset-data/production/delivery/mkp/presets/A1-fast.toml",
+            b"v1",
+        );
+        write(
+            "preset-data/production/delivery/mkp/presets/gone.toml",
+            b"bye",
+        );
+        write(
+            "preset-data/production/delivery/mkp/presets/old-name.toml",
+            b"old",
+        );
         write("presets/registry/param_registry.toml", b"v1");
         write("src/lib.rs", b"code");
         git(&["add", "-A"]);
@@ -2409,14 +2511,21 @@ mod tests {
 
         // 工作区：M 一份交付物、?? 新增一份源、D 删一份交付物、R 改名一份交付物、
         // M 一份无关源（只进 ⑮ 的红清单，不进计数）
-        write("presets/delivery/mkp/presets/A1-fast.toml", b"v2");
+        write(
+            "preset-data/production/delivery/mkp/presets/A1-fast.toml",
+            b"v2",
+        );
         write("presets/registry/new.toml", b"new");
         write("src/lib.rs", b"code v2");
-        std::fs::remove_file(dir.path().join("presets/delivery/mkp/presets/gone.toml")).unwrap();
+        std::fs::remove_file(
+            dir.path()
+                .join("preset-data/production/delivery/mkp/presets/gone.toml"),
+        )
+        .unwrap();
         git(&[
             "mv",
-            "presets/delivery/mkp/presets/old-name.toml",
-            "presets/delivery/mkp/presets/new-name.toml",
+            "preset-data/production/delivery/mkp/presets/old-name.toml",
+            "preset-data/production/delivery/mkp/presets/new-name.toml",
         ]);
 
         let (item, added, changed, removed) = git_clean_at(dir.path());
@@ -2429,8 +2538,8 @@ mod tests {
         assert!(
             item.affected_files
                 .iter()
-                .all(|p| !p.starts_with("presets/delivery/")),
-            "⑮ 的红清单仍排除 presets/delivery/（交付产物不拦自己）：{:?}",
+                .all(|p| !p.starts_with("preset-data/production/delivery/")),
+            "⑮ 的红清单仍排除 preset-data/production/delivery/（交付产物不拦自己）：{:?}",
             item.affected_files
         );
         assert!(

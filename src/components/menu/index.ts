@@ -11,12 +11,12 @@
  *
  * 两条硬约定：
  *
- *   1. **宿主要包在 `<FieldLayer>` 里**（浮层的落点与翻边判据都取自它）。没包的话菜单不显形。
+ *   1. **宿主要包在 `<FieldLayer>` 里**（菜单 portal 到这一层，z-index 与坐标基准都取自它）。
  *   2. **触发只有右键**：鼠标右键 / 触屏长按（浏览器自己转成 contextmenu）/ Shift+F10 与菜单键。
  *      不做行尾的 ⋯ 按钮 —— 同一件事两个入口只会让人猜哪个才是真的。
  *
- * 为什么不用 `fixed`：`src/App.module.css` 的 `.window` 有一个永不为 none 的 transform，
- * 它是 fixed 的包含块，#33 那两个点不动的浮层就是这么坏的。坐标一律换算成层内坐标。
+ * 菜单本身用 Radix UI 的 Menu 原语（`@radix-ui/react-menu`）：键盘导航、焦点管理、
+ * typeahead、子菜单与碰撞定位都是它那套经过验证的无障碍实现，见 `ContextMenu.tsx`。
  */
 
 export { default as ContextMenu } from './ContextMenu'

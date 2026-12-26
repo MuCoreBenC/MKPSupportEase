@@ -81,6 +81,7 @@ pub async fn commit_import(
     traced("commitImport", |_| {
         let internal = internal_root(&app)?;
         let user_root = crate::fsx::paths::user_root(&app)?;
+        let catalog = runtime::load_released_catalog(&internal).ok();
         let items: Vec<runtime::import::ImportItem> = items
             .into_iter()
             .map(|item| runtime::import::ImportItem {
@@ -101,6 +102,35 @@ pub async fn commit_import(
                         &outcome.path,
                     );
                     let _ = runtime::source_ledger::record_import(&internal, &outcome.path);
+                    /* 导入生成新稳定身份（有旧文件尾身份也按新文件走：导入是新实例） */
+                    if let Some(cat) = catalog.as_ref() {
+                        let text = crate::fsx::paths::resolve_in(&user_root, &outcome.path)
+                            .ok()
+                            .and_then(|abs| std::fs::read_to_string(abs).ok());
+                        let tail = text.as_deref().and_then(runtime::provenance::parse);
+                        let mut store = runtime::identity::load(&internal).unwrap_or_default();
+                        let merge = runtime::identity::ensure_for_file(
+                            &mut store,
+                            cat,
+                            &outcome.path,
+                            &outcome.file_name,
+                            tail.as_ref(),
+                            None,
+                            runtime::identity::now_unix(),
+                        );
+                        if let Some(id) = store.iter_mut().find(|x| x.id == merge.identity_id) {
+                            if id.fixed.origin_kind.is_none() {
+                                id.fixed.origin_kind = Some("import".to_owned());
+                            }
+                            /* 导入是独立实例：自身逻辑键 local:<pid>，默认不跟随上游更新 */
+                            id.logical_key = Some(runtime::preset_scope::local_logical_key(&id.id));
+                            id.update_binding =
+                                Some(runtime::preset_scope::UpdateBinding::Detached);
+                        }
+                        if let Err(e) = runtime::identity::save(&internal, &store) {
+                            tracing::warn!(error = %e.message, "导入身份没写进去（下次读取会补登记）");
+                        }
+                    }
                 }
                 ImportOutcomeDto {
                     source: outcome.source,

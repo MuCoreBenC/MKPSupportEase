@@ -1,6 +1,6 @@
 [package]
 name = "mkp-support-ease"
-version = "0.0.18"
+version = "0.0.20-preview.9"
 description = "SupportEase —— MKP 支撑辅助桌面端"
 authors = ["MuCoreBenC"]
 license = "AGPL-3.0-only"
@@ -15,7 +15,16 @@ default-run = "mkp-support-ease"
 [lib]
 # 名字里的下划线是 crate 名规范；main.rs 按这个名字调 run()
 name = "mkp_support_ease_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# **只出 rlib**（2026-12-07）：`staticlib` / `cdylib` 是 Tauri 移动端模板留下的，桌面端
+# 一颗可执行物都不用它们（`src-tauri/src/main.rs` 走 `mkp_support_ease_lib::run`）。
+#
+# 留着的代价实测过：
+# - rustc 对 `staticlib` / `cdylib` **不加 metadata 哈希后缀**，三份产物固定叫
+#   `libmkp_support_ease_lib.{rlib,a,dylib}`；两套 feature 组合落进同一个 target 就互相覆盖，
+#   而 cargo 判"新不新"只看 mtime 与指纹 json（`checksum:false`，不校验内容）—— 覆盖了它不知道。
+# - 每改一次 Rust 要多写 229~289 MB 的静态库（1733 个成员）并多一次 dylib 链接，
+#   dev 循环里这一笔谁也拿不到。
+crate-type = ["rlib"]
 
 # 「发布软件版本」的命令行入口（发布内核 2.0 起叫 `ship`）。
 #
@@ -76,16 +85,15 @@ required-features = ["workbench"]
 #   双击它也只会报错（它按仓库根有 `presets/` 的布局找文件）。
 #   挡到 workbench 那一档之后：跑生成器改成
 #   `cargo run --features workbench --bin gen-catalog`（发布构建不带这个 feature ⇒ 不进包）。
-[[bin]]
-name = "gen-catalog"
-path = "src/bin/gen-catalog.rs"
-required-features = ["workbench"]
 
 [build-dependencies]
 tauri-build = { version = "2.5.1", features = [] }
 # build.rs 要读工作台配置（`workbench/bootstrap.json`）把云端源注入二进制 ——
 # 那是仓库里唯一一处"发布到哪"的真相（见 build.rs 头注释）
 serde_json.workspace = true
+# 编译期内核源码快照：确定性 gzip + 逐文件 SHA-256（两者都已在工作区依赖树里，不新增包）
+flate2.workspace = true
+sha2.workspace = true
 
 # 后厨工作台（B03）。**不在 default 里**是这一整套隔离的根：不带这个 feature 编译时，
 # src 下的 workbench 子树连编译都不会被碰，给用户的二进制里搜不到任何工作台命令名。
@@ -98,7 +106,11 @@ serde_json.workspace = true
 # （一个 exe 两种角色，见 `src/args.rs` / `src/hook.rs`），那两个 crate 因此成了必需依赖。
 [features]
 default = []
-workbench = ["dep:sysinfo"]
+# 结构能力受限构建：真改编进二进制的能力清单（parsed / editable），不是改测试数据。
+compat-probe-limited = ["mkpse-preset/compat-probe-limited"]
+# `dep:webp` 挂在这一档：只有工作台要编 libwebp（有损 webp），
+# 给用户的二进制不碰 C 工具链，与 `src/workbench/**` 同一条闸
+workbench = ["dep:sysinfo", "dep:webp"]
 
 [dependencies]
 tauri = { version = "2.9.1", features = ["macos-private-api"] }
@@ -161,6 +173,12 @@ sysinfo = { version = "0.33", default-features = false, features = ["system"], o
 # 指纹（`presetdata::resolve::Layers::fingerprint`）与预设体摘要都要它。
 # 它本来就在依赖图里（tauri-codegen 在编译期用它），所以这里的成本是零。
 sha2.workspace = true
+# 软件发布清单的 Ed25519 验签（客户端）与签发（工作台发布链）共用的密码学依赖。
+ed25519-dalek.workspace = true
+base64.workspace = true
+# 内核源码快照解包（`kernel_snapshot::decode`，只读诊断/测试）与 build.rs 压缩同一条依赖；
+# 本来就在依赖树里（`crates/postprocess` 已直连），不新增包。
+flate2.workspace = true
 
 # **唯一的 HTTP 客户端**（第二圈：把「下载」从本地目录源换成真远端源）。
 #
@@ -188,10 +206,19 @@ ureq = { version = "3", default-features = false, features = ["rustls", "multipa
 # **为什么 `default-features = false` + 只开 png/webp**：默认那套会拖进 jpeg/gif/tiff/avif…
 # 与一大堆解码器；这里要的只有「读 PNG（原图）+ 写 WebP（成品）」两件事。
 #
-# ★ 编码走 `image-webp`（**纯 Rust**，不绑 libwebp）—— 代价是**只能无损**。
-#   实测（`cwebp` 对真图量的）：原 PNG 309.5 KB → 无损 webp **77.9 KB**（小 75%），
-#   而有损 q90 只再省 ~7 KB ⇒ 不值得为这点体积引一套 C 工具链（三平台 CI 都要能编）。
-image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+# ★ 读图走 `image-webp`（**纯 Rust**）；**写有损 webp 走 `webp`**（下一条）。
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
+
+# 有损 webp 编码（2026-12-05 作者拍板：「引入 libwebp 做有损 webp」）。
+#
+# 为什么必须它：`image-webp` 只有 VP8L **无损**编码 —— 无损 webp 的旋钮只有分辨率，
+# 要做到「只变体积、不动尺寸」就只能走有损。`webp` 这层薄绑定把 libwebp 的 C 源码
+# 一起编进来（`libwebp-sys`），所以**三平台都要有 C 工具链**（macOS clang / Windows MSVC /
+# Linux gcc），这正是当初不引它的理由；现在作者要"原图百分之五十的大小"，值这一套。
+#
+# 标注台烧框那条（`workbench/app/render.rs`）仍走无损：框边与编号是硬边，
+# 有损会在框线上起毛刺。
+webp = { version = "0.3", optional = true }
 
 # 编号里那个数字（`workbench/app/render.rs` 的 `draw_number`）。
 #
@@ -267,6 +294,12 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = ["st
 # 这里直写一行只是让它能被 `use` 到，不新增任何包。
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.55"
+# 仅 debug 构建的 dev:noneota 标记自愈用：判断写标记的界面进程是否还活着。
+# 本来就在依赖树里（tauri 带进来的那两档），这里只让它能被 `use` 到，不新增包。
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 # 测试里用它把夹具的 JSON 转成 TOML（`testkit` / `presets::registry`），

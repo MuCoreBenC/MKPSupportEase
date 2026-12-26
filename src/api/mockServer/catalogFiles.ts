@@ -20,14 +20,19 @@ import type { RuntimeCatalogFile } from '../contract'
  * 9 条只差「文件名 / 落点目录 / 机型 / 字节数」这四列，写成一个函数 —— 手抄九遍
  * 抄错一格比少一条难查得多（那四列就是真机那份 catalog 里的原值）。
  */
+/** 假 sha：由名字推出来的（同一份恒定、不同份不同）—— 演示数据也要自洽 */
+function fakeSha(seed: string): string {
+  let h = 0
+  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return h.toString(16).padStart(8, '0').repeat(8)
+}
+
 function bbsConfig(
   fileName: string,
   dir: string,
   machineId: string,
   size: number,
 ): RuntimeCatalogFile[] {
-  let h = 0
-  for (const ch of fileName) h = (h * 31 + ch.charCodeAt(0)) >>> 0
   return [
     {
       kind: 'bbs_config',
@@ -35,12 +40,104 @@ function bbsConfig(
       path: `${dir}${fileName}`,
       machineId,
       versionId: '',
-      /* 假 sha：由文件名推出来的（同一份恒定、不同份不同）—— 演示数据也要自洽 */
-      sha256: h.toString(16).padStart(8, '0').repeat(8),
+      sha256: fakeSha(fileName),
       size,
     },
   ]
 }
+
+/**
+ * 浏览器演示里的引导图（真 id + 真 path；字节在构建期装配进 dist）。
+ *
+ * ★ 目录里**必须**有对应的 `kind = 'guide'` 条目：前端按 `assets/<path>` 去目录查 SHA，
+ *   查不到就当作"这一处还没有图"⇒ 引导与教程**整块不出图**（只显示文字）。
+ */
+export const MOCK_GUIDE_ASSETS = [
+  { id: 'guide-open-with-light', path: 'guides/open-with-light.rendered.webp' },
+  { id: 'guide-open-with-dark', path: 'guides/open-with-dark.rendered.webp' },
+  { id: 'guide-bambu-advanced', path: 'guides/bambu-advanced.compressed.webp' },
+  { id: 'guide-bambu-script', path: 'guides/bambu-script-box.rendered.webp' },
+  { id: 'guide-bambu-menu', path: 'guides/bambu-menu.rendered.frame.webp' },
+  { id: 'guide-bambu-devmode', path: 'guides/bambu-devmode.rendered.webp' },
+  { id: 'guide-reslice-plate-menu-dark', path: 'guides/reslice-plate-menu-dark.compressed.webp' },
+  { id: 'guide-reslice-plate-switch-dark', path: 'guides/reslice-plate-switch-dark.compressed.webp' },
+] as const
+
+/** 一张引导图在演示数据里的"版本"（`AssetState.sha256` 与目录条目共用这一个） */
+export function mockGuideSha(assetId: string): string {
+  return fakeSha(`guide:${assetId}`)
+}
+
+/**
+ * 浏览器演示用的图片教程（真形状；文字与 `presets/tutorials.toml` 一致，只带中文底稿——
+ * 其余三册缺译时客户端按规矩回落中文）。
+ */
+export const MOCK_TUTORIALS = [
+  {
+    id: 'reslice',
+    name: '重新切片让参数生效',
+    title: '重新切片让参数生效',
+    lead: '参数已经写进预设文件，但切片器不会自己知道 —— 要回它那边重新切片一次。',
+    note: '每次在 MKP 改了参数，都要在 Bambu Studio 里动一下任意参数（比如切换打印板），「切片单盘」才会重新可用。',
+    steps: [
+      { text: '点击打印板类型，展开下拉菜单' },
+      { text: '点另一块打印板（当前是纹理 PEI 就点增稳低温），右上「切片单盘」会亮起' },
+      { text: '再点回原本的打印板（比如纹理 PEI）' },
+      { text: '点「切片单盘」重新切片' },
+    ],
+    pages: [
+      {
+        asset: 'guide-reslice-plate-menu-dark',
+        step: 1,
+        caption: '打印板类型下拉菜单：展开后选另一块打印板（例：增稳低温打印板）',
+      },
+      {
+        asset: 'guide-reslice-plate-switch-dark',
+        step: 2,
+        caption: '切到增稳低温打印板后，右上「切片单盘」按钮亮起',
+      },
+    ],
+  },
+  {
+    id: 'postproc',
+    name: '后处理脚本怎么填',
+    platform: 'macos',
+    title: '后处理脚本怎么填',
+    lead: '切片软件不会自己跑后处理，要在这个框里填一次命令。',
+    note: '也可以在首选项里打开「开发者模式」',
+    steps: [
+      { text: '回本软件点「复制脚本」' },
+      { text: '切片软件里切到「工艺」，点「高级」', note: '普通模式看不到这一项' },
+      { text: '参数列表拉到底，切到「其他」' },
+      { text: '找到「后处理脚本」，把命令粘进去' },
+    ],
+    pages: [
+      {
+        asset: 'guide-bambu-advanced',
+        step: 2,
+        caption: 'Bambu Studio 准备页：「工艺」那一行的「高级」开关',
+      },
+      {
+        asset: 'guide-bambu-script',
+        step: 4,
+        caption: '「其他」页签拉到最底：「后处理脚本」空框',
+      },
+      { asset: 'guide-bambu-menu', caption: 'macOS 菜单栏里 Bambu Studio 的「设置…」' },
+      { asset: 'guide-bambu-devmode', caption: '首选项「其他」页：「开发者模式」开关' },
+    ],
+  },
+  {
+    id: 'material',
+    name: '筏层耗材设置',
+    title: '筏层耗材设置',
+    lead: '给每个模型单独设置支撑/筏层界面用的耗材。',
+    steps: [
+      { text: '选中模型 → 支撑 → 支撑/筏层界面。' },
+      { text: '把这一项改成该模型主体用的那一槽。' },
+    ],
+    pages: [],
+  },
+] as const
 
 export function mockCatalogFiles(): RuntimeCatalogFile[] {
   return [
@@ -93,7 +190,7 @@ export function mockCatalogFiles(): RuntimeCatalogFile[] {
      * 「切片器配置 → 云端」——MKP 档**不列它**（2026-10-02 作者截图里混进 MKP 表的就有它）。
      *
      * ★ 2026-10-13 补齐到 **9 条**（文件名 / 落点 / 机型 / 字节数照真机那份
-     *   `presets/delivery/catalog.json` 逐条抄）—— 原来是 1 条，只为让预设页那张表有行。
+     *   `preset-data/production/delivery/catalog.json` 逐条抄）—— 原来是 1 条，只为让预设页那张表有行。
      *   现在它多了一个消费者：**工艺页的「MKP 工艺」档**（那 9 份减去已下载的，
      *   就是"还没下载"那几份灰着列出来的那一批）。条数不实，那一档在预览里就看不到东西。
      */
@@ -120,5 +217,15 @@ export function mockCatalogFiles(): RuntimeCatalogFile[] {
       sha256: '4'.repeat(64),
       size: 2400,
     },
+    /* 引导图：登记了才能按 `assets/<path>` 查到 SHA（见 `MOCK_GUIDE_ASSETS` 那段） */
+    ...MOCK_GUIDE_ASSETS.map((a) => ({
+      kind: 'guide',
+      fileName: a.path.split('/').at(-1) ?? '',
+      path: `assets/${a.path}`,
+      machineId: '',
+      versionId: '',
+      sha256: mockGuideSha(a.id),
+      size: 0,
+    })),
   ]
 }

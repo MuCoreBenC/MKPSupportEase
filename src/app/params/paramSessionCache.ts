@@ -57,8 +57,13 @@ const cache = new Map<string, ParamSession>()
  * 编辑目标的记号：两条线各自的钥匙。
  * 与后端 `draft_subject`（`src-tauri/src/ipc/local.rs`）同一套：用户线认路径、云端线认文件名。
  */
-export const paramTargetKey = (origin: string, path: string | null, fileName: string): string =>
-  `${origin}:${path ?? fileName}`
+export const paramTargetKey = (
+  origin: string,
+  path: string | null,
+  fileName: string,
+  contentId?: string | null,
+  identityId?: string | null,
+): string => `${origin}:${identityId ?? contentId ?? path ?? fileName}`
 
 export function readParamSession(key: string): ParamSession | null {
   return cache.get(key) ?? null

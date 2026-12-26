@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 //! SupportEase 的 Rust 侧。
 //!
 //! 结构就四块：
@@ -9,22 +11,12 @@
 //! 启动顺序有讲究：**先建数据根，再装日志**（日志要写进 `internal_root/logs`），
 //! 而这两步失败都不阻断启动 —— 用户要的是软件能开，不是日志齐全。
 
+/// 原生应用菜单：精简到「关于 / 隐藏 / 退出」，跟随界面语言（2026-12-16）。
+pub mod app_menu;
 pub mod archive;
 /// **参数分流**：切片器（BambuStudio）带 `--Toml/--Gcode` 调我们时走钩子，否则开界面
 /// （见 [`args::Mode`]）。它是本程序"一个可执行物两种角色"的那半张脸。
 pub mod args;
-/// **屏幕引导的取数口**（macOS）：读切片器窗口与「板子类型」控件的屏幕坐标。
-/// **只读** —— 箭头怎么画是界面的事，这里只回答"在哪"。
-/// 为什么用 Accessibility 而不是固定偏移、以及那条实测判据，都写在模块头里。
-pub mod ax;
-/// **切片器窗口的跟随信号**（macOS）：注册 AX 通知（移动 / 缩放 / 最小化 /
-/// 还原 / 换最前窗），切片器自己 push 过来 —— **不起定时器**。
-/// 卡片该不该露脸、该挪到哪，由 [`ipc::guide::sync`] 收到通知后重算。
-///
-/// ★ 只有 macOS 有这一份（`#![cfg(target_os = "macos")]`）；别的平台编译期就
-/// 没有这个模块，调用点因此要用 `cfg` 挡一下（见 `ipc::guide`）。
-#[cfg(target_os = "macos")]
-pub mod ax_watch;
 /// **进程启动的运行时数据初始化**：界面与钩子共用一份，凭据由 [`boot::Runtime`] 表达。
 pub mod boot;
 pub mod chrome;
@@ -49,6 +41,9 @@ pub mod hook_ipc;
 /// **通道的显示那一半**：进度模态框的数据（事件 + 全量快照）、那颗「停止」、机型那一问。
 pub mod hook_ui;
 pub mod ipc;
+/// **编译期内核源码快照**：每次后处理的执行记录旁要随附当时实际参与处理的内核源码；
+/// 内容由 `build.rs` 收集并压成确定性 gzip 嵌入，运行时不读仓库。
+pub mod kernel_snapshot;
 /// 原口径（`mkp-ssr`）数据根的只读入口 —— 报告页的执行账与模型缓存的唯一真实来源
 pub mod legacy;
 /// **后处理执行归档**：原文件 / 输出文件 / 执行记录（`_meta.json`）三件套。
@@ -71,7 +66,7 @@ pub mod obs;
 /// 命令面挂在 `ipc` 上，解析逻辑住在这里，工作台也直接用它。
 /// **我是被谁拉起来的**（2026-10-20）：后处理钩子是被**那一趟切片的 Bambu Studio**
 /// 拉起来的 ⇒ 父进程号 = "最后处理用的是哪个切片器"的唯一不靠猜的答案。
-/// 记进执行记录（`archive::Meta::slicer_pid`），引导层据此认"我刚才切的那一份"。
+/// 记进执行记录（`archive::Meta::slicer_pid`）。
 pub mod parent;
 pub mod presetdata;
 /// **起子进程时不弹控制台窗口**（Windows）：`powershell` / `cmd` 那几处一律走 `.quiet()`。
@@ -95,21 +90,6 @@ pub mod runtime;
 /// ★ 只有 Windows 需要判（macOS 用系统自带的 WKWebView）。
 #[cfg(target_os = "windows")]
 pub mod webview2;
-/// **切片器窗口的跟随信号**（Windows）：细定时回读（700ms 一次本地窗口列表查询 +
-/// 键比较，没变就返回）—— macOS 是"AX 推送 + 兜底回读"，这里没有等价的轻量推送，
-/// 直接用同一频率的回读当唯一信号（为什么这不算"频繁的轮询"，见模块头）。
-///
-/// ★ 只有 Windows 有这一份（`#![cfg(target_os = "windows")]`）；调用点要用
-/// `cfg` 挡一下（见 `ipc::guide`）。
-#[cfg(target_os = "windows")]
-pub mod win_watch;
-/// **切片器窗口被谁盖住了**：问 CoreGraphics 的窗口列表（**按层序从前往后**）。
-/// 用来判"别的软件压上来了 ⇒ 卡片该收起来" —— 用**层级**而不是 AX 的"焦点"。
-/// ★ 底下的窗口列表 API：macOS 是 CoreGraphics，Windows 是 `EnumWindows` 的 z 序
-/// （`mod mac` / `mod win` 在文件里各自 cfg）；其它平台 `slicer_window` 恒 `None`，
-/// 调用点见 `ipc::guide`。
-pub mod zorder;
-
 // 工作台（B03）。**默认构建里下面这一行不成立**，所以 `src/workbench/` 整个子树连编译
 // 都不会被碰，给用户的二进制里搜不到任何 `wb_` 命令。
 // 设计来源见 git 历史（旧 spec：.comate/specs/b03-backstage-workbench/doc.md §4，2026-10-11 删）
@@ -149,6 +129,9 @@ use tauri::Manager;
  */
 pub const GIT_COMMIT: &str = env!("MKPSE_GIT_COMMIT");
 pub const BUILD_TIER: &str = env!("MKPSE_BUILD_TIER");
+/// 客户端构建类型：`dev` / `installed` / `portable`。由构建入口显式注入，
+/// 不按版本号 / 路径 / 调试文件推断（见 `docs/PRESET-PROVENANCE-SPEC.md` §2）。
+pub const BUILD_KIND: &str = env!("MKPSE_BUILD_KIND");
 
 /// 一行人读的指纹（日志用）。
 ///
@@ -169,8 +152,27 @@ pub const BUILD_TIER: &str = env!("MKPSE_BUILD_TIER");
 /// 时间既然改读文件，这个常量就**删掉**了 —— 它不提供任何信息，只拖慢编译。
 pub fn build_fingerprint() -> String {
     format!(
-        "{BUILD_TIER} · {GIT_COMMIT} · 编译于 {}",
+        "{BUILD_TIER}/{BUILD_KIND} · {GIT_COMMIT} · 编译于 {}",
         exe_modified_local()
+    )
+}
+
+/// 启动诊断身份的一行文本（日志用，字段固定、顺序固定）。
+///
+/// 五格分别回答：是什么、哪一版、哪次提交、debug/release、实际连哪个源。
+/// 数据源取 `current_identity` 的归一 key；认不出就明确写 `unknown`，不猜。
+pub fn startup_identity_line(source: Option<&runtime::source_identity::SourceIdentity>) -> String {
+    let profile = if cfg!(debug_assertions) {
+        "development"
+    } else {
+        "release"
+    };
+    format!(
+        "Application: SupportEase | Version: {} | Git Commit: {} | Build Profile: {} | Data Source: {}",
+        runtime::structure::APP_VERSION,
+        GIT_COMMIT,
+        profile,
+        source.map(|s| s.key()).unwrap_or_else(|| "unknown".to_owned())
     )
 }
 
@@ -189,7 +191,7 @@ pub fn build_fingerprint() -> String {
 /// 现在用已在依赖里的 `time` 做 epoch → 固定 `+08:00` 的换算：**只有一套钟**
 /// （`UNIX_EPOCH` + 恒定 8 小时），没有历法表、不依赖宿主有没有 `date`，
 /// 三个平台同一串字节。
-fn exe_modified_local() -> String {
+pub(crate) fn exe_modified_local() -> String {
     let Ok(exe) = std::env::current_exe() else {
         return "unknown".to_owned();
     };
@@ -229,6 +231,29 @@ mod fingerprint_tests {
     /// 2. 格式带 `+08:00`，不是裸 UTC 的 `Z`（不必读者自己换算）；
     /// 3. 不是 `unknown`；
     /// 4. 指纹里带档位（两档共用可执行文件名）。
+    #[test]
+    fn startup_identity_has_the_five_diagnostic_fields() {
+        let identity = runtime::source_identity::SourceIdentity {
+            platform: "gitee".to_owned(),
+            repo: "mucorebenc/mkpsupportease".to_owned(),
+            git_ref: "feat/preset-versioning-rework".to_owned(),
+        };
+        let line = startup_identity_line(Some(&identity));
+        for field in [
+            "Application: SupportEase",
+            "Version: ",
+            "Git Commit: ",
+            "Build Profile: ",
+            "Data Source: gitee#mucorebenc/mkpsupportease@feat/preset-versioning-rework",
+        ] {
+            assert!(line.contains(field), "启动身份缺 {field}：{line}");
+        }
+        assert!(
+            startup_identity_line(None).contains("Data Source: unknown"),
+            "认不出数据源要如实说 unknown"
+        );
+    }
+
     #[test]
     fn fingerprint_time_comes_from_the_exe_and_is_local() {
         let shown = exe_modified_local();
@@ -308,12 +333,19 @@ pub fn run(_boot: boot::Runtime) {
                     /* 第一句就说清「这是哪一次编译出来的」——
                     见 `build_fingerprint` 上方那段。以后别再用「你是不是没重编」猜。 */
                     tracing::info!("构建指纹：{}", build_fingerprint());
+                    let source = runtime::source::current_identity(&root).ok().flatten();
+                    tracing::info!("{}", startup_identity_line(source.as_ref()));
                     /* 界面语言先落地：后端这一侧的话术（`messages::text`）从这一句起
                     才跟界面同一种语言。读不出来就按"跟随系统"（`apply_lang(None)`），
                     不挡启动 —— 一句英文/中文不该让程序起不来 */
                     runtime::app_state::apply_lang(
                         runtime::app_state::locale(&root).ok().flatten(),
                     );
+                    /* 原生菜单在语言落地之后建（跟随系统语言那档才有意义） */
+                    if let Err(e) = app_menu::install(&handle) {
+                        tracing::warn!("应用菜单没装上：{e}");
+                    }
+                    handle.on_menu_event(app_menu::on_menu_event);
                     match fsx::paths::user_root(&handle) {
                         Ok(user) => tracing::info!(root = %user.display(), "用户数据根就位"),
                         Err(e) => tracing::warn!("用户数据根建不出来：{e}"),
@@ -324,6 +356,7 @@ pub fn run(_boot: boot::Runtime) {
                     obs::tracing::init_tracing(std::path::Path::new("/tmp/supportease-logs"));
                     tracing::warn!("内部数据根不可用：{e}");
                     tracing::info!("构建指纹：{}", build_fingerprint());
+                    tracing::info!("{}", startup_identity_line(None));
                 }
             }
 
@@ -352,6 +385,27 @@ pub fn run(_boot: boot::Runtime) {
                     if let Err(e) = runtime::delivery_index::sync(&root, &catalog) {
                         tracing::warn!("目录索引没对上当前 catalog：{e}");
                     }
+                }
+                /*
+                 * 旧来源记录 → 下载流水（一次性）：老文件只有文件尾、没有客户端身份。
+                 * 拿得到的写 `Derived`，拿不到留空；失败保留原状，不挡启动。
+                 */
+                if let Ok(user) = fsx::paths::user_root(&handle) {
+                    match runtime::migrate_records::run(&root, &user) {
+                        Ok(true) => tracing::info!("旧来源记录已回填到下载流水"),
+                        Ok(false) => {}
+                        Err(e) => tracing::warn!("旧来源记录回填没跑完（保留原状）：{e}"),
+                    }
+                }
+                /* 下载事务崩溃恢复（M7-A）：扫描 run/download-tx 下未完成事务，
+                按磁盘真实状态幂等恢复。失败保留日志下次重试，不阻断启动。 */
+                match fsx::paths::user_root(app.handle()) {
+                    Ok(user) => match runtime::download_tx::recover_all(&root, &user) {
+                        Ok(n) if n > 0 => tracing::info!("启动时恢复了 {n} 笔下载事务"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("下载事务恢复扫描失败：{e}"),
+                    },
+                    Err(e) => tracing::warn!("事务恢复拿不到用户根：{e}"),
                 }
                 /* 更新状态收敛（2026-11-22）：装上新版之后把旧结论作废，顺手迁旧账。
                 失败只告警 —— 更新状态坏掉不该挡启动。 */
@@ -492,8 +546,19 @@ pub fn run(_boot: boot::Runtime) {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Tauri 启动失败");
+        /*
+         * 用显式回调跑 run 循环（而不是 `.run(ctx)` 的简写）：**macOS 的 Cmd+Q / Dock 退出
+         * 走 `ExitRequested`，它不经过窗口的 `CloseRequested`** —— 不在这儿接一把，
+         * 那条路就把没保存的草稿静默丢了（与关窗那条同一道闸，见 `workbench::guard_close`）。
+         *
+         * 客户端那一档（没有 `workbench` feature）回调是空的：行为与以前逐字一样。
+         */
+        .build(tauri::generate_context!())
+        .expect("Tauri 启动失败")
+        .run(|_app, _event| {
+            #[cfg(feature = "workbench")]
+            workbench::on_run_event(_app, &_event);
+        });
 }
 
 /* ---------- 命令清单 ----------
@@ -510,6 +575,9 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     b.invoke_handler(tauri::generate_handler![
         ipc::get_calib_models,
         ipc::open_model,
+        // 打开这份模型所在的文件夹（在访达 / 资源管理器里选中它）/ 清掉本机这一份
+        ipc::reveal_model_file,
+        ipc::clear_model_cache,
         // 「跟随系统默认」到底是哪个应用：去问系统（macOS LaunchServices / Windows 注册表）
         ipc::get_system_slicer_app,
         // 「去系统里改默认应用」：我们不替用户改，只把他送到系统那一处
@@ -533,6 +601,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 预设页（A41）的真后端。读客户端自己的数据根（`appDataDir/presets`）
         ipc::presets::get_machines,
         ipc::presets::get_version_files,
+        ipc::presets::resolve_asset_versions,
         ipc::presets::get_preset_files,
         ipc::presets::get_menu,
         ipc::presets::get_param_meta,
@@ -540,11 +609,16 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::presets::get_local_files,
         // 用户线（用户自己的预设，住 <appDataDir>/user/presets-local）
         ipc::local::get_local_preset_files,
+        ipc::local::get_preset_file_history,
+        ipc::local::set_preset_update_binding,
+        ipc::local::rebind_preset_upstream,
+        ipc::local::set_logical_preset_name,
         ipc::local::read_local_preset_text,
         // 备注覆盖账 + 改归属（客户端副标题 / 复制出来的那份标机型版本）
         ipc::local::get_preset_remarks,
         ipc::local::set_preset_remark,
         ipc::local::set_local_preset_machine_version,
+        ipc::local::rebind_dev_snapshot,
         // 临时编辑那条链：把云端正文复制进临时文件 → 改 → 另存成用户文件
         ipc::local::begin_preset_edit,
         ipc::local::patch_preset_draft,
@@ -575,6 +649,11 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::recovery::restore_local_preset,
         ipc::recovery::purge_recovery,
         ipc::recovery::empty_recovery,
+        ipc::recovery::read_recovery_text,
+        ipc::recovery::read_recovery_params,
+        ipc::recovery::list_deleted_presets,
+        ipc::recovery::clear_deleted_presets,
+        ipc::recovery::remove_deleted_preset,
         // 第十三层：文件外部管理（在 Finder / 资源管理器里选中这一份）
         ipc::local::reveal_in_folder,
         // 第十一层：另存为一份新的（本地文件 → 本地文件，字节复制）
@@ -585,6 +664,10 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 备份与恢复（2026-10-17）：设置页 —— 打一份 zip / 从一份 zip 全量恢复
         ipc::backup::create_backup,
         ipc::backup::restore_backup,
+        ipc::backup::restore_backup_blocks,
+        ipc::backup::inspect_backup,
+        ipc::about::show_about,
+        ipc::about::get_about_info,
         // 备份框的默认落点（桌面）与成功之后那颗「打开位置」（2026-11-09）
         ipc::backup::default_backup_dir,
         ipc::backup::reveal_backup,
@@ -618,6 +701,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::presets::remove_slicer_copies,
         // 新数据世界（第一圈）：运行时 catalog，读 `<appDataDir>/catalog.json`
         ipc::catalog::get_runtime_catalog,
+        ipc::assets::get_asset_state,
+        ipc::assets::load_guide_asset,
         ipc::catalog::get_downloaded_files,
         ipc::catalog::download_runtime_file,
         ipc::catalog::download_runtime_files,
@@ -627,13 +712,21 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 报告页：后处理执行报告与历史（读 gcode_history 的真账 + 一处导出写）
         ipc::report::get_report_list,
         ipc::report::get_report_detail,
+        // 设置页「清理数据」：执行记录占用统计与清记录（默认清理，不退出程序）
+        ipc::report::get_report_history_usage,
+        ipc::report::clear_report_history,
         ipc::report::get_report_export_plan,
         ipc::report::export_report_archive,
         // 导出之后那颗「打开位置」：打开系统文件管理器，落在**后端自己算出来的**那个目录
         ipc::report::reveal_report_export,
+        // 导出**之前**那颗「打开位置」：落点那层目录还没建出来，开的是保存目录本身
+        ipc::report::reveal_report_export_dir,
         // 导出框信息页那颗「定位」：不导出也能在文件管理器里选中归档里的那一份
         ipc::report::reveal_report_source,
+        // 「文件与校验」三行那颗「打开位置」：输入 / 输出 / 预设，路径由后端从记录里读
+        ipc::report::reveal_report_path,
         ipc::catalog::get_active_preset,
+        ipc::catalog::check_active_preset_support,
         ipc::catalog::apply_active_preset,
         // 资源库那一条路（2026-10-08 改判）：交付预设「使用」= 按需取回 + 写成当前使用
         ipc::catalog::fetch_cloud_preset,
@@ -652,9 +745,12 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::catalog::apply_remote_update,
         // 软件更新（release.json）—— 与预设数据两条链：设置页「软件更新」块的两个口子
         ipc::catalog::get_app_version,
-        ipc::catalog::get_install_flavor,
+        ipc::catalog::get_client_identity,
         ipc::catalog::get_preset_source,
         ipc::catalog::set_preset_source,
+        ipc::catalog::set_preset_branch,
+        ipc::catalog::list_preset_branches,
+        ipc::catalog::replace_legacy_preset,
         ipc::catalog::clear_preset_source,
         // 界面偏好（2026-10-12 深色模式那一刀）：主题（浅 / 深 / 跟随系统）——
         // 落 AppState 的 theme 格，读一次写一次，不联网
@@ -698,7 +794,9 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 壳读不到，所以出厂值从 `presets/client-defaults.toml` 的 `[Client]` 段递过去
         ipc::prefs::get_client_defaults,
         ipc::app::open_preset_folder,
-        // 清理数据（只清不卸）/ 卸载（可点名连数据一起清）—— 两条都清完就退
+        // 清理确认框要显示的数据根与整棵树占用（只读）
+        ipc::app::get_data_usage,
+        // 清理整个软件的数据（框里的二级入口）/ 卸载（可点名连数据一起清）—— 两条都清完就退
         ipc::app::clear_app_data,
         ipc::app::uninstall,
         ipc::prefs::set_postproc_prefs,
@@ -708,11 +806,6 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::window_layout::set_pin,
         ipc::window_layout::apply_pin,
         ipc::window_layout::set_compact,
-        // 屏幕引导（2026-10-15）：改了参数之后，把"回切片器换一下板子类型"那一步
-        // **指给用户看**。只读切片器窗口与控件的屏幕坐标，不替用户点、不改任何参数。
-        ipc::guide::locate_bed_type_control,
-        ipc::guide::guide_show,
-        ipc::guide::guide_close,
         // ★ **应用内更新 + 打开外链**（第五刀）—— 2026-10-09 补进客户端清单：
         // 这七条原来只在工作台那份里，正式客户端点「检查更新 / 下载安装」全落到
         // NOT_IMPLEMENTED（X-01）。与下面那份清单一字不差。
@@ -732,6 +825,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::diagnostics::default_log_dir,
         ipc::diagnostics::export_logs,
         ipc::diagnostics::reveal_log_export,
+        ipc::diagnostics::open_log_folder,
     ])
 }
 
@@ -741,6 +835,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     b.invoke_handler(tauri::generate_handler![
         ipc::get_calib_models,
         ipc::open_model,
+        ipc::reveal_model_file,
+        ipc::clear_model_cache,
         // 「跟随系统默认」到底是哪个应用：去问系统（macOS LaunchServices / Windows 注册表）
         ipc::get_system_slicer_app,
         // 「去系统里改默认应用」：我们不替用户改，只把他送到系统那一处
@@ -764,6 +860,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 客户端命令：**两份清单一字不差**（漏一份就是「原生机能用、工作台构建不能用」）
         ipc::presets::get_machines,
         ipc::presets::get_version_files,
+        ipc::presets::resolve_asset_versions,
         ipc::presets::get_preset_files,
         ipc::presets::get_menu,
         ipc::presets::get_param_meta,
@@ -771,12 +868,17 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::presets::get_local_files,
         // 用户线（用户自己的预设，住 <appDataDir>/user/presets-local）
         ipc::local::get_local_preset_files,
+        ipc::local::get_preset_file_history,
+        ipc::local::set_preset_update_binding,
+        ipc::local::rebind_preset_upstream,
+        ipc::local::set_logical_preset_name,
         ipc::local::read_local_preset_text,
         // 备注覆盖账 + 改归属（与上面那份清单一字不差 —— 2026-10-09 对齐：这三条
         // 原来只在客户端那份里，工作台构建里发它们会落到 NOT_IMPLEMENTED）
         ipc::local::get_preset_remarks,
         ipc::local::set_preset_remark,
         ipc::local::set_local_preset_machine_version,
+        ipc::local::rebind_dev_snapshot,
         // 临时编辑那条链：把云端正文复制进临时文件 → 改 → 另存成用户文件
         ipc::local::begin_preset_edit,
         ipc::local::patch_preset_draft,
@@ -807,6 +909,11 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::recovery::restore_local_preset,
         ipc::recovery::purge_recovery,
         ipc::recovery::empty_recovery,
+        ipc::recovery::read_recovery_text,
+        ipc::recovery::read_recovery_params,
+        ipc::recovery::list_deleted_presets,
+        ipc::recovery::clear_deleted_presets,
+        ipc::recovery::remove_deleted_preset,
         // 第十三层：文件外部管理（与上面那份清单一字不差）
         ipc::local::reveal_in_folder,
         // 第十一层：另存为一份新的（与上面那份清单一字不差）
@@ -817,6 +924,10 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 备份与恢复（与上面那份清单一字不差）
         ipc::backup::create_backup,
         ipc::backup::restore_backup,
+        ipc::backup::restore_backup_blocks,
+        ipc::backup::inspect_backup,
+        ipc::about::show_about,
+        ipc::about::get_about_info,
         ipc::backup::default_backup_dir,
         ipc::backup::reveal_backup,
         // 修改历史（与上面那份清单一字不差）
@@ -845,6 +956,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::presets::remove_slicer_copies,
         // 新数据世界（第一圈）：与上面那份清单保持一字不差
         ipc::catalog::get_runtime_catalog,
+        ipc::assets::get_asset_state,
+        ipc::assets::load_guide_asset,
         ipc::catalog::get_downloaded_files,
         ipc::catalog::download_runtime_file,
         ipc::catalog::download_runtime_files,
@@ -854,11 +967,16 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 报告页（与上面那份清单一字不差）
         ipc::report::get_report_list,
         ipc::report::get_report_detail,
+        ipc::report::get_report_history_usage,
+        ipc::report::clear_report_history,
         ipc::report::get_report_export_plan,
         ipc::report::export_report_archive,
         ipc::report::reveal_report_export,
+        ipc::report::reveal_report_export_dir,
         ipc::report::reveal_report_source,
+        ipc::report::reveal_report_path,
         ipc::catalog::get_active_preset,
+        ipc::catalog::check_active_preset_support,
         ipc::catalog::apply_active_preset,
         // 资源库那一条路（2026-10-08 改判）：交付预设「使用」= 按需取回 + 写成当前使用
         ipc::catalog::fetch_cloud_preset,
@@ -877,9 +995,12 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::catalog::apply_remote_update,
         // 软件更新（release.json）—— 与上面那份清单一字不差
         ipc::catalog::get_app_version,
-        ipc::catalog::get_install_flavor,
+        ipc::catalog::get_client_identity,
         ipc::catalog::get_preset_source,
         ipc::catalog::set_preset_source,
+        ipc::catalog::set_preset_branch,
+        ipc::catalog::list_preset_branches,
+        ipc::catalog::replace_legacy_preset,
         ipc::catalog::clear_preset_source,
         // 界面偏好（2026-10-12）：主题 —— 与客户端那份清单一字不差
         ipc::prefs::get_theme,
@@ -917,6 +1038,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::prefs::get_client_defaults,
         ipc::app::open_preset_folder,
         // 清理数据 / 卸载 —— 与上面那份清单一字不差
+        ipc::app::get_data_usage,
         ipc::app::clear_app_data,
         ipc::app::uninstall,
         ipc::prefs::set_postproc_prefs,
@@ -925,13 +1047,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::window_layout::set_pin,
         ipc::window_layout::apply_pin,
         ipc::window_layout::set_compact,
-        // 屏幕引导（2026-10-15）：改了参数之后，把"回切片器换一下板子类型"那一步
-        // **指给用户看**。只读切片器窗口与控件的屏幕坐标，不替用户点、不改任何参数。
-        ipc::guide::locate_bed_type_control,
-        ipc::guide::guide_show,
-        ipc::guide::guide_close,
         // 工作台（doc §6 的新契约）。**配方内容的写只有 wb_apply_draft 一条** ——
-        // 其余全是读、查（只读推演）、或一件明确的事（`wb_set_bootstrap` 是单值配置写，
         // 不进制 draft 体系——见 app/mod.rs 那条命令的注释）。
         // 旧那 30 多个命令已全部作废：每个按钮各自写盘的话，撤销、脏计数、
         // 差异列表、状态一致性每一件都要挨个改十几处。
@@ -939,7 +1055,6 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         app::wb_boot,
         app::wb_reload,
         app::wb_presets_changed,
-        app::wb_set_bootstrap,
         app::wb_book,
         app::wb_registry,
         // 默认配置（客户端偏好出厂值）：读写 `presets/client-defaults.toml`，
@@ -992,21 +1107,50 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         app::assets::wb_asset_inspect,
         // 「在访达中显示」：前端只传资产 id，路径由后端算（只读、只开窗口、不碰状态）
         app::assets::wb_reveal_asset,
+        // 「复制路径」的绝对路径：同上，只传 id；文件不在也照给
+        app::assets::wb_asset_abs_path,
         app::assets::wb_remove_asset,
         // 改名（2026-11-19）：一条命令 = 一条撤销 = 保存才落盘。预览只算不写，
         // 与落盘共用 `plan_renames`（预览说能改，落盘就不会被同一件事拒）
         app::assets::wb_rename_assets_preview,
         app::assets::wb_rename_assets,
         app::assets::wb_set_asset_delivery,
+        app::assets::wb_frame_preview,
+        app::assets::wb_frame_preview_bytes,
+        app::assets::wb_frame_measure,
+        app::assets::wb_frame_measure_bytes,
+        app::assets::wb_frame_apply,
+        app::assets::wb_asset_compress,
+        app::assets::wb_asset_variant_delete,
+        app::assets::wb_asset_family,
+        app::assets::wb_asset_compress_preview,
+        app::assets::wb_set_asset_variant,
         app::assets::wb_set_calibration_identity,
         // 「分组」（2026-10-16）：哪几张图共用同一份标注源稿 —— 登记在台账 `[[groups]]`，
         // 即时落盘、回一份新清单。作者要的是"像台账那样的管理器"，不是靠文件名算
         app::assets::wb_set_group,
         app::assets::wb_remove_group,
+        // 「图片教程」：模态框教程的标题 / 步骤 / 有序图片页（`presets/tutorials.toml`，四语）
+        app::tutorials::wb_tutorials_read,
+        app::tutorials::wb_tutorials_write,
+        // 「校准路径」草稿（`presets/calib-strokes.toml`，按盘存线条与走法参数，不进交付链）
+        app::calib_strokes::wb_calib_strokes_read,
+        app::calib_strokes::wb_calib_strokes_write,
+        // 「校准路径」正式应用与历史（草稿 → 正式档表 → OTA 副本；台账只记元数据，旧版本在 git）
+        app::calib_apply::wb_calib_state,
+        app::calib_apply::wb_calib_apply_preview,
+        app::calib_apply::wb_calib_apply_confirm,
+        app::calib_apply::wb_calib_apply_history,
+        app::calib_apply::wb_calib_history_version,
         // 「标注台」（2026-10-16）：图上那些框的**源稿** —— 与图同层、随仓库走、不进交付目录。
         // 前端只给资产 id，落点由后端从台账派生（读不到 = 还没拖过，合法，不是错误）
         app::annotation::wb_anno_read,
         app::annotation::wb_anno_write,
+        // 「标注池」（2026-12-06）：标注不隶属某张图，一份可被多张引用；改动即新份。
+        app::annotation::wb_anno_pool,
+        app::annotation::wb_anno_use,
+        app::annotation::wb_anno_rename,
+        app::annotation::wb_anno_remove,
         // 「生成预览」：按**当前视角**烘一张成品图**只回字节、一个盘都不写** ——
         // 相当于"拍一张照不存相册"（作者 2026-10-16）。确认满意了再 `wb_anno_write` 存进去。
         app::annotation::wb_anno_render,
@@ -1060,8 +1204,13 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         app::wb_save,
         app::wb_discard,
         app::wb_txn_state,
+        // 「关窗前的最后一步」：前端问完（保存 / 放弃 / 取消）之后由它收尾。
+        // 立牌再退，紧跟着的那次 `ExitRequested` 才不会又问一遍
+        app::wb_close_now,
         app::wb_txn_undo,
         app::wb_txn_redo,
+        // 「改了什么」里每行右侧那颗：只退这一格，不弹栈
+        app::wb_revert_field,
         // 生成 / 校验 / 恢复 / 发布。**恢复走 wb_revert_preview 只算不写** ——
         // 算出来的 patch 交给 wb_apply_draft，于是恢复也是一条撤销、也进同一份差异清单
         app::build::wb_preflight,
@@ -1082,7 +1231,9 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         app::build::wb_generate,
         // 历次生成的回执（应用数据目录，按份数自动清理）
         app::build::wb_receipts,
-        app::build::wb_publish_serial,
+        app::build::wb_publish_tag,
+        app::tag_strip::wb_tag_strip,
+        app::tag_strip::wb_cloud_tag,
         app::build::wb_revert_preview,
         // 发布闸（第二刀）：逐项打勾的结果；`can_publish` 是"能不能往下走"的唯一答案
         app::build::wb_publish_audit,
@@ -1122,6 +1273,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::diagnostics::default_log_dir,
         ipc::diagnostics::export_logs,
         ipc::diagnostics::reveal_log_export,
+        ipc::diagnostics::open_log_folder,
         // ★ **发布软件版本**（发布内核 2.0）：工作台只读状态，真发布走 `npm run ship`
         app::release::wb_release_state,
         app::release::wb_release_preflight,

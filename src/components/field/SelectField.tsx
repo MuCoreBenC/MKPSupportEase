@@ -37,6 +37,8 @@ interface Props {
   disabled?: boolean
   /** cell 档用 sm */
   size?: 'sm' | 'md'
+  /** 挂在触发器上的操作引导锚点（`data-tour`，见 `app/onboard/tours.ts`） */
+  tourAnchor?: string
   onChange: (next: string) => void
 }
 
@@ -65,6 +67,7 @@ export default function SelectField({
   value,
   disabled = false,
   size = 'md',
+  tourAnchor,
   onChange,
 }: Props) {
   const [open, setOpen] = useState(false)
@@ -147,6 +150,7 @@ export default function SelectField({
         type="button"
         className={disabled ? s.triggerOff : s.trigger}
         data-size={size}
+        data-tour={tourAnchor}
         aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -166,8 +170,18 @@ export default function SelectField({
           <ul ref={listRef} className={s.list} role="listbox" aria-label={label}>
             {options.map((o, i) => {
               const on = o.value === value
+              /* 分组标题：同组连续选项只在组首画一次（无 group 的清单不画） */
+              const showGroup =
+                o.group !== undefined &&
+                o.group !== '' &&
+                (i === 0 || options[i - 1].group !== o.group)
               return (
                 <li key={o.value} role="presentation">
+                  {showGroup && (
+                    <div className={s.groupLabel} role="presentation">
+                      {o.group}
+                    </div>
+                  )}
                   <button
                     type="button"
                     id={`${id}-${i}`}
@@ -184,7 +198,11 @@ export default function SelectField({
                     <span className={s.optLabel} data-dep={o.deprecated ? '' : undefined}>
                       {o.label}
                     </span>
-                    {o.note !== undefined && <span className={s.note}>{o.note}</span>}
+                    {o.note !== undefined && (
+                      <span className={s.note} data-dep={o.deprecated ? '' : undefined}>
+                        {o.note}
+                      </span>
+                    )}
                   </button>
                 </li>
               )

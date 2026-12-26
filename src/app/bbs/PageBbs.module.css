@@ -300,6 +300,33 @@
   text-overflow: ellipsis;
 }
 
+/* 开发构建里的耗材对照开关：与窗口胶囊同一族，选中只换色不改宽 */
+.devToggle {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--bbs-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bbs-label);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.devToggle[data-on='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.devToggle:focus-visible {
+  border-color: var(--bbs-focus);
+  outline: none;
+}
+
 /* 合一行那一档：名字让位（页签与搜索挤进来之后它不能再吃 flex），长了照样省略；
    名字本来在左抽屉里也找得到 */
 .bar[data-rows='one'] .name {
@@ -334,6 +361,11 @@
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+/* 开发构建切到耗材对照：原有抽屉与参数区整片让位，不参与焦点顺序 */
+.body[data-materials='true'] > :not([data-material-panel]) {
+  display: none;
 }
 
 .main {

@@ -15,11 +15,12 @@ pub mod plan;
 pub mod rib;
 pub mod sheath;
 pub mod spiral;
+pub(crate) mod wipe;
 
 mod template;
 
 pub use bbox::{TowerBBox, calculate_tower_bbox};
-pub use plan::{Bounds, TowerSlice, plan_layer, plan_sequence};
+pub use plan::{Bounds, TowerSlice, plan_converge, plan_layer, plan_sequence, plan_smooth};
 pub use rib::generate_rib_gcode;
 pub use sheath::{calculate_sheath_expansion, generate_sheath_gcode};
 pub use spiral::generate_mini_spiral_gcode;

@@ -211,11 +211,74 @@
 
 .hudBoard[data-step='z'] [class*='viewport'] {
   flex: 0 1 auto;
-  /* 保留：Z 板是宽扁条，锁了比例说明两行才贴得住板下（同 G06-8） */
-  aspect-ratio: 136.219 / 34.019;
+  /* 比例跟所选图案的 mm 走（新型 Z / 一次性 Z 高宽不同，见 TSX 注入的 --plate-aspect） */
+  aspect-ratio: var(--plate-aspect, 136.219 / 34.019);
   /* 兜底：父级高度确定时（见上面 `.box`）这条会生效，双重保险 */
   max-height: 100%;
   min-height: 0;
+}
+
+/* ---------- 板面图案选择器（胶囊分段，与步骤条同语言） ---------- */
+
+.patternBar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 0 0 6px;
+}
+
+.patternLabel {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.patternSeg {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+}
+
+.patternBtn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 5px clamp(10px, 1.2vw, 16px);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-label);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.patternBtn:hover {
+  color: var(--text-1);
+}
+
+.patternBtn[data-on='true'] {
+  background: var(--surface-solid);
+  color: var(--text-1);
+  box-shadow: 0 1px 3px rgb(20 32 45 / 10%);
+}
+
+[data-theme='dark'] .patternBtn[data-on='true'] {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 40%);
+}
+
+.patternTip {
+  font-size: var(--fs-label);
+  color: var(--text-2);
 }
 
 /*
@@ -230,7 +293,7 @@
   margin: 0;
   text-align: center;
   /* 跟板宽等比（cqw of .hudBoard）：正常 ~13px，窄窗收到 11px */
-  font-size: clamp(11px, 1.05cqw, 14px);
+  font-size: 11px;
   letter-spacing: 0.04em;
   color: var(--text-3);
 }
@@ -239,7 +302,7 @@
   margin: 0;
   text-align: center;
   /* 同上；窄窗一行放得下，不再折行盖过板子 */
-  font-size: clamp(12px, 1.12cqw, 14.5px);
+  font-size: 12px;
   line-height: 1.5;
   color: var(--text-2);
 }
@@ -290,9 +353,10 @@
 
 .caption {
   margin: 0;
-  font-size: var(--fs-label);
+  /* 2026-12-24 作者：测试模型这一句文字要大一点（原来是 --fs-label，比读数栏小一档） */
+  font-size: calc(var(--fs-body) + 2px);
   line-height: 1.5;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* ---------- 下缘 ---------- */
@@ -307,6 +371,9 @@
  */
 .hudBottom {
   flex-shrink: 0;
+  /* 三屏（Z / XY / 测试模型）下缘同高（2026-12-24 作者）：测试模型那屏只有一行图注，
+   * 撑不到三轴读数栏的高度 —— 统一最小高度兜住，三屏切来切去气泡不会忽高忽低 */
+  min-height: 72px;
   /*
    * 兜底：气泡永远在最上层（2026-10-11 第六轮）——
    * 作者实测 1400×500 时 Z 板视口溢出、盖住这颗气泡，于是「放弃 / 保存 / 打开模型」
@@ -393,7 +460,7 @@
 .hudBottom .actions button {
   height: clamp(26px, 12px + 2.2cqw, 30px);
   padding: 0 clamp(10px, 4px + 1.4cqw, 15px);
-  font-size: clamp(11.5px, 9.5px + 0.4cqw, 12.5px);
+  font-size: 12.5px;
   /* 胶囊（2026-10-10 作者：「按钮可以再加大一点点圆角」）—— 全站 999px 的例外归队 */
   border-radius: 999px;
 }
@@ -758,4 +825,56 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   box-shadow: 0 0 0 0.5px var(--surface-sunken);
+}
+
+
+/* 2026-12-06：校准页那颗胶囊按两档定格 */
+[data-density='compact'] [class*='presetPill'] {
+  font-size: 11.5px;
+}
+
+/*
+ * 「打开模型」框左下那颗手动刷新圆钮：与预设页那颗共用同一内核，但外观固定宽度、
+ * 不展开回执文案，只转图标。靠 `margin-right: auto` 顶到页脚左缘（`.foot` 是 flex-end）。
+ * 平时淡着，悬停浮一层灰底并提亮，与模态框里其它次级动作同一套手感。
+ */
+.openModelRefresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-right: auto;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.openModelRefresh:hover {
+  border-color: var(--line);
+  background: var(--surface-solid);
+  color: var(--text-1);
+}
+
+.openModelRefresh[aria-disabled='true'] {
+  cursor: default;
+}
+
+.openModelRefresh[aria-disabled='true']:hover {
+  border-color: transparent;
+  background: transparent;
+}
+
+.openModelRefresh:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px currentcolor;
+}
+
+.openModelRefreshSpin {
+  display: inline-flex;
+  flex: none;
 }

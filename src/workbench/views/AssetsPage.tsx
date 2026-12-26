@@ -30,11 +30,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { isAppError, wb } from '../api'
+import { assetUrl, isAppError, wb } from '../api'
 import { useScope } from '../scopeState'
 import type { AssetInspectView, AssetList, AssetRenameInput, AssetView, Words } from '../api'
 import { assetsBus } from '../assetsBus'
 import AssetRenameModal from './AssetRenameModal'
+import AssetFamilyModal from './AssetFamilyModal'
+import FrameModal from './FrameModal'
 import { KIND_LABEL } from './assetKindLabel'
 import GroupManagerModal from './GroupManagerModal'
 import ImageZoom from '../components/ImageZoom'
@@ -42,11 +44,14 @@ import { ContextMenu } from '../components/menu'
 import type { ContextMenuEntry } from '../components/menu/types'
 import { useContextMenu } from '../components/menu/useContextMenu'
 import ModalC14 from '../c14/ModalC14'
+import SelectField from '../c14/field/SelectField'
 import { locateAnchor } from '../c14/locate'
 import { useSplitRail } from '../c14/SplitRail'
 import { toasts } from '../c14/toast'
 import type { GotoFocus } from '../c14/types'
 import s from '../c14.module.css'
+/* 左栏的卡片网格（2026-11-30）：一行一条放不下几张，改成带缩略图的网格 */
+import v from './AssetsPage.module.css'
 
 interface Props {
   words: Words
@@ -97,7 +102,7 @@ function formatStamp(iso: string | null): string | null {
 /**
  * 「哈希核对」那一行的一句话（2026-10-19）。
  *
- * 报的是**交付目录** `catalog.json` 里登记的那份哈希与盘上字节的关系 ——
+ * 报的是**当前数据空间目录** `catalog.json` 里登记的那份哈希与盘上字节的关系 ——
  * 不一致不是错误，是"文件改过了、目录还没重算"这个事实：修法是重新生成 / 发布，
  * 所以文案要把它说出来，别只给一个红点。
  */
@@ -159,12 +164,12 @@ export default function AssetsPage({
   /* 撤销作用域：资产那一页认 assets.toml（2026-11-14） */
   useScope(['assets'])
   /**
-   * 「校准身份」那一栏的选择框展开与否（2026-10-19）。
+   * 「校准身份」选择框开着没（2026-11-30）。
    *
-   * 与「交付身份」那种按钮不同：身份有四个值，摆四个按钮太挤；所以缺标记时
-   * 先给一个「补标记」按钮，点了再展开四个身份让人选。
+   * 四个身份是**一次决定**，不是四个并列开关 —— 摆进详情卡会把卡撑长一截，
+   * 所以收进模态框：点「补标记 / 改写」进去选一个，选中就写、写完关。
    */
-  const [calibPick, setCalibPick] = useState(false)
+  const [calibOpen, setCalibOpen] = useState(false)
   const [kind, setKind] = useState<Kind>('all')
   const [assign, setAssign] = useState<Assign>((initialAssign as Assign) ?? 'all')
   /** 切片器的三根轴（C14 第二十八轮）：只在 kind = 切片器时生效，换走后留着不丢（粘性） */
@@ -191,6 +196,23 @@ export default function AssetsPage({
    * 空数组 = 批量那一档，进去自己勾。落下去是一笔结构编辑（一条撤销，保存才落盘）。
    */
   const [rename, setRename] = useState<{ ids: string[]; single: boolean } | null>(null)
+  /* 加投影：开着时是"当前要处理的那一条"（null = 关着） */
+  const [frameOf, setFrameOf] = useState<AssetView | null>(null)
+  /* 同族 · 压缩（已合并成一个弹窗） */
+  const [familyOf, setFamilyOf] = useState<AssetView | null>(null)
+
+  /** 切换同族里当前选用的那张（只改台账那一格，文件一个都不动） */
+  const switchVariant = useCallback(
+    async (id: string, rel: string) => {
+      try {
+        setList(await wb.setAssetVariant(id, rel))
+        toasts.push(`已切换到 ${rel}`)
+      } catch (e) {
+        toasts.push(isAppError(e) ? e.message : String(e))
+      }
+    },
+    [],
+  )
   const [pageErr, setPageErr] = useState<string | null>(null)
   /** 点开看大的那条（2026-10-16）：`null` = 没开。只看图，不动数据 */
   const [zoom, setZoom] = useState<AssetView | null>(null)
@@ -341,7 +363,7 @@ export default function AssetsPage({
           /* 详情卡重取失败不影响已经成功的那次写：清单会如实说结果 */
         }
       }
-      setCalibPick(false)
+      setCalibOpen(false)
       toasts.push(
         value == null
           ? `已移除 ${id} 的校准身份标记`
@@ -455,6 +477,61 @@ export default function AssetsPage({
 
   const listeds = list.assets
 
+  /*
+   * **按分组分区摆**（2026-12-06 作者：「我以为是直接在外面就能看出来分组了」）。
+   *
+   * 分区的顺序 = 台账 `[[groups]]` 的数组位置（管理分组里排的 1、2、3），
+   * 组名与序号都来自那里；没进组的收在最后一块「未分组」。
+   * 卡片本身照旧（缩略图 / 名字 / 三个标签），一眼看得出这几张是一套。
+   */
+  const sections = (() => {
+    const byGroup = new Map<string, typeof listeds>()
+    const loose: typeof listeds = []
+    for (const a of listeds) {
+      if (a.groupId === null) {
+        loose.push(a)
+        continue
+      }
+      const at = byGroup.get(a.groupId)
+      if (at === undefined) byGroup.set(a.groupId, [a])
+      else at.push(a)
+    }
+    const out: { key: string; name: string; no: number | null; items: typeof listeds }[] = []
+    list.groups.forEach((grp, i) => {
+      const items = byGroup.get(grp.id)
+      if (items !== undefined && items.length > 0) {
+        out.push({ key: grp.id, name: grp.name, no: i + 1, items })
+      }
+    })
+    if (loose.length > 0) out.push({ key: '', name: '未分组', no: null, items: loose })
+    return out
+  })()
+
+  /** 分组管理器要的是**全量**清单（不受这一页的筛选影响），开框那一刻取一次 */
+  const openManager = () => {
+    setMgrOpen(true)
+    void wb
+      .assets(null, null, null, null, null, null, null, null)
+      .then((l) => setMgrAssets(l.assets))
+      .catch(() => undefined)
+  }
+
+  const clearFilters = () => {
+    setQ('')
+    setKind('all')
+    setAssign('all')
+    setSlicer('')
+    setNozzle('')
+    setLayer('')
+    setGroup('')
+  }
+
+  /**
+   * 有没有筛着什么 —— 只决定「清空筛选」露不露头；判据就是下拉的现值。
+   * 切片器那三根细分轴不用单列：它们露头时 `kind` 已经不是 `all`。
+   */
+  const filtering = q !== '' || kind !== 'all' || assign !== 'all' || group !== ''
+
   return (
     <div className={s.split} ref={bodyRef} style={rail.style}>
       <div>
@@ -477,215 +554,203 @@ export default function AssetsPage({
           </button>
         </div>
         {/*
-         * 筛选行**显式分两排**（C14 第二十八轮，作者：「右边的全部身份要放到下面」）——
-         * 上排 = 我在看哪类文件；下排 = 交付身份。选中「切片器」再亮出三根轴。
+         * **筛选区（2026-11-30）** 作者：「不要再这样子展示了，你就用那种下拉菜单的」——
+         * 类型 / 身份 / 分组是同一个问题的三个面，摆成一片两列的下拉；选中的值写在
+         * 触发器上，所以不再另摆一排「当前筛选」。分组是真值（台账 `[[groups]]`），
+         * 建组 / 拉成员在模态框里做，入口就在分组那一行。
+         *
+         * 切片器那三根细分轴只在选中「切片器」时补进来 —— 它们跟着类型走，
+         * 换走后留着不丢（粘性，与原来一致）。
          */}
-        <div className={s.bar}>
-          {(
-            [
-              ['all', '全部'],
-              ['image', '机型图'],
-              ['icon', '图标'],
-              ['guide', '引导图'],
-              ['model', '模型'],
-              ['slicerProfile', '切片器'],
-              ['mkPreset', 'MKP 预设'],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              className={`${s.btn} ${s.btnSm} ${kind === k ? s.btnOn : ''}`}
-              onClick={() => setKind(k)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className={s.bar}>
-          {(
-            [
-              ['all', '全部身份'],
-              ['inBundle', words.identity.inBundle.label],
-              ['optional', words.identity.optional.label],
-              ['bundled', words.identity.bundled.label],
-              ['archiveOnly', words.identity.archiveOnly.label],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              className={`${s.btn} ${s.btnSm} ${assign === k ? s.btnOn : ''}`}
-              onClick={() => setAssign(k)}
-            >
-              {label}
-            </button>
-          ))}
+        <div className={v.filters}>
+          <div className={v.field}>
+            <span className={v.fieldLabel}>类型</span>
+            <SelectField
+              label="类型"
+              size="sm"
+              value={kind}
+              onChange={(k) => setKind(k as Kind)}
+              options={[
+                { value: 'all', label: '全部类型' },
+                { value: 'image', label: '机型图' },
+                { value: 'icon', label: '图标' },
+                { value: 'guide', label: '引导图' },
+                { value: 'model', label: '模型' },
+                { value: 'slicerProfile', label: '切片器' },
+                { value: 'mkPreset', label: 'MKP 预设' },
+              ]}
+            />
+          </div>
+          <div className={v.field}>
+            <span className={v.fieldLabel}>身份</span>
+            <SelectField
+              label="交付身份"
+              size="sm"
+              value={assign}
+              onChange={(a) => setAssign(a as Assign)}
+              options={[
+                { value: 'all', label: '全部身份' },
+                { value: 'inBundle', label: words.identity.inBundle.label },
+                { value: 'optional', label: words.identity.optional.label },
+                { value: 'bundled', label: words.identity.bundled.label },
+                { value: 'archiveOnly', label: words.identity.archiveOnly.label },
+              ]}
+            />
+          </div>
+          <div className={v.field}>
+            <span className={v.fieldLabel}>分组</span>
+            <SelectField
+              label="分组"
+              size="sm"
+              value={group}
+              onChange={setGroup}
+              options={[
+                { value: '', label: '全部分组' },
+                { value: UNGROUPED, label: '未分组' },
+                ...list.groups.map((g) => ({
+                  value: g.id,
+                  label: g.name,
+                  note: `${g.members.length} 张`,
+                })),
+              ]}
+            />
+          </div>
+          <button
+            type="button"
+            className={`${s.btn} ${s.btnSm} ${v.manageBtn}`}
+            onClick={openManager}
+            title="建组、改名、拉图进出、删组。"
+          >
+            管理分组…
+          </button>
+          {kind === 'slicerProfile' && (
+            <>
+              <div className={v.field}>
+                <span className={v.fieldLabel}>切片器</span>
+                <SelectField
+                  label="切片器"
+                  size="sm"
+                  value={slicer}
+                  onChange={(x) => setSlicer(x as '' | 'bbs' | 'orca')}
+                  options={[
+                    { value: '', label: '全部' },
+                    { value: 'bbs', label: 'BBS' },
+                    { value: 'orca', label: 'Orca' },
+                  ]}
+                />
+              </div>
+              <div className={v.field}>
+                <span className={v.fieldLabel}>喷嘴</span>
+                <SelectField
+                  label="喷嘴"
+                  size="sm"
+                  value={nozzle}
+                  onChange={setNozzle}
+                  options={[
+                    { value: '', label: '全部' },
+                    ...list.nozzles.map((x) => ({ value: x, label: x })),
+                  ]}
+                />
+              </div>
+              <div className={v.field}>
+                <span className={v.fieldLabel}>层高</span>
+                <SelectField
+                  label="层高"
+                  size="sm"
+                  value={layer}
+                  onChange={setLayer}
+                  options={[
+                    { value: '', label: '全部' },
+                    ...list.layers.map((x) => ({ value: x, label: x })),
+                  ]}
+                />
+              </div>
+            </>
+          )}
+          {filtering && (
+            <div className={v.clearRow}>
+              <button type="button" className={v.clear} onClick={clearFilters}>
+                清空筛选
+              </button>
+            </div>
+          )}
         </div>
         {/*
-          * **分组轴**（2026-10-16 作者：「我如果能自己分一下组，就更方便了」）——
-          * 组是真值（台账 `[[groups]]`），不是按文件名算的。右边那颗进管理器。
-          */}
-        <div className={s.bar}>
-          <span className={s.axisGroup}>
-            <span className={s.barLabel}>分组</span>
-            <button
-              type="button"
-              className={`${s.btn} ${s.btnSm} ${group === '' ? s.btnOn : ''}`}
-              onClick={() => setGroup('')}
-            >
-              全部
-            </button>
-            <button
-              type="button"
-              className={`${s.btn} ${s.btnSm} ${group === UNGROUPED ? s.btnOn : ''}`}
-              onClick={() => setGroup(UNGROUPED)}
-              title="未分组的文件。"
-            >
-              未分组
-            </button>
-            {(list?.groups ?? []).map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                className={`${s.btn} ${s.btnSm} ${group === g.id ? s.btnOn : ''}`}
-                onClick={() => setGroup(g.id)}
-                data-tip={`${g.id} · ${g.members.length} 张共用一份标注`}
-              >
-                {g.name}
-              </button>
-            ))}
-          </span>
-          <span className={s.axisGroup}>
-            <button
-              type="button"
-              className={`${s.btn} ${s.btnSm}`}
-              onClick={() => {
-                setMgrOpen(true)
-                /* 挑成员要的是**全量**清单（不受这一页的筛选影响） */
-                void wb
-                  .assets(null, null, null, null, null, null, null, null)
-                  .then((l) => setMgrAssets(l.assets))
-                  .catch(() => undefined)
-              }}
-              title="建组、改名、拉图进出、删组。"
-            >
-              管理分组…
-            </button>
-          </span>
-        </div>
-        {kind === 'slicerProfile' && (
-          <div className={s.bar}>
-            {/*
-             * 每根轴是一个**不可拆的组**（inline-flex）：左栏窄，折行只许发生在
-             * 组与组之间，「喷嘴」仨字不能和自己的选项被拆到两行。
-             */}
-            <span className={s.axisGroup}>
-              <span className={s.barLabel}>切片器</span>
-              {(
-                [
-                  ['', '全部'],
-                  ['bbs', 'BBS'],
-                  ['orca', 'Orca'],
-                ] as const
-              ).map(([v, label]) => (
-                <button
-                  key={v || 'all'}
-                  type="button"
-                  className={`${s.btn} ${s.btnSm} ${slicer === v ? s.btnOn : ''}`}
-                  onClick={() => setSlicer(v)}
-                >
-                  {label}
-                </button>
-              ))}
-            </span>
-            <span className={s.axisGroup}>
-              <span className={s.barLabel}>喷嘴</span>
-              <button
-                type="button"
-                className={`${s.btn} ${s.btnSm} ${nozzle === '' ? s.btnOn : ''}`}
-                onClick={() => setNozzle('')}
-              >
-                全部
-              </button>
-              {list.nozzles.map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  className={`${s.btn} ${s.btnSm} ${nozzle === v ? s.btnOn : ''}`}
-                  onClick={() => setNozzle(v)}
-                >
-                  {v}
-                </button>
-              ))}
-            </span>
-            <span className={s.axisGroup}>
-              <span className={s.barLabel}>层高</span>
-              <button
-                type="button"
-                className={`${s.btn} ${s.btnSm} ${layer === '' ? s.btnOn : ''}`}
-                onClick={() => setLayer('')}
-              >
-                全部
-              </button>
-              {list.layers.map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  className={`${s.btn} ${s.btnSm} ${layer === v ? s.btnOn : ''}`}
-                  onClick={() => setLayer(v)}
-                >
-                  {v}
-                </button>
-              ))}
-            </span>
-          </div>
-        )}
-        <div className={s.list}>
-          {listeds.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              /* 「去处理」定位的锚点（locateAnchor 按它滚 + 闪） */
-              id={`t-asset-${a.id}`}
-              className={`${s.row} ${sel === a.id ? s.rowOn : ''}`}
-              onClick={() => setSel(a.id)}
-              {...aMenu.triggerProps(a.id)}
-            >
-              <span className={`${s.rowName} ${s.mono}`}>{a.display}</span>
-              <span className={s.tag}>{KIND_LABEL[a.kind]}</span>
-              {/* 同名版本会撞（三台机型都有「标准版」）—— 行上补一个机型小签 */}
-              {a.machineId && a.kind === 'mkPreset' && (
-                <span className={`${s.tag} ${s.tagGhost}`}>{a.machineId}</span>
-              )}
-              {a.buildState !== null && (
-                /* 生成状态（作者 2026-10-03）：没生成过 = 待生成；参数改了没重新生成 = 待更新。
-                   词与判据都取生成页那一套 —— 这里只是把同一件事显示在资产库里 */
-                <span
-                  className={s.tag}
-                  data-tip={words.build[a.buildState]?.explain ?? '这一版的产物还没生成'}
-                >
-                  {words.build[a.buildState]?.label ?? a.buildState}
-                </span>
-              )}
-              {/* 交付身份四态一行一个词（进套餐 / 可选 / 随包 / 仅归档）——
-                  不再「已分配/可选/仅归档 + 随包」两套轴各说各的 */}
-              <span
-                className={s.tag}
-                data-tip={words.identity[a.identity].explain ?? undefined}
-              >
-                {words.identity[a.identity].label}
-              </span>
-              {/* 它属于哪一组（2026-10-16）：一份标注这几张共用 —— 行上就看得见谁跟谁一伙 */}
-              {a.groupName !== null && (
-                <span
-                  className={`${s.tag} ${s.tagGhost}`}
-                  data-tip={`分组 ${a.groupId}${a.role === null ? '' : ` · 角色 ${a.role}`}`}
-                >
-                  {a.groupName}
-                </span>
-              )}
-            </button>
+         * 卡片网格（2026-11-30 作者：「不能全都这种横向的放啊，后续很多根本就没有位置放」）。
+         * 一行三四张、带缩略图；名字最多两行。标签只留**做决定要用的**三个
+         * （类型 / 生成状态 / 交付身份）—— 机型号进 tooltip 与右侧详情。
+         *
+         * ★ 2026-12-06：**按分组分区**摆（作者：「我以为是直接在外面就能看出来分组了」）——
+         *   分区头写台账里的组名与序号，一眼看得出哪几张是一套；未分组收在最后一块。
+         */}
+        <div className={`${s.list} ${v.sections}`}>
+          {sections.map((sec) => (
+            <section key={sec.key || 'none'} className={v.section}>
+              <h3 className={v.sectionHead}>
+                {sec.no !== null && (
+                  <span className={`${v.sectionNo} ${s.tnum}`}>{sec.no}</span>
+                )}
+                {sec.name}
+                <span className={v.sectionCount}>{sec.items.length} 张</span>
+              </h3>
+              <div className={v.gridInner}>
+                {sec.items.map((a) => {
+                  /* 图片类才有缩略图；模型 / 切片器 / MKP 预设那几类给一块灰底写类型名 */
+                  const thumb =
+                    (a.kind === 'image' || a.kind === 'icon' || a.kind === 'guide') && a.present
+                  const tip =
+                    `分组 ${a.groupName ?? '未分组'}` +
+                    (a.machineId === null ? '' : ` · ${a.machineId}`) +
+                    (a.buildState === null
+                      ? ''
+                      : ` · ${words.build[a.buildState]?.label ?? a.buildState}`)
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      /* 「去处理」定位的锚点（locateAnchor 按它滚 + 闪） */
+                      id={`t-asset-${a.id}`}
+                      className={v.card}
+                      data-on={sel === a.id ? 'yes' : 'no'}
+                      data-tip={tip}
+                      onClick={() => setSel(a.id)}
+                      {...aMenu.triggerProps(a.id)}
+                    >
+                      {/* 缩略图点一下就放大（作者 2026-12-06：「这些需要点击放大预览」） */}
+                      <span
+                        className={v.thumb}
+                        title={thumb ? '点击放大' : undefined}
+                        onClick={
+                          thumb
+                            ? (e) => {
+                                e.stopPropagation()
+                                setZoom(a)
+                              }
+                            : undefined
+                        }
+                      >
+                        {thumb ? (
+                          <img src={assetUrl(a.url)} alt="" loading="lazy" draggable={false} />
+                        ) : (
+                          <b className={v.glyph}>{KIND_LABEL[a.kind]}</b>
+                        )}
+                      </span>
+                      <span className={v.name}>{a.display}</span>
+                      <span className={v.meta}>
+                        <span className={s.tag}>{KIND_LABEL[a.kind]}</span>
+                        {a.buildState !== null && (
+                          /* 生成状态：没生成过 = 待生成；参数改了没重新生成 = 待更新 */
+                          <span className={s.tag}>
+                            {words.build[a.buildState]?.label ?? a.buildState}
+                          </span>
+                        )}
+                        <span className={s.tag}>{words.identity[a.identity].label}</span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
           ))}
         </div>
         <div className={s.sum}>
@@ -695,19 +760,7 @@ export default function AssetsPage({
         {!listeds.length && (
           <div className={s.sum}>
             没有匹配的文件{' '}
-            <button
-              type="button"
-              className={`${s.btn} ${s.btnSm}`}
-              onClick={() => {
-                setQ('')
-                setKind('all')
-                setAssign('all')
-                setSlicer('')
-                setNozzle('')
-                setLayer('')
-                setGroup('')
-              }}
-            >
+            <button type="button" className={`${s.btn} ${s.btnSm}`} onClick={clearFilters}>
               清空筛选
             </button>
           </div>
@@ -729,6 +782,47 @@ export default function AssetsPage({
                   ? `切片器 · ${(cur.slicer ?? 'bbs') === 'orca' ? 'Orca' : 'BBS'}${cur.profile ? ` · ${cur.profile}` : ''}`
                   : KIND_LABEL[cur.kind]}
               </span>
+            </div>
+            {/* 六颗动作自己一条，窄栏里换行 —— 跟标题挤同一行时标题会被压成竖排 */}
+            <div className={s.cardActions}>
+              {/*
+               * 「去标注台」（2026-11-30 作者：「加一条直通资产库和标注台的」）——
+               * 只给图片类（标注台那份清单也按图片后缀收，判据同一条）；文件不在就去不了，
+               * 这一颗干脆不摆（而不是摆一颗点了必失败的）。
+               */}
+              {cur.present && /\.(png|jpe?g|webp|gif|svg)$/i.test(cur.path) && (
+                <button
+                  type="button"
+                  className={`${s.btn} ${s.btnSm}`}
+                  onClick={() => onGoto('annotate', { machineId: null, uid: null, key: cur.id })}
+                  data-tip="在原图上画框，保存后重烧成品图。"
+                >
+                  去标注台
+                </button>
+              )}
+              {/* 加投影：只给图片类、且文件在的那条（没文件就没有像素可处理） */}
+              {cur.present && /\.(png|jpe?g|webp|gif|svg)$/i.test(cur.path) && (
+                <button
+                  type="button"
+                  className={`${s.btn} ${s.btnSm}`}
+                  onClick={() => setFrameOf(cur)}
+                  data-tip="缩进留白 + 圆角 + 柔和阴影，产出新图；原图不动。"
+                >
+                  加投影…
+                </button>
+              )}
+              {cur.present && /\.(png|jpe?g|webp|gif|svg)$/i.test(cur.path) && (
+                <>
+                  <button
+                    type="button"
+                    className={`${s.btn} ${s.btnSm}`}
+                    onClick={() => setFamilyOf(cur)}
+                    data-tip="这一族的原图与各个派生件，点一张就切过去。"
+                  >
+                    同族 · 压缩
+                  </button>
+                </>
+              )}
               {/*
                * 「在访达中显示」（第四刀）：**前端只传资产 id**，路径由后端算
                * （参照客户端 `reveal_in_folder` 的纪律：只读、只开窗口、不碰状态）。
@@ -805,6 +899,10 @@ export default function AssetsPage({
                 <span className={`${s.kvVal} ${s.mono}`}>
                   {cur.path || <span className={s.kvDim}>（生成产物，看下面「产物路径」）</span>}
                 </span>
+                {/*
+                 * 同族（2026-12-02）：加投影 / 标注派生出来的那几张都留着。
+                 * 当前选用那张写「当前」，点别的就切过去 —— 只改台账，不搬文件。
+                 */}
                 <span className={s.kvKey}>适用机型</span>
                 <span className={s.kvVal}>
                   {cur.machineId ? (
@@ -996,10 +1094,68 @@ export default function AssetsPage({
                         ? `${words.build[cur.buildState]?.label ?? cur.buildState} · 产物文件${insp.exists ? '在' : '不在'}`
                         : `台账登记着 · 文件${insp.exists ? '在' : '不在'}`}
                     </span>
+                    {insp.sourceSnapshot !== null && (
+                      <>
+                        <span className={s.kvKey}>Git 来源</span>
+                        <span className={`${s.kvVal} ${s.mono}`}>
+                          {insp.sourceSnapshot.repository !== null ? (
+                            <>
+                              {insp.sourceSnapshot.platform ?? ''} · {insp.sourceSnapshot.repository}
+                              {insp.sourceSnapshot.gitRef !== null ? ` · ${insp.sourceSnapshot.gitRef}` : ''}
+                            </>
+                          ) : (
+                            <span className={s.kvDim}>未知</span>
+                          )}
+                        </span>
+                        <span className={s.kvKey}>来源提交</span>
+                        <span className={`${s.kvVal} ${s.mono}`}>
+                          {insp.sourceSnapshot.commit !== null ? (
+                            insp.sourceSnapshot.commit
+                          ) : (
+                            <span className={s.kvDim}>
+                              {insp.sourceSnapshot.dirty ? '工作区有未提交修改，未知' : '未知'}
+                            </span>
+                          )}
+                        </span>
+                        <span className={s.kvKey}>仓库内路径</span>
+                        <span className={`${s.kvVal} ${s.mono}`}>
+                          {insp.sourceSnapshot.repoPath}
+                        </span>
+                      </>
+                    )}
+                    {/* 校准档表 ↔ 3MF 只读关联（2026-12-24）：3MF 列配套档表，档表列配套 3MF */}
+                    {insp.calibrationTableLinks.length > 0 && (
+                      <>
+                        <span className={s.kvKey}>
+                          {cur.kind === 'calibrationTable' ? '关联 3MF' : '关联校准档表'}
+                        </span>
+                        <span className={s.kvVal}>
+                          {insp.calibrationTableLinks.map((link, i) => (
+                            <span key={`${link.assetId}-${link.sha256 ?? i}`} className={s.kvBlock}>
+                              <strong>{link.name}</strong>
+                              <span className={s.kvDim}>
+                                {' '}
+                                · {link.via}
+                                {link.isCurrent ? '' : '（历史）'}
+                              </span>
+                              {link.dateLabel != null && (
+                                <span className={s.kvDim}> · {link.dateLabel}</span>
+                              )}
+                              {link.sha256 != null && (
+                                <span className={`${s.mono} ${s.kvDim}`}>
+                                  {' '}
+                                  · {link.sha256.slice(0, 10)}
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                        </span>
+                      </>
+                    )}
                   </div>
                 )}
                 <p className={s.note}>
-                  盘上读数；改了文件点「重读」或切回窗口重算。登记值来自{' '}
+                  盘上读数；改了文件点「重读」或切回窗口重算。登记值来自当前数据空间的{' '}
                   <code>catalog.json</code>。
                 </p>
               </div>
@@ -1042,55 +1198,26 @@ export default function AssetsPage({
                     </div>
                   </div>
                   <div className={s.bar}>
-                    {calibPick ? (
-                      <>
-                        {CALIB_MODES.map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            className={`${s.btn} ${s.btnSm} ${
-                              cur.calibration?.actual === m.id ? s.btnOn : ''
-                            }`}
-                            onClick={() => void setCalib(cur.id, m.id)}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          className={`${s.btn} ${s.btnSm}`}
-                          onClick={() => setCalibPick(false)}
-                        >
-                          取消
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className={`${s.btn} ${s.btnSm}`}
-                          onClick={() => setCalibPick(true)}
-                          disabled={!cur.present}
-                          data-tip={cur.present ? undefined : '文件不在，先放回去。'}
-                        >
-                          {cur.calibration.actual == null ? '补标记' : '改写'}
-                        </button>
-                        {cur.calibration.actual != null && (
-                          <button
-                            type="button"
-                            className={`${s.btn} ${s.btnSm}`}
-                            onClick={() => void setCalib(cur.id, null)}
-                            disabled={!cur.present}
-                          >
-                            移除
-                          </button>
-                        )}
-                      </>
+                    <button
+                      type="button"
+                      className={`${s.btn} ${s.btnSm}`}
+                      onClick={() => setCalibOpen(true)}
+                      disabled={!cur.present}
+                      data-tip={cur.present ? undefined : '文件不在，先放回去。'}
+                    >
+                      {cur.calibration.actual == null ? '补标记' : '改写'}
+                    </button>
+                    {cur.calibration.actual != null && (
+                      <button
+                        type="button"
+                        className={`${s.btn} ${s.btnSm}`}
+                        onClick={() => void setCalib(cur.id, null)}
+                        disabled={!cur.present}
+                      >
+                        移除
+                      </button>
                     )}
                   </div>
-                  <p className={s.note}>
-                    写的是盘上 3MF（改前留 `.bak`）；后处理只认这份标记。
-                  </p>
                 </div>
               )}
               <div className={s.group}>
@@ -1181,17 +1308,20 @@ export default function AssetsPage({
         groups={list.groups}
         assets={mgrAssets.length > 0 ? mgrAssets : list.assets}
         onClose={() => setMgrOpen(false)}
-        onSave={async (id, name, members) => {
+        onPreview={(a) => setZoom(a)}
+        onSave={async (id, name, members, order) => {
           try {
-            const next = await wb.setGroup(id, name, members)
+            const next = await wb.setGroup(id, name, members, order)
             setList(next)
             setMgrAssets(next.assets)
             assetsBus.bump()
             /* 落盘回的是**全量**清单 —— 把这一页自己的筛选条件再套回去（不然筛好的视图会被冲掉） */
             load(kind, assign, slicer, nozzle, layer, q, group)
-            toasts.push(`已写进台账：分组「${name}」（${members.length} 张共用一份标注）`)
+            toasts.push(`分组「${name}」已记进草稿，保存后才写进仓库。`)
+            return true
           } catch (e) {
             toasts.push(isAppError(e) ? e.message : String(e))
+            return false
           }
         }}
         onRemove={async (id) => {
@@ -1210,6 +1340,45 @@ export default function AssetsPage({
 
       {/* **改名**（2026-11-19）：单条 = 一个输入框；批量 = 这一屏筛出来的那批里勾选 +
           查找替换。判据（层高被改掉 / 重名 / 只差大小写 / MKP 预设）全在后端预览里 */}
+      <AssetFamilyModal
+        open={familyOf !== null}
+        /*
+         * ★ 按 id 从**当前清单**取，不把打开那一瞬的快照传下去 ——
+         * 弹窗里点「用」之后不关框了（作者要接着删别的），台账回写后
+         * 这里的 `path` 得跟着变，「当前」标签才挪得过去。
+         */
+        asset={
+          familyOf === null
+            ? null
+            : (list?.assets.find((a) => a.id === familyOf.id) ?? familyOf)
+        }
+        onClose={() => setFamilyOf(null)}
+        onChanged={(next) => {
+          setList(next)
+          /* 图上换的是同一路径的文件（生成并采用 = 写进 compressed 那一条），
+             清单里的 URL 没变 ⇒ 让别处按 `assetsBus` 重取 */
+          assetsBus.bump()
+        }}
+        onError={(t) => toasts.push(t)}
+      />
+
+
+      <FrameModal
+        open={frameOf !== null}
+        asset={frameOf}
+        onClose={() => setFrameOf(null)}
+        onApplied={() => {
+          void load(kind, assign, slicer, nozzle, layer, q, group)
+          toasts.push('已生成新图片并切换')
+        }}
+        onError={(t) => toasts.push(t)}
+        assets={list.assets}
+        onRevert={(rel) => {
+          if (frameOf !== null) void switchVariant(frameOf.id, rel)
+          setFrameOf(null)
+        }}
+      />
+
       <AssetRenameModal
         open={rename !== null}
         assets={list.assets}
@@ -1218,6 +1387,41 @@ export default function AssetsPage({
         onClose={() => setRename(null)}
         onApply={doRename}
       />
+
+      {/* **校准身份**（2026-11-30）：四个身份是一次决定，摆四个并列按钮会把详情卡撑长，
+          收进模态框；点一个就写、写完关（写的是盘上 3MF，见 `setCalib`） */}
+      <ModalC14
+        open={calibOpen && cur !== undefined}
+        title="校准身份"
+        subtitle="写进盘上 3MF；后处理只认这份标记。"
+        size="sm"
+        onClose={() => setCalibOpen(false)}
+        footer={
+          <>
+            <span className={s.grow} />
+            <button type="button" className={s.btn} onClick={() => setCalibOpen(false)}>
+              取消
+            </button>
+          </>
+        }
+      >
+        <div className={v.modes}>
+          {CALIB_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={v.mode}
+              data-on={cur?.calibration?.actual === m.id ? 'yes' : 'no'}
+              onClick={() => {
+                if (cur) void setCalib(cur.id, m.id)
+              }}
+            >
+              <span className={v.modeName}>{m.label}</span>
+              <span className={v.modeId}>{m.id}</span>
+            </button>
+          ))}
+        </div>
+      </ModalC14>
 
       {/* 反查没回来之前不亮「删除」—— 旧结果不能拿来说话；回来之后：
           有引用时它是拦截页（说清楚谁在用、去哪解除），没引用才是确认框 */}

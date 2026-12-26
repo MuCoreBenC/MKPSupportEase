@@ -107,6 +107,30 @@ text_zh_tw = "模型與擦料塔的位置冲突：挪開模型或換一個擦料
 text_ja = "モデルとパージタワーの位置が衝突しています：モデルを動かすか、パージタワーの位置を変えてからスライスしてください"
 slicer = "模型与擦料塔的位置冲突 —— 回切片器挪开模型再切一次"
 
+["E_NO_SPARSE_TOWER_001"]
+text = "无稀疏层碰撞检测无法进行：G-code 头部配置块缺少净空参数 {missing}。这些参数由切片器的机型/工艺配置写入 G-code，不是 MKP 预设项（更新预设不能补齐）。请换用会写出这些字段的切片器/机型配置重新切片，或在「修改参数」里关闭「擦料塔：无稀疏层」后再处理"
+text_en = "The no-sparse-layers collision check cannot run: the G-code header config block is missing clearance fields {missing}. These fields come from the slicer machine/process profile, not from an MKP preset (updating the preset cannot add them). Re-slice with a slicer/profile that writes them, or turn off the no-sparse-layers tower switch in Edit parameters and run again"
+text_zh_tw = "無稀疏層碰撞檢測無法進行：G-code 頭部設定區塊缺少淨空參數 {missing}。這些參數由切片器的機型/工藝設定寫入 G-code，不是 MKP 預設項目（更新預設無法補齊）。請換用會寫出這些欄位的切片器/機型設定重新切片，或在「修改參數」裡關閉「擦拭塔：無稀疏層」後再處理"
+text_ja = "スパース層なしの衝突チェックを実行できません：G-code ヘッダーの設定ブロックにクリアランス項目 {missing} がありません。これらはスライサーの機種・プロセス設定が書き込むもので、MKP プリセットの項目ではありません（プリセットを更新しても補えません）。これらの項目を書き出すスライサー/機種設定で再スライスするか、「パラメータ編集」で「スパース層なし」をオフにしてから再実行してください"
+params = ["missing"]
+note = "缺头部净空参数直接报错，不猜默认值；说明字段来自切片器 G-code 头部而非 MKP 预设"
+
+["E_NO_SPARSE_TOWER_002"]
+text = "无稀疏层后的擦料塔会与已打印模型碰撞（{detail}）。请挪开模型、调整擦料塔位置，或关闭「无稀疏层」"
+text_en = "With no sparse layers the wipe tower would collide with the printed model ({detail}). Move the model, adjust the tower position, or turn off \"No sparse tower layers\""
+text_zh_tw = "無稀疏層後的擦料塔會與已列印模型碰撞（{detail}）。請挪開模型、調整擦料塔位置，或關閉「無稀疏層」"
+text_ja = "スパース層なしのパージタワーが印刷済みモデルと衝突します（{detail}）。モデルを動かすか、タワー位置を調整するか、「スパース層なし」をオフにしてください"
+params = ["detail"]
+note = "新严格碰撞检测阻止输出"
+
+["E_NO_SPARSE_TOWER_003"]
+text = "无稀疏层碰撞后挪塔仍不安全（{detail}）。请挪开模型、调整擦料塔位置，或关闭「无稀疏层」"
+text_en = "Moving the wipe tower is not enough for the no-sparse-layers clearance ({detail}). Move the model, adjust the tower position, or turn off \"No sparse tower layers\""
+text_zh_tw = "無稀疏層碰撞後挪塔仍不安全（{detail}）。請挪開模型、調整擦料塔位置，或關閉「無稀疏層」"
+text_ja = "スパース層なしのクリアランスを満たすようタワーを移動できません（{detail}）。モデルを動かすか、タワー位置を調整するか、「スパース層なし」をオフにしてください"
+params = ["detail"]
+note = "板上没有安全位置 / 挪塔复检仍撞"
+
 # 建议那句（2026-10-18）—— **同一件事的三种处置**，码分开排，旧号一个不动。
 # 谁挑这句：`postproc::disk::CollisionResult::advice` 按 `collision_type` 分档。
 # 数字是"至少挪多少"（内核那边已经按 0.1mm 向上取整过）。
@@ -187,6 +211,33 @@ text_zh_tw = "模型超出塗膠範圍，{sides}"
 text_ja = "モデルが接着剤の範囲を超えています、{sides}"
 slicer = "模型超出涂胶范围，{sides} —— 回切片器挪一下模型再切"
 params = ["sides"]
+
+["E_CFG_DEBUG_ANCHOR_001"]
+text = "调试驻点 X 是 {x}mm，超出允许范围 {min}~{max}mm"
+text_en = "The debug parking X is {x}mm, outside the allowed {min}-{max}mm"
+text_zh_tw = "調試駐點 X 是 {x}mm，超出允許範圍 {min}~{max}mm"
+text_ja = "デバッグ待機点 X が {x}mm で、許容範囲 {min}~{max}mm を外れています"
+slicer = "调试驻点 X 超出允许范围，改到 {min}~{max}mm 之间再切片"
+params = ["x", "min", "max"]
+note = "范围是**已留边距**的（可打印区两端各留 10mm）：虚拟挤出落在驻点外 0.1mm，驻点贴着边缘时那一小段会落到床外，整盘又被切片器判「路径在床外」"
+
+["E_GCODE_FINAL_DIVE_001"]
+text = "收尾第 {line_no} 行会从 Z{anchor_z} 降到 Z{actual_z}，已停止写入，原文件未改"
+text_en = "Line {line_no} in the tail drops from Z{anchor_z} to Z{actual_z}; writing was stopped and the original file is unchanged"
+text_zh_tw = "收尾第 {line_no} 行會從 Z{anchor_z} 降到 Z{actual_z}，已停止寫入，原檔未改"
+text_ja = "末尾の {line_no} 行目で Z{anchor_z} から Z{actual_z} へ下降するため、書き込みを停止しました。元ファイルは変更されていません"
+slicer = "收尾出现危险下潜 —— 已停止写入，原文件未改"
+params = ["line_no", "anchor_z", "actual_z"]
+note = "写盘前硬闸：只判切片器原始收尾行，锚点之后任何低于切片器抬 Z 的 Z 都拒绝提交；行号是成品里的 1-based 行号"
+
+["E_GCODE_FINAL_DIVE_002"]
+text = "自有收尾第 {line_no} 行会从 Z{anchor_z} 降到 Z{actual_z}，已停止写入，原文件未改"
+text_en = "Line {line_no} after our tail lift drops from Z{anchor_z} to Z{actual_z}; writing was stopped and the original file is unchanged"
+text_zh_tw = "自有收尾第 {line_no} 行會從 Z{anchor_z} 降到 Z{actual_z}，已停止寫入，原檔未改"
+text_ja = "自前処理の収尾 {line_no} 行目で Z{anchor_z} から Z{actual_z} へ下降するため、書き込みを停止しました。元ファイルは変更されていません"
+slicer = "自有收尾出现危险下潜 —— 已停止写入，原文件未改"
+params = ["line_no", "anchor_z", "actual_z"]
+note = "写盘前硬闸第二道：以后处理自己的安全抬高行（校准块收尾 Z100 / 低模型收尾补的抬 Z）为锚，其后到文件末尾不许低于该高度；校准块内部低位动作在锚点之前，不参与判定"
 
 # ---------------------------------------------------------------- 内核警告（W_*：跑完了，但有件事用户必须知道）
 #
@@ -332,6 +383,35 @@ text_ja = "停止しました（機種が一致しません：G-code は {gcode}
 slicer = "机型不匹配，按你的选择停下：G-code 是 {gcode}，预设是 {preset}；原文件没有被改动"
 params = ["gcode", "preset"]
 
+["hook.material_question_mixed"]
+code = "Q_MATERIAL_MIXED_001"
+text = "这次切片用了 {count} 盘耗材：{materials}。支撑/筏层界面应当和模型主体使用同一种耗材，继续还是停下？"
+text_en = "This print uses {count} filaments: {materials}. The support/raft interface should use the same filament as the model body. Continue or stop?"
+text_zh_tw = "這次切片用了 {count} 盤耗材：{materials}。支撐/筏層界面應當和模型主體使用同一種耗材，繼續還是停下？"
+text_ja = "今回の印刷では {count} 本の耗材を使用します：{materials}。サポート/ラフト界面はモデル本体と同じ耗材を使用してください。続けますか、停止しますか？"
+params = ["count", "materials"]
+
+["hook.material_stopped"]
+code = "W_MATERIAL_STOPPED_001"
+text = "已停下（耗材情形需要确认）—— 原文件没有被改动，详情见这一屏的说明"
+text_en = "Stopped (filament setup needs a check) — the original file was not changed; see the note on this screen"
+text_zh_tw = "已停下（耗材情形需要確認）—— 原檔案沒有被改動，詳情見這一屏的說明"
+text_ja = "停止しました（耗材の確認が必要です）— 元ファイルは変更されていません。詳細はこの画面の説明を参照してください"
+
+["hook.choice_material_stop"]
+code = "Q_MATERIAL_CHOICE_STOP_001"
+text = "停止处理"
+text_en = "Stop"
+text_zh_tw = "停止處理"
+text_ja = "停止"
+
+["hook.choice_material_force"]
+code = "Q_MATERIAL_CHOICE_FORCE_001"
+text = "强制继续"
+text_en = "Continue anyway"
+text_zh_tw = "強制繼續"
+text_ja = "続行"
+
 ["hook.calib_mode_question"]
 code = "Q_CALIB_MODE_001"
 text = "这份 G-code 是{kind}件。保留打印件一起后处理，还是只跑校准？"
@@ -358,7 +438,34 @@ text_zh_tw = "這一盤不是校準件：外形對不上任何一塊校準板。
 text_ja = "このプレートはキャリブレーション造形ではありません（形状がどのキャリブレーション板とも一致しません）。設定で「強制キャリブレーションモード」をオフにしてから、通常の後処理を行ってください。"
 slicer = "不是校准件 —— 请在设置里关闭强制校准模式，再正常后处理"
 params = []
-note = "2026-11-12：**强制校准模式**（设置页开关）开着、而这一盘的实测外形对不上任何一块校准板时报这一条。此时**停下、原文件不动** —— 静默降级成普通模型会把校准板当模型打出来。句子写两件事：不是校准件 + 下一步（去关开关）；不写包围盒、footprint 这些内部判据"
+note = "**强制校准模式**（设置页开关）开着、而这一盘的实测外形对不上任何一块校准板时报这一条；关着而 3MF 带校准身份时走「不是校准模型」那一问。此时**停下、原文件不动** —— 静默降级成普通模型会把校准板当模型打出来。句子写两件事：不是校准件 + 下一步（去关开关）；不写包围盒、footprint 这些内部判据"
+
+["hook.calib_not_model_question"]
+code = "Q_CALIB_NOT_MODEL_001"
+text = "这一盘来自校准 3MF，但不是校准模型。按普通模型继续打印吗？"
+text_en = "This plate comes from a calibration 3MF, but it isn't a calibration model. Continue as a normal model?"
+text_zh_tw = "這一盤來自校準 3MF，但不是校準模型。按普通模型繼續列印嗎？"
+text_ja = "このプレートはキャリブレーション 3MF から来ていますが、キャリブレーション造形ではありません。通常モデルとして続けますか？"
+params = []
+note = "强制校准模式关闭、3MF 带校准身份而这一盘不是任何一块校准板时的问句。按钮后果写在选项上，正文不重复按钮名"
+
+["hook.calib_not_model_stopped"]
+code = "W_CALIB_NOT_MODEL_001"
+text = "已停下（这一盘不是校准模型）—— 原文件没有被改动"
+text_en = "Stopped (this plate isn't a calibration model) — the original file was not changed"
+text_zh_tw = "已停下（這一盤不是校準模型）—— 原檔案沒有被改動"
+text_ja = "停止しました（このプレートはキャリブレーション造形ではありません）— 元ファイルは変更されていません"
+params = []
+
+["hook.calib_not_model"]
+code = "E_CALIB_NOT_MODEL_001"
+text = "这一盘来自校准 3MF，但不是校准模型 —— 原文件没有被改动。"
+text_en = "This plate comes from a calibration 3MF, but it isn't a calibration model — the original file was not changed."
+text_zh_tw = "這一盤來自校準 3MF，但不是校準模型 —— 原檔案沒有被改動。"
+text_ja = "このプレートはキャリブレーション 3MF から来ていますが、キャリブレーション造形ではありません — 元ファイルは変更されていません。"
+slicer = "校准 3MF 里这一盘不是校准模型，原文件没有被改动"
+params = []
+note = "没有界面可答复时的出口，只说事实，不引导去改设置"
 
 ["hook.calib_done_print"]
 code = "N_CALIB_PRINT_001"
@@ -378,11 +485,43 @@ note = "2026-10-17：校准件那一问答「直接校准」的成功结论（�
 
 ["hook.tower_relocation_question"]
 code = "Q_COLLISION_RELOCATE_001"
-text = "擦料塔与模型发生碰撞，是否自动调整擦料塔位置？"
-text_en = "The wipe tower collides with the model. Adjust the wipe tower position automatically?"
-text_zh_tw = "擦料塔與模型發生碰撞，是否自動調整擦料塔位置？"
-text_ja = "パージタワーとモデルが衝突しています。タワーの位置を自動調整しますか？"
+text = "擦料塔与模型发生碰撞（X/Y 是塔框左下角），是否自动调整擦料塔位置？"
+text_en = "The wipe tower collides with the model (X/Y are the tower box's lower-left corner). Adjust the wipe tower position automatically?"
+text_zh_tw = "擦料塔與模型發生碰撞（X/Y 是塔框左下角），是否自動調整擦料塔位置？"
+text_ja = "パージタワーとモデルが衝突しています（X/Y はタワー枠の左下隅）。タワーの位置を自動調整しますか？"
 note = "2026-10-18：挪塔那一问。开关（设置页「智能塔位置」）开着才问；答 relocate ⇒ 只改这一趟的 wiper_x/wiper_y 继续跑完；答 model / 超时 ⇒ 停下（与机型那一问同一条）。画布几何走 QuestionPayload.geo"
+
+["hook.tower_relocation_question_forbidden"]
+code = "Q_COLLISION_RELOCATE_002"
+text = "擦料塔压在边缘禁区（X/Y 是塔框左下角，塔框需整块落在可摆放区），是否自动调整擦料塔位置？"
+text_en = "The wipe tower overlaps the edge exclusion zone (X/Y are the tower box's lower-left corner; the whole box must fit in the allowed area). Adjust the wipe tower position automatically?"
+text_zh_tw = "擦料塔壓在邊緣禁區（X/Y 是塔框左下角，塔框需整塊落在可擺放區），是否自動調整擦料塔位置？"
+text_ja = "パージタワーが端部の禁止領域に重なっています（X/Y はタワー枠の左下隅、枠全体が配置可能領域内に入る必要があります）。タワーの位置を自動調整しますか？"
+note = "压边缘带 / 机型额外禁区那一问：按真实原因显示，不复用撞模型的句子"
+
+["hook.tower_relocation_question_prime"]
+code = "Q_COLLISION_RELOCATE_003"
+text = "擦料塔与切片器自带的 Prime 塔碰撞（X/Y 是塔框左下角），是否自动调整擦料塔位置？"
+text_en = "The wipe tower collides with the slicer's prime tower (X/Y are the tower box's lower-left corner). Adjust the wipe tower position automatically?"
+text_zh_tw = "擦料塔與切片器自帶的 Prime 塔碰撞（X/Y 是塔框左下角），是否自動調整擦料塔位置？"
+text_ja = "パージタワーがスライサー標準のプライムタワーと衝突しています（X/Y はタワー枠の左下隅）。タワーの位置を自動調整しますか？"
+note = "旧碰撞事实里 kind=prime-tower 那一问"
+
+["hook.tower_relocation_question_both"]
+code = "Q_COLLISION_RELOCATE_004"
+text = "擦料塔与模型 / Prime 塔碰撞（X/Y 是塔框左下角），是否自动调整擦料塔位置？"
+text_en = "The wipe tower collides with the model / prime tower (X/Y are the tower box's lower-left corner). Adjust the wipe tower position automatically?"
+text_zh_tw = "擦料塔與模型 / Prime 塔碰撞（X/Y 是塔框左下角），是否自動調整擦料塔位置？"
+text_ja = "パージタワーがモデル／プライムタワーと衝突しています（X/Y はタワー枠の左下隅）。タワーの位置を自動調整しますか？"
+note = "旧碰撞事实里 kind=both 那一问"
+
+["hook.tower_relocation_question_needed"]
+code = "Q_COLLISION_RELOCATE_005"
+text = "模型没有给擦料塔留出足够空间（X/Y 是塔框左下角），是否自动调整擦料塔位置？"
+text_en = "The model does not leave enough room for the wipe tower (X/Y are the tower box's lower-left corner). Adjust the wipe tower position automatically?"
+text_zh_tw = "模型沒有給擦料塔留足夠空間（X/Y 是塔框左下角），是否自動調整擦料塔位置？"
+text_ja = "モデルがパージタワーに十分な空間を残していません（X/Y はタワー枠の左下隅）。タワーの位置を自動調整しますか？"
+note = "旧碰撞事实里 kind=wipe-tower-needed 那一问"
 
 # ---- 挪塔那一问的三种收场 + 一种"挪不动"（2026-10-18）----
 # 码不复用：Q_ 是问句、N_ 是成了、W_ 是"停下了/降级了"（不是故障）。
@@ -531,6 +670,22 @@ text = "执行记录没写成（{detail}）。G-code 已经处理好了。"
 text_en = "The run record could not be written ({detail}). The G-code was processed fine."
 text_zh_tw = "執行記錄沒寫成（{detail}）。G-code 已經處理好了。"
 text_ja = "実行記録を書き込めませんでした（{detail}）。G-code の処理は完了しています。"
+params = ["detail"]
+
+["hook.archive_snapshot_failed"]
+code = "W_ARCHIVE_SNAPSHOT_001"
+text = "内核源码快照没能写进执行记录（{detail}）。G-code 已经处理好了。"
+text_en = "The kernel source snapshot could not be stored with the run record ({detail}). The G-code was processed fine."
+text_zh_tw = "內核原始碼快照沒能寫進執行記錄（{detail}）。G-code 已經處理好了。"
+text_ja = "カーネルのソーススナップショットを実行記録に保存できませんでした（{detail}）。G-code の処理は完了しています。"
+params = ["detail"]
+
+["hook.archive_diag_failed"]
+code = "W_ARCHIVE_DIAG_001"
+text = "涂胶高度诊断记录没能写成（{detail}）。G-code 已经处理好了。"
+text_en = "The glue-height diagnostics record could not be written ({detail}). The G-code was processed fine."
+text_zh_tw = "塗膠高度診斷記錄沒能寫成（{detail}）。G-code 已經處理好了。"
+text_ja = "塗布高さ診断記録を書き込めませんでした（{detail}）。G-code の処理は完了しています。"
 params = ["detail"]
 
 # ---------------------------------------------------------------- 结论行的框子
@@ -769,12 +924,6 @@ text_en = "Cannot create the preset folder"
 text_zh_tw = "建不了預設目錄"
 text_ja = "プリセットディレクトリを作成できません"
 
-["ui.ipc.app.031"]
-text = "打不开文件管理器"
-text_en = "Cannot open the file manager"
-text_zh_tw = "打不開檔案管理器"
-text_ja = "ファイルマネージャーを開けません"
-
 ["ui.ipc.app.032"]
 text = "找不到程序本体"
 text_en = "Cannot locate the application itself"
@@ -862,12 +1011,6 @@ text_zh_tw = "建不出備份資料夾（{v1}）"
 text_ja = "バックアップフォルダーを作成できません（{v1}）"
 params = ["v1"]
 
-["ui.ipc.backup.045"]
-text = "打不开那个文件夹 —— 去系统里看一眼"
-text_en = "Couldn’t open that folder — take a look in your file manager"
-text_zh_tw = "打不開那個資料夾 —— 去系統裡看一下"
-text_ja = "そのフォルダーを開けませんでした — ファイルマネージャーで確認してください"
-
 ["ui.ipc.backup.046"]
 text = "不认识的恢复范围：{v1}"
 text_en = "Unknown restore scope: {v1}"
@@ -908,10 +1051,10 @@ text_ja = "そのログのまとめは存在しません（{v1}）"
 params = ["v1"]
 
 ["ui.ipc.log.006"]
-text = "打不开那个文件夹"
-text_en = "Couldn't open that folder"
-text_zh_tw = "打不開那個資料夾"
-text_ja = "そのフォルダーを開けませんでした"
+text = "日志目录建不出来"
+text_en = "Couldn't create the log folder"
+text_zh_tw = "日誌目錄建不出來"
+text_ja = "ログフォルダーを作成できませんでした"
 
 ["ui.ipc.bbs.041"]
 text = "{v1} —— 先在 Bambu Studio 里另存一份工艺预设，再回来重扫"
@@ -1159,10 +1302,10 @@ text_zh_tw = "檢查更新沒跑到終局"
 text_ja = "更新確認が完了しませんでした"
 
 ["ui.ipc.catalog.078"]
-text = "此预设需要更新版 SupportEase"
-text_en = "This preset needs a newer version of SupportEase"
-text_zh_tw = "此預設需要更新版 SupportEase"
-text_ja = "このプリセットには新版の SupportEase が必要です"
+text = "云端这一代目录当前客户端读不了，请更新 SupportEase"
+text_en = "This cloud catalog can't be read by this client; update SupportEase."
+text_zh_tw = "雲端這一代目錄目前客戶端讀不了，請更新 SupportEase"
+text_ja = "このクラウドカタログは現在のクライアントでは読み込めません。SupportEase を更新してください"
 
 ["ui.ipc.catalog.079"]
 text = "应用远端目录没跑到终局"
@@ -1170,17 +1313,66 @@ text_en = "Applying the remote catalog did not run to completion"
 text_zh_tw = "應用遠端目錄沒跑到終局"
 text_ja = "リモートカタログの適用が完了しませんでした"
 
+["ui.ipc.catalog.kind.mkp"]
+text = "MKP 预设"
+text_en = "MKP preset"
+text_zh_tw = "MKP 預設"
+text_ja = "MKP プリセット"
+params = []
+note = "下载闸报错里点名对象用：与切片器配置分开说，别让用户猜是哪一份没下成"
+
+["ui.ipc.catalog.kind.slicer"]
+text = "切片器配置"
+text_en = "Slicer config"
+text_zh_tw = "切片器設定"
+text_ja = "スライサー設定"
+params = []
+note = "下载闸报错里点名对象用"
+
+["ui.ipc.catalog.incompatible"]
+code = "E_CATALOG_INCOMPATIBLE_001"
+text = "{name}：云端目录当前客户端读不了"
+text_en = "{name}: cloud catalog can't be read by this client"
+text_zh_tw = "{name}：雲端目錄目前客戶端讀不了"
+text_ja = "{name}：クラウドカタログを読み込めません"
+params = ["name"]
+note = "目录级结构/版本代次超出客户端能力；{name} 只放类型词（MKP 预设 / 切片器配置），不放文件名——通知卡放不下"
+
+["ui.ipc.catalog.releaseMismatch"]
+code = "E_CATALOG_RELEASE_MISMATCH_001"
+text = "{name}：云端版本与目录不符"
+text_en = "{name}: cloud release doesn't match catalog"
+text_zh_tw = "{name}：雲端版本與目錄不符"
+text_ja = "{name}：クラウド版がカタログと一致しません"
+params = ["name"]
+note = "发布声明 SHA 与目录登记不一致；{name} 只放类型词"
+
+["ui.ipc.catalog.releaseUnavailable"]
+code = "E_CATALOG_RELEASE_UNAVAILABLE_001"
+text = "{name}：云端无可用版本"
+text_en = "{name}: no usable cloud version"
+text_zh_tw = "{name}：雲端無可用版本"
+text_ja = "{name}：利用できるクラウド版がありません"
+params = ["name"]
+note = "云端声明无效 / 内容坏 / 没有候选，不是客户端兼容性问题；{name} 只放类型词，短句才装得进通知卡"
+
 ["ui.ipc.catalog.080"]
 text = "检查软件更新没跑到终局"
 text_en = "The update check did not run to completion"
 text_zh_tw = "檢查軟體更新沒跑到終局"
 text_ja = "ソフトウェア更新の確認が完了しませんでした"
 
-["ui.ipc.guide.081"]
-text = "建不出引导窗口"
-text_en = "Cannot create the guide window"
-text_zh_tw = "建不出引導窗口"
-text_ja = "ガイドウィンドウを作成できません"
+["ui.ipc.catalog.081"]
+text = "这份正在下载，请稍候"
+text_en = "This file is downloading; please wait"
+text_zh_tw = "這份正在下載，請稍候"
+text_ja = "このファイルはダウンロード中です。お待ちください"
+
+["ui.ipc.catalog.082"]
+text = "这份正在取回，请稍候"
+text_en = "This file is being fetched; please wait"
+text_zh_tw = "這份正在取回，請稍候"
+text_ja = "このファイルを取得中です。お待ちください"
 
 ["ui.ipc.history.082"]
 text = "历史只认两条线（local / preset），传来的是“{origin}”"
@@ -1280,12 +1472,6 @@ text_zh_tw = "狀態帳沒跟上（使用中指針 / 草稿）—— 檔案其�
 text_ja = "状態の台帳が追いついていません（使用中ポインタ / 下書き）— ファイルはすでに {v1} に改名されています；そのファイルをもう一度「使用」してから「このファイルを変更」を押すと一致します"
 params = ["v1"]
 
-["ui.ipc.local.097"]
-text = "打不开文件管理器"
-text_en = "Cannot open the file manager"
-text_zh_tw = "打不開檔案管理器"
-text_ja = "ファイルマネージャーを開けません"
-
 ["ui.ipc.local.098"]
 text = "机型与版本都要填 —— 归属写的是文件头的那两行，留空就认不出"
 text_en = "Both machine and version are required — ownership comes from those two header lines, and blanks cannot be identified"
@@ -1298,6 +1484,12 @@ text_en = "{machine_id} is not a machine registered in the catalog — ownership
 text_zh_tw = "{machine_id} 不是目錄裡登記的機型 —— 歸屬的機型要選一台真的機器"
 text_ja = "{machine_id} はカタログ登録の機種ではありません — 帰属の機種は実在するものを選んでください"
 params = ["machine_id"]
+
+["ui.ipc.local.101"]
+text = "这份文件还不能重绑快照身份 —— 目录没有完整快照、内容与云端不一致，或你改过归属"
+text_en = "This copy cannot be rebound to a snapshot — the catalog lacks a full snapshot, its body differs from the cloud copy, or you changed its ownership"
+text_zh_tw = "這份檔案還不能重綁快照身份 —— 目錄沒有完整快照、內容與雲端不一致，或你改過歸屬"
+text_ja = "このファイルはスナップショット ID に再バインドできません — 完全なスナップショットがない、クラウドの内容と異なる、または所有変更済み"
 
 ["ui.ipc.local.100"]
 text = "读用户文件没跑到终局"
@@ -1337,6 +1529,33 @@ text_en = "The application you picked is gone ({raw}) — choose it again under 
 text_zh_tw = "你指定的那個應用不在了（{raw}）—— 回設定頁的「切片」重新挑一次"
 text_ja = "指定されたアプリがありません（{raw}）— 設定ページの「スライス」で選び直してください"
 params = ["raw"]
+
+["ui.ipc.mod.106"]
+text = "没这个模型：{model_id}"
+text_en = "No such model: {model_id}"
+text_zh_tw = "沒這個模型：{model_id}"
+text_ja = "このモデルはありません：{model_id}"
+params = ["model_id"]
+
+["ui.ipc.mod.107"]
+text = "本机还没有 {file_name} —— 先在界面上「取回」，再来打开文件夹"
+text_en = "{file_name} is not on this machine yet — fetch it in the app first, then open its folder"
+text_zh_tw = "本機還沒有 {file_name} —— 先在介面上「取回」，再來開啟資料夾"
+text_ja = "本機にまだ {file_name} がありません — 先に画面で「取得」してからフォルダーを開いてください"
+params = ["file_name"]
+
+["ui.ipc.mod.108"]
+text = "删不掉这份缓存（{file_name}）"
+text_en = "Cannot delete this cached file ({file_name})"
+text_zh_tw = "刪不掉這份快取（{file_name}）"
+text_ja = "このキャッシュを削除できません（{file_name}）"
+params = ["file_name"]
+
+["ui.ipc.reveal.001"]
+text = "打不开文件管理器"
+text_en = "Cannot open the file manager"
+text_zh_tw = "打不開檔案管理器"
+text_ja = "ファイルマネージャーを開けません"
 
 ["ui.ipc.param_sync.106"]
 text = "读云端更新账没跑到终局"
@@ -1388,6 +1607,12 @@ text = "这份预设还有没保存的修改（在「修改参数」里）——
 text_en = "This preset has unsaved edits (in Edit parameters) — save or discard them before handling the cloud update"
 text_zh_tw = "這份預設還有沒儲存的修改（在「修改參數」裡）—— 先儲存或放棄那些修改，再處理雲端更新"
 text_ja = "このプリセットに未保存の変更があります（「パラメーターを変更」内）— 先に保存または破棄してから、クラウド更新を処理してください"
+
+["ui.ipc.param_sync.114"]
+text = "这份预设已改归属，不再与云端比较更新"
+text_en = "This preset has an edited attribution and is no longer compared with the cloud"
+text_zh_tw = "這份預設已改歸屬，不再與雲端比較更新"
+text_ja = "このプリセットは帰属が変更されたため、クラウド更新と比較されません"
 
 ["ui.ipc.prefs.114"]
 text = "认不出的主题：{theme}（只能是 light / dark / system）"
@@ -1456,12 +1681,6 @@ text_en = "{file_name} has not been put into the slicer folder yet — click Put
 text_zh_tw = "{file_name} 還沒放入切片器目錄 —— 先在行上點「放入」"
 text_ja = "{file_name} はまだスライサーフォルダーに入っていません — 先に行の「入れる」をクリック"
 params = ["file_name"]
-
-["ui.ipc.presets.124"]
-text = "打不开文件管理器"
-text_en = "Cannot open the file manager"
-text_zh_tw = "打不開檔案管理器"
-text_ja = "ファイルマネージャーを開けません"
 
 ["ui.ipc.presets.125"]
 text = "目录里没有这份文件：{file_name}"
@@ -1623,12 +1842,6 @@ text_en = "The save location must be an absolute path"
 text_zh_tw = "儲存位置要給一個絕對路徑"
 text_ja = "保存先は絶対パスで指定してください"
 
-["ui.ipc.report.144"]
-text = "打不开系统文件管理器"
-text_en = "Cannot open the system file manager"
-text_zh_tw = "打不開系統檔案管理器"
-text_ja = "システムのファイルマネージャーを開けません"
-
 ["ui.ipc.report.145"]
 text = "这个位置里还没有「{base}」"
 text_en = "There is no “{base}” in this location yet"
@@ -1649,6 +1862,27 @@ text_en = "This file is not in the archive: {name}"
 text_zh_tw = "歸檔裡沒有這一份：{name}"
 text_ja = "アーカイブにこのファイルがありません：{name}"
 params = ["name"]
+
+["ui.ipc.report.path_role"]
+text = "不认识的位置项：{role}"
+text_en = "Unknown file role: {role}"
+text_zh_tw = "不認識的位置項目：{role}"
+text_ja = "不明なファイルの種別：{role}"
+params = ["role"]
+
+["ui.ipc.report.path_missing"]
+text = "找不到这一份：{name}"
+text_en = "This file cannot be found: {name}"
+text_zh_tw = "找不到這一份：{name}"
+text_ja = "このファイルが見つかりません：{name}"
+params = ["name"]
+
+["ui.ipc.report.148"]
+text = "找不到这个保存位置：{dir}"
+text_en = "This save location cannot be found: {dir}"
+text_zh_tw = "找不到這個儲存位置：{dir}"
+text_ja = "この保存先が見つかりません：{dir}"
+params = ["dir"]
 
 ["ui.ipc.slicer.146"]
 text = "不认识的切片软件：{other}（只有 system / bambu / orca / custom 四档）"
@@ -2630,6 +2864,12 @@ text_zh_tw = "`[{section}].{toml_key}` 不是個標量值，改不了"
 text_ja = "`[{section}].{toml_key}` はスカラー値ではないため、変更できません"
 params = ["section", "toml_key"]
 
+["ui.presetdata.patch.292"]
+text = "只有云端更新新增的字段可以从草稿里撤回"
+text_en = "Only fields added by a cloud update can be removed from the draft"
+text_zh_tw = "只有雲端更新新增的欄位可以從草稿裡撤回"
+text_ja = "クラウド更新で追加されたフィールドだけを下書きから取り消せます"
+
 ["ui.presetdata.registry.292"]
 text = "{v1} 的结构对不上字段定义模型"
 text_en = "Cannot map the structure of {v1} onto the field definition model"
@@ -3391,11 +3631,11 @@ params = ["first"]
 
 ["ui.runtime.catalog.382"]
 code = "E_CATALOG_IDENTITY_001"
-text = "目录的发布身份不完整：{id} 与 {serial} 必须同时有或同时没有 —— 这份 catalog 被手工改坏了"
-text_en = "The catalog's release identity is incomplete: {id} and {serial} must both be present or both absent — this catalog was edited by hand"
-text_zh_tw = "目錄的發布身份不完整：{id} 與 {serial} 必須同時有或同時沒有 —— 這份 catalog 被手工改壞了"
-text_ja = "catalog の公開識別が不完全：{id} と {serial} は両方あるか両方ないか — この catalog は手作業で壊されています"
-params = ["id", "serial"]
+text = "目录的发布身份不完整：{id} 与 {tag} 必须同时有或同时没有 —— 这份 catalog 被手工改坏了"
+text_en = "The catalog's release identity is incomplete: {id} and {tag} must both be present or both absent — this catalog was edited by hand"
+text_zh_tw = "目錄的發布身份不完整：{id} 與 {tag} 必須同時有或同時沒有 —— 這份 catalog 被手工改壞了"
+text_ja = "catalog の公開識別が不完全：{id} と {tag} は両方あるか両方ないか — この catalog は手作業で壊されています"
+params = ["id", "tag"]
 note = "Catalog::parse 的成对校验；不猜一半，也不回填"
 
 ["ui.runtime.delivery.382"]
@@ -3912,6 +4152,12 @@ text_zh_tw = "資料來源地址只認 http:// 或 https://，填進來的是 {t
 text_ja = "データソースのアドレスは http:// または https:// のみ。入力されたのは {trimmed}"
 params = ["trimmed"]
 
+["ui.runtime.source.458"]
+text = "分支列表读不出来"
+text_en = "Cannot read the branch list"
+text_zh_tw = "讀不出分支列表"
+text_ja = "ブランチ一覧を読み取れません"
+
 ["ui.runtime.state.458"]
 text = "读不到使用中状态"
 text_en = "Cannot read the in-use state"
@@ -3983,6 +4229,13 @@ text = "{v1} 里签名 {v2} 登记了两遍 —— 同一个签名只该有一�
 text_en = "Signature {v2} is registered twice in {v1} — one signature, one answer"
 text_zh_tw = "{v1} 裡簽名 {v2} 登記了兩遍 —— 同一個簽名只該有一個答案"
 text_ja = "{v1} でシグネチャ {v2} が 2 回登録されています — 同じシグネチャに答えは 1 つ"
+params = ["v1", "v2"]
+
+["ui.runtime.structure.470"]
+text = "{v1} 里签名 {v2} 的客户端范围上限无效：必须大于 minClient 且是合法版本号"
+text_en = "Invalid client upper bound for signature {v2} in {v1}: must be a valid version greater than minClient"
+text_zh_tw = "{v1} 裡簽名 {v2} 的用戶端範圍上限無效：必須大於 minClient 且是合法版本號"
+text_ja = "{v1} のシグネチャ {v2} のクライアント上限が無効です：有効なバージョンで minClient より大きく必要です"
 params = ["v1", "v2"]
 
 ["ui.runtime.updater.469"]
@@ -4125,20 +4378,69 @@ text_en = "The download finished but renaming it failed"
 text_zh_tw = "下載完成但改名失敗"
 text_ja = "ダウンロード完了後に改名できませんでした"
 
+["ui.runtime.updater.492"]
+code = "E_UPDATE_NO_PLATFORM_RELEASE_001"
+text = "当前平台暂无发布信息"
+text_en = "No release information is available for this platform"
+text_zh_tw = "目前平台暫無發布資訊"
+text_ja = "このプラットフォームのリリース情報はまだありません"
+
+["ui.runtime.updater.493"]
+code = "E_UPDATE_SIG_MISSING_001"
+text = "更新信息缺少签名，未采用"
+text_en = "The update information has no signature and was not used"
+text_zh_tw = "更新資訊缺少簽章，未採用"
+text_ja = "更新情報に署名がないため採用しませんでした"
+
+["ui.runtime.updater.494"]
+code = "E_UPDATE_SIG_INVALID_001"
+text = "更新信息校验失败：签名不匹配，未采用"
+text_en = "Update information verification failed: the signature does not match and was not used"
+text_zh_tw = "更新資訊校驗失敗：簽章不符，未採用"
+text_ja = "更新情報の検証に失敗しました：署名が一致しないため採用しませんでした"
+
+["ui.runtime.updater.495"]
+code = "E_UPDATE_SIG_MALFORMED_001"
+text = "更新信息的签名格式不对，未采用"
+text_en = "The update information signature is malformed and was not used"
+text_zh_tw = "更新資訊的簽章格式不對，未採用"
+text_ja = "更新情報の署名形式が正しくないため採用しませんでした"
+
+["ui.runtime.updater.496"]
+code = "E_UPDATE_SHA_MISSING_001"
+text = "这一版没有校验和，不装"
+text_en = "This release has no checksum and will not be installed"
+text_zh_tw = "這一版沒有校驗和，不裝"
+text_ja = "このリリースにはチェックサムがないためインストールしません"
+
+["ui.runtime.updater.497"]
+code = "E_UPDATE_ASSET_VERSION_MISMATCH_001"
+text = "安装包版本与发布信息不符，不装"
+text_en = "The installer version does not match the release information and will not be installed"
+text_zh_tw = "安裝包版本與發布資訊不符，不裝"
+text_ja = "インストーラーのバージョンがリリース情報と一致しないためインストールしません"
+
+["ui.runtime.updater.498"]
+code = "E_UPDATE_NO_RELEASE_INFO_001"
+text = "正式版和测试版的更新信息都没取到，暂时无法检查更新"
+text_en = "Neither stable nor preview release info could be fetched; update check unavailable"
+text_zh_tw = "正式版與測試版的更新資訊都沒取到，暫時無法檢查更新"
+text_ja = "正式版とプレビュー版の更新情報がどちらも取得できませんでした。更新を確認できません"
+
 # ── 校准页那几张模型卡（`src-tauri/src/ipc/mod.rs` 的 `MODEL_DEFS`）──────────────
 # 名称与说明直接显示在校准页；这三张卡是预设的一部分，不是日志。
 
 ["ui.ipc.calib_models.combined.name"]
-text = "校准模型（二合一）"
-text_en = "Calibration models (two-in-one)"
-text_zh_tw = "校準模型（二合一）"
-text_ja = "キャリブレーションモデル（2-in-1）"
+text = "校准模型（多合一）"
+text_en = "Calibration models (all-in-one)"
+text_zh_tw = "校準模型（多合一）"
+text_ja = "キャリブレーションモデル（オールインワン）"
 
 ["ui.ipc.calib_models.combined.desc"]
-text = "一个文件装下 Z 与 XY 两块校准板；切哪一盘就按那一盘校准"
-text_en = "One file holds both the Z and the XY calibration plate — each plate runs its own calibration"
-text_zh_tw = "一個檔案裝下 Z 與 XY 兩塊校準板；切哪一盤就按那一盤校準"
-text_ja = "Z と XY のキャリブレーション板を 1 ファイルに収録。切ったプレートごとにその校正を実行します"
+text = "一个文件装下 Z、XY、EASE 与大范围 Z 校准板；切哪一盘就按那一盘校准"
+text_en = "One file holds the Z, XY, EASE and wide-range Z calibration plates — each plate runs its own calibration"
+text_zh_tw = "一個檔案裝下 Z、XY、EASE 與大範圍 Z 校準板；切哪一盤就按那一盤校準"
+text_ja = "Z・XY・EASE・広範囲 Z のキャリブレーション板を 1 ファイルに収録。切ったプレートごとにその校正を実行します"
 
 ["ui.ipc.calib_models.z.name"]
 text = "Z 轴校准"
@@ -5159,6 +5461,30 @@ text_ja = "印刷物を削除し、キャリブレーション経路のみ"
 params = []
 note = "次按钮的副标题"
 
+["hook.choice_calib_not_model_stop"]
+code = "Q_CALIB_CHOICE_NOT_MODEL_STOP_001"
+text = "停止"
+text_en = "Stop"
+text_zh_tw = "停止"
+text_ja = "停止"
+params = []
+
+["hook.choice_calib_force_print"]
+code = "Q_CALIB_CHOICE_FORCE_PRINT_001"
+text = "强制打印"
+text_en = "Print anyway"
+text_zh_tw = "強制列印"
+text_ja = "強制的に印刷"
+params = []
+
+["hook.choice_calib_force_print_hint"]
+code = "Q_CALIB_CHOICE_FORCE_PRINT_002"
+text = "按普通模型后处理，不走校准"
+text_en = "Post-process as a normal model, without calibration"
+text_zh_tw = "按普通模型後處理，不走校準"
+text_ja = "通常モデルとして後処理し、校正は行いません"
+params = []
+
 ["ui.runtime.source_ledger.493"]
 code = "E_FS_SOURCE_LEDGER_001"
 text = "源身份账本写不出来"
@@ -5206,7 +5532,7 @@ text_en = "Cannot read the publish ledger"
 text_zh_tw = "發布帳本讀不出來"
 text_ja = "公開台帳を読み取れません"
 params = []
-note = "presets/delivery/publish-serial.json 读盘失败（发布序号是发布线身份的一半，不能当没有）"
+note = "presets/delivery/publish-tag.json 读盘失败；Tag 账本是正式身份，不能当没有（旧 publish-serial.json 已退役）"
 
 ["ui.workbench.book.501"]
 code = "E_PUBLISH_BOOK_002"
@@ -5215,7 +5541,7 @@ text_en = "The publish ledger cannot be parsed — it was edited by hand"
 text_zh_tw = "發布帳本解析不了 —— 它被手工改壞了"
 text_ja = "公開台帳を解析できません — 手作業で壊されています"
 params = []
-note = "坏 JSON；不许静默当 0（当 0 的后果是下一次发布复用已经发出去过的号）"
+note = "坏 JSON；不许静默当空（当空的后果是下一次发布复用已经发出去过的 Tag）"
 
 ["ui.workbench.book.502"]
 code = "E_PUBLISH_BOOK_003"
@@ -5228,10 +5554,10 @@ note = "与 source / catalog / manifest 同一条：加字段不升号、改语�
 
 ["ui.workbench.book.503"]
 code = "E_PUBLISH_BOOK_004"
-text = "发布账本没有发布线身份 —— 它说不清这些序号属于哪条线"
-text_en = "The publish ledger has no release-line identity — it cannot say which line these serials belong to"
-text_zh_tw = "發布帳本沒有發布線身份 —— 它說不清這些序號屬於哪條線"
-text_ja = "公開台帳に公開ラインの識別がありません — これらの番号がどのラインのものか判定できません"
+text = "发布账本没有发布线身份 —— 它说不清这些 Tag 属于哪条线"
+text_en = "The publish ledger has no release-line identity — it cannot say which line these tags belong to"
+text_zh_tw = "發布帳本沒有發布線身份 —— 它說不清這些 Tag 屬於哪條線"
+text_ja = "公開台帳に公開ラインの識別がありません — これらのタグがどのラインのものか判定できません"
 params = []
 note = "catalogId 为空；不许回填成官方线"
 
@@ -5375,66 +5701,6 @@ params = ["rel"]
 # 这几句是散在代码里没搬的。**日志 / CLI / 开发台 / `AppError.detail` 不在此列** ——
 # 那些是给开发看的，保持中文（作者 2026-11-08：「只是开发者看的话就不需要多语言了」）。
 
-["ui.guide.unavailable"]
-text = "屏幕引导只在 macOS / Windows 上有（要读切片器的窗口坐标）"
-text_en = "On-screen guidance is only available on macOS and Windows (it reads the slicer's window geometry)"
-text_zh_tw = "螢幕引導只在 macOS / Windows 上有（要讀切片器的視窗座標）"
-text_ja = "画面ガイドは macOS / Windows でのみ利用できます（スライサーのウィンドウ座標を読み取ります）"
-
-["ui.guide.no_ax_permission"]
-text = "还没有辅助功能权限：打开「系统设置 → 隐私与安全性 → 辅助功能」，把 SupportEase 勾上"
-text_en = "Accessibility permission is not granted yet: open System Settings → Privacy & Security → Accessibility and turn SupportEase on"
-text_zh_tw = "還沒有輔助使用權限：打開「系統設定 → 隱私權與安全性 → 輔助使用」，把 SupportEase 勾選"
-text_ja = "アクセシビリティ権限がありません：「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で SupportEase をオンにしてください"
-
-["ui.guide.slicer_not_running"]
-text = "没看到切片器在跑 —— 先打开 Bambu Studio，再点「查看引导」"
-text_en = "The slicer does not seem to be running — open Bambu Studio first, then click “View guide”"
-text_zh_tw = "沒看到切片器在執行 —— 先打開 Bambu Studio，再點「查看引導」"
-text_ja = "スライサーが起動していないようです —— 先に Bambu Studio を開いてから「ガイドを見る」を押してください"
-
-["ui.guide.window_unreadable"]
-text = "读不到切片器的窗口（它可能正在启动，稍等一下再试）"
-text_en = "Cannot read the slicer window (it may still be starting; try again in a moment)"
-text_zh_tw = "讀不到切片器的視窗（它可能正在啟動，稍等一下再試）"
-text_ja = "スライサーのウィンドウを取得できません（起動中かもしれません。少し待って再試行してください）"
-
-["ui.guide.no_project_window"]
-text = "切片器没有打开的工程窗口"
-text_en = "The slicer has no project window open"
-text_zh_tw = "切片器沒有開啟的工程視窗"
-text_ja = "スライサーに開いているプロジェクトウィンドウがありません"
-
-["ui.guide.window_pos_unreadable"]
-text = "读不到窗口位置"
-text_en = "Cannot read the window position"
-text_zh_tw = "讀不到視窗位置"
-text_ja = "ウィンドウの位置を取得できません"
-
-["ui.guide.window_size_unreadable"]
-text = "读不到窗口大小"
-text_en = "Cannot read the window size"
-text_zh_tw = "讀不到視窗大小"
-text_ja = "ウィンドウのサイズを取得できません"
-
-["ui.guide.control_unreadable"]
-text = "读不到窗口里的控件"
-text_en = "Cannot read the controls inside the window"
-text_zh_tw = "讀不到視窗裡的控件"
-text_ja = "ウィンドウ内のコントロールを取得できません"
-
-["ui.guide.bed_type_missing"]
-text = "在窗口里没找到板子类型的位置（切片器界面换过了？）—— 这一版的引导暂时指不了"
-text_en = "Could not find the build-plate control in the window (has the slicer UI changed?) — guidance cannot point at it in this version"
-text_zh_tw = "在視窗裡沒找到板子類型的位置（切片器介面換過了？）—— 這一版的引導暫時指不了"
-text_ja = "ウィンドウ内にプレート種類の位置が見つかりません（スライサーの UI が変わった？）—— このバージョンのガイドでは指し示せません"
-
-["ui.guide.control_mismatch"]
-text = "挑出来的控件对不上（不该发生）"
-text_en = "The selected control does not match (this should not happen)"
-text_zh_tw = "挑出來的控件對不上（不該發生）"
-text_ja = "選択したコントロールが一致しません（本来起きないはずです）"
-
 ["ui.runtime.path.empty"]
 text = "路径是空的"
 text_en = "The path is empty"
@@ -5510,11 +5776,11 @@ text_zh_tw = "不是 UTF-8 文字，讀不出來"
 text_ja = "UTF-8 のテキストではないため読み取れません"
 
 ["ui.runtime.delivery.sha_stale"]
-text = "{name} 的内容对不上 —— 本机目录停在 {local}，云端已是 {remote}，先点「检查更新」再重试"
-text_en = "{name} does not match — this machine is on {local} while the cloud is already at {remote}; click “Check for updates” and try again"
-text_zh_tw = "{name} 的內容對不上 —— 本機目錄停在 {local}，雲端已是 {remote}，先點「檢查更新」再重試"
-text_ja = "{name} の内容が一致しません —— この端末は {local}、クラウドは既に {remote} です。「アップデートを確認」を押してから再試行してください"
-params = ["name", "local", "remote"]
+text = "{name} 与目录登记的校验码对不上"
+text_en = "{name} does not match its recorded checksum"
+text_zh_tw = "{name} 與目錄登記的校驗碼對不上"
+text_ja = "{name} が目録のチェックサムと一致しません"
+params = ["name"]
 
 ["ui.runtime.delivery.sha_mismatch"]
 text = "{name} 的内容对不上（和本机目录登记的那份不是同一版）—— 文件可能在源头被改过或传坏了，先重下一遍；还不行就找我们要一份"
@@ -5541,24 +5807,6 @@ text = "要字符串"
 text_en = "text"
 text_zh_tw = "要字串"
 text_ja = "文字列"
-
-["ui.guide.no_project_window_open"]
-text = "切片器没有打开的工程窗口 —— 先打开一个工程，再点「查看引导」"
-text_en = "The slicer has no project window open — open a project first, then click “View guide”"
-text_zh_tw = "切片器沒有開啟的工程視窗 —— 先開啟一個工程，再點「查看引導」"
-text_ja = "スライサーに開いているプロジェクトウィンドウがありません —— 先にプロジェクトを開いてから「ガイドを見る」を押してください"
-
-["ui.guide.all_minimized"]
-text = "切片器在跑，但它的窗口都最小化了 —— 先还原 Bambu Studio 的窗口，再点「查看引导」"
-text_en = "The slicer is running but all of its windows are minimised — restore the Bambu Studio window first, then click “View guide”"
-text_zh_tw = "切片器在執行，但它的視窗都最小化了 —— 先還原 Bambu Studio 的視窗，再點「查看引導」"
-text_ja = "スライサーは起動していますが、ウィンドウがすべて最小化されています —— Bambu Studio のウィンドウを元に戻してから「ガイドを見る」を押してください"
-
-["ui.guide.window_minimized"]
-text = "切片器窗口最小化了 —— 先还原它，再点「查看引导」"
-text_en = "The slicer window is minimised — restore it first, then click “View guide”"
-text_zh_tw = "切片器視窗最小化了 —— 先還原它，再點「查看引導」"
-text_ja = "スライサーのウィンドウが最小化されています —— 元に戻してから「ガイドを見る」を押してください"
 
 # ---- 调试那一问（2026-11-11）----
 ["hook.question_debug_plan"]
@@ -5632,3 +5880,247 @@ text_zh_tw = "連網功能關著，這一步不會連網"
 text_ja = "オンライン機能がオフのため、この操作では通信しません"
 params = []
 note = "设置页关掉「联网功能」后，任何要联网的命令都回这一句"
+
+["ui.ipc.assets.not_registered"]
+code = "E_ASSET_NOT_REGISTERED_001"
+text = "目录里没有这张图：{asset_id}"
+text_en = "The catalog has no image named {asset_id}"
+text_zh_tw = "目錄裡沒有這張圖：{asset_id}"
+text_ja = "カタログに {asset_id} がありません"
+params = ["asset_id"]
+note = "按资产 id 查不到引导图"
+
+["ui.ipc.assets.not_guide"]
+code = "E_ASSET_NOT_GUIDE_001"
+text = "这一条不是引导图"
+text_en = "This entry is not a guide image"
+text_zh_tw = "這一條不是引導圖"
+text_ja = "この項目はガイド画像ではありません"
+params = []
+note = "图片命令只处理 guide 类资产"
+
+["ui.ipc.assets.no_hash"]
+code = "E_ASSET_NO_PAYLOAD_001"
+text = "这张图还没有可取的版本"
+text_en = "This image has no downloadable version yet"
+text_zh_tw = "這張圖還沒有可取得版本"
+text_ja = "この画像には取得できる版がありません"
+params = []
+note = "目录里没有这条引导图的交付条目或 SHA"
+
+["ui.ipc.assets.busy"]
+code = "E_ASSET_LOAD_BUSY_001"
+text = "这张图正在取，请稍候"
+text_en = "This image is loading; please wait"
+text_zh_tw = "這張圖正在取，請稍候"
+text_ja = "この画像を取得中です。お待ちください"
+params = []
+note = "同一张图并发取时只跑一次"
+
+["ui.ipc.assets.fetch_failed"]
+code = "E_ASSET_FETCH_001"
+text = "图没取到，点重试再来一次"
+text_en = "The image could not be loaded. Select retry to try again"
+text_zh_tw = "圖沒取到，點重試再來一次"
+text_ja = "画像を取得できませんでした。再試行してください"
+params = []
+note = "引导图下载失败的统一提示"
+
+["ui.runtime.local.514"]
+code = "E_PRESET_BINDING_001"
+text = "没有可恢复的上游身份，无法跟随上游更新"
+text_en = "No upstream identity to restore, so updates cannot be followed"
+text_zh_tw = "沒有可恢復的上游身分，無法跟隨上游更新"
+text_ja = "復元できる上流の身元がないため、上流の更新を追従できません"
+params = []
+note = "恢复 Following 时缺少上游引用"
+
+["ui.runtime.local.515"]
+code = "E_PRESET_BINDING_002"
+text = "目标上游与这份预设的机型 / 版本不一致"
+text_en = "The target upstream does not match this preset's machine / version"
+text_zh_tw = "目標上游與這份預設的機型／版本不一致"
+text_ja = "対象の上流がこのプリセットの機種／バージョンと一致しません"
+params = []
+note = "显式重新绑定上游时归属不一致"
+
+["ui.runtime.local.516"]
+code = "E_PRESET_BINDING_003"
+text = "当前数据源目录里没有唯一的 {key}"
+text_en = "The current catalog does not contain a unique {key}"
+text_zh_tw = "目前資料來源目錄裡沒有唯一的 {key}"
+text_ja = "現在のカタログに唯一の {key} がありません"
+params = ["key"]
+note = "显式重新绑定上游时目录找不到唯一目标"
+
+["ui.runtime.local.517"]
+code = "E_PRESET_BINDING_004"
+text = "这份预设已关闭跟随上游更新，先重新开启再更新"
+text_en = "Upstream updates are turned off for this preset; turn them on before updating"
+text_zh_tw = "這份預設已關閉跟隨上游更新，請先重新開啟再更新"
+text_ja = "このプリセットは上流の更新を追跡していません。先に有効にしてから更新してください"
+params = []
+note = "Detached 状态的实例试图写入云端更新"
+
+["ui.ipc.catalog.518"]
+code = "E_SOURCE_BRANCH_001"
+text = "分支名不能带空白、反斜杠或 .."
+text_en = "A branch name cannot contain whitespace, backslashes or .."
+text_zh_tw = "分支名不能含空白、反斜線或 .."
+text_ja = "ブランチ名に空白、バックスラッシュ、.. は使えません"
+params = []
+note = "更新分支名字校验失败"
+
+["ui.runtime.local.519"]
+code = "E_PRESET_BINDING_005"
+text = "这份预设已完全分离，需要重新绑定上游后才能恢复跟随更新"
+text_en = "This preset is fully detached; rebind it to an upstream before following updates again"
+text_zh_tw = "這份預設已完全分離，需要重新綁定上游後才能恢復跟隨更新"
+text_ja = "このプリセットは完全に分離されています。上流へ再バインドしてから更新の追従を再開してください"
+params = []
+note = "Detached 不能通过普通开关恢复 Following"
+
+["ui.runtime.local.520"]
+code = "E_PRESET_BINDING_006"
+text = "这份预设已暂停跟随上游更新，恢复跟随后再更新"
+text_en = "Upstream updates are paused for this preset; resume following before updating"
+text_zh_tw = "這份預設已暫停跟隨上游更新，恢復跟隨後再更新"
+text_ja = "このプリセットは上流の更新追従を一時停止しています。追従を再開してから更新してください"
+params = []
+note = "Paused 状态的实例试图写入云端更新"
+
+["ui.runtime.local.521"]
+code = "E_PRESET_BINDING_007"
+text = "更新绑定状态认不出：只支持 following / paused / detached"
+text_en = "Unrecognized update binding: only following / paused / detached are supported"
+text_zh_tw = "更新綁定狀態認不出：只支援 following / paused / detached"
+text_ja = "更新バインディングを認識できません。following / paused / detached のみ対応しています"
+params = []
+note = "set_preset_update_binding 收到非法绑定词"
+
+["ui.runtime.local.522"]
+code = "E_PRESET_BRANCH_001"
+text = "这份预设没有可用的云端更新"
+text_en = "No cloud update is available for this preset"
+text_zh_tw = "這份預設沒有可用的雲端更新"
+text_ja = "このプリセットには利用可能なクラウド更新がありません"
+params = []
+note = "based_on = Elsewhere 时，取回云端字节 / 落决定被后端拒绝；只读三方账放行"
+
+["ui.runtime.local.523"]
+code = "E_PRESET_TRACK_001"
+text = "目标更新线的目录 / 仓库 / 分支或资产归属校验不通过"
+text_en = "The target update track's catalog, repository, branch or asset validation failed"
+text_zh_tw = "目標更新線的目錄／倉庫／分支或資產歸屬校驗不通過"
+text_ja = "対象の更新ラインのカタログ／リポジトリ／ブランチまたはアセットの検証に失敗しました"
+params = []
+note = "跨镜像复用前对目标目录的更新线与资产唯一性校验失败"
+
+["ui.runtime.replace.601"]
+code = "E_PRESET_REPLACE_001"
+text = "无法确定新版预设的目录与身份，请重新选择数据源后再试"
+text_en = "Could not determine the new preset's folder and identity; check the data source and retry"
+text_zh_tw = "無法確定新版預設的目錄與身分，請重新選擇資料來源後再試"
+text_ja = "新しいプリセットのフォルダと身元を特定できません。データソースを確認して再試行してください"
+params = []
+note = "旧版替换缺少来源身份或新目录信息"
+
+["ui.runtime.replace.602"]
+code = "E_PRESET_REPLACE_002"
+text = "新目录里已经有同名新版预设，请先处理那一份再替换"
+text_en = "A preset with the same name already exists in the new folder; resolve it before replacing"
+text_zh_tw = "新目錄裡已經有同名新版預設，請先處理那一份再替換"
+text_ja = "新しいフォルダに同じ名前のプリセットが既にあります。先に処理してから置き換えてください"
+params = []
+note = "旧版替换的目标新路径已被占用"
+
+["ui.runtime.replace.603"]
+code = "E_PRESET_REPLACE_003"
+text = "新版预设校验失败，已保留旧版"
+text_en = "The new preset failed verification; the old preset was preserved"
+text_zh_tw = "新版預設校驗失敗，已保留舊版"
+text_ja = "新しいプリセットの検証に失敗しました。旧版は保持されています"
+params = []
+note = "旧版替换下载/暂存的新版字节校验不通过"
+
+["ui.runtime.replace.604"]
+code = "E_PRESET_REPLACE_004"
+text = "无法定位这份预设对应的云端新版，已保留旧版"
+text_en = "Could not locate the cloud version for this preset; the old preset was preserved"
+text_zh_tw = "無法定位這份預設對應的雲端新版，已保留舊版"
+text_ja = "このプリセットに対応するクラウド版を特定できません。旧版は保持されています"
+params = []
+note = "需要替换但可信记录无法确定云端对应文件"
+
+["ui.runtime.replace.605"]
+code = "E_PRESET_REPLACE_005"
+text = "这份预设不需要重建来源，请重试更新"
+text_en = "This preset does not need a source rebuild; retry the update"
+text_zh_tw = "這份預設不需要重建來源，請重試更新"
+text_ja = "このプリセットはソースの再構築が不要です。更新を再試行してください"
+params = []
+note = "替换入口收到 NormalUpdate 决策时拒绝；客户端会自动接普通更新，这一句只作兜底"
+
+
+["ui.ipc.catalog.catalogNotReady"]
+code = "E_CATALOG_NOT_READY_001"
+text = "云端目录还没准备好（缺少发布身份或发布索引），请先刷新目录"
+text_en = "The cloud catalog isn't ready yet (missing release identity or release index); refresh the catalog first"
+text_zh_tw = "雲端目錄還沒準備好（缺少發布身分或發布索引），請先重新整理目錄"
+text_ja = "クラウドカタログの準備ができていません（リリース ID またはリリース索引が欠けています）。先にカタログを更新してください"
+params = []
+note = "下载 / 切换分支 / 替换前目录缺少签约上下文；拒绝写残缺来源记录"
+
+
+# ---------------------------------------------------------------- 无稀疏层（2026-12-21）
+["hook.no_sparse_question"]
+code = "Q_NO_SPARSE_TOWER_001"
+text = "压缩后塔位将与模型碰撞，是否自动调整？"
+text_en = "The compacted tower will collide with the model. Move it automatically?"
+text_zh_tw = "壓縮後塔位將與模型碰撞，是否自動調整？"
+text_ja = "圧縮後のタワーがモデルと衝突します。自動で移動しますか？"
+
+["hook.no_sparse_done"]
+code = "N_NO_SPARSE_TOWER_001"
+text = "已按无稀疏层压缩擦料塔：保留 {retained} 层、跳过 {skipped} 层，压缩后塔顶 {top}mm"
+text_en = "Wipe tower compacted with no sparse layers: kept {retained} layers, skipped {skipped}, compacted top {top}mm"
+text_zh_tw = "已按無稀疏層壓縮擦料塔：保留 {retained} 層、跳過 {skipped} 層，壓縮後塔頂 {top}mm"
+text_ja = "スパース層なしでパージタワーを圧縮しました：{retained} 層を保持、{skipped} 層をスキップ、圧縮後の塔頂 {top}mm"
+params = ["retained", "skipped", "top"]
+
+["hook.no_sparse_relocated_ok"]
+code = "N_NO_SPARSE_TOWER_002"
+text = "无稀疏层碰撞后已把擦料塔从 X{fromX} Y{fromY} 挪到 X{toX} Y{toY}（{moved} mm），复检没有冲突"
+text_en = "After the no-sparse-layers collision the wipe tower moved from X{fromX} Y{fromY} to X{toX} Y{toY} ({moved} mm); recheck passed"
+text_zh_tw = "無稀疏層碰撞後已把擦料塔從 X{fromX} Y{fromY} 移到 X{toX} Y{toY}（{moved} mm），複檢沒有衝突"
+text_ja = "スパース層なしの衝突後、パージタワーを X{fromX} Y{fromY} から X{toX} Y{toY} へ移動しました（{moved} mm）。再検査は問題なし"
+params = ["fromX", "fromY", "toX", "toY", "moved"]
+
+["hook.no_sparse_stopped"]
+code = "W_NO_SPARSE_TOWER_001"
+text = "无稀疏层压缩后的擦料塔与模型碰撞：已停止本趟处理（详见报告页图示）"
+text_en = "The compacted wipe tower collides with the model: this run stopped (see the report diagrams)"
+text_zh_tw = "無稀疏層壓縮後的擦料塔與模型碰撞：已停止本趟處理（詳見報告頁圖示）"
+text_ja = "スパース層なしで圧縮したパージタワーがモデルと衝突しました：この処理を停止しました（レポートの図を参照）"
+
+["hook.no_sparse_timeout"]
+code = "W_NO_SPARSE_TOWER_004"
+text = "等待选择塔位超时，未调整擦料塔位置：已停止本趟处理（详见报告页图示）"
+text_en = "Timed out waiting for a tower position choice; the wipe tower was not moved: this run stopped (see the report diagrams)"
+text_zh_tw = "等待選擇塔位逾時，未調整擦料塔位置：已停止本趟處理（詳見報告頁圖示）"
+text_ja = "タワー位置の選択がタイムアウトし、パージタワーは移動していません：この処理を停止しました（レポートの図を参照）"
+
+["hook.no_sparse_unavailable"]
+code = "W_NO_SPARSE_TOWER_002"
+text = "无稀疏层压缩后的擦料塔撞了模型，且板上找不到安全的新塔位：已停止（详见报告页图示）"
+text_en = "The compacted wipe tower collides with the model and no safe tower position exists on the plate: stopped (see the report diagrams)"
+text_zh_tw = "無稀疏層壓縮後的擦料塔撞了模型，且板上找不到安全的新塔位：已停止（詳見報告頁圖示）"
+text_ja = "スパース層なしで圧縮したパージタワーがモデルと衝突し、プレート上に安全なタワー位置がありません：停止しました（レポートの図を参照）"
+
+["hook.no_sparse_still"]
+code = "W_NO_SPARSE_TOWER_003"
+text = "无稀疏层碰撞后已把擦料塔从 X{fromX} Y{fromY} 挪到 X{toX} Y{toY}（{moved} mm），但复检仍不安全：已停止（详见报告页图示）"
+text_en = "Moved the wipe tower from X{fromX} Y{fromY} to X{toX} Y{toY} ({moved} mm) after the no-sparse-layers collision, but the recheck is still unsafe: stopped (see the report diagrams)"
+text_zh_tw = "無稀疏層碰撞後已把擦料塔從 X{fromX} Y{fromY} 移到 X{toX} Y{toY}（{moved} mm），但複檢仍不安全：已停止（詳見報告頁圖示）"
+text_ja = "スパース層なしの衝突後、パージタワーを X{fromX} Y{fromY} から X{toX} Y{toY} へ移動しました（{moved} mm）が、再検査も安全ではありません：停止しました（レポートの図を参照）"
+params = ["fromX", "fromY", "toX", "toY", "moved"]

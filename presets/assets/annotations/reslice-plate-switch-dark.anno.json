@@ -1,0 +1,30 @@
+{
+  "annoSchema": 2,
+  "id": "reslice-plate-switch-dark",
+  "name": "切到另一块打印板后按钮亮起",
+  "assetIds": [
+    "guide-reslice-plate-switch-dark"
+  ],
+  "size": {
+    "w": 1080,
+    "h": 829
+  },
+  "marks": [
+    {
+      "step": 2,
+      "at": {
+        "left": 73.5,
+        "top": 4.6,
+        "width": 14.5,
+        "height": 3.7
+      },
+      "note": "切片单盘亮起",
+      "style": {
+        "radius": 2.5,
+        "stroke": 1.2,
+        "badge": 14.0
+      }
+    }
+  ],
+  "updatedAt": "2026-12-21T18:15:00Z"
+}

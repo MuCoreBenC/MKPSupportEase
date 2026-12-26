@@ -29,6 +29,8 @@ import { execFileSync } from 'node:child_process'
 import { argv, exit } from 'node:process'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { WORKBENCH_TARGET } from './target-dirs.mjs'
+import { assertFeatureBranch } from './lib/publish-flow.mjs'
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 
@@ -66,12 +68,22 @@ const check = args.includes('--check') || args.includes('--inspect')
 const dryRun = args.includes('--dry-run')
 const confirmed = args.includes('--confirm')
 
-/* 内核那条路：cargo run --bin ship */
+/* 内核那条路：cargo run --bin ship
+ *
+ * `CARGO_TARGET_DIR` 必须在这里钉住：内核带 `--features workbench`，落在 `target/` 会把
+ * 客户端那三份无哈希后缀的 lib 产物覆盖掉（见 scripts/target-dirs.mjs）。
+ * 下面 `npm run tauri -- build` 与 `npm run presets` 各自都会重新指定目录，
+ * 这里只影响内核这一颗进程。 */
 function kernel(passArgs) {
   const out = execFileSync(
     'cargo',
-    ['run', '--quiet', '--bin', 'ship', '--features', 'workbench', '--', ...passArgs],
-    { cwd: REPO, encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] },
+    ['run', '--bin', 'ship', '--features', 'workbench', '--', ...passArgs],
+    {
+      cwd: REPO,
+      encoding: 'utf8',
+      stdio: ['inherit', 'pipe', 'inherit'],
+      env: { ...process.env, CARGO_TARGET_DIR: WORKBENCH_TARGET },
+    },
   )
   const line = out.trim().split('\n').filter(Boolean).pop()
   if (!line) return null
@@ -98,7 +110,10 @@ if (args.includes('--probe')) {
 /* ---------- 只读：到哪一步了 ---------- */
 
 if (check) {
-  const report = kernel(['--check'])
+  const checkChannel = (argOf('--channel') ?? what ?? '').trim()
+  const checkPass = ['--check']
+  if (checkChannel === 'preview' || checkChannel === 'stable') checkPass.push('--channel', checkChannel)
+  const report = kernel(checkPass)
   if (!report) die('内核没有给出报告')
   printMatrix(report)
   if (report.conflicts?.length) {
@@ -126,24 +141,30 @@ if (!(what in KINDS)) {
 
 if (what === 'local') {
   info('编译本机那一档（npm run tauri -- build）')
-  execFileSync('npm', ['run', 'tauri', '--', 'build'], { cwd: REPO, stdio: 'inherit' })
+  execFileSync('npm', ['run', 'tauri', '--', 'build'], {
+    cwd: REPO,
+    stdio: 'inherit',
+    /* 客户端身份由构建入口声明：这一档装到系统里跑，算安装版 */
+    env: { ...process.env, MKPSE_BUILD_KIND: 'installed' },
+  })
   execFileSync('node', ['scripts/local-release.mjs'], { cwd: REPO, stdio: 'inherit' })
   ok('本地包好了 —— 别人看不到它')
   exit(0)
 }
 
 if (what === 'presets') {
-  execFileSync('npm', ['run', 'presets', '--', 'publish', '--dry-run'], {
-    cwd: REPO,
-    stdio: 'inherit',
-  })
-  if (!confirmed) die('预设真发也要人当次许可：加 --confirm', ['这一步会推进发布序号'])
-  execFileSync('npm', ['run', 'presets', '--', 'publish', '--confirm'], {
-    cwd: REPO,
-    stdio: 'inherit',
-  })
+  execFileSync('node', ['scripts/preset-publish.mjs'], { cwd: REPO, stdio: 'inherit' })
+  if (!confirmed) die('预设真发也要人当次许可：加 --confirm', ['这一步会生成、提交并快进推送当前功能分支'])
+  execFileSync('node', ['scripts/preset-publish.mjs', '--confirm'], { cwd: REPO, stdio: 'inherit' })
   ok('预设目录发了 —— 软件版本没动')
   exit(0)
+}
+
+/* 非 main 分支守卫：预设/软件发布都不允许从 main 直接操作（本阶段不碰 main）。 */
+try {
+  assertFeatureBranch(REPO)
+} catch (e) {
+  die(String(e.message ?? e))
 }
 
 /* stable / preview */
@@ -161,6 +182,8 @@ const stopAfter = argOf('--stop-after')
 if (stopAfter) pass.push('--stop-after', stopAfter)
 const platform = argOf('--platform')
 if (platform) pass.push('--platform', platform)
+const platforms = argOf('--platforms')
+if (platforms) pass.push('--platforms', platforms)
 const version = argOf('--version')
 if (version) pass.push(version)
 const notes = argOf('--notes')

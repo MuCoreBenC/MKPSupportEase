@@ -285,12 +285,24 @@ calibration = 'ZOffset'
 # 身份写 `Combined`：它只说"这一盘是校准件"，具体按哪种跑由后处理**按实测外形**定
 # （`calib_models::decide_calibration`）。所以两块板的 footprint 必须与
 # `presets/calibration_models.toml` 里的档位对得上 —— 改模型要两边一起改。
+# 2026-12-23：加入 EASE 校准板，成为**多合一**（XY + Z + EASE 三盘各一块）。
+# 2026-12-24：再加入 EASE2 大范围 Z 偏移校准板（四盘各一块）。
 [[assets]]
 id = 'calibration-combined'
 type = 'model'
-name = '校准模型（二合一 · Z + XY）'
+name = '校准模型（多合一 · Z + XY + EASE + 大范围 Z）'
 path = 'models/Calibration_Combined.3mf'
 calibration = 'Combined'
+
+# 2026-12-24：**校准档表 OTA 份**（`presets/calibration_models.toml` 的在线副本）。
+# 出厂份编译期钉进二进制作基线；这一份走 catalog 下载 + sha256 校验，钩子启动时
+# 原子二选一（OTA 有效整份走新版，否则整份回落出厂份），绝不把两份混用。
+# 改档表参数只需更新这一份并重算 catalog，不用重编客户端。
+[[assets]]
+id = 'calibration-table'
+type = 'calibrationTable'
+name = '云端校准档表'
+path = 'calibration/calibration_models.toml'
 
 # ---------------- 切片器预设（BBS） ----------------
 #
@@ -388,11 +400,10 @@ profile = 'process'
 # 而引导图是**产品资产**：会加、会换、会变大，得在工作台的资产库里看得见、选得着、
 # 能对照落点 —— 那就只有一条路：住资产根 + 进台账（客户端按 **id** 取，不认识文件名）。
 #
-# ★ `delivery = 'bundled'`（今天）：图不大，先随包 —— 客户端那条 `/assets/<path>` 现在
-#   就能取到（**dev 与打包后都取得到**，见 `tools/assets/plugin.mjs` 头注）。
-#   作者定的方向是**按需下载**：那时候把这一行删掉（不写 `delivery` = 进交付集合 = 按需），
-#   再给客户端补一条"读下载区图片"的口子（今天没有：下载区的东西只有文本走 IPC）。
-#   ★ 换图不用改 TS：台账 `path` 不变、字节变 ⇒ 同步器按 SHA 覆盖 ✓。
+# ★ 这一档现在走**云端交付**（不写 `delivery` = 进交付集合 = 按需下载）：成品图随目录
+#   登记 SHA 下发，客户端按资产 id 查表、按 SHA 缓存。源台账仍只写 id / name / path，
+#   不手写 SHA —— SHA 由生成时按真字节算。
+#   ★ 换图不用改 TS：台账 `path` 不变、字节变 ⇒ 目录 SHA 变，客户端重新取图 ✓。
 #
 # ★ 两张**必须同尺寸同裁切** —— 标注（百分比坐标）只写一份，两张共用。
 #
@@ -405,39 +416,87 @@ profile = 'process'
 [[assets]]
 id = 'guide-open-with-light'
 type = 'guide'
-name = '「改 .3mf 默认打开方式」引导图（浅色）'
+name = '打开方式引导 · 浅色'
 path = 'guides/open-with-light.rendered.webp'
-delivery = 'bundled'
 
 [[assets]]
 id = 'guide-open-with-dark'
 type = 'guide'
-name = '「改 .3mf 默认打开方式」引导图（深色）'
+name = '打开方式引导 · 深色'
 path = 'guides/open-with-dark.rendered.webp'
-delivery = 'bundled'
 
-# ==================== 分组（`[[groups]]` · 2026-10-16） ====================
+# ---- Bambu Studio 后处理教程（2026-11-30，mac 截图；Windows 待补） ----
 #
-# **一组图** = 共用同一份标注源稿的那几张（作者：「用同样的框的就是一组」，要"套装的感觉"）。
+# 「在切片软件里怎么填后处理」那段教程的分页截图（作者自己截的 mac 版）。
+# **一张一页、各自一份标注**；它们归在同一组「后处理脚本」里，组只负责摆顺序
+# （组内按 平台 → 深浅 → 序号 数，四页现在都是「macOS · 浅色」）。
+# 四页按教程的走法排：高级开关 / 后处理脚本框 / 设置菜单 / 开发者模式。
 #
-# 从前"哪几张是一组"是**从文件名算**的（抹掉 `-light` / `-dark` 后缀）。现在它是一条登记：
-# 跟资产一样入库、跟仓库走、编进 catalog —— 由工作台「资产库」页的分组管理器维护
-# （作者：「不能只用文件名去实现，必须有一个去管理它，像那个 catalog 那种的」）。
+# `path` 指成品图（`.rendered.webp` / `.compressed.webp`），原图在 `guides/source/` ——
+# 与上面那对同一条规矩：标注台读原图、保存时把框烧进成品图。
+
+[[assets]]
+id = 'guide-bambu-advanced'
+type = 'guide'
+name = '打开高级并切到其他'
+path = 'guides/bambu-advanced.rendered.webp'
+
+[[assets]]
+id = 'guide-bambu-script'
+type = 'guide'
+name = '粘贴脚本、改机器耗材并切片'
+path = 'guides/bambu-script-box.rendered.webp'
+
+[[assets]]
+id = 'guide-bambu-calib-mode'
+type = 'guide'
+name = '后处理进度选先打印再校准'
+path = 'guides/bambu-calib-mode.rendered.webp'
+
+[[assets]]
+id = 'guide-bambu-devmode'
+type = 'guide'
+name = '打开开发者模式'
+path = 'guides/bambu-devmode.rendered.webp'
+
+[[assets]]
+id = 'guide-bambu-menu'
+type = 'guide'
+name = '设置菜单'
+path = 'guides/bambu-menu.rendered.frame.webp'
+variants = ['guides/bambu-menu.rendered.webp']
+
+# ---- 重新切片教程（mac 深色截图） ----
 #
-# 三条硬规矩（加载期就拦，见 `presetdata::assets::check_groups`）：
-#   ① 同一组的成员必须**在同一个目录** —— 源稿落点 = `<成员所在目录>/<组 id>.anno.json`；
-#   ② 一张资产**至多属于一个组** —— 否则"它跟谁共用一份标注"有两种答案；
-#   ③ `id` 同时就是那份源稿的**文件名**，所以得是个安全的名字（无 `/`、无 `..`）。
-#
-# 没登记的图不受影响：它仍按旧口径（抹掉浅深后缀）单独成一份源稿 —— 只是那份的落点
-# 会跟着文件名走。真在意稳定，就给它建个组。
-#
-# `role` 是"这张在这个组里演什么"（客户端按主题挑 `light` / `dark`）。**可以空**。
-# ★ 客户端**不认文件名**：它读 catalog 里的这张组表，按 `role` 挑图。
+# 保存参数后那段「重新切片让参数生效」教程的两页：
+# 第 1 页 = 展开打印板类型下拉菜单（框出打印板类型、增稳低温打印板）；
+# 第 2 页 = 切到增稳低温后右上「切片单盘」按钮亮起。
+# `path` 指最终交付的那一份（烧框 → 加投影圆角阴影 → 有损压缩）；
+# 原图在 `guides/source/`、标注源稿在 `annotations/`，其余派生放 `variants` 留档。
+
+[[assets]]
+id = 'guide-reslice-plate-menu-dark'
+type = 'guide'
+name = '展开打印板下拉菜单'
+path = 'guides/reslice-plate-menu-dark.compressed.webp'
+variants = [
+  'guides/reslice-plate-menu-dark.rendered.frame.webp',
+  'guides/reslice-plate-menu-dark.rendered.webp',
+]
+
+[[assets]]
+id = 'guide-reslice-plate-switch-dark'
+type = 'guide'
+name = '切到另一块打印板后按钮亮起'
+path = 'guides/reslice-plate-switch-dark.compressed.webp'
+variants = [
+  'guides/reslice-plate-switch-dark.rendered.frame.webp',
+  'guides/reslice-plate-switch-dark.rendered.webp',
+]
 
 [[groups]]
 id = 'open-with'
-name = '「改 .3mf 默认打开方式」引导图'
+name = '打开方式引导'
 
 [[groups.members]]
 asset = 'guide-open-with-light'
@@ -446,4 +505,40 @@ role = 'light'
 [[groups.members]]
 asset = 'guide-open-with-dark'
 role = 'dark'
+
+[[groups]]
+id = 'postproc'
+name = '后处理脚本'
+
+[[groups.members]]
+asset = 'guide-bambu-advanced'
+role = 'dark-mac'
+
+[[groups.members]]
+asset = 'guide-bambu-script'
+role = 'dark-mac'
+
+[[groups.members]]
+asset = 'guide-bambu-calib-mode'
+role = 'dark-mac'
+
+[[groups.members]]
+asset = 'guide-bambu-menu'
+role = 'dark-mac'
+
+[[groups.members]]
+asset = 'guide-bambu-devmode'
+role = 'dark-mac'
+
+[[groups]]
+id = 'reslice'
+name = '重新切片引导'
+
+[[groups.members]]
+asset = 'guide-reslice-plate-menu-dark'
+role = 'dark-mac'
+
+[[groups.members]]
+asset = 'guide-reslice-plate-switch-dark'
+role = 'dark-mac'
 

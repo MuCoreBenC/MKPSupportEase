@@ -514,6 +514,7 @@ mod tests {
             user.path(),
             "presets-local/_local/A1.toml",
             "sha",
+            None,
         )
         .unwrap();
         let subject =

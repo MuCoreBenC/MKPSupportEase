@@ -76,7 +76,7 @@
  * # 字段面（2026-10-11 补齐）
  *
  * 涂胶（总长 / 换笔 / 速度 / 笔偏移）、擦料塔（层数 / 挤出比 / 安全 Z）、切片工艺
- * （切片器版本 / 预设名 / 熨平）读 `detail.glue / tower / slicer` 三个分包，
+ * （切片器版本 / 预设名 / 支撑面熨烫）读 `detail.glue / tower / slicer` 三个分包，
  * 键名与旧版 `_meta.json` 一致（写侧在 `src-tauri/src/archive.rs`）；
  * 管线每步的多行事实铺在步骤名下面（`pipeline[].detail`）。**没给就不摆**：
  * 旧记录 / 失败记录没有这些键，对应整组消失，不编占位数字。
@@ -100,38 +100,55 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { api, errorText, listen } from '../../api'
 import { STORAGE } from '../../api/storageKeys'
+import { STEP_NAME_KEYS } from '../postprocess/steps'
 import { msg, useLocale, useT, type StringKey, type Tr } from '../../i18n'
 import type {
-  CatalogParamDef,
   PostProcessFacts,
+  ReportFilePathRole,
   PostProcessPrintTime,
   ReportDetail,
   PostProcessRun,
   ReportPipelineStep,
   ReportExportPlan,
   ReportGlueFacts,
+  ReportDiagnosticsFacts,
   ReportIroningFacts,
   ReportCalibrationFacts,
   ReportDebugFacts,
+  ReportOffsets,
+  ReportZClampFacts,
   ReportSlicerFacts,
+  ReportTowerFacts,
+  ReportSlicerTowerFacts,
+  ReportModelMap,
+  ReportCollision,
+  ReportBox4,
   ReportSnapshot,
   ReportSummary,
 } from '../../api'
 import { POSTPROCESS_FINISHED, POSTPROCESS_PRINT_TIME } from '../postprocess/events'
-import { useSourceRevision } from '../state/deliveryState'
+import { REPORT_HISTORY_CLEARED } from './historyEvents'
+import { useCatalogRevision } from '../state/deliveryState'
 import NoteBar from '../shared/NoteBar'
 import type { Note } from '../shared/note'
 import { Btn } from '../ui/Controls'
 import WriteBackPresetModal from './WriteBackPresetModal'
+import SnapshotParamsModal from './SnapshotParamsModal'
 import Icon from '../shell/icons'
-import ui from '../ui/ui.module.css'
+/* ↗（动作发生在系统窗口里）—— 「文件与校验」三行那颗「打开位置」用 */
+import UiIcon from '../../components/Icon'
+import { REVEAL_LABEL_KEY } from '../../hooks/usePlatform'
 import ExportModal from './ExportModal'
 import PostProcessModal from '../postprocess/PostProcessModal'
 import CollisionMap from './CollisionMap'
+import { offsetChanged } from './offsetCompare'
 import BoundaryPlate from './BoundaryPlate'
 import CalibrationPlate from './CalibrationPlate'
 import { boundaryNumbering, moveDistanceMm } from './boundaryNumbering'
+import { showsTowerGroup } from './towerVisibility'
 import RelocationBoards from './RelocationBoards'
+import { adaptReportDetail } from './towerTxn'
+import CompactTowerBoards from './CompactTowerBoards'
 import { SETTINGS_TARGET_TOWER } from '../settings/targets'
 import type { SettingsTargetId } from '../settings/targets'
 import { useDevPreview } from '../dev/useDevPreview'
@@ -161,10 +178,20 @@ const NARROW_W = 880
 const PRINT_TIME_POLL_MS = 800
 const PRINT_TIME_POLL_MAX_MS = 30_000
 
-/** 「正在重读…」那条提示的键；读完（成或败）按**这一条**收掉，不误伤别的提示 */
-const READING_NOTE: StringKey = 'report.note.reading'
-/** 同一个常量对象：存进提示条、事后按身份比对（存键的话不能拿字符串比） */
-const READING_MSG = msg(READING_NOTE)
+/*
+ * 换一条记录时内容怎么走（2026-12-06 第二版，作者：「要淡淡的消失、淡淡的出现」）。
+ *
+ * 旧内容先淡出，**落到底之后**新的才挂上来再淡入 —— 两段都播，不在中间硬换。
+ * `DETAIL_OUT_MS` 与 CSS `.detailBody[data-stale]` 那条动画的时长是同一个数；
+ * 改一处必须同时改另一处（那边有注释指回来）。
+ */
+const DETAIL_OUT_MS = 120
+
+/**
+ * 刷新的过场：整块内容先淡出 `DETAIL_OUT_MS`，再淡入 `REFRESH_IN_MS`。
+ * 与 CSS `.content[data-refresh]` 那两条动画的时长一一对应。
+ */
+const REFRESH_IN_MS = 220
 
 const TAB_ALL = 'all'
 
@@ -214,30 +241,6 @@ function writeStarred(ids: ReadonlySet<string>): void {
 const FILE_SHORT_MAX = 22
 /** 拆的时候尾段留几个字（`.gcode` 与它前面的几个字）—— 名字再长这两样也得看得见 */
 const FILE_TAIL_LEN = 12
-
-/**
- * 管线 12 步的中文显示名。
- *
- * `pipeline[].id` 是**机器名**（`machine-detect` 这种），直接摆出来不好认。
- * 名字取自管线自己那 12 条 `timer.begin` 的文案（`crates/postprocess/src/pipeline/mod.rs`），
- * 去掉「正在…」与省略号 —— 内核那边写着「中文显示名仍只许住 UI 一处」，
- * 这张表就是那一处。认不出来的 id 原样摆（新步骤忘了登记也不会显示成空白）。
- */
-const STEP_NAMES: Record<string, StringKey> = {
-  input: 'postproc.steps.input',
-  config: 'postproc.steps.config',
-  'machine-detect': 'postproc.steps.machineDetect',
-  parse: 'postproc.steps.parse',
-  support: 'postproc.steps.support',
-  collision: 'postproc.steps.collision',
-  'calib-check': 'postproc.steps.calibCheck',
-  pass1: 'postproc.steps.pass1',
-  pass2: 'postproc.steps.pass2',
-  calibration: 'postproc.steps.calibration',
-  write: 'postproc.steps.write',
-  printtime: 'postproc.steps.printtime',
-}
-
 
 /**
  * 把一份归档记录摊成「当时那一趟」（2026-10-27 作者：报告页要一颗回放按钮）。
@@ -366,6 +369,8 @@ function replayFactsOf(d: ReportDetail): PostProcessFacts | null {
     gcodeMachine: d.summary.machineType ?? machinePreset,
     presetMachine: d.summary.machineType ?? machinePreset,
     filamentType: sl?.filamentType ?? String(irFilament.filamentType ?? ''),
+    /* 耗材事实直接消费归档里的那一份，回放屏不重新解析 G-code */
+    materialFacts: sl?.materialFacts,
     fileSizeBytes: d.inputFile?.sizeBytes ?? 0,
     /*
      * 喷嘴（2026-11-04）：`0` 是"没有值"的哨兵，不是 0.00 mm。
@@ -414,6 +419,19 @@ function argText(name: string, value: string, tr: Tr): string {
   return value
 }
 
+/** 步内子阶段的稳定 id → 字典键（认不出的 id 原样显示）。 */
+const PHASE_NAME_KEYS: Record<string, StringKey> = {
+  'contact-index': 'report.phase.contactIndex',
+  'main-scan': 'report.phase.mainScan',
+  'glue-prepare': 'report.phase.gluePrepare',
+  'glue-emit': 'report.phase.glueEmit',
+}
+
+function phaseNameText(tr: Tr, id: string): string {
+  const key = PHASE_NAME_KEYS[id]
+  return key === undefined ? id : tr(key)
+}
+
 /** 一步的小字：新记录按字典渲染，老记录原样摆当年那句话 */
 function stepDetailText(step: ReportPipelineStep, tr: Tr): string | null {
   if (step.detailLines !== undefined && step.detailLines.length > 0) {
@@ -437,6 +455,13 @@ const GROUP_SHAPES: Record<string, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="8.5" />
       <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+    </>
+  ),
+  /* 本次后处理＝一张做完的清单：几道短横 + 右下角一个勾 */
+  actions: (
+    <>
+      <path d="M4 6.5h9M4 12h9M4 17.5h5.5" />
+      <path d="M14 17.5l2 2 4-4.5" />
     </>
   ),
   print: (
@@ -497,6 +522,14 @@ const GROUP_SHAPES: Record<string, ReactNode> = {
       <rect x="2.5" y="7" width="7" height="10" rx="1.4" />
       <rect x="14.5" y="7" width="7" height="10" rx="1.4" />
       <path d="M10.3 12h3.2M11.9 10.6l1.5 1.4-1.5 1.4" />
+    </>
+  ),
+  /* 「无稀疏层」：一座压缩塔 + 上下两道高度线 */
+  'no-sparse': (
+    <>
+      <rect x="5" y="10.5" width="6" height="9" rx="1.2" />
+      <path d="M4 7.5h18M4 17.5h18" />
+      <path d="M15 6l3 3-3 3" />
     </>
   ),
   pipeline: (
@@ -571,9 +604,15 @@ function rowMeta(row: ReportSummary): string {
 /** 管线一步的名字：认得出来的换中文，认不出来原样摆（没有 id 就按序号） */
 function stepName(tr: Tr, id: string | undefined, i: number): string {
   if (id === undefined || id === '') return tr('report.step.nth', { n: i + 1 })
-  const key = STEP_NAMES[id]
+  const key = STEP_NAME_KEYS[id]
   return key === undefined ? id : tr(key)
 }
+
+/**
+ * 格子值：普通字符串，或“相较上一次变了”里带括号旧值的那一档（2026-12-24）。
+ * 例如笔偏移 Z 4.5 mm（上一次 4.1 mm）：前段绿色、括号白色。
+ */
+type CellValue = string | { text: string; previous: string }
 
 /** 详情里的一组（页签的一项） */
 interface Group {
@@ -581,7 +620,7 @@ interface Group {
   title: string
   /** 组名后面那句摘要（横线上跟在标题后） */
   sum: string
-  cells: [string, string][]
+  cells: [string, CellValue][]
   /** 组标题行右端那颗动作（目前只有「调试」用它带「写回预设」） */
   action?: ReactNode
   /**
@@ -591,7 +630,7 @@ interface Group {
    * 「切片软件擦料塔」，标题仍然只有一个。给了这一格就按小节渲染，
    * `cells` 留作兜底（旧渲染路径 / 摘要仍读它）。
    */
-  sections?: { title: string; cells: [string, string][] }[]
+  sections?: { title: string; cells: [string, CellValue][] }[]
   /**
    * **一段一段的正文**（2026-11-09）。只给「警告」用。
    *
@@ -609,6 +648,37 @@ interface Group {
    *   渲染那一层只负责摆 —— 文案与"有没有这一句"的判据都留在同一个函数里。
    */
   hint?: { text: string; action?: { label: string; run: () => void } }
+  /**
+   * **某一行右端那颗「打开位置」**（2026-12-06）。
+   *
+   * 现在只有「文件与校验」那三行挂（输入 / 输出 / 预设）；下标是 `cells` 的顺序
+   * （那一组没有 `sections`）。返回 `undefined` 的行不画按钮。
+   */
+  rowAction?: (index: number) => { tip: string; run: () => void } | undefined
+  /**
+   * **默认折叠**（2026-12-23 作者：「像这种后处理失败的，它默认可以折叠起来吧」）。
+   * 失败趟里没跑出实质动作的组（如全 `—` 的「本次后处理」、诊断正常且切片器关闭的
+   * 「涂胶与熨烫」）默认收起，点组头展开；换记录时自动恢复默认。
+   */
+  defaultCollapsed?: boolean
+}
+
+/**
+ * **处理这一盘的内核**那一行（2026-12-06）：版本 + 编译时刻，写记录那一刻定格。
+ *
+ * 三格都可能缺：新记录有版本；11 月以来的旧记录只有 `build` 拆出来的提交与时刻
+ * （`version` 缺）；再早的两样都没有 ⇒ `null`，那一行整块不摆。
+ * `builtAt` 尾部的 `+08:00` 在这里去掉（这一行只是给人看"哪次编译"）。
+ */
+function kernelTextOf(tr: Tr, kernel: ReportDetail['kernel']): string | null {
+  if (kernel == null) return null
+  const version = kernel.version?.trim() ?? ''
+  const raw = kernel.builtAt?.trim() ?? ''
+  const time = raw === '' || raw === 'unknown' ? '' : raw.replace(/\s*\+\d{2}:\d{2}$/, '')
+  if (version !== '' && time !== '') return tr('report.detail.kernel', { version, time })
+  if (version !== '') return tr('report.detail.kernelVersion', { version })
+  if (time !== '') return tr('report.detail.kernelTime', { time })
+  return null
 }
 
 function elapsedText(tr: Tr, ms: number | null): string {
@@ -618,6 +688,27 @@ function elapsedText(tr: Tr, ms: number | null): string {
   if (sec < 60) return tr('report.dur.s', { n: sec.toFixed(1) })
   const m = Math.floor(sec / 60)
   return tr('report.dur.mSec', { m, s: Math.round(sec - m * 60) })
+}
+
+/** 结论里那一串内部模式名翻成人话：`ZOffset+Precise` → `Z 校准 + XY 校准`。 */
+function calibrationModeText(tr: Tr, mode: string | null | undefined): string {
+  if (mode == null || mode === '') return '—'
+  return mode
+    .split('+')
+    .map((token): string => {
+      const t = token.trim()
+      if (/^ZOffset$/i.test(t)) return tr('report.calib.modeZ')
+      if (/^(Precise|Rough)$/i.test(t)) return tr('report.calib.modeXy')
+      if (/^Repetition$/i.test(t)) return tr('report.calib.modeRepetition')
+      return t
+    })
+    .join(' + ')
+}
+
+/** 取路径最后那一段：`…/Calibration_Combined.3mf` → `Calibration_Combined.3mf`。 */
+function baseName(path: string | null | undefined): string | null {
+  if (path == null || path === '') return null
+  return path.split(/[\\/]/).pop() ?? path
 }
 
 function printTimeText(tr: Tr, sec: number | undefined): string {
@@ -707,9 +798,32 @@ function slicerEstimateSeconds(original: string | undefined): number | null {
   return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0)
 }
 
+/**
+ * 笔偏移对比格（2026-12-24）：相较紧邻的上一次后处理（同预设）变了 ⇒ 绿色新值
+ * + 白色括号旧值；没变 / 没有上一条（换过预设）⇒ 就现在这样纯文本。
+ */
+function offsetCell(
+  tr: Tr,
+  current: number | undefined,
+  previous: number | undefined,
+): CellValue {
+  const curText = mmText(current) ?? '—'
+  if (!offsetChanged(current, previous)) {
+    return curText
+  }
+  return {
+    text: curText,
+    previous: tr('report.glue.prevValue', { value: mmText(previous) ?? '—' }),
+  }
+}
+
 /** 涂胶组（键与 `detail.glue` 同名；全格都空就整组不摆） */
-function glueGroup(tr: Tr, glue: ReportGlueFacts): Group | null {
-  const cells: [string, string][] = [
+function glueGroup(
+  tr: Tr,
+  glue: ReportGlueFacts,
+  previousOffsets?: ReportOffsets | null,
+): Group | null {
+  const cells: [string, CellValue][] = [
     [tr('report.glue.total'), mmText(glue.glueTotalLength) ?? '—'],
     [
       tr('report.glue.switches'),
@@ -724,10 +838,11 @@ function glueGroup(tr: Tr, glue: ReportGlueFacts): Group | null {
         : tr('report.glue.unit.passes', { n: fmtNum(glue.gluePassCount) }),
     ],
     [tr('report.glue.speed'), numCell(glue.glueSpeed, ' mm/s')],
-    /* 笔偏移拆 X / Y / Z 三行：逗号串在一格里，三个数谁是谁看不出来 */
-    [tr('report.glue.offsetX'), mmText(glue.penOffsetX) ?? '—'],
-    [tr('report.glue.offsetY'), mmText(glue.penOffsetY) ?? '—'],
-    [tr('report.glue.offsetZ'), mmText(glue.penOffsetZ) ?? '—'],
+    /* 笔偏移拆 X / Y / Z 三行：逗号串在一格里，三个数谁是谁看不出来。
+       2026-12-24：与上一次同预设后处理比较，变了绿字 +（上一次 x mm） */
+    [tr('report.glue.offsetX'), offsetCell(tr, glue.penOffsetX, previousOffsets?.x)],
+    [tr('report.glue.offsetY'), offsetCell(tr, glue.penOffsetY, previousOffsets?.y)],
+    [tr('report.glue.offsetZ'), offsetCell(tr, glue.penOffsetZ, previousOffsets?.z)],
     [
       tr('report.glue.liftHeight'),
       glue.glueZLiftHeight === undefined
@@ -769,66 +884,221 @@ function glueGroup(tr: Tr, glue: ReportGlueFacts): Group | null {
 }
 
 /**
- * 熨烫组（键与 `detail.ironing` 同名）—— 判据的**事后事实**。
+ * 涂胶诊断与支撑面熨烫组（`detail.diagnostics` + `detail.ironing`）—— 判据的**事后事实**。
  *
- * 这一组回答的是「这一盘熨烫到底判了什么」：按切片器打的小块（`M1031 S1 …`）各判各的，
- * 一张大面会被切成几十块 —— 所以「面数」与「最大一面」必须并排看，只看其中之一会误判。
+ * 这一组回答的是「这一盘支撑面熨烫到底判了什么」：按切片器打的小块（`M1031 S1 …`）各判各的，
+ * 一张大面会被切成几十块 —— 所以「面数」与「最大一块」必须并排看，只看其中之一会误判。
  *
  * ★ 上限不另存一份：借切片工艺组已经摊开的 `ironingThreshold`（同一件事只说一处）。
- * ★ 一整盘都没有熨烫、也没走过支撑面 / 支撑体 ⇒ 整组不摆（一排 0 是噪音）。
+ * ★ 切片器没开支撑面熨烫（`slicerIroningEnabled=false` 或 `ironingMode='off'`）时
+ *   只写明「切片器关闭」，不摆一排 0；开了（或旧记录没留开关但事实存在）才摊统计。
+ * ★ 涂胶诊断摘要（`_meta.json` diagnostics）也并在这组里，只摆状态与总数。
  */
 function ironingGroup(
   tr: Tr,
   f: ReportIroningFacts,
   threshold: number | undefined,
+  diag: ReportDiagnosticsFacts | null | undefined,
+  slicer: ReportSlicerFacts | null | undefined,
 ): Group | null {
-  const nothing =
-    (f.blocks ?? 0) === 0 &&
-    (f.layersIroning ?? 0) === 0 &&
-    (f.layersMoisture ?? 0) === 0 &&
-    (f.layersFallback ?? 0) === 0
-  if (nothing) return null
-  const blocks = (v: number | undefined): string =>
-    v === undefined ? '—' : tr('report.ironing.unit.blocks', { n: fmtNum(v) })
-  const layers = (v: number | undefined): string =>
-    v === undefined ? '—' : tr('report.ironing.unit.layers', { n: fmtNum(v) })
-  const maxE =
-    f.maxESum === undefined || f.maxESum === null
-      ? '—'
-      : threshold === undefined
-        ? `${fmtNum(f.maxESum)} mm`
-        : `${fmtNum(f.maxESum)} mm · ${tr('report.slicer.threshold', { v: fmtNum(threshold) })}`
-  const cells: [string, string][] = [
-    [tr('report.ironing.blocks'), blocks(f.blocks)],
-    [tr('report.ironing.removed'), blocks(f.removed)],
-    [tr('report.ironing.maxE'), maxE],
-    [tr('report.ironing.layersIroning'), layers(f.layersIroning)],
-    [tr('report.ironing.layersMoisture'), layers(f.layersMoisture)],
-    [tr('report.ironing.layersFallback'), layers(f.layersFallback)],
-    [
-      tr('report.ironing.minCoverage'),
-      f.minCoverage === undefined || f.minCoverage === null
+  const hasIroningData =
+    f.blocks !== undefined ||
+    f.removed !== undefined ||
+    f.maxESum !== undefined ||
+    f.layersIroning !== undefined ||
+    f.layersMoisture !== undefined ||
+    f.layersFallback !== undefined ||
+    f.minCoverage !== undefined
+  const hasDiag = diag !== undefined && diag !== null
+  const slicerKnown =
+    slicer !== null &&
+    slicer !== undefined &&
+    (slicer.slicerIroningEnabled !== undefined || slicer.ironingMode !== undefined)
+  const slicerOff =
+    slicer?.slicerIroningEnabled === false || slicer?.ironingMode === 'off'
+  if (!hasDiag && !slicerKnown && !hasIroningData) return null
+  const cells: [string, string][] = []
+  const sumParts: string[] = []
+  /* 涂胶高度判定诊断摘要（`_meta.json` diagnostics）：只摆状态与总数，完整过程在 `_diag.json` */
+  if (hasDiag) {
+    const statusText =
+      diag.status === undefined
         ? '—'
-        : `${fmtNum(f.minCoverage)} %`,
+        : diag.status === 'ok'
+          ? tr('report.diag.statusOk')
+          : diag.status === 'failed'
+            ? tr('report.diag.statusFailed')
+            : diag.status === 'unavailable'
+              ? tr('report.diag.statusUnavailable')
+              : diag.status
+    cells.push([tr('report.diag.status'), statusText])
+    cells.push([
+      tr('report.diag.blocks'),
+      diag.blocks === undefined ? '—' : tr('report.diag.unit.blocks', { n: fmtNum(diag.blocks) }),
+    ])
+    cells.push([
+      tr('report.diag.moves'),
+      diag.moves === undefined ? '—' : tr('report.diag.unit.moves', { n: fmtNum(diag.moves) }),
+    ])
+    if (diag.detail !== undefined && diag.detail !== '') {
+      cells.push([tr('report.diag.detail'), diag.detail])
+    }
+    if (diag.blocks !== undefined) {
+      sumParts.push(tr('report.diag.sumBlocks', { n: fmtNum(diag.blocks) }))
+    }
+  }
+  if (slicerKnown) {
+    cells.push([
+      tr('report.ironing.slicer'),
+      slicerOff ? tr('report.ironing.slicerOff') : tr('report.ironing.slicerOn'),
+    ])
+  }
+  if (slicerOff) {
+    sumParts.push(tr('report.ironing.slicerOff'))
+  } else if (hasIroningData) {
+    const blocks = (v: number | undefined): string =>
+      v === undefined ? '—' : tr('report.ironing.unit.blocks', { n: fmtNum(v) })
+    const layers = (v: number | undefined): string =>
+      v === undefined ? '—' : tr('report.ironing.unit.layers', { n: fmtNum(v) })
+    const maxE =
+      f.maxESum === undefined || f.maxESum === null
+        ? '—'
+        : threshold === undefined
+          ? `${fmtNum(f.maxESum)} mm`
+          : `${fmtNum(f.maxESum)} mm · ${tr('report.slicer.threshold', { v: fmtNum(threshold) })}`
+    cells.push(
+      [tr('report.ironing.blocks'), blocks(f.blocks)],
+      [tr('report.ironing.removed'), blocks(f.removed)],
+      [tr('report.ironing.maxE'), maxE],
+      [tr('report.ironing.layersIroning'), layers(f.layersIroning)],
+      [tr('report.ironing.layersMoisture'), layers(f.layersMoisture)],
+      [tr('report.ironing.layersFallback'), layers(f.layersFallback)],
+      [
+        tr('report.ironing.minCoverage'),
+        f.minCoverage === undefined || f.minCoverage === null
+          ? '—'
+          : `${fmtNum(f.minCoverage)} %`,
+      ],
+    )
+    if (f.blocks !== undefined) {
+      sumParts.push(tr('report.ironing.unit.blocks', { n: fmtNum(f.blocks) }))
+    }
+    if (f.removed !== undefined) {
+      sumParts.push(tr('report.ironing.sumRemoved', { n: fmtNum(f.removed) }))
+    }
+  }
+  /* 没跑出任何实质动作（诊断正常 0 块 0 条、切片器熨烫关闭）⇒ 默认折叠 */
+  const noRealWork =
+    !hasIroningData &&
+    (!hasDiag ||
+      (diag?.status === 'ok' && (diag.blocks ?? 0) === 0 && (diag.moves ?? 0) === 0)) &&
+    slicerOff
+  return {
+    id: 'ironing',
+    title: tr('report.ironing.title'),
+    sum: sumParts.join(' · '),
+    cells,
+    defaultCollapsed: noRealWork,
+  }
+}
+
+/**
+ * 擦料塔组（键与 `detail.tower` 同名）。
+ *
+ * 两节：MKP 自己的擦料塔（层数/高度、挤出比、抬笔/安全 Z、移动速度/模式）与切片软件
+ * 自己的 prime tower（开关、层数/高度、耗材、位置）。两节说的不是一件事，所以分开摆。
+ *
+ * 四格全是 `—` 且没有 `slicerTower` ⇒ 整组不摆（旧记录 / 没跑出塔的那一趟）。
+ * ★ 校准件那一趟不摆这一组 —— 判据在 `showsTowerGroup`，那一趟的板子图让给结论里的
+ *   校准件位置图。
+ */
+function towerGroup(tr: Tr, tower: ReportTowerFacts): Group | null {
+  const cells: [string, string][] = [
+    [
+      tr('report.tower.layersHeight'),
+      tower.towerLayers === undefined && tower.towerHeight === undefined
+        ? '—'
+        : `${
+            tower.towerLayers === undefined
+              ? '—'
+              : tr('report.glue.unit.layers', { n: fmtNum(tower.towerLayers) })
+          } · ${tower.towerHeight === undefined ? '—' : `${fmtNum(tower.towerHeight)} mm`}`,
+    ],
+    [
+      tr('report.tower.ratio'),
+      tower.towerExtrudeRatio === undefined ? '—' : fmtNum(tower.towerExtrudeRatio),
+    ],
+    [
+      tr('report.tower.liftSafe'),
+      tower.towerZLift === undefined && tower.towerSafeZOffset === undefined
+        ? '—'
+        : `${tower.towerZLift === undefined ? '—' : fmtNum(tower.towerZLift)} / ${
+            tower.towerSafeZOffset === undefined ? '—' : fmtNum(tower.towerSafeZOffset)
+          } mm`,
+    ],
+    [
+      tr('report.tower.travel'),
+      tower.towerTravelSpeed === undefined && tower.fastTowerMode === undefined
+        ? '—'
+        : `${numCell(tower.towerTravelSpeed, ' mm/s')} · ${tower.fastTowerMode ?? '—'}`,
     ],
   ]
+  /*
+   * 切片软件自己的擦料塔：开关 / 层数 / 高度 / 耗材 / 位置。
+   * `slicerTower` 缺（老记录）⇒ 只留 MKP 那一节；`enabled=false` 时也只显示「关」，
+   * 不摆一排空数字。
+   */
+  const slicer = tower.slicerTower
+  const onOff = (v: boolean | undefined): string =>
+    v === undefined ? '—' : tr(v ? 'report.slicer.on' : 'report.slicer.off')
+  const sbox = slicer?.bbox ?? null
+  const slicerCells: [string, string][] = [
+    [tr('report.tower.slicerOnOff'), onOff(slicer?.enabled)],
+    [
+      tr('report.tower.layersHeight'),
+      slicer?.layers === undefined && slicer?.height === undefined
+        ? '—'
+        : `${
+            slicer?.layers === undefined
+              ? '—'
+              : tr('report.glue.unit.layers', { n: fmtNum(slicer.layers) })
+          } · ${slicer?.height === undefined ? '—' : `${fmtNum(slicer.height)} mm`}`,
+    ],
+    [
+      tr('report.tower.slicerFilament'),
+      slicer?.filamentGrams === undefined ? '—' : `${fmtNum(slicer.filamentGrams)} g`,
+    ],
+    [
+      tr('report.tower.slicerPosition'),
+      sbox === null ||
+      sbox.minX === undefined ||
+      sbox.maxX === undefined ||
+      sbox.minY === undefined ||
+      sbox.maxY === undefined
+        ? '—'
+        : `X ${fmtNum(sbox.minX)}–${fmtNum(sbox.maxX)} · Y ${fmtNum(sbox.minY)}–${fmtNum(sbox.maxY)}`,
+    ],
+  ]
+  if (!hasAnyValue(cells) && slicer === undefined) return null
   const sum = [
-    f.blocks === undefined ? null : tr('report.ironing.unit.blocks', { n: fmtNum(f.blocks) }),
-    f.removed === undefined ? null : tr('report.ironing.sumRemoved', { n: fmtNum(f.removed) }),
+    tower.towerLayers === undefined
+      ? null
+      : tr('report.glue.unit.layers', { n: fmtNum(tower.towerLayers) }),
+    tower.towerHeight === undefined ? null : `${fmtNum(tower.towerHeight)} mm`,
   ]
     .filter((x): x is string => x !== null)
     .join(' · ')
-  return { id: 'ironing', title: tr('report.ironing.title'), sum, cells }
+  return {
+    id: 'tower',
+    title: tr('report.tower.title'),
+    sum,
+    cells,
+    sections: [
+      { title: tr('report.tower.mkpSection'), cells },
+      { title: tr('report.tower.slicerSection'), cells: slicerCells },
+    ],
+  }
 }
-
-/*
- * 擦料塔那一组**不再摆**（2026-11-23 作者：「反正擦料塔不用显示了，你就把这个什么画布
- * 放到结论页」）。它原来那张板子图让位给「结论」里的校准件画布（`CalibrationPlate`）——
- * 画法还是同一块 `CollisionMap`，只是不再单独成组。
- *
- * 后端 `detail.tower` 字段保留不删：它是执行记录的一部分（旧记录也带着），
- * 以后要回来只是把这一段渲染加回去，不用重跑归档。
- */
 
 /** 切片工艺组（键与 `detail.slicer` 同名） */
 function slicerGroup(tr: Tr, slicer: ReportSlicerFacts): Group | null {
@@ -866,7 +1136,7 @@ function slicerGroup(tr: Tr, slicer: ReportSlicerFacts): Group | null {
       tr('report.slicer.support'),
       slicer.treeSupport === undefined
         ? '—'
-        : tr('report.slicer.tree', { v: onOff(slicer.treeSupport) }),
+        : tr(slicer.treeSupport ? 'report.slicer.tree' : 'report.slicer.normal'),
     ],
   ]
   if (!hasAnyValue(cells)) return null
@@ -916,14 +1186,17 @@ function calibrationGroup(tr: Tr, c: ReportCalibrationFacts): Group | null {
     const extra = [nominal, tol].filter((x): x is string => x !== null).join('，')
     cells.push([tr('report.calib.profile'), extra === '' ? c.profileId : `${c.profileId}（${extra}）`])
   }
-  if (c.mode != null && c.mode !== '') cells.push([tr('report.calib.modeLabel'), c.mode])
+  /*
+   * 模式只在「结论」那一行说。这一组回答的是**证据链**（哪个模型、标记写了什么、
+   * 判读结果、实测多大、命中哪一档），不再重复结论里已经写着的那句。
+   */
 
   /* 只有"没有标记 + 也没认到档"才是真的一无所有（普通模型本不该进这里） */
   if (!hasAnyValue(cells)) return null
   return {
     id: 'calibration',
     title: tr('report.calib.title'),
-    sum: c.mode ?? verdict,
+    sum: c.profileId ?? verdict,
     cells,
   }
 }
@@ -973,9 +1246,55 @@ function debugGroup(tr: Tr, d: ReportDebugFacts, onWrite: () => void): Group | n
   }
 }
 
+/**
+ * 涂胶 Z 下限保护组（2026-12-24）：只统计涂胶/校准块里被钳到 0.1mm 的行，
+ * 模型正常打印不受影响。旧记录没有 `zClamp` ⇒ 整组不摆。
+ */
+function zClampGroup(tr: Tr, z: ReportZClampFacts): Group | null {
+  const floor = `${fmtNum(z.floorMm)} mm`
+  const clamped = z.clampedLines ?? 0
+  const cells: [string, CellValue][] = [
+    [tr('report.zClamp.floor'), floor],
+    [
+      tr('report.zClamp.count'),
+      clamped > 0
+        ? tr('report.zClamp.lines', { n: fmtNum(clamped) })
+        : tr('report.zClamp.none'),
+    ],
+  ]
+  if (clamped > 0) {
+    const before = z.lowestBeforeMm
+    const after = z.lowestAfterMm ?? z.floorMm
+    if (typeof before === 'number' && Number.isFinite(before)) {
+      cells.push([
+        tr('report.zClamp.lowest'),
+        `${fmtNum(before)} mm → ${fmtNum(after)} mm`,
+      ])
+    }
+    const vals = (z.valuesBeforeMm ?? []).filter((v) => Number.isFinite(v))
+    if (vals.length > 0) {
+      cells.push([
+        tr('report.zClamp.values'),
+        tr('report.zClamp.valuesText', {
+          list: vals.map((v) => `${fmtNum(v)} mm`).join(' / '),
+        }),
+      ])
+    }
+  }
+  return {
+    id: 'zClamp',
+    title: tr('report.zClamp.title'),
+    sum:
+      clamped > 0
+        ? tr('report.zClamp.sumHit', { n: fmtNum(clamped) })
+        : tr('report.zClamp.sumNone'),
+    cells,
+  }
+}
+
 /** 一组里所有格子的值都是「—」就别摆这一组（成功/失败两种情况字段不一样多） */
-function hasAnyValue(cells: [string, string][]): boolean {
-  return cells.some(([, v]) => v !== '—')
+function hasAnyValue(cells: [string, CellValue][]): boolean {
+  return cells.some(([, v]) => (typeof v === 'string' ? v !== '—' : true))
 }
 
 /**
@@ -989,7 +1308,9 @@ function buildGroups(
   detail: ReportDetail,
   onOpenSettings?: (target: SettingsTargetId) => void,
   onWriteDebug?: (d: ReportDebugFacts) => void,
+  onRevealPath?: (role: ReportFilePathRole) => void,
 ): Group[] {
+  detail = adaptReportDetail(detail)
   const st = detail.summary
   const stats = detail.stats ?? {}
   const groups: Group[] = []
@@ -1016,12 +1337,131 @@ function buildGroups(
         : (st.gcodeName ?? '—'),
     ],
   ]
+  /*
+   * 校准那一趟：结论里直接写"识别到的是什么" —— 用户要在一眼看得见的地方看到它，
+   * 不靠翻「校准身份」组的证据链。模式缺（没认到档那段）时退回身份结论。
+   * 普通模型没有 `calibration` 这一格 ⇒ 结论不多这一行。
+   */
+  if (detail.calibration != null) {
+    const c = detail.calibration
+    const what =
+      c.mode != null && c.mode !== ''
+        ? calibrationModeText(tr, c.mode)
+        : c.verdict === 'from_3mf'
+          ? tr('report.calib.verdict3mf')
+          : tr('report.calib.verdictAbsent')
+    resultCells.push([tr('report.calib.modeLabel'), what])
+  }
+  /* 校准档表来源（2026-12-24）：用日期+时间写清这次用的是哪一份校准参数文件；
+     命中历史/出厂旧件时点明，回落时把原因一并说清；旧记录没有这一格 ⇒ 不多这一行。 */
+  if (detail.calibrationTable != null) {
+    const t = detail.calibrationTable
+    const m = t.matched
+    const sourceText =
+      m != null
+        ? m.source === 'ota-latest'
+          ? tr('report.calibTable.ota')
+          : m.source === 'ota-history'
+            ? tr('report.calibTable.history')
+            : tr('report.calibTable.bundled')
+        : t.source === 'ota'
+          ? tr('report.calibTable.ota')
+          : tr('report.calibTable.bundled')
+    const sha = (m?.sha256 ?? t.sha256) ? (m?.sha256 ?? t.sha256).slice(0, 8) : '—'
+    const date = m?.dateLabel ?? null
+    const parts = [sourceText]
+    /* 最新 / 旧件占同一格：后端读取时已按当前生效的最新档表重判 isLatest
+       （下载了云端新档表后，旧报告命中的那份就写「旧件」而不是「最新」）。 */
+    if (m != null) parts.push(tr(m.isLatest ? 'report.calibTable.latest' : 'report.calibTable.oldMatched'))
+    if (date != null) parts.push(date)
+    parts.push(sha)
+    let line = parts.join(' · ')
+    if (t.fallbackReason) {
+      line += `（${tr('report.calibTable.fallback', { reason: t.fallbackReason })}）`
+    }
+    resultCells.push([tr('report.calibTable.label'), line])
+  }
+  /* 耗材：报告里也列出这一盘用到的槽，接口槽单独标注，避免只看一个材料名猜错 */
+  const materialSlots = detail.slicer?.materialFacts?.slots ?? []
+  if (materialSlots.length > 0) {
+    const facts = detail.slicer?.materialFacts
+    const interfaceOff = facts?.interfaceSlot == null || facts.interfaceSlot === 0
+    const iface = facts?.slots.find((slot) => slot.slot === facts.interfaceSlot)
+    const interfaceLine = interfaceOff
+      ? tr('postproc.material.interfaceOff')
+      : `${tr('postproc.material.interfaceSlot')} ${tr('postproc.material.filament')} ${facts?.interfaceSlot} ${
+          iface?.profileName || iface?.materialType || tr('postproc.material.unknown')
+        }`
+    const text = [interfaceLine, ...materialSlots.map((slot) =>
+      `${tr('postproc.material.filament')} ${slot.slot} ${slot.profileName || slot.materialType}`,
+    )].join('\n')
+    resultCells.push([tr('report.cell.material'), text])
+  }
   if (st.error !== null) resultCells.push([tr('report.cell.reason'), st.error])
   groups.push({
     id: 'result',
     title: tr('report.g.result'),
     sum: `${okText()} · ${elapsedText(tr, st.elapsedMs)}`,
     cells: resultCells,
+  })
+
+  /* 本次后处理：固定 10 行、顺序固定。没有的事实写 `—` 占位 —— 字段本身不许消失
+     （2026-11-28 作者：「一条横线反正要占位，不要说没有，就它这个字段都不出现」）。 */
+  const actions = detail.actions
+  const actionYesNo = (v: boolean | null | undefined): string =>
+    v == null ? '—' : v ? tr('report.actions.yes') : tr('report.actions.no')
+  const actionNumber = (v: number | null | undefined, unit = ''): string =>
+    v == null ? '—' : `${v}${unit}`
+  const actionText = (v: string | null | undefined): string =>
+    v == null || v === '' ? '—' : v
+  const actionCells: [string, string][] = [
+      [tr('report.actions.isCalibrationMode'), actionYesNo(actions?.isCalibrationMode)],
+      [tr('report.actions.forceCalibrationMode'), actionYesNo(actions?.forceCalibrationMode)],
+      [tr('report.actions.suppressAmsUnload'), actionYesNo(actions?.suppressAmsUnload)],
+      /* 按执行顺序：开头收笔在打印前，收尾收笔在打印后 */
+      [tr('report.actions.beginStageRetract'), actionYesNo(actions?.beginStageRetract)],
+      [tr('report.actions.endStageRetract'), actionYesNo(actions?.endStageRetract)],
+      [tr('report.actions.endStageLiftMm'), actionNumber(actions?.endStageLiftMm, ' mm')],
+      [tr('report.actions.skipVibration'), actionYesNo(actions?.skipVibration)],
+      /* 只有真的撞了塔、用户做过选择才有值；没碰撞就 `—` 占位 */
+      [
+        tr('report.actions.towerAvoid'),
+        (() => {
+          const choice = detail.relocation?.choice
+          if (choice === 'relocate') return tr('report.actions.towerAuto')
+          if (choice === 'model') return tr('report.actions.towerManual')
+          return '—'
+        })(),
+      ],
+      /* 校准专属那几行：**不是校准模式就连行都不摆** —— 空在那里占位置没意义。
+         旧记录没有 `isCalibrationMode` 这一格 ⇒ 同样不摆。 */
+      ...(actions?.isCalibrationMode === true
+        ? ([
+            [tr('report.actions.directSkipLoad'), actionYesNo(actions.directSkipLoad)],
+            [tr('report.actions.directSkipBedLeveling'), actionYesNo(actions.directSkipBedLeveling)],
+            [tr('report.actions.directSkipUnload'), actionYesNo(actions.directSkipUnload)],
+            [tr('report.actions.directDropModel'), actionYesNo(actions.directDropModel)],
+            /* 结论那行已经写了是哪两种校准，这里给模型名 */
+            [
+              tr('report.actions.calibrationBlocks'),
+              actionText(
+                baseName(detail.calibration?.model3mf) ??
+                  baseName(detail.calibration?.originPath) ??
+                  actions.calibrationBlocks,
+              ),
+            ],
+            [tr('report.actions.zDwell'), actionNumber(actions.zCalibrationDwellSec, ' 秒')],
+            [tr('report.actions.xyDwell'), actionNumber(actions.xyCalibrationDwellSec, ' 秒')],
+          ] as [string, string][])
+        : []),
+  ]
+  groups.push({
+    id: 'actions',
+    title: tr('report.g.actions'),
+    sum: actions == null ? '—' : tr('report.actions.sum'),
+    cells: actionCells,
+    /* 全 `—`（没跑出任何后处理动作）⇒ 默认折叠，点组头展开 */
+    defaultCollapsed: !hasAnyValue(actionCells),
   })
 
   /* 警告紧跟结论：出了事要一眼看见；没有就不摆（空组还要占一条横线，等于喊狼来了） */
@@ -1072,12 +1512,31 @@ function buildGroups(
 
   /* 涂胶 / 擦料塔 / 切片工艺：旧记录没有这些分包 ⇒ 整组不摆（不编占位值） */
   if (detail.glue !== undefined && detail.glue !== null) {
-    const g = glueGroup(tr, detail.glue)
+    const g = glueGroup(tr, detail.glue, detail.previousOffsets ?? null)
     if (g !== null) groups.push(g)
   }
-  /* 熨烫：判据的事后事实（块 / 判掉 / 最大一块 / 路径层数）。上限借切片工艺组那一格 */
-  if (detail.ironing !== undefined && detail.ironing !== null) {
-    const g = ironingGroup(tr, detail.ironing, detail.slicer?.ironingThreshold)
+  /* 支撑面熨烫：判据的事后事实（块 / 剔除 / 最大一块 / 路径层数）；涂胶诊断摘要也并在这组里。
+     切片器熨烫开关也在这一组里说清（没开就写「切片器关闭」），所以 slicer 存在时也交给它判。 */
+  if (
+    (detail.ironing !== undefined && detail.ironing !== null) ||
+    (detail.diagnostics !== undefined && detail.diagnostics !== null) ||
+    (detail.slicer !== undefined && detail.slicer !== null)
+  ) {
+    const g = ironingGroup(
+      tr,
+      detail.ironing ?? {},
+      detail.slicer?.ironingThreshold,
+      detail.diagnostics,
+      detail.slicer,
+    )
+    if (g !== null) groups.push(g)
+  }
+  /*
+   * 擦料塔：普通记录照摆（字段 + 下方画布）；校准件那一趟不摆 ——
+   * 那一趟没有塔，板子图让给「结论」里的校准件位置图。
+   */
+  if (showsTowerGroup(detail) && detail.tower != null) {
+    const g = towerGroup(tr, detail.tower)
     if (g !== null) groups.push(g)
   }
   if (detail.slicer !== undefined && detail.slicer !== null) {
@@ -1088,6 +1547,12 @@ function buildGroups(
   /* 校准件身份证据链：普通模型那一趟后端不写这一格 ⇒ 整组不摆（旧记录同理） */
   if (detail.calibration != null) {
     const g = calibrationGroup(tr, detail.calibration)
+    if (g !== null) groups.push(g)
+  }
+
+  /* 涂胶 Z 下限保护：新记录才有 `zClamp`，旧记录缺键 ⇒ 整组不摆 */
+  if (detail.zClamp != null) {
+    const g = zClampGroup(tr, detail.zClamp)
     if (g !== null) groups.push(g)
   }
 
@@ -1255,12 +1720,147 @@ function buildGroups(
     }
   }
 
+  /* 无稀疏层（2026-12-21）：独立分组，不与旧「碰撞位置」「塔位变化」混在一起 */
+  if (detail.noSparseTower != null) {
+    const rec = detail.noSparseTower
+    const txn = detail.towerTxn
+    /* 新统一记录的 `rec.collision` 是最终落位图示事实（成功趟为干净图）；
+     * 这里的“碰撞”行必须说挪前触发事实，故优先取 `towerTxn.collision.compact`
+     * 与挪塔前事实；确实没有触发碰撞时整行不显示。 */
+    const triggerCollision =
+      txn?.collision?.compact ??
+      txn?.relocation?.before?.compact ??
+      rec.relocation?.before ??
+      rec.collision ??
+      null
+    const hasTriggerCollision =
+      triggerCollision != null &&
+      (triggerCollision.worst.cellCount > 0 ||
+        triggerCollision.offenders.length > 0 ||
+        (triggerCollision.worst.maxRise ?? 0) > triggerCollision.worst.allowedRise)
+    const noSparseCells: [string, string][] = []
+    const partKey = (part: string | undefined | null): StringKey | null => {
+      switch (part) {
+        case 'nozzle':
+          return 'compact.part.nozzle'
+        case 'toolhead':
+          return 'compact.part.toolhead'
+        case 'rod':
+          return 'compact.part.rod'
+        case 'lid':
+          return 'compact.part.lid'
+        default:
+          return null
+      }
+    }
+    const partText = (part: string | undefined | null): string => {
+      const k = partKey(part)
+      return k === null ? (part ?? '—') : tr(k)
+    }
+    if (!rec.applied) {
+      const reasonKey = (() => {
+        switch (rec.skipReason) {
+          case 'no-tower':
+            return 'report.noSparse.skip.no-tower' as StringKey
+          case 'no-glue':
+            return 'report.noSparse.skip.no-glue' as StringKey
+          case 'calibration':
+            return 'report.noSparse.skip.calibration' as StringKey
+          case 'timelapse-smooth':
+            return 'report.noSparse.skip.timelapse-smooth' as StringKey
+          case 'wrapping-detection':
+            return 'report.noSparse.skip.wrapping-detection' as StringKey
+          case 'print-sequence':
+            return 'report.noSparse.skip.print-sequence' as StringKey
+          case 'no-layers':
+            return 'report.noSparse.skip.no-layers' as StringKey
+          default:
+            return 'report.noSparse.skip.other' as StringKey
+        }
+      })()
+      noSparseCells.push([
+        tr('report.noSparse.summary'),
+        tr('report.noSparse.skipped', { reason: tr(reasonKey) }),
+      ])
+    } else {
+      noSparseCells.push([
+        tr('report.noSparse.summary'),
+        tr('report.noSparse.applied', {
+          retained: String(rec.layersRetained),
+          skipped: String(rec.layersSkipped),
+          top: rec.compactedTopZ.toFixed(2),
+        }),
+      ])
+      noSparseCells.push([tr('report.noSparse.retained'), String(rec.layersRetained)])
+      noSparseCells.push([tr('report.noSparse.skippedLayers'), String(rec.layersSkipped)])
+      noSparseCells.push([
+        tr('report.noSparse.topZ'),
+        `${rec.compactedTopZ.toFixed(2)} mm`,
+      ])
+      if (hasTriggerCollision && triggerCollision != null) {
+        const worst = triggerCollision.worst
+        noSparseCells.push([
+          tr('report.noSparse.collision'),
+          tr('report.noSparse.worst', {
+            part: partText(worst.part),
+            layer: String(worst.layerIndex),
+            allowed: worst.allowedRise.toFixed(2),
+            rise: worst.maxRise.toFixed(2),
+          }),
+        ])
+        const rel = rec.relocation ?? txn?.relocation ?? null
+        if (rel != null) {
+          const r = rel
+          const to = r.to ?? r.from
+          const choiceKey = `compact.choice.${r.choice}` as StringKey
+          noSparseCells.push([
+            tr('report.noSparse.relocationLabel'),
+            tr('report.noSparse.relocation', {
+              choice: tr(choiceKey),
+              fromX: r.from[0].toFixed(1),
+              fromY: r.from[1].toFixed(1),
+              toX: to[0].toFixed(1),
+              toY: to[1].toFixed(1),
+              moved: r.movedMm.toFixed(1),
+            }),
+          ])
+          if (r.verified === false) {
+            noSparseCells.push([
+              tr('report.cell.recheck'),
+              tr('report.noSparse.verifiedFail'),
+            ])
+          }
+        } else {
+          noSparseCells.push([
+            tr('report.noSparse.relocationLabel'),
+            tr('report.noSparse.relocationNone'),
+          ])
+        }
+      }
+    }
+    groups.push({
+      id: 'no-sparse',
+      title: tr('report.g.noSparse'),
+      sum: rec.applied
+        ? tr('report.noSparse.applied', {
+            retained: String(rec.layersRetained),
+            skipped: String(rec.layersSkipped),
+            top: rec.compactedTopZ.toFixed(2),
+          })
+        : tr('report.noSparse.summary'),
+      cells: noSparseCells,
+    })
+  }
+
   /* 管线计时：一步一行，步里的多行细节跟着 */
   const pipeMs = detail.pipeline.reduce((a, p) => a + (p.elapsedMs ?? 0), 0)
   groups.push({
     id: 'pipeline',
     title: tr('report.g.pipeline'),
-    sum: tr('report.pipeline.sum', { n: detail.pipeline.length, ms: pipeMs.toFixed(0) }),
+    sum: tr('report.pipeline.sum', {
+      n: detail.pipeline.length,
+      ms: pipeMs.toFixed(0),
+    }),
     cells: [],
   })
 
@@ -1301,12 +1901,33 @@ function buildGroups(
       }`,
     ])
   }
-  groups.push({
+  const filesGroup: Group = {
     id: 'files',
     title: tr('report.g.files'),
     sum: diff === null ? '' : tr('report.files.sumChanged', { diff }),
     cells: fileCells,
-  })
+  }
+  /*
+   * 三行各挂一颗「打开位置」：路径由后端从这条记录里读（前端只给 id + role）。
+   * 那一格**根本没有路径**（旧记录 / 失败那趟没有输出）就不挂 —— 点开一个猜出来的
+   * 地方比没有按钮更糟。
+   */
+  if (onRevealPath !== undefined) {
+    const roles: (ReportFilePathRole | null)[] = ['input', 'output', 'preset']
+    const hasPath = [
+      /* 与那一格显示的口径同一条：输入可以是 `inputFile.path`，也可以是 `gcodePath` */
+      (detail.inputFile?.path ?? detail.gcodePath) != null &&
+        (detail.inputFile?.path ?? detail.gcodePath) !== '',
+      detail.outputFile?.path != null && detail.outputFile.path !== '',
+      detail.presetPath != null && detail.presetPath !== '',
+    ]
+    filesGroup.rowAction = (i) => {
+      const role = roles[i] ?? null
+      if (role === null || hasPath[i] !== true) return undefined
+      return { tip: tr(REVEAL_LABEL_KEY), run: () => onRevealPath(role) }
+    }
+  }
+  groups.push(filesGroup)
 
   /*
    * **参数快照**（2026-10-21）：切片那一刻的两份原文 —— 预设 TOML 读到的全量参数
@@ -1328,157 +1949,216 @@ function buildGroups(
 
 /* ---------- 参数快照（2026-10-21） ---------- */
 
-/** 参数快照里的一行 */
-interface SnapRow {
-  key: string
-  label: string
-  value: string
+/** IR 的 JSON 里取一个对象（不是对象就给空表，绝不抛） */
+function objOf(v: unknown): Record<string, unknown> {
+  return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {}
+}
+
+/** IR 的 JSON 里取一个数（不是有限数就是 `null`） */
+function numOf(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
 }
 
 /**
- * **参数快照**（2026-10-21，作者：「按修改参数里的那些参数尽量都能显示出来，
- * 只是不展开；我要看的时候可以展开看」）。
+ * **参数快照**那一段（2026-12-06 改版）：只留一个「查看参数」入口 + 原始 JSON。
  *
- * 两级折叠：
- *   · 按 TOML 节（`toolhead` / `wiping` …）收成折叠条，**默认全部收起** ——
- *     70 多项一次铺开会把这一屏顶到几屏高，而平时只要"当时是这一份、这些值在"；
- *   · 顶部一个搜索框（中文名 / key / 值都能命中），有搜索时**自动展开命中分区**。
- *
- * 中文名从 catalog 的字段定义来（`getParamMeta`），**不在这里手抄**：
- * 注册表改名这里跟着变。摘不到（浏览器没 mock / 老版本）就退回显示 key。
+ * 作者：「复用修改参数的模态框显示，只是不能切换编辑模式，只能看」——
+ * 卡片那一套搬进 `SnapshotParamsModal`，这里不再铺内联列表。缺项红字照旧摆在
+ * 外面：它是"这一盘有几项退回了默认值"的警告，一眼就要看到，不能藏进框里。
  */
-function ParamSnapshotPanel({ snap }: { snap: ReportSnapshot }) {
-  /* 字段定义（中文名 + 数据域分区）从 catalog 来 —— 与参数页同一份，不手抄 */
+function SnapshotSection({ snap, onOpen }: { snap: ReportSnapshot; onOpen: () => void }) {
   const tr = useT()
-  const [defList, setDefList] = useState<CatalogParamDef[] | null>(null)
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState<Record<string, boolean>>({})
-
-  /* 换过数据源 ⇒ 字段中文名按新目录重读（这条读的是内部根那份 catalog） */
-  const sourceRevision = useSourceRevision()
-  useEffect(() => {
-    /* 换源代次只当"该重读"的开关 —— 值本身不参与这一趟计算 */
-    void sourceRevision
-    void api.getRuntimeCatalog().then(
-      (cat) => setDefList(cat.registry.params),
-      () => setDefList([]),
-    )
-  }, [sourceRevision])
-
-  const defs = new Map((defList ?? []).map((m) => [m.key, m]))
-  const all: SnapRow[] = Object.entries(snap.params).map(([key, value]) => {
-    const def = defs.get(key)
-    return { key, label: def?.label ?? key, value }
-  })
-
-  const q = query.trim().toLowerCase()
-  const rows =
-    q === ''
-      ? all
-      : all.filter(
-          (r) =>
-            r.label.toLowerCase().includes(q) ||
-            r.key.toLowerCase().includes(q) ||
-            r.value.toLowerCase().includes(q),
-        )
-
-  /* 分区：按 TOML 节（字段定义里有就用它的 `section`，没有就取 key 的第一段） */
-  const sections: { id: string; rows: SnapRow[] }[] = []
-  for (const row of rows) {
-    const id = defs.get(row.key)?.section ?? row.key.split('.')[0]
-    const hit = sections.find((x) => x.id === id)
-    if (hit === undefined) sections.push({ id, rows: [row] })
-    else hit.rows.push(row)
-  }
-
-  const searching = q !== ''
-  const allOpen = sections.length > 0 && sections.every((sec) => open[sec.id] === true)
-
+  const hasParams = Object.keys(snap.params).length > 0
   return (
     <div className={s.snap}>
-      {/*
-       * **这一盘有设置没读到**（2026-10-21 作者：「报告页面能看到这些对应的错误」）：
-       * 缺项不报错、切片照跑，但那一项会退回默认值 —— 结果不是用户想的那样，
-       * 所以摆在最上面、用红字，而不是埋在几十行参数里让他自己发现。
-       */}
       {snap.missing !== undefined && snap.missing.length > 0 && (
         <p className={s.snapBad} role="alert">
           {tr('report.snapshot.missing', { n: snap.missing.length })}
           {snap.missing.join('、')}
         </p>
       )}
-      <div className={s.snapTools}>
-        <input
-          className={s.snapSearch}
-          type="text"
-          value={query}
-          placeholder={tr('report.snapshot.searchPh')}
-          aria-label={tr('report.snapshot.searchAria')}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <span className={s.snapCount}>
-          {rows.length === all.length
-            ? tr('report.snapshot.countAll', { n: all.length })
-            : tr('report.snapshot.countSome', { shown: rows.length, all: all.length })}
-        </span>
-        <button
-          type="button"
-          className={s.snapToggle}
-          onClick={() => {
-            /* 搜索时"展开"没有意义（命中的本来就铺开），这颗只管清空后的全展开 */
-            if (allOpen) setOpen({})
-            else setOpen(Object.fromEntries(sections.map((sec) => [sec.id, true])))
-          }}
-        >
-          {tr(allOpen ? 'report.snapshot.collapseAll' : 'report.snapshot.expandAll')}
+      {hasParams && (
+        <button type="button" className={s.snapOpen} onClick={onOpen}>
+          {tr('report.snapshot.open')}
         </button>
-      </div>
-
-      {sections.length === 0 && (
-        <p className={s.snapEmpty}>{tr('report.snapshot.noHit', { q: query })}</p>
       )}
-
-      {sections.map((sec) => {
-        const shown = searching || open[sec.id] === true
-        return (
-          <div className={s.snapSec} key={sec.id}>
-            <button
-              type="button"
-              className={s.snapSecHead}
-              aria-expanded={shown}
-              onClick={() => setOpen((cur) => ({ ...cur, [sec.id]: !shown }))}
-            >
-              {/* 展开箭头用**形状**不用字形（2026-10-27 作者：「点了之后会变形，不是原地转的」
-                  —— `▸` 是字体字形，旋转时墨迹跟着字体度量走，看着像被拉了一下）。
-                  SVG 绕自己中心转 90°，闭着朝右、开着朝下，原地转。 */}
-              <Icon
-                name="chevronDown"
-                size={12}
-                className={ui.disclosureCaret}
-                data-on={shown}
-              />
-              <b>{sec.id}</b>
-              <span className={s.snapSecCount}>{sec.rows.length}</span>
-            </button>
-            {shown && (
-              <dl className={s.snapRows}>
-                {sec.rows.map((row) => (
-                  <div className={s.snapRow} key={row.key}>
-                    <dt data-tip={row.key}>{row.label}</dt>
-                    <dd>{row.value === '' ? tr('report.snapshot.empty') : row.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </div>
-        )
-      })}
-
-      {/* IR 终态原文：排查"程序到底认成了什么"的最后一份材料（折叠，不倒一堆 JSON） */}
       <details className={s.snapIr}>
         <summary>{tr('report.snapshot.irTitle')}</summary>
         <pre className={s.snapJson}>{JSON.stringify(snap.ir, null, 2)}</pre>
       </details>
+    </div>
+  )
+}
+
+/**
+ * **擦料塔俯视图**：同一块 `CollisionMap`，与「塔位变化」那两幅同一块板
+ * （真板轮廓 + 网格）、同一个塔长相、同一个放大层（点图看大、Esc 收起）。
+ *
+ * 三种标记：
+ *   · **判据框**（红虚线；塔框）= 这一盘**实际跑的**那个位置 —— IR 的
+ *     `Wiping.WiperX/WiperY` 优先，只有预设坐标时退回预设；
+ *   · **目标虚框**（灰虚线）= 预设 TOML 里写的那个位置（`params` 的
+ *     `wiping.wiper_x/wiper_y`）—— 两处一致时只有一个；
+ *   · 不一致时补一支箭头（预设 → 实际）；位移小到看不见就不画（`CollisionMap` 自己判）。
+ *
+ * 塔身 19.58mm 与内核 `TOWER_OUTER_BOUND - TOWER_INNER_BOUND`（29.79 - 10.21）同一个数；
+ * 判据框每边再让一圈给外围结构（brim 那几圈 / 斜肋伸出去的那截）—— 快照里没有内核算的
+ * 那份框（成功那趟不产 `collision`），这里按同一套常量估。外围结构种类 / 参数照 IR 的
+ * `Wiping` / `Rib` / `Sheath` 原值给，形状与参数页是同一套算法。
+ *
+ * ★ **可打印区不在这里给**：`CollisionMap` 拿不到事实里的 `printable` 时会用板规格的
+ *   可打印区（原点 = 机器坐标原点）。机型的 `Machine.MinX..MaxX` 是**运动范围**
+ *   （A1 mini 的 -10..180），比板宽一圈，拿来映射会把塔推出板外。
+ */
+function TowerPlate({
+  snap,
+  machineType,
+  modelMap,
+  slicerTower,
+}: {
+  snap: ReportSnapshot
+  /** 报告行的机型 —— `CollisionMap` 按它查板规格（`A1_MINI` 这种） */
+  machineType: string | null
+  /**
+   * **模型俯视几何**：给了就画上（同一块板、同一套几何 —— 内核一个出口算出来）；
+   * `null` / 旧记录 ⇒ 只画塔。
+   */
+  modelMap: ReportModelMap | null | undefined
+  /**
+   * **切片软件自己的擦料塔**：给了包围盒就在同一张俯视图上多画一个绿框 ——
+   * 形状按实测走线并集来，不是 MKP 塔那个固定长相。
+   */
+  slicerTower: ReportSlicerTowerFacts | null | undefined
+}) {
+  const tr = useT()
+  const ir = snap.ir
+  const wiping = objOf(ir.Wiping)
+  const rib = objOf(ir.Rib)
+  const sheath = objOf(ir.Sheath)
+  const presetX = Number(snap.params['wiping.wiper_x'])
+  const presetY = Number(snap.params['wiping.wiper_y'])
+  const irX = numOf(wiping.WiperX)
+  const irY = numOf(wiping.WiperY)
+
+  const hasPreset = Number.isFinite(presetX) && Number.isFinite(presetY)
+  const hasIr = irX !== null && irY !== null
+  if (!hasPreset && !hasIr) return null
+
+  /* 塔身 19.58mm（内核的 TOWER_OUTER_BOUND - TOWER_INNER_BOUND）。
+     判据框 = 塔身 + **外围结构那一圈**：brim 是 5 圈 × 0.8mm，斜肋按伸出的那截，
+     护套按 IR 的 `Sheath.BaseExpand`。★ 框给足（塔位变化那张就是这么个大框）——
+     给少了，`TowerCoreSvg` 画在框沿上的外围结构会被 viewBox 裁掉。 */
+  const BODY_MM = 19.58
+  const outer =
+    typeof wiping.OuterStructure === 'string' && wiping.OuterStructure !== ''
+      ? wiping.OuterStructure
+      : 'brim'
+  const padMm =
+    outer === 'sheath'
+      ? Math.max(4, numOf(sheath.BaseExpand) ?? 0)
+      : outer === 'rib'
+        ? 6
+        : 4
+  const BOX_MM = BODY_MM + padMm * 2
+
+  /** 以塔左下角为角的判据框（机器坐标；内核同一个约定） */
+  const boxAt = (x: number, y: number): ReportBox4 => ({
+    xMin: x,
+    xMax: x + BOX_MM,
+    yMin: y,
+    yMax: y + BOX_MM,
+  })
+
+  const same =
+    hasPreset && hasIr && Math.abs(presetX - irX) < 0.01 && Math.abs(presetY - irY) < 0.01
+  /* 实际用的那个位置：程序认到的优先 */
+  const at = hasIr
+    ? { x: irX as number, y: irY as number }
+    : { x: presetX, y: presetY }
+
+  /* 一份"只有塔、没有碰撞"的事实：`CollisionMap` 拿到它就照常画板轮廓 / 网格 /
+     塔形状 / 判据框 / 放大层 —— 擦料塔这一栏不另写一套画法。
+     `printable` 故意不给：让画布按板规格的可打印区定（理由见上面那条）。 */
+  /* 切片器擦料塔的矩形（实测包围盒直接换算，不做任何"补一圈"） */
+  const stb = slicerTower?.bbox ?? null
+  const slicerBox: ReportBox4 | null =
+    stb !== null &&
+    stb.minX !== undefined &&
+    stb.maxX !== undefined &&
+    stb.minY !== undefined &&
+    stb.maxY !== undefined
+      ? { xMin: stb.minX, xMax: stb.maxX, yMin: stb.minY, yMax: stb.maxY }
+      : null
+
+  const collision: ReportCollision = {
+    towerBbox: boxAt(at.x, at.y),
+    ...(slicerBox !== null ? { slicerTowerBbox: slicerBox } : null),
+    /* 模型几何照抄后端那一格（同一个内核出口算的，不在这里推算）—— `null` 就什么都不加。
+       真实外形优先；旧记录没有这一格 ⇒ 退回凸包 */
+    ...(modelMap != null
+      ? {
+          printable: modelMap.printable,
+          modelBoxes: modelMap.modelBoxes,
+          modelPolygons: modelMap.modelOutlines?.length
+            ? modelMap.modelOutlines
+            : modelMap.modelPolygons,
+          /* 走线投影（内核预先渲染好的第一层；旧记录没有这一格） */
+          modelRaster: modelMap.modelRaster,
+          forbiddenZones: modelMap.forbiddenZones,
+        }
+      : null),
+    tower: {
+      outerStructure: outer,
+      bodyMm: BODY_MM,
+      ribWidth: numOf(rib.Width) ?? 0,
+      ribExtraLength: numOf(rib.ExtraLength) ?? 0,
+      ribFilletWall: rib.FilletWall === true,
+      sheathBaseExpand: numOf(sheath.BaseExpand) ?? 0,
+    },
+  }
+  /* 预设写的位置单独画一个虚框（两处一致时只有一个） */
+  const ghost = hasPreset && !same ? boxAt(presetX, presetY) : null
+  /* 不一致时：从预设那个位置指到实际这个位置（塔框中心之间，与「塔位变化」同一支箭头） */
+  const arrow =
+    ghost !== null
+      ? {
+          from: [presetX + BOX_MM / 2, presetY + BOX_MM / 2] as [number, number],
+          vec: [at.x - presetX, at.y - presetY] as [number, number],
+        }
+      : null
+
+  /*
+   * 塔画哪一版：`true` = G-code 里的**真实走线**（位图自带黄色，跟着模型一起缩放），
+   * `false` = 参数化 SVG 塔（红虚线判据框 + 塔身/斜肋/护套）。
+   * 旧的那版留着 —— 真实那版不好看时切回 `false` 即可。
+   */
+  const REAL_TOWER = false
+
+  return (
+    <div className={s.plate}>
+      <CollisionMap
+        collision={collision}
+        machineType={machineType}
+        arrow={arrow}
+        ghost={ghost}
+        hideLegend
+        noTower={REAL_TOWER}
+        hideTowerBox
+        height={132}
+        label={tr('report.towerPlate.label')}
+      />
+      {/*
+        ── 这一行只有一句话的分量：`预设 (20, 20) ≠ 实际 (18.19, 67.3)，按实际的跑`。
+        **关系用 `=` / `≠` 说**（符号一眼就懂）；坐标本身也各自短一格
+        （「预设写」→「预设」、「程序认到」→「实际」），只剩"按哪个跑"这一句尾音。
+        一致时只留 `预设 (20, 20) = 实际 (20, 20)`，不再缀「—— 一致」（等于号就是）。
+      */}
+      <p className={same || !hasIr ? s.plateNote : `${s.plateNote} ${s.plateBad}`}>
+        {hasPreset && tr('report.towerPlate.preset', { x: fmtNum(presetX), y: fmtNum(presetY) })}
+        {hasPreset && hasIr && (same ? ' = ' : ' ≠ ')}
+        {hasIr && tr('report.towerPlate.ir', { x: fmtNum(irX as number), y: fmtNum(irY as number) })}
+        {hasPreset && hasIr && !same && tr('report.towerPlate.diff')}
+      </p>
     </div>
   )
 }
@@ -1505,6 +2185,7 @@ function FileName({ name }: { name: string | null }) {
 
 export default function PageReport({
   onOpenSettings,
+  dismissExportNonce,
 }: {
   /**
    * 「去设置里打开智能塔位置」的出口（2026-11-04）。
@@ -1516,6 +2197,11 @@ export default function PageReport({
    * ★ 必填、且只认合法落点：以前弹窗那颗「去设置」漏带参数，只切了页签。
    */
   onOpenSettings?: (target: SettingsTargetId) => void
+  /**
+   * 从后处理结果的「查看详情」跳进来时，外壳递增这个 nonce，收起还开着的导出框。
+   * 页面常驻挂载，框不会随切页自动关；nonce 让连点两下也能再收一次。
+   */
+  dismissExportNonce?: number | null
 } = {}) {
   const tr = useT()
   /* null = 还在读；读失败是另一格（err），不与空列表混 */
@@ -1534,6 +2220,23 @@ export default function PageReport({
       })
     }
   }, [devNote.on, tr])
+  /*
+   * 刷新的过场（2026-12-06 第三版）：让**整块内容自己淡出、淡入一遍**，
+   * 看起来像真的重读过一遍（作者：「做一个虚假的动画，让这个页面真的看起来是刷新过一遍」）。
+   *
+   * 数据在同一时刻真重读（列表 + 右栏详情）；`data-refresh` 只负责把"换过一遍"演出来。
+   * `'in'` 之后不回 `'idle'` —— 动画停在最后一帧（opacity 1），下一次从 `'out'` 重新开始。
+   * 过场进行中再点刷新直接忽略：从头再来会把已经淡到一半的内容**弹回全亮**，反而闪。
+   */
+  const [refreshFx, setRefreshFx] = useState<'idle' | 'out' | 'in'>('idle')
+  const refreshFxTimer = useRef<number | null>(null)
+  const refreshFxBusyUntil = useRef(0)
+  useEffect(
+    () => () => {
+      if (refreshFxTimer.current !== null) window.clearTimeout(refreshFxTimer.current)
+    },
+    [],
+  )
   const [selId, setSelId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ReportDetail | null>(null)
   const [detailErr, setDetailErr] = useState<string | null>(null)
@@ -1551,7 +2254,18 @@ export default function PageReport({
   const detailFor = useRef<string | null>(null)
   /* 语言一换就重读记录：那句「为什么没成」是后端按当前语言给的（见 `localized_error`） */
   const locale = useLocale()
+  /*
+   * 目录换代（预设页刷新 / 自动巡检 / 换源换分支）后，当前生效的最新 OTA 校准档表可能变了。
+   * 详情里的「最新 / 旧件」是后端读详情时按当前生效档表重判的，所以目录一换代就重读当前
+   * 选中的那条：selId 没变 ⇒ 静默换值，不闪，也不用等用户再点一次刷新或切记录。
+   */
+  const catalogRevision = useCatalogRevision()
   const [tab, setTab] = useState<string>(TAB_ALL)
+  /*
+   * 分组折叠（2026-12-23）：失败趟里没实质内容的组默认收起，点组头展开/收起。
+   * 只记用户的手动覆盖（`group id -> 是否展开`），换记录时清空 ⇒ 回到各组默认态。
+   */
+  const [groupOpen, setGroupOpen] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [sideOpen, setSideOpen] = useState(false)
   /*
    * 左栏**手动折叠**（2026-10-27 作者：「左侧这一个可以自己折叠成小窗那种」）：
@@ -1580,6 +2294,18 @@ export default function PageReport({
   useEffect(() => {
     if (devExport.on && selId !== null) setExportOpen(true)
   }, [devExport.on, selId])
+  /*
+   * 从后处理结果跳进来：收起留在这页的导出框，并把选中切到刚跑完的那条。
+   * 与 `POSTPROCESS_FINISHED` 那条 effect 同一条路径 —— 那一趟不带记录 id，
+   * 列表第一条就是它（失败也落账），详情跟着一起换。选中行自带高亮，不再闪一下。
+   */
+  useEffect(() => {
+    if (dismissExportNonce == null) return
+    if (devExport.on) devExport.close()
+    setExportOpen(false)
+    read(true)
+    reloadDetail()
+  }, [dismissExportNonce])
   /** 选中那条的导出计划（**预取**：开框就是终态高度，见 `ExportModal` 的 `preload`） */
   const [exportPlan, setExportPlan] = useState<{ id: string; plan: ReportExportPlan } | null>(null)
   /*
@@ -1625,9 +2351,12 @@ export default function PageReport({
      * 原来第一句是 `setRows(null)`：刷新 / 换语言 / 后处理跑完每一趟，整块双栏都会
      * 先塌成一句「正在读取…」，数据回来再重新铺一遍 —— 列表、选中的行、滚动位置
      * 全跟着闪一下（作者 2026-10-31：「打开的时候左侧的抽屉列表是空白的，像闪烁」）。
-     * 「正在读」这件事已经由 `READING_MSG` 那条提示说了，列表本身不该退场：
      * 旧数据比一句 loading 有用，读到再原地换。
-     * 首次进来 `rows` 本来就是 `null`，所以这一句删掉不影响 loading 态。
+     *
+     * ★ 刷新也**不再挂提示条**（2026-12-06）：读的是本机盘，一两帧就回来；多出一条
+     *   横幅会把下面整块内容顶下去（作者：「这会改变我内容的高度的像素」）。
+     *   刷新有没有发生，由 `.content` 那次淡出淡入（`refreshFx`）回答。
+     *   首次进来 `rows` 本来就是 `null`，所以这一句删掉不影响 loading 态。
      */
     api.getReportList().then(
       (list) => {
@@ -1639,17 +2368,10 @@ export default function PageReport({
           /* 默认选中最新那条：进页面就有内容看，不用先点一下 */
           setSelId((cur) => cur ?? list[0]?.id ?? null)
         }
-        /*
-         * 读到了就收掉那条「正在重读…」——不收回就是挂着的谎：
-         * 页面早就不在读了，提示还赖在那儿，用户只会当它坏了（提示条本来
-         * 就"手动关、不自动消失"，那**读完了**这件事就必须由代码自己说）。
-         */
-        setNote((cur) => (cur?.text === READING_MSG ? null : cur))
       },
       (e: unknown) => {
         setRows([])
         setErr(errorText(e))
-        setNote((cur) => (cur?.text === READING_MSG ? null : cur))
       },
     )
   }, [])
@@ -1657,6 +2379,22 @@ export default function PageReport({
   useEffect(() => {
     read()
   }, [read])
+
+  /**
+   * 刷新：**真重读 + 演一遍淡出淡入**（2026-12-06 第三版）。
+   *
+   * 数据重读与过场同时开始；列表 / 详情的值在一两帧内就换好，过场只负责让人看见
+   * "刷过一遍"。过场进行中再点直接忽略 —— 从头再演会把淡到一半的内容弹回全亮。
+   */
+  const runRefresh = useCallback(() => {
+    if (Date.now() < refreshFxBusyUntil.current) return
+    refreshFxBusyUntil.current = Date.now() + DETAIL_OUT_MS + REFRESH_IN_MS
+    setRefreshFx('out')
+    if (refreshFxTimer.current !== null) window.clearTimeout(refreshFxTimer.current)
+    refreshFxTimer.current = window.setTimeout(() => setRefreshFx('in'), DETAIL_OUT_MS)
+    read()
+    reloadDetail()
+  }, [read, reloadDetail])
 
   /*
    * 后处理一跑完就**自己重读一遍**（作者 2026-10-11：「这个报告需要自己更新一下」）。
@@ -1703,6 +2441,16 @@ export default function PageReport({
   }, [read, reloadDetail, locale])
 
   /*
+   * 设置页「清理数据」清过执行记录之后会发一声（`REPORT_HISTORY_CLEARED`）：
+   * 这一页是常驻挂载的，不重读的话切回来还摆着已经删掉的记录。
+   */
+  useEffect(() => {
+    const onCleared = () => read(true)
+    window.addEventListener(REPORT_HISTORY_CLEARED, onCleared)
+    return () => window.removeEventListener(REPORT_HISTORY_CLEARED, onCleared)
+  }, [read])
+
+  /*
    * 导出计划**在选中那一条时就读**（不是等按了「导出」才读）。
    *
    * 那一条命令只是"读一份 meta + 看看三个文件在不在"，比列表本身还轻；换来的是点
@@ -1738,30 +2486,64 @@ export default function PageReport({
       return
     }
     /*
-     * 换一条才清空右栏（先摆"正在读这一条的详情…"）；同一条的补读（打印时间刚补上 /
-     * 按了刷新）**静默换值** —— 清一下再长回来，看着就是整页闪了一下。
+     * 换一条 = **旧内容先淡出，新的才挂上来淡入**（2026-12-06 第二版）。
+     *
+     * 第一版只做了"新的淡入"：旧的在同一帧被摘掉、新层从 0 开始，作者看到的仍是
+     * 「闪一下」—— 他说「不是那种非常淡淡的消失、淡淡的出现」。所以现在分两拍：
+     *
+     *   ① 点下去的那一帧，旧内容（此刻 `detail` 还是上一条）带 `data-stale`
+     *      开始淡出（`DETAIL_OUT_MS`，CSS 里那条）；
+     *   ② 新的等它走完再 `setDetail`，挂上来时播淡入。
+     *
+     * 只有**读失败**才即时清空（旧内容已经不是"这一条"的了，没什么可淡的）。
+     * 同一条的补读（打印时间刚补上 / 按了刷新）不换键、也不等 —— 静默换值。
      */
-    const first = detailFor.current !== selId
+    const prevId = detailFor.current
+    const first = prevId !== selId
     if (first) {
       detailFor.current = selId
-      setDetail(null)
       setDetailErr(null)
+      /* 换记录 ⇒ 分组折叠回到新记录各组的默认态 */
+      setGroupOpen(new Map())
     }
+    /* 首读没有旧内容，不用等；`outStart` 是旧内容开始淡出的时刻（本 effect 紧随那次渲染） */
+    const outStart = Date.now()
+    const holdMs = first && prevId !== null ? DETAIL_OUT_MS : 0
     let alive = true
+    let timer: number | null = null
+    /** 到点再落地：早换、晚换都不行，必须等旧的走完 */
+    const settle = (apply: () => void) => {
+      const left = outStart + holdMs - Date.now()
+      if (left <= 0) {
+        apply()
+        return
+      }
+      timer = window.setTimeout(() => {
+        if (alive) apply()
+      }, left)
+    }
     api.getReportDetail(selId).then(
       (got) => {
-        if (alive) setDetail(got)
+        if (!alive) return
+        settle(() => setDetail(got))
       },
       (e: unknown) => {
         if (!alive) return
         /* 补读失败时已经摆着的那份不动（旧值比一句红字有用）；换记录后读不到才报 */
-        if (first) setDetailErr(errorText(e))
+        if (first) {
+          detailFor.current = null
+          settle(() => {
+            setDetail(null)
+            setDetailErr(errorText(e))
+          })
+        }
       },
     )
     return () => {
       alive = false
+      if (timer !== null) window.clearTimeout(timer)
     }
-  }, [selId, detailNonce, locale])
+  }, [selId, detailNonce, locale, catalogRevision])
 
   /*
    * 打印时间还在补算（`printTimeStatus === 'computing'`）时的兜底：隔一会儿再看一眼。
@@ -1910,15 +2692,53 @@ export default function PageReport({
     facts: ReportDebugFacts
   } | null>(null)
 
+  /* 「当时的参数」那一扇（2026-12-06）：参数快照那一段的「查看参数」能开 */
+  const [snapshotOpen, setSnapshotOpen] = useState(false)
+  /* 换一条记录 / 数据重读 ⇒ 那扇窗跟着关（框里摆的是上一条的参数，留着就是错的） */
+  useEffect(() => {
+    setSnapshotOpen(false)
+  }, [selId])
+
+  /*
+   * 「文件与校验」三行那颗「打开位置」（2026-12-06）：只给 `id + role`，路径由后端
+   * 从这条记录里读。失败走页面那条提示条（与刷新 / 导出同一处），不弹窗 ——
+   * 这只是"去看看文件"，不是一次会产生现场的业务动作。
+   */
+  const onRevealPath = useCallback(
+    (role: ReportFilePathRole) => {
+      if (selId === null) return
+      void api.revealReportPath(selId, role).catch((e: unknown) => {
+        setNote({ text: msg('report.reveal.failed', { detail: errorText(e) }), bad: true })
+      })
+    },
+    [selId],
+  )
+
+  const reportDetail = detail === null ? null : adaptReportDetail(detail)
   const groups = detail === null
     ? []
-    : buildGroups(tr, detail, onOpenSettings, (d) =>
-        setWriteBack({ machine: detail.summary.machineType, facts: d }),
+    : buildGroups(
+        tr,
+        detail,
+        onOpenSettings,
+        (d) => setWriteBack({ machine: detail.summary.machineType, facts: d }),
+        onRevealPath,
       )
+  /* 内核那一行（标题下）：写记录那一刻定格，缺格就少说一格，全缺不摆 */
+  const kernelText = detail === null ? null : kernelTextOf(tr, detail.kernel)
   const activeTab = groups.some((g) => g.id === tab) ? tab : TAB_ALL
+  /** 组是否展开：用户点过就用覆盖值，否则用 `buildGroups` 给的默认态 */
+  const isGroupOpen = (g: Group): boolean => groupOpen.get(g.id) ?? !g.defaultCollapsed
+  const toggleGroup = (g: Group): void =>
+    setGroupOpen((prev) => new Map(prev).set(g.id, !isGroupOpen(g)))
   const sel = (rows ?? []).find((r) => r.id === selId) ?? null
   /** 右栏这一条标了星没有 —— 页头那颗开关与左栏行首那颗读同一份表 */
   const selStarred = selId !== null && starred.has(selId)
+  /*
+   * 右栏摆着的还是上一条（新的在路上）—— 这一帧起它按"旧内容"淡出
+   * （CSS `.detailBody[data-stale]`）。新的到了会换键重挂、播淡入。
+   */
+  const bodyStale = detail !== null && detail.summary.id !== selId
 
   /*
    * 左栏 = **一个面板**（2026-10-27 作者第三次改口径：「不要有两个的感觉，就感觉是
@@ -2054,7 +2874,22 @@ export default function PageReport({
                     {(byDay.get(day) ?? []).map((row) => {
                       const on = starred.has(row.id)
                       return (
-                        <li key={row.id} className={s.sideItem} data-on={row.id === selId}>
+                        <li
+                          key={row.id}
+                          className={s.sideItem}
+                          data-on={row.id === selId}
+                          /*
+                           * 整行都能点（2026-12-06）：行高由内衬撑出来，两颗按钮只占
+                           * 里面一块，上下 / 右侧那圈空白原来点了没反应（作者：
+                           * 「整一个列表那一行都能点到」）。落在这圈空白上算选中；
+                           * 落在按钮上的一律交给按钮自己（星标 / 选行各走各的）。
+                           */
+                          onClick={(e) => {
+                            const el = e.target as HTMLElement
+                            if (el.closest('button') !== null) return
+                            pick(row)
+                          }}
+                        >
                           {/*
                             左边那枚 = **标星**（作者 2026-11-18）：平时是文件图标，
                             鼠标落到这一行 / 键盘停上来时换成空心星，点一下标上；
@@ -2210,15 +3045,7 @@ export default function PageReport({
           >
             {tr('report.action.replay')}
           </Btn>
-          <Btn
-            size="sm"
-            onClick={() => {
-              read()
-              /* 列表重读之外，右栏那条也重读 —— 打印时间可能刚从 `computing` 变成 `ready` */
-              reloadDetail()
-              setNote({ text: READING_MSG, bad: false })
-            }}
-          >
+          <Btn size="sm" onClick={runRefresh}>
             {tr('report.action.refresh')}
           </Btn>
         </div>
@@ -2228,7 +3055,7 @@ export default function PageReport({
         <NoteBar note={note} onClose={() => setNote(null)} />
       </div>
 
-      <div className={s.content}>
+      <div className={s.content} data-refresh={refreshFx === 'idle' ? undefined : refreshFx}>
         {err !== null ? (
           <p className={s.err} role="alert">
             {tr('report.err.list', { err })}
@@ -2280,10 +3107,22 @@ export default function PageReport({
                     <span className={s.mainWhen}>
                       {sel.startedAt ?? sel.day} · {elapsedText(tr, sel.elapsedMs)}
                     </span>
+                    {kernelText !== null && (
+                      <span className={s.mainKernel}>{kernelText}</span>
+                    )}
                   </div>
 
                   {detail !== null && (
-                    <>
+                    /*
+                     * 正文（页签 + 面板）按记录 id 换键。换一条的完整过程：
+                     * 旧层先带 `data-stale` 淡出（这一帧就是），新的等它走完才挂上来
+                     * 淡入 —— 两段都在 `.detailBody` 那两条动画里，不摆骨架、不摆空态。
+                     */
+                    <div
+                      className={s.detailBody}
+                      key={detail.summary.id}
+                      data-stale={bodyStale || undefined}
+                    >
                       <div className={s.tabs} role="tablist">
                         <button
                           type="button"
@@ -2318,24 +3157,35 @@ export default function PageReport({
                             className={s.panel}
                             data-on={activeTab === TAB_ALL || activeTab === g.id}
                             data-tone={g.id === 'warnings' ? 'warn' : undefined}
+                            data-collapsed={!isGroupOpen(g) ? 'true' : undefined}
                           >
                             <p className={s.grpBar}>
-                              <span className={s.grpIcon} aria-hidden="true">
-                                <svg
-                                  width={15}
-                                  height={15}
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth={1.8}
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                >
-                                  {GROUP_SHAPES[g.id]}
-                                </svg>
-                              </span>
-                              <b>{g.title}</b>
-                              {g.sum !== '' && <span className={s.grpSum}>{g.sum}</span>}
+                              <button
+                                type="button"
+                                className={s.grpToggle}
+                                aria-expanded={isGroupOpen(g)}
+                                onClick={() => toggleGroup(g)}
+                              >
+                                <span className={s.grpIcon} aria-hidden="true">
+                                  <svg
+                                    width={15}
+                                    height={15}
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth={1.8}
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  >
+                                    {GROUP_SHAPES[g.id]}
+                                  </svg>
+                                </span>
+                                <b>{g.title}</b>
+                                {g.sum !== '' && <span className={s.grpSum}>{g.sum}</span>}
+                                <span className={s.grpChev} aria-hidden="true">
+                                  <Icon name="chevronDown" size={12} />
+                                </span>
+                              </button>
                               {g.action !== undefined && (
                                 <span className={s.grpAction}>{g.action}</span>
                               )}
@@ -2343,6 +3193,7 @@ export default function PageReport({
                             {g.lines !== undefined ? (
                               <WarnLines lines={g.lines} />
                             ) : g.id === 'pipeline' ? (
+                              <>
                               <ol className={s.steps}>
                                 {detail.pipeline.map((step, i) => (
                                   <li key={i} className={s.step}>
@@ -2367,22 +3218,51 @@ export default function PageReport({
                                         {stepDetailText(step, tr)}
                                       </span>
                                     )}
+                                    {step.phases !== undefined && step.phases.length > 0 && (
+                                      <span className={s.stepDetail}>
+                                        {step.phases
+                                          .map(
+                                            (phase) =>
+                                              `${phaseNameText(tr, phase.id)} ${elapsedText(tr, phase.elapsedMs ?? null)}`,
+                                          )
+                                          .join(' · ')}
+                                      </span>
+                                    )}
                                   </li>
                                 ))}
                               </ol>
+                              {detail.progressTiming?.longestGapMs !== undefined && (
+                                <span className={s.stepDetail}>
+                                  {tr('report.pipeline.longestGap', {
+                                    dur: elapsedText(tr, detail.progressTiming.longestGapMs),
+                                    step:
+                                      detail.progressTiming.longestGapStep !== undefined
+                                        ? stepName(tr, detail.progressTiming.longestGapStep, 0)
+                                        : '—',
+                                  })}
+                                  {detail.progressTiming.stalls !== undefined &&
+                                  detail.progressTiming.stalls.length > 0
+                                    ? ` · ${tr('report.pipeline.stalls', { n: detail.progressTiming.stalls.length })}`
+                                    : ''}
+                                </span>
+                              )}
+                              </>
                             ) : g.id === 'relocation-map' ? (
-                              detail.relocation?.before != null ? (
+                              reportDetail?.relocation?.before != null ? (
                                 <RelocationBoards
-                                  before={detail.relocation.before}
-                                  from={detail.relocation.from}
-                                  to={detail.relocation.to ?? null}
+                                  before={reportDetail!.relocation!.before}
+                                  from={reportDetail!.relocation!.from}
+                                  to={reportDetail!.relocation!.to ?? null}
                                   machineType={detail.summary.machineType}
                                 />
                               ) : null
                             ) : g.id === 'snapshot' ? (
-                              /* 参数快照（2026-10-21）：分区默认收起，点开才铺；下面附 IR 原文 */
+                              /* 参数快照（2026-12-06）：只留「查看参数」入口，卡片那套在只读弹框里 */
                               detail.snapshot != null ? (
-                                <ParamSnapshotPanel snap={detail.snapshot} />
+                                <SnapshotSection
+                                  snap={detail.snapshot}
+                                  onOpen={() => setSnapshotOpen(true)}
+                                />
                               ) : null
                             ) : g.id === 'collision' ? (
                               /*
@@ -2392,10 +3272,10 @@ export default function PageReport({
                                * 图缺了就只摆右半边（组件自己判有没有几何）。
                                */
                               <div className={s.collisionRow}>
-                                {detail.collision !== null && (
+                                {reportDetail?.collision != null && (
                                   <div className={s.collisionMapCell}>
                                     <CollisionMap
-                                      collision={detail.collision}
+                                      collision={reportDetail!.collision}
                                       machineType={detail.summary.machineType}
                                     />
                                   </div>
@@ -2427,34 +3307,120 @@ export default function PageReport({
                                               {sec.title}
                                             </div>,
                                           ]),
-                                      ...sec.cells.map(([k, v], i) => (
-                                        <div className={s.kvRow} key={`${si}-${k}-${i}`}>
-                                          <dt>{k}</dt>
-                                          <dd
-                                            className={
-                                              k === tr('report.cell.invoke') ||
-                                              k === tr('report.cell.code')
-                                                ? s.mono
-                                                : undefined
-                                            }
-                                          >
-                                            {v}
-                                          </dd>
-                                        </div>
-                                      )),
+                                      ...sec.cells.map(([k, v], i) => {
+                                        /* 行内动作只挂在"这一组自己的行"上（小节里没有） */
+                                        const act =
+                                          sec.title === '' ? g.rowAction?.(i) : undefined
+                                        return (
+                                          <div className={s.kvRow} key={`${si}-${k}-${i}`}>
+                                            <dt>{k}</dt>
+                                            <dd
+                                              className={
+                                                k === tr('report.cell.material')
+                                                  ? s.materialCell
+                                                  : k === tr('report.cell.invoke') ||
+                                                      k === tr('report.cell.code')
+                                                    ? s.mono
+                                                    : undefined
+                                              }
+                                            >
+                                              {typeof v === 'string' ? (
+                                                v
+                                              ) : (
+                                                <>
+                                                  <span className={s.offsetChanged}>{v.text}</span>
+                                                  <span className={s.offsetPrev}>{v.previous}</span>
+                                                </>
+                                              )}
+                                              {act !== undefined && (
+                                                <button
+                                                  type="button"
+                                                  className={s.rowReveal}
+                                                  /* `data-tip-always`：图标名不在屏幕上，气泡就是它的字
+                                                     （TipLayer 默认只给"被截断的值 / 禁用原因"弹） */
+                                                  data-tip={act.tip}
+                                                  data-tip-always=""
+                                                  aria-label={act.tip}
+                                                  onClick={act.run}
+                                                >
+                                                  <UiIcon name="external" size={12} />
+                                                </button>
+                                              )}
+                                            </dd>
+                                          </div>
+                                        )
+                                      }),
                                     ],
                                   )}
                                 </dl>
-                                {/* 校准件：同一块画布，画真实外形与实测包围盒（2026-11-23） */}
-                                {g.id === 'result' && detail.calibration?.measured != null && (
-                                  <div className={s.plate}>
-                                    <CalibrationPlate
-                                      measured={detail.calibration.measured}
-                                      modelMap={detail.modelMap ?? null}
+                                {/* 擦料塔：同一块板，画塔位与模型在板上占哪一块
+                                    （校准件那一趟没有这一组，判据在 showsTowerGroup） */}
+                                {g.id === 'tower' && detail.snapshot != null && (
+                                  <TowerPlate
+                                    snap={detail.snapshot}
+                                    machineType={detail.summary.machineType}
+                                    modelMap={detail.modelMap}
+                                    slicerTower={detail.tower?.slicerTower}
+                                  />
+                                )}
+                                {/* 无稀疏层碰撞：三视角图示（俯视 / 侧面高度 / 高度对比），与旧碰撞分开 */}
+                                {g.id === 'no-sparse' && reportDetail?.noSparseTower?.collision != null && (
+                                  <div className={s.noSparseBoards}>
+                                    <CompactTowerBoards
+                                      facts={reportDetail!.noSparseTower!.collision}
                                       machineType={detail.summary.machineType}
+                                      record={reportDetail!.noSparseTower}
+                                      snapshot={detail.snapshot}
+                                      collisionFree={reportDetail?.towerTxn?.verified === true &&
+                                        reportDetail.towerTxn.finalFacts != null &&
+                                        reportDetail.towerTxn.finalCollision == null}
                                     />
                                   </div>
                                 )}
+                                {/* 校准件：同一块画布，画真实外形与实测包围盒。
+                                    多块盘（Z + XY 同盘）把各块的实测框画在**同一张**上 ——
+                                    轮廓本来就只有一份，画两张只会看到两个一样的板子。 */}
+                                {g.id === 'result' &&
+                                  (() => {
+                                    const boxes = (detail.calibration?.plates ?? [])
+                                      .map((p) => p.measured)
+                                      .filter(
+                                        (
+                                          m,
+                                        ): m is [number, number, number, number] =>
+                                          m != null,
+                                      )
+                                    const fallback = detail.calibration?.measured
+                                    const all =
+                                      boxes.length > 0
+                                        ? boxes
+                                        : fallback != null
+                                          ? [fallback]
+                                          : []
+                                    /* 强制普通打印的校准件（2026-12-24）：没有 measured 但
+                                       modelMap 有模型几何 ⇒ 仍画热床与轮廓兜底 */
+                                    const mm = detail.modelMap
+                                    const hasGeometry =
+                                      mm != null &&
+                                      ((mm.modelOutlines?.length ?? 0) > 0 ||
+                                        (mm.modelPolygons?.length ?? 0) > 0 ||
+                                        (mm.modelBoxes?.length ?? 0) > 0)
+                                    const showPlate =
+                                      all.length > 0 ||
+                                      (detail.calibration != null && hasGeometry) ||
+                                      (detail.calibrationStrokes?.length ?? 0) > 0
+                                    if (!showPlate) return null
+                                    return (
+                                      <div className={s.plate}>
+                                        <CalibrationPlate
+                                          measured={all}
+                                          modelMap={mm ?? null}
+                                          strokes={detail.calibrationStrokes ?? null}
+                                          machineType={detail.summary.machineType}
+                                        />
+                                      </div>
+                                    )
+                                  })()}
                                 {/* 越界那一趟：同一块画布，凸出允许范围的那一块标红
                                     （旧记录没有 `boundary` ⇒ 不摆） */}
                                 {g.id === 'result' &&
@@ -2490,16 +3456,13 @@ export default function PageReport({
                           </div>
                         ))}
                       </div>
-                    </>
+                    </div>
                   )}
 
                   {detailErr !== null && (
                     <p className={s.err} role="alert">
                       {tr('report.detail.err', { err: detailErr })}
                     </p>
-                  )}
-                  {detail === null && detailErr === null && (
-                    <p className={s.empty}>{tr('report.detail.loading')}</p>
                   )}
                 </>
               )}
@@ -2535,6 +3498,8 @@ export default function PageReport({
             sinceMs: null,
             dismiss: () => setReplay(null),
             reopen: () => {},
+            park: () => setReplay(null),
+            close: () => setReplay(null),
             silent: false,
             quietUntil: null,
           }}
@@ -2550,6 +3515,16 @@ export default function PageReport({
           machine={writeBack.machine}
           facts={writeBack.facts}
           onDone={() => {}}
+        />
+      )}
+      {/* 「当时的参数」那扇窗：参数快照那一段的「查看参数」能开它（只读，没有编辑模式） */}
+      {snapshotOpen && detail?.snapshot != null && pageEl !== null && (
+        <SnapshotParamsModal
+          host={pageEl}
+          open
+          snap={detail.snapshot}
+          presetName={baseName(detail.presetPath) ?? detail.summary.presetName ?? null}
+          onClose={() => setSnapshotOpen(false)}
         />
       )}
     </section>

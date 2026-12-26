@@ -1,0 +1,39 @@
+wiping.prime_per_model	润笔：每个模型都润	switch	-	打开后每个模型第一次涂胶前都润笔；关闭则每层最多润一次。	需要多模型/多层产物切片才能演示。
+wiping.prime_trigger_layers	润笔：触发间隔层数	gauge	-	连续这么多层没有涂胶，再下一次涂胶前就润笔（层）。	需要多层产物切片才能演示触发条件。
+wiping.rib_extra_length	斜肋：额外伸出长度	gauge	-	斜肋比擦料塔多伸出去多少（毫米）；0 = 不伸出。	需要含斜肋结构的产物切片。
+wiping.rib_fillet_wall	斜肋：外墙倒圆角	switch	-	斜肋外墙转角要不要倒圆角。	需要含斜肋结构的产物切片。
+wiping.rib_width	斜肋：宽度	gauge	-	斜肋的宽度（毫米）。	需要含斜肋结构的产物切片。
+wiping.sheath_base_expand	护套：底层外扩量	gauge	-	护套底层比擦料塔每边多宽（毫米）。旧预设仍会读取该值。	需要含护套结构的产物切片。
+wiping.sheath_converge_layers	护套：收敛层数	gauge	-	护套收回到擦料塔外轮廓要用多少层。	-
+wiping.sheath_enable_height	护套：自动启用高度	gauge	-	模型高过这个值（毫米）才加护套。	-
+wiping.sheath_wall_width	护套：壁厚	gauge	-	护套壁的厚度（毫米）。	-
+wiping.small_feature_factor	小特征：速度系数	gauge	speed	小特征的移动速度 = 最高速度 × 这个系数；系数越小越慢、也越精细。	-
+wiping.support_extrusion_multiplier	支撑体：出料倍率	gauge	-	支撑体材料挤出多少倍。数值越大支撑越结实，也越难拆。	-
+wiping.swap_hop_height	换笔：抬离表面高度	height	raise	换笔时喷嘴离开刚打完表面的高度（毫米，z-hop）。只影响换笔那一下的小螺旋，不是涂胶时的抬笔高度。	-
+wiping.tower_custom_layer_height	擦料塔：自定义层高方式	enum	-	『擦料塔：层高与擦嘴方式』选自定义时，层高怎么取：最小层高、最大层高，或自适应。	-
+wiping.tower_smooth_transition	擦料塔：层高平滑过渡	switch	-	打开后相邻塔片的层高逐级慢慢变化，不会突然变高或变矮。	-
+wiping.tower_extrude_ratio	擦料塔：出料倍率	gauge	tower	擦料塔挤出多少倍。越大越结实，不建议超过 1.2。	-
+wiping.tower_first_layer_flow	擦料塔：首层出料比例	gauge	tower	擦料塔第一层的出料比例：1.0 是正常流量，1.2 会更厚实。	-
+wiping.tower_glue_layer_speed	擦料塔：涂胶面层速度	gauge	speed	在涂胶面那一层，擦料塔塔体的打印速度（mm/s）。	-
+wiping.tower_rib_speed	斜肋：速度来源	enum	-	斜肋打印速度是跟着擦料塔塔体速度走，还是自己填。	-
+wiping.tower_rib_speed_value	斜肋：自定义速度	gauge	speed	斜肋自己填的打印速度（mm/s）。只在『斜肋：速度来源』选自定义时生效。	-
+wiping.tower_safe_z_offset	离开擦料塔：安全抬升高度	height	-	离开擦料塔时，在塔顶以上再抬高多少（毫米），避免碰到塔。	需要含「离开擦料塔」段的产物切片。
+wiping.tower_sheath_speed	护套：打印速度	gauge	-	护套的打印速度（mm/s）。	需要含护套结构的产物切片。
+wiping.tower_leave_wipe_speed	离开擦料塔：回抽速度	gauge	retract	离开擦料塔前回抽的速度（mm/s）。越小越不容易拖丝。	-
+wiping.tower_travel_speed	擦料塔：空走擦嘴速度	gauge	speed	收笔后在擦料塔上方移动擦嘴的速度（mm/s）。速度越快机器晃动越大。	-
+wiping.tower_wipe_mode	擦料塔：空走擦嘴方式	enum	-	在擦料塔上方空走时怎么擦嘴：开启 = 每层都擦；自动 = 只在涂胶面层擦；关闭 = 都不擦。	-
+wiping.use_ironing_path	涂胶面优先走熨烫路径	switch	-	打开后涂胶面优先沿熨烫路径走，熨烫不够的地方再改回支撑面路径。	需要先标注涂胶面路径与熨烫面的归属才能演示。
+wiping.user_dry_time	涂胶后：额外干燥时间	gauge	-	涂胶完成后额外多等几秒，让胶水干一点（秒）。	-
+wiping.wiper_x	擦料塔位置：X	tower	tower	擦料塔左下角在热床上的 X 坐标（毫米）。	-
+wiping.wiper_y	擦料塔位置：Y	tower	tower	擦料塔左下角在热床上的 Y 坐标（毫米）。	-
+wiping.wipetower_speed	擦料塔：塔体速度	gauge	speed	不涂胶的塔体层打印速度（mm/s）。	-
+wiping.xy_calibration_mode	XY 校准：版本	enum	-	XY 校准用新版还是原版程序：原版读不了新校准文件；新版可以读新校准文件，还能调整模型位置。	-
+wiping.z_calibration_mode	Z 校准：版本	enum	-	Z 校准用新版还是原版程序：原版读不了新校准文件；新版可以读新校准文件，还能调整模型位置。	-
+wiping.tower_spiral_lift_speed	离塔螺旋：抬升速度	gauge	-	离开擦料塔边旋转边抬升时的移动速度（mm/s）。原版切片器的默认值是 90。	需要含离塔螺旋段的产物切片（当前切片为塔体打印）。
+wiping.tower_leave_transfer_speed	离塔回模型：横移速度	gauge	-	螺旋抬升完之后横跨回模型的速度（mm/s）。原版切片器的默认值是 700。	需要含离塔横跨段的产物切片。
+wiping.tower_travel_accel_floor	离塔横移：加速度下限	gauge	-	离开塔后横跨模型时，第一条移动的加速度不能低于这个值（mm/s²）。	需要加速度字段的产物切片才能演示。
+wiping.swap_spiral_accel	换笔螺旋：加速度	gauge	-	换笔脱层小螺旋前的加速度（mm/s²）。	-
+wiping.swap_spiral_i	换笔螺旋：I 分量	gauge	-	换笔小螺旋圆心的 I 分量，开发者参数。	-
+wiping.swap_spiral_j	换笔螺旋：J 分量	gauge	-	换笔小螺旋圆心的 J 分量，开发者参数。	-
+wiping.wipe_retract_mode	离塔回抽：计算方式	enum	-	离开擦料塔时怎么算回抽量：切片器两段 = 用两个固定值；按路径分摊 = 按路径长度分配。	需要离塔段的产物切片。
+wiping.wipe_retract_amount	离塔回抽：总量	gauge	-	『切片器两段』方式下，两段回抽加起来一共多少（毫米）。原版切片器默认 0.38。	需要离塔段的产物切片。

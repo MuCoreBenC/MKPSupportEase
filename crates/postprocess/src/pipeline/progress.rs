@@ -32,9 +32,9 @@ pub const STEPS: [Step; 12] = [
     Step::MachineDetect,
     Step::Parse,
     Step::Support,
-    Step::Collision,
     Step::CalibCheck,
     Step::Pass1,
+    Step::Collision,
     Step::Pass2,
     Step::Calibration,
     Step::Write,
@@ -101,6 +101,15 @@ pub struct StepTiming {
     pub step: Step,
     pub elapsed_ms: u64,
     pub message: String,
+    /// 这一步内部的子阶段耗时（至少 pass1 会填：接触区索引 / 主扫描 / 胶线裁剪 / 胶线发射）。
+    pub phases: Vec<StepPhaseTiming>,
+}
+
+/// 一步内部某个子阶段的耗时（例如 pass1 的 `contact-index` / `main-scan`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepPhaseTiming {
+    pub id: &'static str,
+    pub elapsed_ms: u64,
 }
 
 /// 任何 `FnMut(ProgressEvent)` 都是 sink（测试与 CLI 转发用）。
@@ -144,9 +153,9 @@ mod tests {
             "machine-detect",
             "parse",
             "support",
-            "collision",
             "calib-check",
             "pass1",
+            "collision",
             "pass2",
             "calibration",
             "write",

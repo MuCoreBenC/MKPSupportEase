@@ -72,11 +72,7 @@ export function fitSplit(cols: HTMLElement): void {
   /* 不是双列（将来真有单列档）就别动它 */
   if (left === undefined || right === undefined) return
 
-  /*
-   * ★ 变量写在**父级**（卡片根），不是 `cols` 自己：卡底那两块折叠区（`dMoreGrid`）
-   *   在双列**外面**，它们也要按同一条中线排（2026-11-17 作者：「也加一个竖线，
-   *   然后右边的和上面对齐」）—— 变量写在 `cols` 上的话，那两块读不到。
-   */
+  /* 变量写在父级（卡片根），descendant 通过继承读到同一条中线 */
   const host = cols.parentElement ?? cols
 
   let best: Pick | null = null
@@ -100,8 +96,8 @@ export function fitSplit(cols: HTMLElement): void {
  * 挂上去：立刻量一次，之后**只在宽度变了**时重量（窗口缩放 / 换页签）。
  *
  * ★ 宽度没变就不量，是防"自己触发自己"：量完高度会变，ResizeObserver 会再叫一次，
- *   那道闸把它挡住。内容变化（比如展开「更多详情」）不值得重量 —— 那一块整卡通铺，
- *   不参与两列配比。
+ *   那道闸把它挡住。卡片内容变化不值得重量 —— 传进来的只有双列本身，下面的
+ *   文件位置行整行铺开，不参与两列配比。
  *
  * 返回拆除函数（effect 里直接 `return`）。
  */

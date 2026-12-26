@@ -29,14 +29,19 @@ export const STEPS: StepView[] = [
   { id: 'machine-detect', name: 'postproc.steps.machineDetect', weight: 1 },
   { id: 'parse', name: 'postproc.steps.parse', weight: 2 },
   { id: 'support', name: 'postproc.steps.support', weight: 5 },
-  { id: 'collision', name: 'postproc.steps.collision', weight: 5 },
   { id: 'calib-check', name: 'postproc.steps.calibCheck', weight: 1 },
   { id: 'pass1', name: 'postproc.steps.pass1', weight: 38 },
+  { id: 'collision', name: 'postproc.steps.collision', weight: 5 },
   { id: 'pass2', name: 'postproc.steps.pass2', weight: 38 },
   { id: 'calibration', name: 'postproc.steps.calibration', weight: 3 },
   { id: 'write', name: 'postproc.steps.write', weight: 4 },
   { id: 'printtime', name: 'postproc.steps.printtime', weight: 1 },
 ]
+
+/** 报告页与工作台共用；真值仍是 `STEPS`，不再各写一张 id→文案表。 */
+export const STEP_NAME_KEYS: Record<string, StringKey> = Object.fromEntries(
+  STEPS.map((step) => [step.id, step.name]),
+)
 
 /**
  * 阶段 id → 这一步的名字。**认不出的 id 照原样显示** —— 内核加了新步骤时，

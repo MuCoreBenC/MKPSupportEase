@@ -39,6 +39,7 @@
  */
 
 import { useCallback, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { ParamSyncEntry } from '../../api'
 import { t, useT, type StringKey } from '../../i18n'
 import FieldControl from '../../components/field/FieldControl'
@@ -48,6 +49,7 @@ import Highlight from './highlight'
 import RestoreChip from './RestoreChip'
 import { autoLabel, autoNumber, valueText } from './useParams'
 import type { BlockedBy, ParamDef } from './useParams'
+import { paramRowLockedOf, paramRowStatusOf, type ParamRowStatusKind } from './paramCapability'
 import s from './ParamRow.module.css'
 
 interface Props {
@@ -90,6 +92,27 @@ interface Props {
   syncBusy?: boolean
   /** 被条件参数关掉：看得见、改不动 */
   blockedBy?: BlockedBy | null
+  /**
+   * **档位隐含值**：这一行现在由某个模式档位决定，看得见、但点不动。
+   *
+   * 与 `blockedBy` 的区别：blocked 是「换个条件就能用」，用户得先去改别人；
+   * 这里是「你一点它，我就把这个档位改成自定义」——所以控件不是 disabled，
+   * 而是外层接住第一次按下：先切档、再吃掉这次点击，行随即变成可编辑。
+   */
+  modeLocked?: { hint: string; onUnlock: () => void }
+  /**
+   * 字段是新版才有：当前客户端看不到 / 改不动，灰显但可展开说明，需要更新客户端。
+   * 与 `modeLocked` 不同，它**没有"点一下切换"的解锁路径**。
+   */
+  clientLocked?: string
+  /** 旧发布里的字段：当前客户端 profile 不认识，需更新到兼容预设 */
+  legacyField?: boolean
+  /** 这一版发布的字段清单里没有这个字段：只读，不能写进草稿 */
+  notInRelease?: boolean
+  /** 当前文件里没有这个键（不可写）：照常显示，灰显不可编辑，可展开查说明 */
+  valueMissing?: boolean
+  /** patch 写草稿失败：这一行的值没有真正落盘 */
+  writeFailed?: boolean
   /**
    * 收拢支里的行**不画**「需先让…」副标题（2026-10-21）：收拢的支本来就收进 0fr，
    * 但收起动画那 240ms 里行还看得见 —— 那一刻副标题会瞬间多一行闪出来（作者截图）。
@@ -140,6 +163,43 @@ const TYPE_TEXT: Record<'float' | 'int' | 'bool' | 'string', StringKey> = {
 
 const OP_TEXT: Record<'eq' | 'neq' | 'gt', string> = { eq: '=', neq: '≠', gt: '>' }
 
+/** 一行的「状态」只挂一枚徽章、只写一句详情；文案键也只在这里映射一次。 */
+const STATUS_TEXT: Record<
+  ParamRowStatusKind,
+  { badge: StringKey; title: StringKey; note: StringKey }
+> = {
+  writeFailed: {
+    badge: 'params.row.writeFailedBadge',
+    title: 'params.row.writeFailedBadgeTitle',
+    note: 'params.row.writeFailedBadgeTitle',
+  },
+  deprecated: {
+    badge: 'params.row.deprecatedBadge',
+    title: 'params.row.deprecatedBadgeTitle',
+    note: 'params.row.deprecatedNote',
+  },
+  clientLocked: {
+    badge: 'params.row.clientLockedBadge',
+    title: 'params.row.clientLockedBadgeTitle',
+    note: 'params.row.clientLockedNote',
+  },
+  legacyField: {
+    badge: 'params.row.legacyFieldBadge',
+    title: 'params.row.legacyFieldBadgeTitle',
+    note: 'params.row.legacyFieldNote',
+  },
+  notInRelease: {
+    badge: 'params.row.notInReleaseBadge',
+    title: 'params.row.notInReleaseTitle',
+    note: 'params.row.notInReleaseNote',
+  },
+  valueMissing: {
+    badge: 'params.row.valueMissingBadge',
+    title: 'params.row.valueMissingBadgeTitle',
+    note: 'params.row.valueMissingNote',
+  },
+}
+
 function rangeText(def: ParamDef): string {
   const f = def.field
   if (f.control !== 'number') return '—'
@@ -174,6 +234,12 @@ export default function ParamRow({
   onUseMyValue,
   syncBusy = false,
   blockedBy = null,
+  modeLocked,
+  clientLocked,
+  legacyField = false,
+  notInRelease = false,
+  valueMissing = false,
+  writeFailed = false,
   suppressNote = false,
   sep = false,
   expanded = false,
@@ -187,10 +253,44 @@ export default function ParamRow({
   /* 这一行的话术入口：语言一变整行重渲染（`t` 那个模块级出口不订阅语言） */
   const tr = useT()
   const blocked = blockedBy !== null
+  /* 档位隐含值：不是 blocked，只是"先切档才改得动" */
+  const modeOff = modeLocked !== undefined && !readonly
+  /*
+   * 档位隐含值：控件**不 disabled**，而是外层接住第一次按下 —— 先切档、再吃掉这次点击。
+   * 这样「看得见、改不动」不会变成死路：点一下就能改。
+   */
+  const lockAttrs = modeOff
+    ? {
+        'data-tip': modeLocked?.hint,
+        onPointerDownCapture: (e: ReactPointerEvent<HTMLSpanElement>) => {
+          e.preventDefault()
+          e.stopPropagation()
+          modeLocked?.onUnlock()
+        },
+      }
+    : {}
   /* 已弃用：第三档，不并进 blocked —— 见文件头。判据只有这一处（定义通道带的原词） */
   const dep = def.deprecated
-  /* 改不动：条件关着，或已弃用 —— 两者控件都是 disabled，但文案与长相分开 */
-  const locked = blocked || dep
+  /* 改不动：条件关着、已弃用、客户端版本不够、发布不含、旧版字段，或当前文件里没有这个键 */
+  const locked = paramRowLockedOf({
+    blocked,
+    deprecated: dep,
+    clientLocked,
+    notInRelease,
+    legacyField,
+    valueMissing,
+  })
+  /* 同一字段可能同时命中几档（p6 打开 v7：既要 p7 客户端，也不在 p6 字段表里）——只说一句 */
+  const status = paramRowStatusOf({
+    writeFailed,
+    deprecated: dep,
+    clientLocked,
+    notInRelease,
+    legacyField,
+    valueMissing,
+  })
+  const statusText = status === null ? null : STATUS_TEXT[status.kind]
+  const statusParams = status?.version === undefined ? undefined : { version: status.version }
   const savedText = valueText(def, savedValue, tr)
 
   /*
@@ -285,7 +385,7 @@ export default function ParamRow({
       data-open={expanded || undefined}
       /* 分隔线 + 改不动的压淡；弃用划线走 data-dep（画法见 module.css） */
       data-sep={sep || undefined}
-      data-off={blocked || undefined}
+      data-off={blocked || modeOff || undefined}
       data-dep={dep || undefined}
     >
       <div className={s.row}>
@@ -456,9 +556,9 @@ export default function ParamRow({
               {savedText}
             </RestoreChip>
           )}
-          {dep && (
-            <span className={s.depBadge} data-tip={tr('params.row.deprecatedBadgeTitle')}>
-              {tr('params.row.deprecatedBadge')}
+          {status !== null && statusText !== null && (
+            <span className={s.depBadge} data-tip={tr(statusText.title, statusParams)}>
+              {tr(statusText.badge, statusParams)}
             </span>
           )}
           {readonly ? (
@@ -474,7 +574,7 @@ export default function ParamRow({
              *   （共用 NumberField 的既有开关，行内那一档开着，默认关）。
              * 其余控件类型不包：它们有自己的稳定宽度行为。
              */
-            <span className={s.edNum}>
+            <span className={modeOff ? `${s.edNum} ${s.modeLock}` : s.edNum} {...lockAttrs}>
               <FieldControl
                 field={def.field}
                 raw={value}
@@ -490,15 +590,17 @@ export default function ParamRow({
               />
             </span>
           ) : (
-            <FieldControl
-              field={def.field}
-              raw={value}
-              form="row"
-              disabled={locked}
-              onInvalidTyping={onInvalidTyping}
-              resetSignal={resetNonce}
-              onChange={(next) => onEdit(def.key, next)}
-            />
+            <span className={modeOff ? s.modeLock : undefined} {...lockAttrs}>
+              <FieldControl
+                field={def.field}
+                raw={value}
+                form="row"
+                disabled={locked}
+                onInvalidTyping={onInvalidTyping}
+                resetSignal={resetNonce}
+                onChange={(next) => onEdit(def.key, next)}
+              />
+            </span>
           )}
         </span>
       </div>
@@ -513,15 +615,13 @@ export default function ParamRow({
         <div className={s.detailWrap}>
           <dl className={s.detail}>
           {/*
-            弃用的行，展开后第一格就说清「它到底是什么」：上游标了弃用 —— 显示但只读，
-            不再写入新预设。用户看到「为什么这个改不动」的答案在第一步。
+            展开后第一格就说清「为什么这一行改不动」。徽章与这一格都读同一个出口：
+            同一字段在旧客户端上会同时命中 clientLocked / legacyField，那是一件事的两种说法。
           */}
-          {dep && (
+          {status !== null && statusText !== null && (
             <>
               <dt className={s.dt}>{tr('params.row.dt.status')}</dt>
-              <dd className={s.ddDep}>
-                {tr('params.row.deprecatedNote')}
-              </dd>
+              <dd className={s.ddDep}>{tr(statusText.note, statusParams)}</dd>
             </>
           )}
           <dt className={s.dt}>{tr('params.row.dt.desc')}</dt>

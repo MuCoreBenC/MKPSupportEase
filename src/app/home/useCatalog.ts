@@ -47,14 +47,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../../api'
 import { useLocale } from '../../i18n'
-import { useSourceRevision } from '../state/deliveryState'
+import { useCatalogRevision, useSourceRevision } from '../state/deliveryState'
 import { localizeMachines } from '../shared/dataLabel'
 import type {
   CatalogAsset,
   CatalogGroup,
+  CatalogTutorial,
   Machine,
   PresetFileInfo,
   RuntimeCatalogBrand,
+  RuntimeCatalogFile,
 } from '../../api/contract'
 
 export interface Catalog {
@@ -62,6 +64,8 @@ export interface Catalog {
   machines: Machine[]
   /** MKP 预设清单（catalog `files[]` 里 `kind === 'mkp_preset'` 的那些；倒查 = 它自己的 machineId/versionId） */
   presets: PresetFileInfo[]
+  /** 目录的**全量**文件表（引导图按资产路径在这里查 SHA；`presets` 只留 MKP 那一档） */
+  catalogFiles: RuntimeCatalogFile[]
   /**
    * 资产登记（`assets[]`）。机型图按 id 在这里查 `path`。
    *
@@ -77,6 +81,10 @@ export interface Catalog {
    * 拉不到就是空数组 ⇒ 那一处引导不出图（缺图一路往下落，不白屏）。
    */
   groups: CatalogGroup[]
+  /** 图片教程（标题 / 步骤 / 有序图片页，四语文案随目录下发）。老目录没有就是空数组 */
+  tutorials: CatalogTutorial[]
+  /** 引导图的模糊占位（资产 id → data URL）。老目录没有就是空字典 */
+  assetLqip: Record<string, string>
   /**
    * **机型目录读完了吗**（2026-10-31）—— 成功 / 失败 / 超时都算"读完"。
    *
@@ -124,9 +132,12 @@ type CatalogState = Omit<Catalog, 'reload'>
 let catalogCache: CatalogState = {
   machines: [],
   presets: [],
+  catalogFiles: [],
   assets: [],
   brands: [],
   groups: [],
+  tutorials: [],
+  assetLqip: {},
   attempted: false,
   failed: false,
 }
@@ -141,6 +152,8 @@ export function useCatalog(): Catalog {
    * 不跟着换源重读，首页 / 校准页的机型与预设清单会一直停在上一条发布线上。
    */
   const sourceRevision = useSourceRevision()
+  /* 预设目录换代（刷新按钮 / 自动巡检 / 换源）→ 这里也重读一遍（教程、资产、机型跟上） */
+  const catalogRevision = useCatalogRevision()
 
   const reload = useCallback(() => {
     /*
@@ -184,6 +197,7 @@ export function useCatalog(): Catalog {
         console.error('[catalog] 机型目录拉取失败', m.reason)
       }
       if (w.status === 'fulfilled') {
+        patch.catalogFiles = w.value.files
         patch.presets = w.value.files
           .filter((f) => f.kind === 'mkp_preset')
           .map(
@@ -202,6 +216,8 @@ export function useCatalog(): Catalog {
         patch.assets = w.value.assets ?? []
         patch.brands = w.value.brands ?? []
         patch.groups = w.value.groups ?? []
+        patch.tutorials = w.value.tutorials ?? []
+        patch.assetLqip = w.value.assetLqip ?? {}
       } else {
         /* 这一趟拉不到照旧空着：三级选择不显形（不摆假选项），大图回落内置字标。 */
         console.error('[catalog] 运行时目录拉取失败', w.reason)
@@ -213,7 +229,7 @@ export function useCatalog(): Catalog {
       alive = false
       window.clearTimeout(timer)
     }
-  }, [nonce, sourceRevision])
+  }, [nonce, sourceRevision, catalogRevision])
 
   /*
    * 版本显示名按语言摊开（缓存里存原样：缓存在语言切换前就建好了，不能把某一册写死进去）。

@@ -21,10 +21,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { msg, useT, type Text } from '../../i18n'
 import { mergeChain, norm, resolvePreset, variantIndex } from './bbsMerge'
 import type { VariantPick } from './bbsMerge'
-import { inPickSource } from './bbsSource'
+import { inPickSource, resolveTarget } from './bbsSource'
 import type { BbsPickSource } from './bbsSource'
 import { illegalSupportStyle, styleFixNote } from './bbsSupportStyle'
-import { evalToggles, printerModelOf } from './bbsToggleRules'
+import { evalToggles } from './bbsToggleRules'
 import type { BbsData } from './useBbsData'
 import type {
   BbsPresetDoc,
@@ -253,14 +253,16 @@ export function useBbsPreset(data: BbsData, source: BbsPickSource): BbsPreset {
       }
     }
 
-    /* 条件显隐要按「当前这份配置的值」算。printer_model 从链顶的 compatible_printers 取 ——
-       擦料塔那条规则只对 H2C/H2D/X2D 成立，判不出来就当显示。 */
-    const toggles = evalToggles(r.values, {
-      printer_model: printerModelOf(chainTop?.compatible_printers ?? null),
-    })
+    /*
+     * 条件显隐按「当前这份配置的值 + 同一个 resolveTarget 的机型结论」算：
+     * 擦料塔那条规则只对 H2C/H2D/X2D 成立，判不出来就当显示。
+     * 不再用第二套正则直接从 compatible_printers 抽机型。
+     */
+    const target = current === null ? null : resolveTarget(current, presetByName)
+    const toggles = evalToggles(r.values, { printer_model: target?.printer ?? '' })
 
     return { ...r, chainTop, variant, toggles, styleFix }
-  }, [chain.names, getDoc, docsVersion, userDoc, defaults, registry, current, tr])
+  }, [chain.names, getDoc, docsVersion, userDoc, defaults, registry, current, presetByName, tr])
 
   const dirty = resolved.modifiedKeys.length > 0
 

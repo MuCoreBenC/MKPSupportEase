@@ -28,7 +28,8 @@
       "labelJa": "リトラクト長",
       "labelTw": "回抽長度",
       "descJa": "塗布ペンのリトラクト長（mm）。負値＝リトラクト。この値を優先し、0 のときはロード G-code から自動で解析します",
-      "descTw": "塗膠筆回抽長度（mm），負值＝回抽。優先使用此值，為 0 時從裝載 G-code 自動解析"
+      "descTw": "塗膠筆回抽長度（mm），負值＝回抽。優先使用此值，為 0 時從裝載 G-code 自動解析",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "CustomMountGcode",
@@ -67,7 +68,8 @@
       "labelJa": "接着剤ボックスの装着 G-code",
       "labelTw": "裝載膠箱 G-code",
       "descJa": "塗布ペンを取り付けるためのカスタム命令。[AUTO] 変数に対応します",
-      "descTw": "用於掛載塗膠筆的自訂指令，支援 [AUTO] 變數"
+      "descTw": "用於掛載塗膠筆的自訂指令，支援 [AUTO] 變數",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "CustomUnmountGcode",
@@ -106,7 +108,8 @@
       "labelJa": "接着剤ボックスの取り外し G-code",
       "labelTw": "卸載膠箱 G-code",
       "descJa": "塗布ペンを取り外すためのカスタム命令。[AUTO] 変数に対応します",
-      "descTw": "用於卸載塗膠筆的自訂指令，支援 [AUTO] 變數"
+      "descTw": "用於卸載塗膠筆的自訂指令，支援 [AUTO] 變數",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "Disable3rdLayerClogDetect",
@@ -134,7 +137,8 @@
       "labelJa": "3 層目のノズル詰まり検出を無効化",
       "labelTw": "關閉第三層包頭檢測",
       "descJa": "オンにすると 3 層目のノズル詰まり検出セクションを削除します。A1 / A1 mini のみ有効です",
-      "descTw": "開啟後移除第三層包頭檢測段。僅對 A1／A1 mini 機型有效"
+      "descTw": "開啟後移除第三層包頭檢測段。僅對 A1／A1 mini 機型有效",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "DisableFrontCoverAlarm",
@@ -163,7 +167,8 @@
       "labelJa": "前面カバー警告を強制オフ",
       "labelTw": "強制關閉前蓋警報",
       "descJa": "前面カバー取り外しの警告を強制的にオフにします。P1 シリーズのみ有効です",
-      "descTw": "強制關閉前蓋拆卸警報。僅適用於 P1 系列"
+      "descTw": "強制關閉前蓋拆卸警報。僅適用於 P1 系列",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "DisableTimelapse",
@@ -191,7 +196,8 @@
       "labelJa": "タイムラプスを無効化",
       "labelTw": "關閉縮時攝影",
       "descJa": "オンにするとタイムラプス区間（SKIPTYPE: timelapse）を削除します。i3 構造の A シリーズのみ有効です",
-      "descTw": "開啟後移除縮時攝影段（SKIPTYPE: timelapse）。僅對 i3 結構的 A 系列機型有效"
+      "descTw": "開啟後移除縮時攝影段（SKIPTYPE: timelapse）。僅對 i3 結構的 A 系列機型有效",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "DiskStaggerAngle",
@@ -227,7 +233,8 @@
       "labelJa": "ずらし角度",
       "labelTw": "錯開角度",
       "descJa": "レイヤーごとにディスクを回転させる角度（0〜30°）",
-      "descTw": "每層圓盤旋轉偏移的角度（0-30°）"
+      "descTw": "每層圓盤旋轉偏移的角度（0-30°）",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "DiskStaggerMaxAngle",
@@ -263,7 +270,8 @@
       "labelJa": "最大ずらし角度",
       "labelTw": "最大偏移角度",
       "descJa": "スイングの最大ずらし角度（10〜90°）",
-      "descTw": "擺動的最大偏移角度（10-90°）"
+      "descTw": "擺動的最大偏移角度（10-90°）",
+      "zeroSemantics": "Unknown"
     },
     {
       "choices": [
@@ -318,7 +326,8 @@
       "labelJa": "ずらしモード",
       "labelTw": "錯開模式",
       "descJa": "オフ：回転しない | オン：常にずらす | 自動：レイヤー高さが小さいときだけずらす",
-      "descTw": "關閉：不旋轉 | 開啟：始終錯開 | 自動：小層高時自動錯開"
+      "descTw": "關閉：不旋轉 | 開啟：始終錯開 | 自動：小層高時自動錯開",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [
@@ -366,7 +375,8 @@
       "labelJa": "スイングモード",
       "labelTw": "擺動模式",
       "descJa": "スパイラル：一方向に加算し、最大値で折り返す | のこぎり：最大値で逆方向に折り返す",
-      "descTw": "旋轉樓梯：單向累加到達最大值後回捲 | 鋸齒擺動：到最大值後反向折返"
+      "descTw": "旋轉樓梯：單向累加到達最大值後回捲 | 鋸齒擺動：到最大值後反向折返",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "FanSpeed",
@@ -396,7 +406,8 @@
       "labelJa": "ファン速度",
       "labelTw": "風扇速度",
       "descJa": "ファンの PWM 値（0〜255）。冷却風量を制御します",
-      "descTw": "風扇 PWM 速度（0-255），控制冷卻風量"
+      "descTw": "風扇 PWM 速度（0-255），控制冷卻風量",
+      "zeroSemantics": "Unknown"
     },
     {
       "choices": [
@@ -451,7 +462,8 @@
       "labelJa": "タワーの速度と品質",
       "labelTw": "擦拭塔速度與品質",
       "descJa": "高速：最大レイヤー高さで印刷し、塗布面のレイヤーだけ低速でノズルワイプ | モデルに追従：レイヤー高さをモデルに合わせる | カスタム：レイヤー高さとワイプ方式を個別に設定",
-      "descTw": "快速：最大層高列印，僅塗膠面層慢速擦嘴 | 跟隨模型：層高與模型一致 | 自訂：自訂層高和擦嘴策略"
+      "descTw": "快速：最大層高列印，僅塗膠面層慢速擦嘴 | 跟隨模型：層高與模型一致 | 自訂：自訂層高和擦嘴策略",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [
@@ -493,7 +505,8 @@
       "labelJa": "初層タワー予備吐出",
       "labelTw": "首層塔上預出膠",
       "descJa": "初層塗布前に拭き取りタワーで接着ペンを予備吐出させます。タワー使用時のみ有効です。",
-      "descTw": "首層塗膠前在擦料塔上讓膠筆先出膠，僅在開啟擦料塔時有效。"
+      "descTw": "首層塗膠前在擦料塔上讓膠筆先出膠，僅在開啟擦料塔時有效。",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "GlueInterModelLiftHeight",
@@ -523,7 +536,8 @@
       "labelJa": "塗布領域間の Z リフト",
       "labelTw": "塗膠區域間 Z 軸抬升高度",
       "descJa": "モデル間の移動と区間内ジャンプの微小リフトをまとめて制御します。塗布領域間の移動と区間ジャンプの両方でこの高さを使います",
-      "descTw": "模型間跳轉＋段間跳轉微抬合併控制。塗膠區域間移動和段間跳轉均使用此高度"
+      "descTw": "模型間跳轉＋段間跳轉微抬合併控制。塗膠區域間移動和段間跳轉均使用此高度",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GluePassCount",
@@ -553,7 +567,8 @@
       "labelJa": "塗布回数",
       "labelTw": "塗膠次數",
       "descJa": "同じ領域を塗布する回数。増やすと接着力は上がりますが印刷時間が延びます",
-      "descTw": "同一區域的塗膠遍數，多次塗膠可增加黏合力但延長列印時間"
+      "descTw": "同一區域的塗膠遍數，多次塗膠可增加黏合力但延長列印時間",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueSparseRatio",
@@ -582,7 +597,8 @@
       "labelJa": "塗布の間引き率",
       "labelTw": "塗膠稀疏比",
       "descJa": "小径ノズル（0.3mm 以下）での塗布経路の間引き率。0＝間引きなし、50＝1 行おきに削除（既定）、100＝両端のみ残す",
-      "descTw": "小噴嘴（≤0.3mm）塗膠路徑稀疏比例，0＝不稀疏，50＝隔行刪除（預設），100＝僅保留首尾"
+      "descTw": "小噴嘴（≤0.3mm）塗膠路徑稀疏比例，0＝不稀疏，50＝隔行刪除（預設），100＝僅保留首尾",
+      "zeroSemantics": "LiteralZero"
     },
     {
       "configKey": "GlueZCompensationBedBL",
@@ -618,7 +634,8 @@
       "labelJa": "ベッド補正 - 左奥",
       "labelTw": "熱床-後左補償",
       "descJa": "ベッドモードの左奥角の Z 補正値。負値＝押し下げ（ペンがベッドに近づき塗布量が増える）、正値＝持ち上げ。補正範囲は端の段差を避けるため自動で 2mm 外側に広がります",
-      "descTw": "熱床模式下後左角的 Z 補償值。負值＝下壓（塗膠筆更近床面，膠更多）；正值＝上抬。補償範圍自動外擴 2mm 避免邊緣突變"
+      "descTw": "熱床模式下後左角的 Z 補償值。負值＝下壓（塗膠筆更近床面，膠更多）；正值＝上抬。補償範圍自動外擴 2mm 避免邊緣突變",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueZCompensationBedBR",
@@ -654,7 +671,8 @@
       "labelJa": "ベッド補正 - 右奥",
       "labelTw": "熱床-後右補償",
       "descJa": "ベッドモードの右奥角の Z 補正値。負値＝押し下げ（ペンがベッドに近づき塗布量が増える）、正値＝持ち上げ。補正範囲は端の段差を避けるため自動で 2mm 外側に広がります",
-      "descTw": "熱床模式下後右角的 Z 補償值。負值＝下壓（塗膠筆更近床面，膠更多）；正值＝上抬。補償範圍自動外擴 2mm 避免邊緣突變"
+      "descTw": "熱床模式下後右角的 Z 補償值。負值＝下壓（塗膠筆更近床面，膠更多）；正值＝上抬。補償範圍自動外擴 2mm 避免邊緣突變",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueZCompensationBedFL",
@@ -690,7 +708,8 @@
       "labelJa": "ベッド補正 - 左手前",
       "labelTw": "熱床-前左補償",
       "descJa": "ベッドモードの左手前角の Z 補正値。負値＝押し下げ（ペンがベッドに近づき塗布量が増える）、正値＝持ち上げ。補正範囲は端の段差を避けるため自動で 2mm 外側に広がります",
-      "descTw": "熱床模式下前左角的 Z 補償值。負值＝下壓（塗膠筆更近床面，膠更多）；正值＝上抬。補償範圍自動外擴 2mm 避免邊緣突變"
+      "descTw": "熱床模式下前左角的 Z 補償值。負值＝下壓（塗膠筆更近床面，膠更多）；正值＝上抬。補償範圍自動外擴 2mm 避免邊緣突變",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueZCompensationBedFR",
@@ -726,7 +745,8 @@
       "labelJa": "ベッド補正 - 右手前",
       "labelTw": "熱床-前右補償",
       "descJa": "ベッドモードの右手前角の Z 補正値。負値＝押し下げ（ペンがベッドに近づき塗布量が増える）、正値＝持ち上げ。補正範囲は端の段差を避けるため自動で 2mm 外側に広がります",
-      "descTw": "熱床模式下前右角的 Z 補償值。負值＝下壓（塗膠筆更近床面，膠更多）；正值＝上抬。補償範圍自動外擴 2mm 避免邊緣突變"
+      "descTw": "熱床模式下前右角的 Z 補償值。負值＝下壓（塗膠筆更近床面，膠更多）；正值＝上抬。補償範圍自動外擴 2mm 避免邊緣突變",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueZCompensationEnabled",
@@ -753,7 +773,8 @@
       "labelJa": "塗布 Z 方向補正",
       "labelTw": "塗膠方向補償",
       "descJa": "オンにすると、塗布 Z は X/Y 位置に応じて 4 隅の補正値から双線形補間されます。特定方向に塗布できない問題を解消します。補正範囲は端の段差を避けるため自動で 2mm 外側に広がります",
-      "descTw": "開啟後塗膠 Z 會根據 X/Y 位置按 4 角補償值進行雙線性插值，解決特定方向塗不上膠的問題。補償範圍自動外擴 2mm 避免邊緣突變"
+      "descTw": "開啟後塗膠 Z 會根據 X/Y 位置按 4 角補償值進行雙線性插值，解決特定方向塗不上膠的問題。補償範圍自動外擴 2mm 避免邊緣突變",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [
@@ -801,7 +822,8 @@
       "labelJa": "補正範囲モード",
       "labelTw": "補償範圍模式",
       "descJa": "ベッド範囲：ベッド全体の物理面積を補正。ベッド自体が傾いている場合に適します（±0.2mm、2mm 外側まで）。塗布面範囲：各レイヤーの連続した塗布領域のバウンディングボックスごとに補正。モデルの局所的な凹凸に適します（±0.1mm、2mm 外側まで）",
-      "descTw": "熱床範圍：針對整個熱床物理面積補償，適合床面本身傾斜（範圍 ±0.2mm，外擴 2mm）；塗膠面範圍：針對每層每個連續塗膠區域的包圍盒補償，適合模型局部不平（範圍 ±0.1mm，外擴 2mm）"
+      "descTw": "熱床範圍：針對整個熱床物理面積補償，適合床面本身傾斜（範圍 ±0.2mm，外擴 2mm）；塗膠面範圍：針對每層每個連續塗膠區域的包圍盒補償，適合模型局部不平（範圍 ±0.1mm，外擴 2mm）",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "GlueZCompensationPatchBL",
@@ -837,7 +859,8 @@
       "labelJa": "塗布面補正 - 左奥",
       "labelTw": "塗膠面-後左補償",
       "descJa": "塗布面モードの左奥角の Z 補正値。各塗布領域のバウンディングボックスを 2mm 外側に広げて補正範囲とします。負値＝押し下げ、正値＝持ち上げ",
-      "descTw": "塗膠面模式下後左角的 Z 補償值。每塊塗膠區域的包圍盒自動外擴 2mm 作為補償範圍。負值＝下壓；正值＝上抬"
+      "descTw": "塗膠面模式下後左角的 Z 補償值。每塊塗膠區域的包圍盒自動外擴 2mm 作為補償範圍。負值＝下壓；正值＝上抬",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueZCompensationPatchBR",
@@ -873,7 +896,8 @@
       "labelJa": "塗布面補正 - 右奥",
       "labelTw": "塗膠面-後右補償",
       "descJa": "塗布面モードの右奥角の Z 補正値。各塗布領域のバウンディングボックスを 2mm 外側に広げて補正範囲とします。負値＝押し下げ、正値＝持ち上げ",
-      "descTw": "塗膠面模式下後右角的 Z 補償值。每塊塗膠區域的包圍盒自動外擴 2mm 作為補償範圍。負值＝下壓；正值＝上抬"
+      "descTw": "塗膠面模式下後右角的 Z 補償值。每塊塗膠區域的包圍盒自動外擴 2mm 作為補償範圍。負值＝下壓；正值＝上抬",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueZCompensationPatchFL",
@@ -909,7 +933,8 @@
       "labelJa": "塗布面補正 - 左手前",
       "labelTw": "塗膠面-前左補償",
       "descJa": "塗布面モードの左手前角の Z 補正値。各塗布領域のバウンディングボックスを 2mm 外側に広げて補正範囲とします。負値＝押し下げ、正値＝持ち上げ",
-      "descTw": "塗膠面模式下前左角的 Z 補償值。每塊塗膠區域的包圍盒自動外擴 2mm 作為補償範圍。負值＝下壓；正值＝上抬"
+      "descTw": "塗膠面模式下前左角的 Z 補償值。每塊塗膠區域的包圍盒自動外擴 2mm 作為補償範圍。負值＝下壓；正值＝上抬",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueZCompensationPatchFR",
@@ -945,7 +970,8 @@
       "labelJa": "塗布面補正 - 右手前",
       "labelTw": "塗膠面-前右補償",
       "descJa": "塗布面モードの右手前角の Z 補正値。各塗布領域のバウンディングボックスを 2mm 外側に広げて補正範囲とします。負値＝押し下げ、正値＝持ち上げ",
-      "descTw": "塗膠面模式下前右角的 Z 補償值。每塊塗膠區域的包圍盒自動外擴 2mm 作為補償範圍。負值＝下壓；正值＝上抬"
+      "descTw": "塗膠面模式下前右角的 Z 補償值。每塊塗膠區域的包圍盒自動外擴 2mm 作為補償範圍。負值＝下壓；正值＝上抬",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueZLiftHeight",
@@ -975,7 +1001,8 @@
       "labelJa": "塗布 Z リフト高さ",
       "labelTw": "塗膠 Z 軸抬升高度",
       "descJa": "塗布前後のペン持ち上げ量。インク補充後のホップと塗布終了時のホップに使います。最初の 3 層は「前 3 層のリフト」副パラメータを使います",
-      "descTw": "塗膠前後抬筆量。用於補墨後的跳升與塗膠結束時的跳升。前 3 層使用「前 3 層抬升」子參數"
+      "descTw": "塗膠前後抬筆量。用於補墨後的跳升與塗膠結束時的跳升。前 3 層使用「前 3 層抬升」子參數",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueZLiftHeightFirstLayers",
@@ -1011,7 +1038,8 @@
       "labelJa": "前 3 層のリフト高さ",
       "labelTw": "前 3 層抬升高度",
       "descJa": "最初の 3 層で塗布前後に追加するペン持ち上げ量。1 層目の密着を安定させます。塗布 Z リフト高さに加算されます",
-      "descTw": "前 3 層塗膠前後抬筆的額外高度，用於首層附著穩定。與塗膠 Z 軸抬升高度疊加使用"
+      "descTw": "前 3 層塗膠前後抬筆的額外高度，用於首層附著穩定。與塗膠 Z 軸抬升高度疊加使用",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "SwapHopHeight",
@@ -1041,7 +1069,8 @@
       "labelJa": "ペン交換時の剥離高さ",
       "labelTw": "換筆脫層高度",
       "descJa": "ペン交換時にノズルを印刷直後の面から離す高さ（z-hop）。この小さなスパイラル剥離だけに効き、ペンの持ち上げ高さとは別です",
-      "descTw": "換筆時噴嘴離開剛列印表面的高度（z-hop）。只影響那次小螺旋脫層，不是抬筆高度"
+      "descTw": "換筆時噴嘴離開剛列印表面的高度（z-hop）。只影響那次小螺旋脫層，不是抬筆高度",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "GlueZOffset",
@@ -1071,7 +1100,8 @@
       "labelJa": "塗布 Z オフセット",
       "labelTw": "塗膠 Z 偏移",
       "descJa": "塗布時の Z 軸の追加オフセット。負値にするとペン先がモデル表面に近づきます",
-      "descTw": "塗膠時 Z 軸額外偏移，負值使筆尖更靠近模型表面"
+      "descTw": "塗膠時 Z 軸額外偏移，負值使筆尖更靠近模型表面",
+      "zeroSemantics": "Unknown"
     },
     {
       "choices": [
@@ -1114,7 +1144,8 @@
       "labelJa": "ワイプ方式",
       "labelTw": "擦料方式",
       "descJa": "ワイプ方法：ワイプタワーは固定位置に塔を建てます。ディスクワイプはプリンター内蔵のディスクを使います",
-      "descTw": "擦料方式：擦拭塔在固定位置建塔；圓盤擦拭使用印表機內建圓盤"
+      "descTw": "擦料方式：擦拭塔在固定位置建塔；圓盤擦拭使用印表機內建圓盤",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [
@@ -1164,7 +1195,8 @@
       "labelJa": "アイロニング被覆しきい値",
       "labelTw": "熨燙覆蓋閾值",
       "descJa": "サポート面のうちアイロニング面が占める最低割合。これを下回ると塗布はサポート面に戻ります",
-      "descTw": "熨燙面佔支撐面的最低路徑長度比例，低於此值時回退到支撐面"
+      "descTw": "熨燙面佔支撐面的最低路徑長度比例，低於此值時回退到支撐面",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "IroningESumThreshold",
@@ -1249,7 +1281,8 @@
       "labelJa": "サポート面アイロニング",
       "labelTw": "支撐面熨燙",
       "descJa": "サポート面上のアイロニングを残すか削除するか：オフ＝常に削除、オン＝常に残す、自動＝押し出し量のしきい値で判定",
-      "descTw": "控制支撐面上層熨燙的保留／移除：關閉＝始終移除熨燙擠出；開啟＝始終保留；自動＝根據擠出量閾值判斷"
+      "descTw": "控制支撐面上層熨燙的保留／移除：關閉＝始終移除熨燙擠出；開啟＝始終保留；自動＝根據擠出量閾值判斷",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "IroningSuppressExpand",
@@ -1369,7 +1402,8 @@
       "labelJa": "小さなサポート塗布面を除外",
       "labelTw": "最小支撐塗膠面過濾",
       "descJa": "有効にすると小さすぎるサポート塗布面を除外し、無駄な塗布を防ぎます",
-      "descTw": "啟用後過濾掉過小的支撐塗膠面，避免無效塗膠"
+      "descTw": "啟用後過濾掉過小的支撐塗膠面，避免無效塗膠",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "NozzleCoolingFlag",
@@ -1395,7 +1429,8 @@
       "labelJa": "塗布中のノズル冷却",
       "labelTw": "塗膠期間降溫",
       "descJa": "塗布中にノズル温度を下げ、過熱による接着剤の垂れを防ぎます",
-      "descTw": "塗膠期間降低噴嘴溫度以防止膠水因過熱而滴漏"
+      "descTw": "塗膠期間降低噴嘴溫度以防止膠水因過熱而滴漏",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "XOffset",
@@ -1450,7 +1485,8 @@
       "labelJa": "X 軸オフセット",
       "labelTw": "X 軸偏移",
       "descJa": "ノズルに対する塗布ペン先の X 方向オフセット（mm）。負値は左、正値は右",
-      "descTw": "塗膠筆尖相對噴嘴的 X 方向偏移量（mm），負值向左正值向右"
+      "descTw": "塗膠筆尖相對噴嘴的 X 方向偏移量（mm），負值向左正值向右",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "YOffset",
@@ -1505,7 +1541,8 @@
       "labelJa": "Y 軸オフセット",
       "labelTw": "Y 軸偏移",
       "descJa": "ノズルに対する塗布ペン先の Y 方向オフセット（mm）。実際の機械構成に合わせて校正します",
-      "descTw": "塗膠筆尖相對噴嘴的 Y 方向偏移量（mm），根據實際機械結構校準"
+      "descTw": "塗膠筆尖相對噴嘴的 Y 方向偏移量（mm），根據實際機械結構校準",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "ZOffset",
@@ -1557,7 +1594,8 @@
       "labelJa": "Z 軸オフセット",
       "labelTw": "Z 軸偏移",
       "descJa": "塗布ペン先の高さオフセット（mm）。ペン先とモデルの距離に影響します",
-      "descTw": "塗膠筆尖相對噴嘴的高度偏移（mm），影響筆尖與模型的距離"
+      "descTw": "塗膠筆尖相對噴嘴的高度偏移（mm），影響筆尖與模型的距離",
+      "zeroSemantics": "Unknown"
     },
     {
       "choices": [
@@ -1613,7 +1651,8 @@
       "labelJa": "外周構造",
       "labelTw": "外圍結構",
       "descJa": "ワイプタワーの外周構造：なし＝外周を生成しない、リブ外壁＝タワー外側に斜めリブを生成、シース＝タワーを包んで倒れを防ぐ",
-      "descTw": "選擇擦拭塔外圍結構類型：無＝不產生外圍；斜肋外牆＝在塔外側產生斜肋支撐；護套＝包覆塔體外圍防止倒塌"
+      "descTw": "選擇擦拭塔外圍結構類型：無＝不產生外圍；斜肋外牆＝在塔外側產生斜肋支撐；護套＝包覆塔體外圍防止倒塌",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "PrimeEnabled",
@@ -1639,7 +1678,8 @@
       "labelJa": "プライミングを有効化",
       "labelTw": "啟用潤筆",
       "descJa": "プライミングの主スイッチ。オフにすると関連パラメータは非表示になり、プライミング処理も実行しません",
-      "descTw": "潤筆總開關，關閉後所有潤筆相關參數不顯示且潤筆邏輯不執行"
+      "descTw": "潤筆總開關，關閉後所有潤筆相關參數不顯示且潤筆邏輯不執行",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [
@@ -1687,7 +1727,8 @@
       "labelJa": "毎層プライミング",
       "labelTw": "每層潤筆",
       "descJa": "オンにすると毎層の塗布前にプライミングします。プライミングのトリガー層数とは排他です",
-      "descTw": "開啟後每層塗膠前都觸發潤筆，與潤筆觸發層數互斥"
+      "descTw": "開啟後每層塗膠前都觸發潤筆，與潤筆觸發層數互斥",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "PrimeLength",
@@ -1723,7 +1764,8 @@
       "labelJa": "プライミング経路長",
       "labelTw": "潤筆路徑長度",
       "descJa": "長時間塗布しなかった後に再プライミングする経路長。接着剤が十分に出るようにします",
-      "descTw": "長時間未塗膠後重新潤筆的路徑長度，確保膠水充分流出"
+      "descTw": "長時間未塗膠後重新潤筆的路徑長度，確保膠水充分流出",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "PrimeMinPathLength",
@@ -1759,7 +1801,8 @@
       "labelJa": "プライミング最小経路長",
       "labelTw": "潤筆最小路徑長度",
       "descJa": "プライミングを起こす最小の経路長。これより短い経路では実行しません",
-      "descTw": "觸發潤筆的最小路徑長度閾值，路徑長度小於此值時不觸發潤筆"
+      "descTw": "觸發潤筆的最小路徑長度閾值，路徑長度小於此值時不觸發潤筆",
+      "zeroSemantics": "Unknown"
     },
     {
       "choices": [
@@ -1807,7 +1850,8 @@
       "labelJa": "モデルごとにプライミング",
       "labelTw": "每個模型都潤筆",
       "descJa": "オンにすると各モデルの塗布前にプライミングします。オフなら毎層 1 回だけです",
-      "descTw": "開啟後每個模型的塗膠前都執行潤筆，關閉則每層只潤筆一次"
+      "descTw": "開啟後每個模型的塗膠前都執行潤筆，關閉則每層只潤筆一次",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "PrimeTriggerLayers",
@@ -1843,7 +1887,8 @@
       "labelJa": "プライミングのトリガー層数",
       "labelTw": "潤筆觸發層數",
       "descJa": "この層数だけ塗布しない状態が続くと、自動でプライミングします",
-      "descTw": "超過此層數未塗膠時自動觸發潤筆"
+      "descTw": "超過此層數未塗膠時自動觸發潤筆",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "RibExtraLength",
@@ -1879,7 +1924,8 @@
       "labelJa": "リブの追加長",
       "labelTw": "斜肋額外長度",
       "descJa": "リブ外壁の追加延長長さ。0 で延長なし",
-      "descTw": "斜肋外牆的額外延伸長度，0 為不延伸"
+      "descTw": "斜肋外牆的額外延伸長度，0 為不延伸",
+      "zeroSemantics": "NoEffect"
     },
     {
       "configKey": "RibFilletWall",
@@ -1911,7 +1957,8 @@
       "labelJa": "外壁の角丸め",
       "labelTw": "外牆倒圓角",
       "descJa": "リブ外壁の角を丸めるかどうか",
-      "descTw": "斜肋外牆是否倒圓角"
+      "descTw": "斜肋外牆是否倒圓角",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "RibWidth",
@@ -1947,7 +1994,8 @@
       "labelJa": "リブ幅",
       "labelTw": "斜肋寬度",
       "descJa": "リブ外壁の幅",
-      "descTw": "斜肋外牆的寬度"
+      "descTw": "斜肋外牆的寬度",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "SheathBaseExpand",
@@ -1984,7 +2032,8 @@
       "labelJa": "シース底面の拡張量",
       "labelTw": "護套底層膨脹量",
       "descJa": "最下層におけるシースのタワー本体に対する片側の拡張量",
-      "descTw": "護套底層相對塔體的單邊膨脹量"
+      "descTw": "護套底層相對塔體的單邊膨脹量",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "SheathConvergeLayers",
@@ -2021,7 +2070,8 @@
       "labelJa": "シースの収束層数",
       "labelTw": "護套收斂層數",
       "descJa": "シースが底面の拡張からタワー外形へ戻るまでの層数",
-      "descTw": "護套從底層膨脹逐漸收斂到塔體外輪廓的層數"
+      "descTw": "護套從底層膨脹逐漸收斂到塔體外輪廓的層數",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "SheathEnableHeight",
@@ -2058,7 +2108,8 @@
       "labelJa": "シース自動有効化の高さ",
       "labelTw": "護套自動啟用高度",
       "descJa": "自動モードで、モデルの高さがこの値を超えるとシースを有効にします",
-      "descTw": "自動模式下，模型高度超過此值時啟用護套"
+      "descTw": "自動模式下，模型高度超過此值時啟用護套",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "SheathWallWidth",
@@ -2095,7 +2146,8 @@
       "labelJa": "シースの壁幅",
       "labelTw": "護套壁寬",
       "descJa": "シース壁の幅",
-      "descTw": "護套壁的寬度"
+      "descTw": "護套壁的寬度",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "SmallFeatureFactor",
@@ -2124,7 +2176,8 @@
       "labelJa": "小特徴の係数",
       "labelTw": "小特徵因子",
       "descJa": "小特徴の速度＝MaxSpeed × この値。小さくする（例：0.5）と精細になりますが遅くなります",
-      "descTw": "小特徵速度係數＝MaxSpeed × 此值。值越小（如 0.5）小特徵越精細但更慢"
+      "descTw": "小特徵速度係數＝MaxSpeed × 此值。值越小（如 0.5）小特徵越精細但更慢",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "MaxSpeed",
@@ -2155,7 +2208,8 @@
       "labelJa": "塗布速度の上限",
       "labelTw": "塗膠速度限制",
       "descJa": "塗布ペンの最大移動速度（mm/s）。高すぎると塗布ムラや脱調の原因になります",
-      "descTw": "塗膠筆的最大移動速度（mm/s），過高可能導致塗膠不均勻或丟步"
+      "descTw": "塗膠筆的最大移動速度（mm/s），過高可能導致塗膠不均勻或丟步",
+      "zeroSemantics": "Unset"
     },
     {
       "configKey": "SupportExtrusionMultiplier",
@@ -2184,7 +2238,8 @@
       "labelJa": "サポートの押し出し倍率",
       "labelTw": "支撐擠出倍率",
       "descJa": "サポート材の押し出し倍率。サポート密度と取り外しやすさに影響します",
-      "descTw": "支撐材料的擠出倍率，影響支撐密度和拆除難度"
+      "descTw": "支撐材料的擠出倍率，影響支撐密度和拆除難度",
+      "zeroSemantics": "Unknown"
     },
     {
       "choices": [
@@ -2239,7 +2294,455 @@
       "labelJa": "タワーのレイヤー高さ戦略",
       "labelTw": "塔層高策略",
       "descJa": "カスタムモードでのワイプタワーのレイヤー高さ戦略",
-      "descTw": "自訂模式下的擦拭塔層高策略"
+      "descTw": "自訂模式下的擦拭塔層高策略",
+      "zeroSemantics": "NotApplicable"
+    },
+    {
+      "configKey": "TowerSmoothTransition",
+      "defaultValue": true,
+      "desc": "相邻塔片层高逐级变化，不再骤变。",
+      "jsonKey": "tower_smooth_transition",
+      "key": "wiping.tower_smooth_transition",
+      "label": "塔片平滑过渡",
+      "layout": {
+        "order": 34.5,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.fast_tower_mode",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.fast_tower_mode",
+        "op": "neq",
+        "value": "follow"
+      },
+      "tomlComment": "塔片层高平滑过渡",
+      "tomlKey": "tower_smooth_transition",
+      "uiComponent": "switch",
+      "valueType": "bool",
+      "labelEn": "Smooth tower layers",
+      "descEn": "Adjacent tower slices change by one step at a time.",
+      "labelJa": "タワー層のなめらか遷移",
+      "labelTw": "塔片平滑過渡",
+      "descJa": "隣り合うタワー層の高さを一段ずつ変えます。",
+      "descTw": "相鄰塔片層高逐級變化，不再驟變。",
+      "zeroSemantics": "NotApplicable"
+    },
+    {
+      "configKey": "TowerNoSparseLayers",
+      "defaultValue": false,
+      "desc": "启用后，没有换笔或涂胶动作的层不再打印擦料塔，有换笔或涂胶的层会下探到压缩后的塔顶打印。开启后需确保擦料塔周边与上方不会碰到模型；软件会检查碰撞并在需要时询问是否挪塔。",
+      "jsonKey": "tower_no_sparse_layers",
+      "key": "wiping.tower_no_sparse_layers",
+      "label": "擦料塔：无稀疏层（实验性）",
+      "layout": {
+        "order": 34.6,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.have_wiping_components",
+        "op": "eq",
+        "value": "tower"
+      },
+      "tomlComment": "擦料塔无稀疏层（实验性）",
+      "tomlKey": "tower_no_sparse_layers",
+      "uiComponent": "switch",
+      "valueType": "bool",
+      "labelEn": "No sparse tower layers (experimental)",
+      "descEn": "Skips the wipe tower on layers without a pen swap or glue action; on layers that have one, the nozzle descends to the compacted tower height. The software checks for collisions and can ask to relocate the tower.",
+      "labelJa": "スパース層なし（実験的）",
+      "labelTw": "無稀疏層（實驗性）",
+      "descJa": "ペン交換や塗布のない層ではワイプタワーを印刷せず、ペン交換・塗布のある層では圧縮されたタワー高さまで下降して印刷します。衝突をチェックし、必要に応じてタワーの移動を確認します。",
+      "descTw": "啟用後，沒有換筆或塗膠動作的層不再列印擦拭塔，有換筆或塗膠的層會下降至壓縮後的塔頂列印。開啟後軟體會檢查碰撞並在需要時詢問是否移動擦拭塔。",
+      "zeroSemantics": "NotApplicable"
+    },
+    {
+      "configKey": "TowerNoSparseClearanceMargin",
+      "defaultValue": 5.0,
+      "desc": "无稀疏层挪塔时，在模型四周统一留出的安全余量（上、下、左、右及斜向都生效）；最小 5mm，可调范围 5–50mm。",
+      "jsonKey": "tower_no_sparse_clearance_margin",
+      "key": "wiping.tower_no_sparse_clearance_margin",
+      "label": "擦料塔：模型四周安全余量（mm）",
+      "layout": {
+        "order": 34.65,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_layers",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "模型四周统一安全余量 范围:5~50",
+      "tomlKey": "tower_no_sparse_clearance_margin",
+      "uiComponent": "number",
+      "valueType": "float",
+      "labelEn": "No sparse tower: model clearance margin (mm)",
+      "descEn": "Uniform safety margin kept around the model when relocating the tower with no sparse layers, in every direction; minimum 5 mm, range 5-50 mm.",
+      "labelJa": "スパース層なし：モデル周囲の安全余量 (mm)",
+      "labelTw": "無稀疏層：模型四周安全餘量（mm）",
+      "descJa": "スパース層なしでタワーを移動する際、モデルの周囲（上下左右・斜め）に一様に確保する安全余量。最小 5mm、範囲 5〜50mm。",
+      "descTw": "無稀疏層移動擦料塔時，在模型四周統一保留的安全餘量（上下左右與斜向皆生效）；最小 5mm，範圍 5–50mm。",
+      "zeroSemantics": "Unknown",
+      "min": 5.0,
+      "max": 50.0,
+      "step": 0.5,
+      "unit": "mm"
+    },
+    {
+      "configKey": "TowerNoSparseSupportPurge",
+      "defaultValue": false,
+      "desc": "开启后，无稀疏层离塔回模型前，会在当前层支撑体外缘找一段平顺的边界，提前 2~5 层在下方同位置叠出小阳台，并在离塔层于阳台顶做外伸回擦；避开支撑面、模型、塔框，找不到合适位置时保持原路径。",
+      "jsonKey": "tower_no_sparse_support_purge",
+      "key": "wiping.tower_no_sparse_support_purge",
+      "label": "擦料塔：无稀疏层优化离塔落点（实验性）",
+      "layout": {
+        "order": 34.7,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_layers",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "无稀疏层离塔落点优化（实验性）",
+      "tomlKey": "tower_no_sparse_support_purge",
+      "uiComponent": "switch",
+      "valueType": "bool",
+      "labelEn": "No sparse tower: optimize leave landing (experimental)",
+      "descEn": "When enabled, finds a smooth stretch on the current layer's support-body edge, builds a small 2-5 layer stepped balcony below at the same spot, and wipes outward on top of it before returning from the tower to the model. It avoids the support interface, model material and tower; without a free spot the original path is kept.",
+      "labelJa": "スパース層なし：離塔後の落下点を最適化（実験的）",
+      "labelTw": "無稀疏層：優化離塔落點（實驗性）",
+      "descJa": "有効にすると、現在のレイヤーのサポート体の外縁で滑らかな区間を見つけ、同じ位置の下層 2〜5 層に小さな段差のバルコニーを作り、離塔層でその上を外へ拭きます。サポート面・モデル・タワーを避け、空きがなければ元の経路を維持します。",
+      "descTw": "啟用後，無稀疏層離塔回模型前，會在當前層支撐體外緣找一段平順的邊界，提前 2~5 層在下方同位置疊出小陽台，並在離塔層於陽台頂做外伸回擦；避開支撐面、模型、塔框，找不到合適位置時保持原路徑。",
+      "zeroSemantics": "NotApplicable"
+    },
+    {
+      "configKey": "TowerNoSparseSupportBalcony",
+      "defaultValue": true,
+      "desc": "开启后，无稀疏层离塔回模型前会在支撑体外轮廓下方提前叠出短台阶小阳台；关闭则只在离塔层打印那一条回擦线。",
+      "jsonKey": "tower_no_sparse_support_balcony",
+      "key": "wiping.tower_no_sparse_support_balcony",
+      "label": "无稀疏层：离塔叠小阳台",
+      "layout": {
+        "order": 34.71,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_support_purge",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "无稀疏层离塔叠小阳台",
+      "tomlKey": "tower_no_sparse_support_balcony",
+      "uiComponent": "switch",
+      "valueType": "bool",
+      "labelEn": "No sparse tower: stepped balcony",
+      "descEn": "Builds a short stepped balcony below the support-body edge before leaving the tower. When off, only the single wipe line is printed on the leaving layer.",
+      "labelJa": "スパース層なし：離塔バルコニー",
+      "labelTw": "無稀疏層：離塔疊小陽台",
+      "descJa": "オフにすると離塔レイヤーで 1 本のワイプ線だけを印刷します。オンにするとサポート体外縁の下層に短い段差のバルコニーを作ります。",
+      "descTw": "關閉時只在離塔層列印那一條回擦線；開啟時會在支撐體外緣下層預先疊出短台階小陽台。",
+      "zeroSemantics": "NotApplicable"
+    },
+    {
+      "configKey": "TowerNoSparseSupportBalconyLayers",
+      "defaultValue": 5,
+      "desc": "向下提前叠几层小阳台（2~5 层）；层数越多台阶横向越宽。",
+      "jsonKey": "tower_no_sparse_support_balcony_layers",
+      "key": "wiping.tower_no_sparse_support_balcony_layers",
+      "label": "小阳台层数",
+      "layout": {
+        "order": 34.72,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_support_balcony",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "小阳台层数 范围:2~5",
+      "tomlKey": "tower_no_sparse_support_balcony_layers",
+      "uiComponent": "number",
+      "valueType": "int",
+      "labelEn": "Balcony layers",
+      "descEn": "How many lower layers build the stepped balcony (2-5); more layers make the stepped footprint wider.",
+      "labelJa": "バルコニー層数",
+      "labelTw": "小陽台層數",
+      "descJa": "下層に何層分の段差バルコニーを作るか（2〜5 層）。層数が多いほど横方向に広くなります。",
+      "descTw": "向下提前疊幾層小陽台（2~5 層）；層數越多台階橫向越寬。",
+      "zeroSemantics": "Unknown",
+      "min": 2.0,
+      "max": 5.0,
+      "step": 1.0,
+      "unit": "层"
+    },
+    {
+      "configKey": "TowerNoSparseSupportBalconyLength",
+      "defaultValue": 2.0,
+      "desc": "小阳台最顶层从支撑墙面往外的最大外伸长度；底层按比例从短到长过渡到该值。",
+      "jsonKey": "tower_no_sparse_support_balcony_length",
+      "key": "wiping.tower_no_sparse_support_balcony_length",
+      "label": "小阳台外伸长度（mm）",
+      "layout": {
+        "order": 34.73,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_support_balcony",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "小阳台外伸长度 范围:0.3~3",
+      "tomlKey": "tower_no_sparse_support_balcony_length",
+      "uiComponent": "number",
+      "valueType": "float",
+      "labelEn": "Balcony outward length (mm)",
+      "descEn": "Maximum outward reach of the top balcony layer from the support wall; lower layers taper up to this value.",
+      "labelJa": "バルコニーの外への長さ (mm)",
+      "labelTw": "小陽台外伸長度（mm）",
+      "descJa": "最上層のバルコニーがサポート壁から外へ伸びる最大長さ。下層はこの値に向けて短く段階的に伸びます。",
+      "descTw": "小陽台最頂層從支撐牆面往外的最大外伸長度；底層按比例由短到長過渡到該值。",
+      "zeroSemantics": "Unknown",
+      "min": 0.3,
+      "max": 3.0,
+      "step": 0.1,
+      "unit": "mm"
+    },
+    {
+      "configKey": "TowerNoSparseSupportBalconyInside",
+      "defaultValue": 0.3,
+      "desc": "每条阳台径向臂从支撑墙面向支撑内部穿入的长度，用来保证和支撑体粘牢；0 表示从墙面起笔。",
+      "jsonKey": "tower_no_sparse_support_balcony_inside",
+      "key": "wiping.tower_no_sparse_support_balcony_inside",
+      "label": "小阳台向支撑内起笔长度（mm）",
+      "layout": {
+        "order": 34.74,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_support_balcony",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "小阳台向支撑内起笔长度 范围:0~3",
+      "tomlKey": "tower_no_sparse_support_balcony_inside",
+      "uiComponent": "number",
+      "valueType": "float",
+      "labelEn": "Balcony inward start length (mm)",
+      "descEn": "How far each balcony arm starts inside the support body across the wall to anchor firmly; 0 starts at the wall.",
+      "labelJa": "バルコニーのサポート内への入り長さ (mm)",
+      "labelTw": "小陽台向支撐內起筆長度（mm）",
+      "descJa": "各バルコニー腕がサポート壁を越えて内部へ入り込む長さ。0 なら壁面から開始します。",
+      "descTw": "每條陽台徑向臂從支撐牆面向支撐內部穿入的長度，用來與支撐體黏牢；0 表示從牆面起筆。",
+      "zeroSemantics": "Unknown",
+      "min": 0.0,
+      "max": 3.0,
+      "step": 0.05,
+      "unit": "mm"
+    },
+    {
+      "configKey": "TowerNoSparseSupportWipeLength",
+      "defaultValue": 2.0,
+      "desc": "离塔回擦那条单线从支撑墙面向外伸出的长度；关闭小阳台时也只打这一条。",
+      "jsonKey": "tower_no_sparse_support_wipe_length",
+      "key": "wiping.tower_no_sparse_support_wipe_length",
+      "label": "离塔擦料线外伸长度（mm）",
+      "layout": {
+        "order": 34.75,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_support_purge",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "离塔擦料线外伸长度 范围:0.3~3",
+      "tomlKey": "tower_no_sparse_support_wipe_length",
+      "uiComponent": "number",
+      "valueType": "float",
+      "labelEn": "Leave wipe line outward length (mm)",
+      "descEn": "Outward length of the single leave-wipe line from the support wall; this is also the only line printed when the balcony is off.",
+      "labelJa": "離塔ワイプ線の外への長さ (mm)",
+      "labelTw": "離塔擦料線外伸長度（mm）",
+      "descJa": "離塔ワイプ単線がサポート壁から外へ伸びる長さ。バルコニーをオフにしてもこの 1 本だけ印刷します。",
+      "descTw": "離塔回擦那條單線從支撐牆面向外伸出的長度；關閉小陽台時也只列印這一條。",
+      "zeroSemantics": "Unknown",
+      "min": 0.3,
+      "max": 3.0,
+      "step": 0.1,
+      "unit": "mm"
+    },
+    {
+      "configKey": "TowerNoSparseSupportWipeInside",
+      "defaultValue": 0.3,
+      "desc": "离塔那条单线从支撑墙面向支撑内部穿入的长度，让擦料线也能挂进支撑体；0 表示从墙面起笔。",
+      "jsonKey": "tower_no_sparse_support_wipe_inside",
+      "key": "wiping.tower_no_sparse_support_wipe_inside",
+      "label": "离塔擦料线向支撑内起笔长度（mm）",
+      "layout": {
+        "order": 34.76,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_support_purge",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "离塔擦料线向支撑内起笔长度 范围:0~3",
+      "tomlKey": "tower_no_sparse_support_wipe_inside",
+      "uiComponent": "number",
+      "valueType": "float",
+      "labelEn": "Leave wipe line inward start length (mm)",
+      "descEn": "How far the single leave-wipe line starts inside the support body across the wall; 0 starts at the wall.",
+      "labelJa": "離塔ワイプ線のサポート内への入り長さ (mm)",
+      "labelTw": "離塔擦料線向支撐內起筆長度（mm）",
+      "descJa": "離塔ワイプ単線がサポート壁を越えて内部へ入り込む長さ。0 なら壁面から開始します。",
+      "descTw": "離塔那條單線從支撐牆面向支撐內部穿入的長度，讓擦料線也能掛進支撐體；0 表示從牆面起筆。",
+      "zeroSemantics": "Unknown",
+      "min": 0.0,
+      "max": 3.0,
+      "step": 0.05,
+      "unit": "mm"
+    },
+    {
+      "configKey": "TowerNoSparseSupportMinHeight",
+      "defaultValue": 20.0,
+      "desc": "目标层顶比当前压缩擦料塔顶高出至少这么多毫米才插入阳台/回擦；高度接近时 Z 移动短且足够快，不需要插入（0 表示不限制）。",
+      "jsonKey": "tower_no_sparse_support_min_height",
+      "key": "wiping.tower_no_sparse_support_min_height",
+      "label": "离塔落点最小高出塔高（mm）",
+      "layout": {
+        "order": 34.77,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_support_purge",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "离塔落点最小高出塔高 范围:0~100",
+      "tomlKey": "tower_no_sparse_support_min_height",
+      "uiComponent": "number",
+      "valueType": "float",
+      "labelEn": "Minimum height above tower for leave landing (mm)",
+      "descEn": "Only insert the balcony/wipe when the target layer top is at least this many mm above the current compacted tower top; when close enough the short Z travel is fast enough without it (0 disables the limit).",
+      "labelJa": "離塔着地の最小タワー高さ差 (mm)",
+      "labelTw": "離塔落點最小高出塔高（mm）",
+      "descJa": "対象レイヤー上面が現在の圧縮タワー上面よりこの値以上高い場合にのみバルコニー/ワイプを挿入します（0 で無制限）。",
+      "descTw": "目標層頂比當前壓縮擦拭塔頂高出至少這麼多 mm 才插入陽台/回擦；高度接近時 Z 移動短且夠快，不需要插入（0 表示不限制）。",
+      "zeroSemantics": "Unknown",
+      "min": 0.0,
+      "max": 100.0,
+      "step": 0.5,
+      "unit": "mm"
+    },
+    {
+      "choices": [
+        {
+          "label": "离塔近且块面大",
+          "value": "near_large",
+          "labelEn": "Near + large island",
+          "labelJa": "近くて大きい面",
+          "labelTw": "離塔近且塊面大"
+        },
+        {
+          "label": "最大块的最外角",
+          "value": "largest_outer",
+          "labelEn": "Largest island outer corner",
+          "labelJa": "最大島の最外角",
+          "labelTw": "最大塊的最外角"
+        },
+        {
+          "label": "最近可用角",
+          "value": "nearest",
+          "labelEn": "Nearest free corner",
+          "labelJa": "最も近い角",
+          "labelTw": "最近可用角"
+        }
+      ],
+      "configKey": "TowerNoSparseSupportWipePick",
+      "defaultValue": "near_large",
+      "desc": "离塔回擦在支撑体外缘选哪一点：离塔近且块面大（默认）、最大块的最外角、最近可用角。",
+      "jsonKey": "tower_no_sparse_support_wipe_pick",
+      "key": "wiping.tower_no_sparse_support_wipe_pick",
+      "label": "擦料塔：离塔回擦选点方式（实验性）",
+      "layout": {
+        "order": 34.8,
+        "sectionId": "safety_advanced"
+      },
+      "mergeable": true,
+      "parentKey": "wiping.have_wiping_components",
+      "scope": "universal",
+      "section": "wiping",
+      "selectable": true,
+      "showWhen": {
+        "key": "wiping.tower_no_sparse_support_purge",
+        "op": "eq",
+        "value": true
+      },
+      "tomlComment": "无稀疏层离塔回擦选点方式（实验性）",
+      "tomlKey": "tower_no_sparse_support_wipe_pick",
+      "uiComponent": "select",
+      "valueType": "string",
+      "labelEn": "No sparse tower: support wipe spot (experimental)",
+      "descEn": "Where the leave-tower wipe lands on the support-body edge: near with a large island (default), outermost corner of the largest island, or nearest free corner.",
+      "labelJa": "スパース層なし：離塔後の拭き取り位置（実験的）",
+      "labelTw": "無稀疏層：離塔回擦選點方式（實驗性）",
+      "descJa": "離塔後の拭き取り位置：タワーに近く面積の大きい角（既定）、最大島の最も外側の角、最も近い角。",
+      "descTw": "離塔回擦在支撐體外緣選哪一點：離塔近且塊面大（預設）、最大塊的最外角、最近可用角。",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "TowerExtrudeRatio",
@@ -2274,7 +2777,8 @@
       "labelJa": "ワイプタワーの押し出し倍率",
       "labelTw": "擦拭塔擠出倍率",
       "descJa": "ワイプタワーの塗布量比率。大きいほど塗布量が増えます。実行時にプロセッサの計算で上書きされます",
-      "descTw": "擦拭塔出膠量比例，值越大出膠越多。會被處理器動態計算覆蓋"
+      "descTw": "擦拭塔出膠量比例，值越大出膠越多。會被處理器動態計算覆蓋",
+      "zeroSemantics": "Unset"
     },
     {
       "configKey": "TowerFirstLayerFlow",
@@ -2309,7 +2813,8 @@
       "labelJa": "タワー 1 層目の流量",
       "labelTw": "擦拭塔首層流量",
       "descJa": "1 層目のシースとリブの押し出し流量比。1.0 が標準流量です",
-      "descTw": "擦拭塔首層護套和斜肋的擠出流量比例，1.0 為標準流量"
+      "descTw": "擦拭塔首層護套和斜肋的擠出流量比例，1.0 為標準流量",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "TowerGlueLayerSpeed",
@@ -2345,7 +2850,8 @@
       "labelJa": "塗布面レイヤーの速度",
       "labelTw": "塗膠面層速度",
       "descJa": "塗布面レイヤーでのタワー印刷速度",
-      "descTw": "塗膠面層的塔體列印速度"
+      "descTw": "塗膠面層的塔體列印速度",
+      "zeroSemantics": "Unknown"
     },
     {
       "choices": [
@@ -2393,7 +2899,8 @@
       "labelJa": "リブの印刷速度",
       "labelTw": "斜肋列印速度",
       "descJa": "タワーに追従：タワーの印刷速度を使う | カスタム：リブ専用の印刷速度を指定",
-      "descTw": "跟隨塔：使用塔體列印速度 | 自訂：指定斜肋列印速度"
+      "descTw": "跟隨塔：使用塔體列印速度 | 自訂：指定斜肋列印速度",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "TowerRibSpeedValue",
@@ -2429,7 +2936,8 @@
       "labelJa": "カスタム速度",
       "labelTw": "自訂速度",
       "descJa": "リブ外壁のカスタム印刷速度",
-      "descTw": "斜肋外牆的自訂列印速度"
+      "descTw": "斜肋外牆的自訂列印速度",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "TowerSafeZOffset",
@@ -2465,7 +2973,8 @@
       "labelJa": "タワーの安全 Z オフセット",
       "labelTw": "塔安全 Z 偏移",
       "descJa": "ワイプタワーの安全 Z オフセット距離（0.3〜5.0mm）",
-      "descTw": "擦拭塔安全 Z 偏移距離，範圍 0.3~5.0mm"
+      "descTw": "擦拭塔安全 Z 偏移距離，範圍 0.3~5.0mm",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "TowerSheathSpeed",
@@ -2502,7 +3011,8 @@
       "labelJa": "シースの印刷速度",
       "labelTw": "護套列印速度",
       "descJa": "シースの印刷速度",
-      "descTw": "護套的列印速度"
+      "descTw": "護套的列印速度",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "TowerTravelSpeed",
@@ -2538,7 +3048,8 @@
       "labelJa": "タワーのワイプ速度",
       "labelTw": "塔刮擦速度",
       "descJa": "ワイプタワーでのワイプ移動速度（50〜500mm/s）",
-      "descTw": "擦拭塔刮擦移動速度，範圍 50~500mm/s"
+      "descTw": "擦拭塔刮擦移動速度，範圍 50~500mm/s",
+      "zeroSemantics": "Unknown"
     },
     {
       "choices": [
@@ -2593,7 +3104,8 @@
       "labelJa": "ノズルワイプ戦略",
       "labelTw": "擦嘴策略",
       "descJa": "オン：毎層ワイプ | オフ：塗布面も含めてワイプしない | 自動：塗布面レイヤーだけワイプ",
-      "descTw": "開啟：每層都擦嘴 | 關閉：包括塗膠面都不擦 | 自動：僅塗膠面層擦嘴"
+      "descTw": "開啟：每層都擦嘴 | 關閉：包括塗膠面都不擦 | 自動：僅塗膠面層擦嘴",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [
@@ -2635,7 +3147,8 @@
       "labelJa": "アイロニング経路で塗布",
       "labelTw": "塗膠面使用熨燙路徑",
       "descJa": "オンにすると、塗布面はまずアイロニング区間の XY 経路を使います。アイロニングが足りない領域はサポート面の経路に戻ります",
-      "descTw": "開啟後，塗膠面優先使用熨燙段的 XY 路徑；熨燙覆蓋不足的區域自動回退到支撐面路徑"
+      "descTw": "開啟後，塗膠面優先使用熨燙段的 XY 路徑；熨燙覆蓋不足的區域自動回退到支撐面路徑",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "configKey": "UserDryTime",
@@ -2665,7 +3178,8 @@
       "labelJa": "追加乾燥時間",
       "labelTw": "額外乾燥時間",
       "descJa": "塗布後に追加で乾燥させる時間（秒）。接着剤を十分に固めます",
-      "descTw": "塗膠後額外等待乾燥的時間（秒），讓膠水充分固化"
+      "descTw": "塗膠後額外等待乾燥的時間（秒），讓膠水充分固化",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "WiperX",
@@ -2723,7 +3237,8 @@
       "labelJa": "ワイプタワー X 座標",
       "labelTw": "擦拭塔 X 座標",
       "descJa": "ベッド上でのワイプタワーの X 座標（mm）",
-      "descTw": "擦拭塔在熱床上的 X 座標（mm）"
+      "descTw": "擦拭塔在熱床上的 X 座標（mm）",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "WiperY",
@@ -2779,7 +3294,8 @@
       "labelJa": "ワイプタワー Y 座標",
       "labelTw": "擦拭塔 Y 座標",
       "descJa": "ベッド上でのワイプタワーの Y 座標（mm）",
-      "descTw": "擦拭塔在熱床上的 Y 座標（mm）"
+      "descTw": "擦拭塔在熱床上的 Y 座標（mm）",
+      "zeroSemantics": "Unknown"
     },
     {
       "configKey": "WipeTowerPrintSpeed",
@@ -2815,7 +3331,8 @@
       "labelJa": "タワー本体の印刷速度",
       "labelTw": "塔體列印速度",
       "descJa": "塗布面以外のレイヤーでのタワー印刷速度",
-      "descTw": "非塗膠面層的塔體列印速度"
+      "descTw": "非塗膠面層的塔體列印速度",
+      "zeroSemantics": "Unknown"
     },
     {
       "choices": [
@@ -2854,7 +3371,8 @@
       "labelJa": "XY キャリブレーションモード",
       "labelTw": "XY 校準模式",
       "descJa": "XY キャリブレーションモード：オリジナルは機種ごとの固定座標、新版はベッド上のモデル位置から生成します（既定）",
-      "descTw": "XY 校準模式：原版按機型固定座標；新版按模型在床上的實際位置產生（預設）"
+      "descTw": "XY 校準模式：原版按機型固定座標；新版按模型在床上的實際位置產生（預設）",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [
@@ -2893,7 +3411,8 @@
       "labelJa": "Z キャリブレーションモード",
       "labelTw": "Z 校準模式",
       "descJa": "Z キャリブレーションモード：オリジナルは機種ごとの固定座標、新版はベッド上のモデル位置から生成します（既定）",
-      "descTw": "Z 校準模式：原版按機型固定座標；新版按模型在床上的實際位置產生（預設）"
+      "descTw": "Z 校準模式：原版按機型固定座標；新版按模型在床上的實際位置產生（預設）",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [
@@ -2950,7 +3469,8 @@
       "tomlComment": "预涂胶速度(follow/glue/custom)",
       "tomlKey": "bed_glue_speed_mode",
       "uiComponent": "select",
-      "valueType": "string"
+      "valueType": "string",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [],
@@ -2991,7 +3511,8 @@
       "tomlKey": "bed_glue_speed",
       "uiComponent": "number",
       "unit": "mm/s",
-      "valueType": "float"
+      "valueType": "float",
+      "zeroSemantics": "Unset"
     },
     {
       "choices": [
@@ -3048,7 +3569,8 @@
       "tomlComment": "段间横移速度(follow/glue/custom)",
       "tomlKey": "glue_travel_speed_mode",
       "uiComponent": "select",
-      "valueType": "string"
+      "valueType": "string",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [],
@@ -3089,7 +3611,8 @@
       "tomlKey": "glue_travel_speed",
       "uiComponent": "number",
       "unit": "mm/s",
-      "valueType": "float"
+      "valueType": "float",
+      "zeroSemantics": "Unset"
     },
     {
       "choices": [],
@@ -3124,7 +3647,8 @@
       "tomlKey": "bed_glue_preheat_temp",
       "uiComponent": "number",
       "unit": "°C",
-      "valueType": "int"
+      "valueType": "int",
+      "zeroSemantics": "Unset"
     },
     {
       "choices": [],
@@ -3159,7 +3683,8 @@
       "tomlKey": "bed_glue_wait_seconds",
       "uiComponent": "number",
       "unit": "s",
-      "valueType": "float"
+      "valueType": "float",
+      "zeroSemantics": "NoEffect"
     },
     {
       "choices": [
@@ -3216,7 +3741,8 @@
       "tomlComment": "擦笔模式(off/auto/custom)",
       "tomlKey": "tower_pen_wipe_mode",
       "uiComponent": "select",
-      "valueType": "string"
+      "valueType": "string",
+      "zeroSemantics": "NotApplicable"
     },
     {
       "choices": [],
@@ -3257,7 +3783,8 @@
       "tomlKey": "tower_pen_wipe_interval",
       "uiComponent": "number",
       "unit": "层",
-      "valueType": "int"
+      "valueType": "int",
+      "zeroSemantics": "Unknown"
     }
   ],
   "tabs": [

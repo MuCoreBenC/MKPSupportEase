@@ -5,10 +5,16 @@
 
 import type { CSSProperties } from 'react'
 import * as precise from '../../calib/precise-calibration.generated'
-import * as zoffset from '../../calib/zoffset-calibration.generated'
+import * as zoffset from '../../calib/zoffset-calibration-v2.generated'
+import * as ease2Zoffset from '../../calib/ease2-zoffset.generated'
+import * as ease1Precise from '../../calib/ease1-precise.generated'
 import s from './CalibPlate.module.css'
 
-const PLATES = { zoffset, precise }
+/*
+ * 一次性板的 THEMES 已由生成规格按下面 VAR_PATCHES 的定稿配色写死（浅色选中 #3a3a3a /
+ * 深色 #5e5e5e，XY 选中 #1c1c1e / #f2f2f7），所以不需要再补 VAR_PATCHES —— 加新板只登记到这。
+ */
+const PLATES = { zoffset, precise, 'ease2-zoffset': ease2Zoffset, 'ease1-precise': ease1Precise }
 
 export type PlateModel = keyof typeof PLATES
 
@@ -308,14 +314,20 @@ export default function CalibPlate({
         data-unit={plate.UNIT}
       >
         {plate.PATHS.map((path) => {
+          if ((path as { hidden?: boolean }).hidden) return null
           // 用命中层时可见层一律不吃指针；退回老路时才让 path 自己可点
           const clickable = Boolean(onPick) && path.hit && !useRects
+          const pAxis = (path as { axis?: string }).axis
+          const axisCls =
+            path.role === 'mark' && (pAxis === 'x' || pAxis === 'y')
+              ? ` ${pAxis === 'x' ? s.axisX : s.axisY}`
+              : ''
           return (
             <path
               key={path.id}
-              className={s[path.role]}
+              className={`${s[path.role]}${axisCls}`}
               d={path.d}
-              fillRule="evenodd"
+              fillRule={(path as { rule?: string }).rule === 'nonzero' ? 'nonzero' : 'evenodd'}
               data-id={path.id}
               data-hit={path.hit}
               data-value={path.value}

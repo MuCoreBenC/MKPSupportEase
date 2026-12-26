@@ -1,0 +1,324 @@
+{
+  "manifestVersion": 3,
+  "channel": "stable",
+  "updated": "2026-12-26T07:07:47Z",
+  "minimumClient": "0.0.6",
+  "version": "",
+  "assets": [
+    {
+      "id": "A1-standard.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1",
+      "fileName": "A1-standard.toml",
+      "relativePath": "delivery/mkp/presets/A1-standard.toml",
+      "sha256": "8ccf5b0002224dfffe07edd2938281b6d2f0ae33bb76b9852b447c760f077c3f",
+      "size": 8602
+    },
+    {
+      "id": "A1-fast260326.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1",
+      "fileName": "A1-fast260326.toml",
+      "relativePath": "delivery/mkp/presets/A1-fast260326.toml",
+      "sha256": "b8203dce13caff6be4ab3d68b0e46646f2710d8ba6d90af20d8f61d5e6719923",
+      "size": 8606
+    },
+    {
+      "id": "A1-fast261111.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1",
+      "fileName": "A1-fast261111.toml",
+      "relativePath": "delivery/mkp/presets/A1-fast261111.toml",
+      "sha256": "6372a6304b96e2c9d6c50c49bacf82ee62a73f58f73b06acdbee7fe92d591e65",
+      "size": 8608
+    },
+    {
+      "id": "A1_MINI-standard.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-standard.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-standard.toml",
+      "sha256": "0780e0832394d154e9c869841d4bda0f0d22cd5782cafd041eb49147eecf5363",
+      "size": 8609
+    },
+    {
+      "id": "A1_MINI-fast260326.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-fast260326.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-fast260326.toml",
+      "sha256": "96e65c5c5391027cf40c5cb49dce87b8c1ebb583885e4672d83161d8e0d7683f",
+      "size": 8609
+    },
+    {
+      "id": "A1_MINI-fast261111.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "A1_MINI",
+      "fileName": "A1_MINI-fast261111.toml",
+      "relativePath": "delivery/mkp/presets/A1_MINI-fast261111.toml",
+      "sha256": "0d8e5af6047b4894512bf09f96ee306a51cbbd7a591862a18aee2265c0fc816a",
+      "size": 8611
+    },
+    {
+      "id": "P1S-lite.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "P1S",
+      "fileName": "P1S-lite.toml",
+      "relativePath": "delivery/mkp/presets/P1S-lite.toml",
+      "sha256": "c87be33ecc3246add3449964a65ee43bbb3672f9a344a3eb4b8a44871d2c2b1f",
+      "size": 8752
+    },
+    {
+      "id": "X1C-lite.toml",
+      "resourceType": "mkp_preset",
+      "machineId": "X1C",
+      "fileName": "X1C-lite.toml",
+      "relativePath": "delivery/mkp/presets/X1C-lite.toml",
+      "sha256": "16c945a2fa8b6179e42183ef33c25cfb3f13220430f4fc8f548543ef8021568b",
+      "size": 8752
+    },
+    {
+      "id": "a1-icon",
+      "resourceType": "icon",
+      "machineId": "A1",
+      "fileName": "a1.svg",
+      "relativePath": "assets/icons/a1.svg",
+      "sha256": "68024611b1c1aaf2ef0f0b3f2476f0e53ec78adade8770d89d6c8a350e0d9d83",
+      "size": 386
+    },
+    {
+      "id": "a1_mini-icon",
+      "resourceType": "icon",
+      "machineId": "A1_MINI",
+      "fileName": "a1_mini.svg",
+      "relativePath": "assets/icons/a1_mini.svg",
+      "sha256": "8cfe37d585d7604d2493a67469e11b4b699784120ff00989ef3338e45caa1046",
+      "size": 363
+    },
+    {
+      "id": "p1s-icon",
+      "resourceType": "icon",
+      "machineId": "P1S",
+      "fileName": "p1s.svg",
+      "relativePath": "assets/icons/p1s.svg",
+      "sha256": "87604671835eeccb73ac11196253e360756e4196382d6b93b48bed1d046db2f7",
+      "size": 324
+    },
+    {
+      "id": "mkp-support-test-models",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "MKP_support_test_models.3mf",
+      "relativePath": "assets/models/MKP_support_test_models.3mf",
+      "sha256": "2fd5eec666ebd4b9194ac03b7d8fdc6056ec326249645eb3b5e7c6fc82627522",
+      "size": 2975059
+    },
+    {
+      "id": "precise-calibration",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "Precise_Calibration.3mf",
+      "relativePath": "assets/models/Precise_Calibration.3mf",
+      "sha256": "93862ecd927361b695fea63115288a403d9f562f66c4d4a644a58bbd2308f26a",
+      "size": 387352
+    },
+    {
+      "id": "precise-calibration-ext",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "Precise_Calibration_ext.3mf",
+      "relativePath": "assets/models/Precise_Calibration_ext.3mf",
+      "sha256": "043e2f5b8c76c94851a3bbcc2523c5911524a9b4d97928d24a0e2c5e3ac73352",
+      "size": 182371
+    },
+    {
+      "id": "zoffset-calibration",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "ZOffset_Calibration.3mf",
+      "relativePath": "assets/models/ZOffset_Calibration.3mf",
+      "sha256": "a7ec8d54e2f9b51fffb73e7ec793882dd84b375d57af918cbb1e2a90f5608fe5",
+      "size": 290340
+    },
+    {
+      "id": "zoffset-calibration-ext",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "ZOffset_Calibration_ext.3mf",
+      "relativePath": "assets/models/ZOffset_Calibration_ext.3mf",
+      "sha256": "1320c3725b879f64217053bc4d3079e6bfb76395b1acc83f0ee1bc416ad79b2a",
+      "size": 160242
+    },
+    {
+      "id": "calibration-combined",
+      "resourceType": "model",
+      "machineId": "",
+      "fileName": "Calibration_Combined.3mf",
+      "relativePath": "assets/models/Calibration_Combined.3mf",
+      "sha256": "ca812db1ec4920c6c47d65e91bd89fc2a4a3e0706666ad75793b845d0445ea78",
+      "size": 1091265
+    },
+    {
+      "id": "calibration-table",
+      "resourceType": "calibration_table",
+      "machineId": "",
+      "fileName": "calibration_models.toml",
+      "relativePath": "assets/calibration/calibration_models.toml",
+      "sha256": "1eaf243e64dcf9c7f1bd59d1f0ce9fba5245115be94733b914a17ae5c0974498",
+      "size": 15864
+    },
+    {
+      "id": "a1-bbs-02-010",
+      "resourceType": "bbs_config",
+      "machineId": "A1",
+      "fileName": "SupportEASE A1 0.2 0.10.json",
+      "relativePath": "assets/bbs/Process/0.2mm/SupportEASE A1 0.2 0.10.json",
+      "sha256": "c1ea9f765ebf519ea0b78fc3d92669485438d37bb82626e27d307108f9779485",
+      "size": 1344
+    },
+    {
+      "id": "a1-bbs-04-020",
+      "resourceType": "bbs_config",
+      "machineId": "A1",
+      "fileName": "SupportEASE A1 0.4 0.20.json",
+      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE A1 0.4 0.20.json",
+      "sha256": "d803896236f0fdb9e5127997411825672f16500a3dc522826e9f30ea135590a4",
+      "size": 1372
+    },
+    {
+      "id": "a1_mini-bbs-02-010",
+      "resourceType": "bbs_config",
+      "machineId": "A1_MINI",
+      "fileName": "SupportEASE A1 mini 0.2 0.10.json",
+      "relativePath": "assets/bbs/Process/0.2mm/SupportEASE A1 mini 0.2 0.10.json",
+      "sha256": "4755fa3e863a74fffd6b940a8520129459a2347dbb5cb93b3fb17f9db36d6f47",
+      "size": 1355
+    },
+    {
+      "id": "a1_mini-bbs-04-020",
+      "resourceType": "bbs_config",
+      "machineId": "A1_MINI",
+      "fileName": "SupportEASE A1 mini 0.4 0.20.json",
+      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE A1 mini 0.4 0.20.json",
+      "sha256": "3b38dd49568b72eb6ac82ca6179bc3afc0e5901b362300dcafb31730d5ae2eca",
+      "size": 1344
+    },
+    {
+      "id": "p1s-bbs-02-010",
+      "resourceType": "bbs_config",
+      "machineId": "P1S",
+      "fileName": "SupportEASE P1S 0.2 0.10.json",
+      "relativePath": "assets/bbs/Process/0.2mm/SupportEASE P1S 0.2 0.10.json",
+      "sha256": "d9f1bb9a3063197a1fd3c43e948f59830fab57eb13c39eeb942241d6593328a5",
+      "size": 1946
+    },
+    {
+      "id": "p1s-bbs-04-024",
+      "resourceType": "bbs_config",
+      "machineId": "P1S",
+      "fileName": "SupportEASE P1S 0.4 0.24.json",
+      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE P1S 0.4 0.24.json",
+      "sha256": "5d2c50d7b18359889f228bf9cf781e20623a8ffddca35cf1ba099ca50eaece35",
+      "size": 1911
+    },
+    {
+      "id": "x1c-bbs-02-010",
+      "resourceType": "bbs_config",
+      "machineId": "X1C",
+      "fileName": "SupportEASE X1 0.2 0.10.json",
+      "relativePath": "assets/bbs/Process/0.2mm/SupportEASE X1 0.2 0.10.json",
+      "sha256": "1878444ed25272f1ac11e41000d6e634e1a11fcf4ddb6abac0947b61913673a6",
+      "size": 1944
+    },
+    {
+      "id": "x1c-bbs-04-024",
+      "resourceType": "bbs_config",
+      "machineId": "X1C",
+      "fileName": "SupportEASE X1 0.4 0.24.json",
+      "relativePath": "assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
+      "sha256": "a05aca8e2ead6ab737632b98d97c417fe5dcfdfea541ed1fbc204e7afc0932b7",
+      "size": 1965
+    },
+    {
+      "id": "guide-open-with-light",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "open-with-light.rendered.webp",
+      "relativePath": "assets/guides/open-with-light.rendered.webp",
+      "sha256": "ec3b7073677bf55ca212f47db2ee72cae1a350efc1369aacc8e50b7a8080b775",
+      "size": 200766
+    },
+    {
+      "id": "guide-open-with-dark",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "open-with-dark.rendered.webp",
+      "relativePath": "assets/guides/open-with-dark.rendered.webp",
+      "sha256": "6d1b84a3507a3fc562cd4a009287455845dfca623598ae58b9cbdf8069e40236",
+      "size": 216134
+    },
+    {
+      "id": "guide-bambu-advanced",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bambu-advanced.rendered.webp",
+      "relativePath": "assets/guides/bambu-advanced.rendered.webp",
+      "sha256": "89c1b8a1b63191c53f074c468d06ceaca94363a7a345f87210269db58688efc9",
+      "size": 2077758
+    },
+    {
+      "id": "guide-bambu-script",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bambu-script-box.rendered.webp",
+      "relativePath": "assets/guides/bambu-script-box.rendered.webp",
+      "sha256": "4630e8a7af5ab0b64a474562bc507b4b4c7410e0e38545a8a9bebecbf4edd0ac",
+      "size": 1909448
+    },
+    {
+      "id": "guide-bambu-calib-mode",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bambu-calib-mode.rendered.webp",
+      "relativePath": "assets/guides/bambu-calib-mode.rendered.webp",
+      "sha256": "e5207d2a4639e3f08fb895bd4f1c0f6b0a3626ec256cbb71fab88ed2bef169bd",
+      "size": 488480
+    },
+    {
+      "id": "guide-bambu-devmode",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bambu-devmode.rendered.webp",
+      "relativePath": "assets/guides/bambu-devmode.rendered.webp",
+      "sha256": "4760111658fe5e8e586fc5f21e86704312089054110d051886e0ac10638a5e92",
+      "size": 40090
+    },
+    {
+      "id": "guide-bambu-menu",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bambu-menu.rendered.frame.webp",
+      "relativePath": "assets/guides/bambu-menu.rendered.frame.webp",
+      "sha256": "a4431d818e5593d39e11eeef9c90bd61465d4949d36da066631666f69f9f20f9",
+      "size": 159052
+    },
+    {
+      "id": "guide-reslice-plate-menu-dark",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "reslice-plate-menu-dark.compressed.webp",
+      "relativePath": "assets/guides/reslice-plate-menu-dark.compressed.webp",
+      "sha256": "673f095b1c67d886fe581bd9599e213a85a7e08dae2a49f7d94009388e073cdf",
+      "size": 51830
+    },
+    {
+      "id": "guide-reslice-plate-switch-dark",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "reslice-plate-switch-dark.compressed.webp",
+      "relativePath": "assets/guides/reslice-plate-switch-dark.compressed.webp",
+      "sha256": "1c3c143c56e436ebf117033b4f075d074bbe645fa63ebd76a1a403ac202e6320",
+      "size": 43204
+    }
+  ]
+}

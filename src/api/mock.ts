@@ -7,7 +7,15 @@ import {
 } from '../app/postprocess/events'
 import { resolvePpScene } from '../dev/ppScenes'
 import { t } from '../i18n'
+import { shiftedCompactFacts } from '../app/report/towerTxn'
 import { NotImplementedError } from './errors'
+import type {
+  CompactTowerCollisionFacts,
+  CompactTowerRecord,
+  MaterialFacts,
+  ReportBoundary,
+  TowerTxnRecord,
+} from './contract'
 
 /**
  * 演示环境里"已经落过的导出落点"（2026-11-04）。
@@ -17,6 +25,47 @@ import { NotImplementedError } from './errors'
  * 在浏览器里也点得到。刷新页面即清空（演示不 pretending 盘上有东西）。
  */
 const demoLanded = new Set<string>()
+
+/**
+ * 演示用执行记录占用（设置页「清理数据」框预览）：日期相对今天生成，
+ * 最近 3 天里三条 + 更早两条 —— 开关切来切去时能看出保留 / 清理的分界。
+ * 清理从这份内存表里删，刷新页面回到初始。
+ */
+const demoHistorySeed = (): { day: string; records: number; bytes: number }[] => {
+  const dayOf = (back: number) => {
+    const d = new Date()
+    d.setDate(d.getDate() - back)
+    const p = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  }
+  const rows: [number, number, number][] = [
+    [0, 8, 162 * 1024 * 1024],
+    [1, 5, 121 * 1024 * 1024],
+    [2, 3, 74 * 1024 * 1024],
+    [5, 9, 198 * 1024 * 1024],
+    [9, 4, 86 * 1024 * 1024],
+  ]
+  return rows.map(([back, records, bytes]) => ({ day: dayOf(back), records, bytes }))
+}
+const DEMO_KEEP_DAYS = 3
+let demoHistoryDays: { day: string; records: number; bytes: number }[] | null = null
+const demoHistory = () => (demoHistoryDays ??= demoHistorySeed())
+const demoHistoryUsage = () => {
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const days = demoHistory()
+    .map((row) => {
+      const diff = Math.round((today - new Date(`${row.day}T00:00:00`).getTime()) / 86_400_000)
+      return { ...row, keep: diff >= 0 && diff <= DEMO_KEEP_DAYS - 1 }
+    })
+    .sort((a, b) => (a.day < b.day ? 1 : -1))
+  return {
+    records: days.reduce((sum, d) => sum + d.records, 0),
+    bytes: days.reduce((sum, d) => sum + d.bytes, 0),
+    keepDays: DEMO_KEEP_DAYS,
+    days,
+  }
+}
 
 /*
  * **探针用的假后处理快照**（2026-10-18）。
@@ -57,9 +106,16 @@ function previewEmit(event: string, payload: unknown): void {
   previewListeners.get(event)?.forEach((cb) => cb(payload))
 }
 
+/** dev-only：让 `?devscene=` 预览入口把一格界面事件推进内存总线（正式构建里没人调） */
+export function emitMockEvent(event: string, payload: unknown): void {
+  previewEmit(event, payload)
+}
+
 /** 这一屏现在的样子（`getPostProcessRun` 的答案；答复 / 停止之后换的也是它） */
 let previewRun: PostProcessRun | null = null
 let previewTimer = 0
+/** `ask-error` 那一档：下一次答复要失败，才能看到问句的报错逃生 */
+let previewAnswerFails = false
 
 /** 调试那一趟的动作参数（问句与结果两屏共用一份） */
 const PREVIEW_DEBUG_PLAN: DebugPlan = {
@@ -161,11 +217,14 @@ function previewStop(message: string): void {
   previewEmit(POSTPROCESS_FINISHED, finished)
 }
 
-function devPostProcessRun(): PostProcessRun | null {
+function devPostProcessRun(raw?: string): PostProcessRun | null {
   if (!import.meta.env.DEV) return null
   /* 名字或序号都认（`?pp=relocate` / `?pp=5`），清单住在 `src/dev/ppScenes.ts` */
-  const which = resolvePpScene(new URLSearchParams(window.location.search).get('pp'))
+  const which = resolvePpScene(
+    raw ?? new URLSearchParams(window.location.search).get('pp'),
+  )
   if (which === null) return null
+  previewAnswerFails = which === 'ask-error'
 
   const facts = {
     gcodeMachine: 'A1',
@@ -177,6 +236,25 @@ function devPostProcessRun(): PostProcessRun | null {
     glueSpeed: 70,
     slicer: 'BambuStudio 02.08.02.60',
     slicerPrintTimeSeconds: 7800,
+  }
+  /** 耗材提醒的两档事实：预览里只造事实，界面不重新判材料 */
+  const mixedSlots = [
+    { slot: 1, materialType: 'PLA', profileName: 'Bambu PLA Matte @BBL A1M' },
+    { slot: 8, materialType: 'PETG', profileName: 'Bambu PETG Basic @BBL A1M' },
+  ]
+  const mixedFacts: MaterialFacts = {
+    slots: mixedSlots,
+    bodySlot: 1,
+    interfaceSlot: 1,
+    effectiveMaterial: 'PLA',
+    notice: 'Mixed',
+  }
+  const raftFacts: MaterialFacts = {
+    slots: mixedSlots,
+    bodySlot: 1,
+    interfaceSlot: 8,
+    effectiveMaterial: 'PLA',
+    notice: 'RaftMismatch',
   }
   /** 点位测试那一趟：开场事实里就带动作参数（下方「说明」页要摆全） */
   const debugFacts = { ...facts, debug: PREVIEW_DEBUG_PLAN }
@@ -208,7 +286,9 @@ function devPostProcessRun(): PostProcessRun | null {
         [76.4, 90.1],
         [74.9, 88.9],
       ],
-      towerBbox: { xMin: 70, xMax: 87.04, yMin: 84, yMax: 101.04 },
+      /* 判据框含外围结构（brim 4mm×2 + 塔身 19.58 = 27.58，与报告页 `TowerPlate` 的
+         `boxAt` 同口径）—— 给小了会令 `expand=0`，塔的 brim / 斜肋外墙被压没 */
+      towerBbox: { xMin: 70, xMax: 97.58, yMin: 84, yMax: 111.58 },
       modelBbox: { xMin: 40, xMax: 96, yMin: 26, yMax: 88 },
       /* 一个模型一个框（真机那趟是内核按占用格切出来的，这里给预览两件） */
       modelBoxes: [
@@ -246,6 +326,264 @@ function devPostProcessRun(): PostProcessRun | null {
       adviceCode: 'E_GCODE_COLLISION_002',
       adviceText: t('mock.advice.collision'),
     },
+  }
+
+  /** 无稀疏层碰撞（2026-12-21）：独立于旧撞塔的几何与记录，只用于 `?pp=compact-*` 预览 */
+  const compactFacts: CompactTowerCollisionFacts = {
+    towerBbox: { xMin: 20, xMax: 54.08, yMin: 20, yMax: 54.08 },
+    towerHull: [
+      [17.57, 17.57],
+      [56.51, 17.57],
+      [56.51, 56.51],
+      [17.57, 56.51],
+    ],
+    nozzleRing: [
+      [15.67, 15.67],
+      [58.41, 15.67],
+      [58.41, 58.41],
+      [15.67, 58.41],
+    ],
+    bodyRing: [
+      [-11.43, -22.93],
+      [84.01, -22.93],
+      [84.01, 127.51],
+      [-11.43, 127.51],
+    ],
+    rodBand: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 },
+    headLayers: [
+      { id: 'hotend', part: 'nozzle', fromZ: 1.9, sweep: { xMin: 13.07, xMax: 61.01, yMin: 13.07, yMax: 66.01 } },
+      { id: 'shroud', part: 'toolhead', fromZ: 4.0, sweep: { xMin: -11.43, xMax: 84.01, yMin: -22.93, yMax: 127.51 } },
+      { id: 'body', part: 'toolhead', fromZ: 23.6, sweep: { xMin: -10.33, xMax: 82.21, yMin: -21.03, yMax: 121.21 } },
+      { id: 'beam', part: 'rod', fromZ: 20, sweep: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 } },
+    ],
+    frontProfile: [
+      [0, 0],
+      [34, 0],
+      [40, 74],
+      [52, 104],
+      [64, 141],
+      [80, 141],
+      [92, 122],
+      [104, 100],
+      [110, 0],
+      [256, 0],
+    ],
+    sideProfile: [
+      [0, 0],
+      [26, 0],
+      [32, 58],
+      [44, 96],
+      [58, 141],
+      [74, 141],
+      [88, 112],
+      [100, 82],
+      [108, 0],
+      [256, 0],
+    ],
+    towerShape: {
+      outerStructure: 'rib',
+      bodyMm: 19.58,
+      ribWidth: 8,
+      ribExtraLength: 0,
+      ribFilletWall: true,
+      sheathBaseExpand: 5,
+    },
+    printable: { xMin: 0, xMax: 256, yMin: 0, yMax: 256 },
+    clearance: {
+      nozzleConeRadius: 4,
+      bodyRadius: 73,
+      rodHeight: 20,
+      rodDistance: 56.5,
+      lidHeight: 256,
+      nozzleHeight: 4.76,
+      spiralReach: 2.434,
+      zHop: 0.4,
+      frontExtra: 23,
+      collisionMargin: 5,
+      penOffsetX: -1,
+      penOffsetY: 23,
+      penOffsetZ: 4,
+    },
+    collisionMargin: 5,
+    modelRaster: {
+      xMin: 26,
+      yMin: 24,
+      cellMm: 1,
+      width: 84,
+      height: 78,
+      pngBase64:
+        'iVBORw0KGgoAAAANSUhEUgAAAFQAAABOCAYAAAC+JjE8AAAA3klEQVR42u3auw2DMABFUTZlA2rEVEzDPEDhBoFkvjb2uZJLIuUkL0WgaSRJkiSFhnFqw6Hxni3j/xsvr92tp7a9P2Uc/LbHdzHu2iO/Uj2/ME7tGfuZ3jin3uvONXeuLdHzDaez15bqmYWxvdu7vdu7vdu7vdu7vdu7vdu7vdu7vdu7vdv7lb1/9P94sXtPdL+hy/Bc/l1MfS86U88oY3fbPR/h+R6pit30qQ5Pnjx58uTJkydPnjx58uTJkydPnjx58uTJkydPnjx58uTJkydPnjzr9pQkSZIkSc81A8W7V+83vaR9AAAAAElFTkSuQmCC',
+    },
+    frontRaster: {
+      xMin: 34,
+      yMin: 0,
+      cellMm: 0.5,
+      width: 153,
+      height: 283,
+      pngBase64:
+        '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',
+    },
+    sideRaster: {
+      xMin: 26,
+      yMin: 0,
+      cellMm: 0.5,
+      width: 165,
+      height: 283,
+      pngBase64:
+        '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',
+    },
+    modelOutlines: [
+      [
+        [36, 34],
+        [70, 34],
+        [70, 50],
+        [100, 30],
+        [108, 70],
+        [84, 100],
+        [40, 96],
+      ],
+      [
+        [59, 39],
+        [73, 38],
+        [74, 56],
+        [60, 57],
+      ],
+    ],
+    modelBoxes: [
+      { xMin: 36, xMax: 108, yMin: 30, yMax: 100 },
+      { xMin: 59, xMax: 74, yMin: 38, yMax: 57 },
+    ],
+    worst: {
+      part: 'toolhead',
+      layerIndex: 653,
+      layerZ: 139.4,
+      towerZ: 36.1,
+      allowedRise: 4.0,
+      maxRise: 103.3,
+      excess: 99.3,
+      cellCount: 14,
+    },
+    offenders: [
+      {
+        part: 'toolhead',
+        layerIndex: 653,
+        layerZ: 139.4,
+        towerZ: 36.1,
+        allowedRise: 4.0,
+        maxRise: 103.3,
+        excess: 99.3,
+        cellCount: 14,
+        outline: [
+          [59, 39],
+          [73, 38],
+          [74, 56],
+          [60, 57],
+        ],
+      },
+    ],
+    modelPolygons: [
+      [
+        [36, 34],
+        [100, 30],
+        [108, 70],
+        [84, 100],
+        [40, 96],
+      ],
+      [
+        [59, 39],
+        [73, 38],
+        [74, 56],
+        [60, 57],
+      ],
+    ],
+    conflictPoints: [
+      [60.5, 40.5],
+      [62.5, 45.5],
+      [64.5, 50.5],
+      [60.5, 52.5],
+    ],
+    totalLayers: 705,
+    modelMaxZ: 141,
+    compactedTopZ: 36.1,
+    layers: [
+      { layerIndex: 300, layerZ: 60, towerZ: 18.2, towerTopZ: 18.4, modelTopZ: 60, collided: false, maxRise: 41.6 },
+      { layerIndex: 653, layerZ: 139.4, towerZ: 36.1, towerTopZ: 36.3, modelTopZ: 139.4, collided: true, part: 'toolhead', allowedRise: 4.0, maxRise: 103.3 },
+    ],
+  }
+  const compactRecord: CompactTowerRecord = {
+    enabled: true,
+    applied: true,
+    skipReason: null,
+    layersTotal: 705,
+    layersRetained: 180,
+    layersSkipped: 524,
+    firstLayerZ: 0.2,
+    compactedTopZ: 36.1,
+    layers: compactFacts.layers,
+    collision: compactFacts,
+    relocation: null,
+  }
+  /** 超时未选（真机常见）：搜到了安全候选，但用户没选 ⇒ 失败屏要显示候选与红色超时原因 */
+  const compactFailRecord: CompactTowerRecord = {
+    ...compactRecord,
+    relocation: {
+      choice: 'timeout',
+      from: [20, 20],
+      to: null,
+      movedMm: 0,
+      verified: null,
+      before: compactFacts,
+      candidate: [180, 180],
+    },
+  }
+  /** 板上确实没有安全塔位（与超时区分）：candidate 为 null */
+  const compactUnavailableRecord: CompactTowerRecord = {
+    ...compactRecord,
+    relocation: {
+      choice: 'unavailable',
+      from: [20, 20],
+      to: null,
+      movedMm: 0,
+      verified: null,
+      before: compactFacts,
+      candidate: null,
+    },
+  }
+  /** 无稀疏层已自动挪塔（2026-12-22）：统一事务记录 + 挪后干净事实，供双图与说明页预览 */
+  const compactMovedFacts = shiftedCompactFacts(compactFacts, 160, 160)
+  const compactBeforeTxnCollision = {
+    mode: 'compact',
+    compact: compactFacts,
+    legacy: null,
+    candidate: [180, 180] as [number, number],
+    current: [20, 20] as [number, number],
+    towerHeight: 36.1,
+    conflictCount: 14,
+  }
+  const compactMovedTxn: TowerTxnRecord = {
+    enabled: true,
+    applied: true,
+    compression: true,
+    skipReason: null,
+    layersTotal: 705,
+    layersRetained: 180,
+    layersSkipped: 524,
+    skippedTowerLayers: 0,
+    firstLayerZ: 0.2,
+    compactedTopZ: 36.1,
+    layers: compactFacts.layers,
+    collision: compactBeforeTxnCollision,
+    relocation: {
+      choice: 'auto',
+      from: [20, 20],
+      to: [180, 180],
+      movedMm: Math.hypot(160, 160),
+      verified: true,
+      before: compactBeforeTxnCollision,
+    },
+    finalFacts: compactMovedFacts,
+    finalCollision: null,
+    verified: true,
   }
 
   /** 一份成功的结论（各屏只在 `result` / `warnings` 上不同） */
@@ -439,6 +777,28 @@ function devPostProcessRun(): PostProcessRun | null {
     }
   }
 
+  if (which === 'material-mixed' || which === 'material-raft') {
+    const danger = which === 'material-raft'
+    return {
+      ...base,
+      facts: {
+        ...facts,
+        materialFacts: danger ? raftFacts : mixedFacts,
+        filamentType: 'PLA',
+      },
+      finished: null,
+      question: {
+        questionKind: 'material-notice',
+        text: t('postproc.material.noteRule'),
+        deadlineUnixMs: Date.now() + 110_000,
+        choices: [
+          { id: 'stop', label: t('postproc.choice.stop'), accent: false },
+          { id: 'force-print', label: t('postproc.choice.keep'), accent: true },
+        ],
+      },
+    }
+  }
+
   if (which === 'calib') {
     return {
       ...base,
@@ -525,6 +885,159 @@ function devPostProcessRun(): PostProcessRun | null {
     }
   }
 
+  if (which === 'boundary-fail') {
+    const boundary: ReportBoundary = {
+      limit: { xMin: 0, xMax: 180, yMin: 0, yMax: 180 },
+      pen: [-0.4, 0.4],
+      pieces: [
+        {
+          bbox: { xMin: 168, xMax: 186, yMin: 120, yMax: 140 },
+          polygon: [[168, 120], [186, 120], [186, 140], [168, 140]],
+          shift: [-6.8, 0],
+        },
+        {
+          bbox: { xMin: 150, xMax: 170, yMin: 80, yMax: 100 },
+          polygon: [[150, 80], [170, 80], [170, 100], [150, 100]],
+          shift: [0, -11],
+        },
+      ],
+    }
+    return {
+      ...base,
+      question: null,
+      finished: failedFinished(t('mock.pp.boundary'), 'E_GCODE_BOUNDARY_001', { boundary }),
+    }
+  }
+
+  if (which === 'calib-not-model') {
+    return {
+      ...base,
+      finished: null,
+      question: {
+        questionKind: 'calibration-not-a-model',
+        text: t('mock.ask.calibNotModel'),
+        deadlineUnixMs: Date.now() + 110_000,
+        choices: [
+          { id: 'force-print', label: t('mock.choice.forcePrint'), accent: true },
+        ],
+      },
+    }
+  }
+
+  if (which === 'ask-error') {
+    return {
+      ...base,
+      finished: null,
+      question: {
+        questionKind: 'calibration-mode',
+        text: t('mock.ask.calib'),
+        deadlineUnixMs: Date.now() + 110_000,
+        choices: [
+          { id: 'print', label: t('mock.choice.print'), accent: true },
+          { id: 'direct', label: t('mock.choice.direct'), accent: false },
+        ],
+      },
+    }
+  }
+
+  if (which === 'fail-warn') {
+    return {
+      ...base,
+      question: null,
+      finished: failedFinished(t('mock.pp.failWarn'), 'E_GCODE_BOUNDARY_001', {
+        warnings: [t('mock.warn.scarf')],
+      }),
+    }
+  }
+
+  if (which === 'warn-multi') {
+    return {
+      ...base,
+      question: null,
+      finished: okFinished(
+        { penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70 },
+        { warnings: [t('mock.warn.scarf'), t('mock.warn.second')] },
+      ),
+    }
+  }
+
+  if (which === 'debug-custom') {
+    const customPlan: DebugPlan = {
+      ...PREVIEW_DEBUG_PLAN,
+      custom_gcode: 'G1 X20 Y0\nG1 Z5\nG1 X267 Y276',
+    }
+    return {
+      ...base,
+      facts: { ...debugFacts, debug: customPlan },
+      question: null,
+      finished: okFinished({
+        penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70, debug: customPlan,
+      }),
+    }
+  }
+
+  if (which === 'calib-unknown') {
+    return {
+      ...base,
+      question: null,
+      finished: failedFinished(t('mock.pp.calibUnknown'), 'E_CALIB_UNRECOGNIZED_001'),
+    }
+  }
+
+  if (which === 'relocate-warn') {
+    return {
+      ...base,
+      question: null,
+      finished: okFinished(
+        { penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70 },
+        {
+          geo: relocateGeo,
+          relocation: {
+            choice: 'relocate',
+            from: [20, 20],
+            to: [18.2, 50.9],
+            movedMm: 31,
+            beforeConflictCount: 97,
+            afterConflictCount: 0,
+            verified: true,
+            towerHeightMm: 60,
+            before: relocateGeo.collision,
+          },
+          warnings: [t('mock.warn.scarf')],
+        },
+      ),
+    }
+  }
+
+  if (which === 'replay') {
+    return {
+      ...base,
+      preview: false,
+      replay: true,
+      question: null,
+      finished: okFinished({ penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70 }),
+    }
+  }
+
+  /* 校准件较旧：这一趟处理成功，但命中的是本机历史 / 出厂旧档表，
+   * 信息页默认，点左下角「说明」看纯文字提示（与真钩子 calibTableNotice 同形）。 */
+  if (which === 'calib-old') {
+    return {
+      ...base,
+      question: null,
+      finished: okFinished(
+        { penX: -0.9, penY: 23.0, penZ: 3.6, glueSpeed: 50 },
+        {
+          calibTableNotice: {
+            isLatest: false,
+            matchedSha256: 'da8b14e72f2377c58e404e1de623d87c13f2bcb93dc4e26862201bb00da7156c',
+            matchedDateLabel: '2026-12-24 18:21:47',
+          },
+        },
+      ),
+    }
+  }
+
   if (which === 'stop') {
     return {
       ...base,
@@ -540,6 +1053,66 @@ function devPostProcessRun(): PostProcessRun | null {
       finished: failedFinished(t('mock.pp.collision'), 'E_GCODE_COLLISION_001', {
         geo: relocateGeo,
       }),
+    }
+  }
+
+  /* 无稀疏层（2026-12-21）：独立问句类型与独立图示，不与旧撞塔混 */
+  if (which === 'compact-ask') {
+    return {
+      ...base,
+      finished: null,
+      question: {
+        questionKind: 'no-sparse-tower',
+        text: t('mock.ask.compact'),
+        deadlineUnixMs: Date.now() + 110_000,
+        choices: [
+          {
+            id: 'relocate',
+            label: t('mock.ask.relocate'),
+            hint: t('mock.ask.relocateHint'),
+            accent: true,
+          },
+          {
+            id: 'model',
+            label: t('mock.ask.stopModel'),
+            hint: t('mock.ask.stopModelHint'),
+            accent: false,
+          },
+        ],
+        compact: { collision: compactFacts, candidate: [180, 180], current: [20, 20] },
+      },
+    }
+  }
+  if (which === 'compact-fail') {
+    return {
+      ...base,
+      question: null,
+      finished: failedFinished(
+        '等待选择塔位超时，未调整擦料塔位置：已停止本趟处理（详见报告页图示）',
+        'W_NO_SPARSE_TOWER_004',
+        { noSparseTower: compactFailRecord },
+      ),
+    }
+  }
+  if (which === 'compact-unavailable') {
+    return {
+      ...base,
+      question: null,
+      finished: failedFinished(
+        '无稀疏层压缩后的擦料塔撞了模型，且板上找不到安全的新塔位：已停止（详见报告页图示）',
+        'W_NO_SPARSE_TOWER_002',
+        { noSparseTower: compactUnavailableRecord },
+      ),
+    }
+  }
+  if (which === 'compact-moved') {
+    return {
+      ...base,
+      question: null,
+      finished: okFinished(
+        { penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70 },
+        { towerTxn: compactMovedTxn },
+      ),
     }
   }
 
@@ -569,10 +1142,34 @@ function devPostProcessRun(): PostProcessRun | null {
     },
   }
 }
+
+/**
+ * 调参台用：不刷新页面换一个预览场景。
+ * 事件按开场的顺序重放一遍，`usePostProcessRun` 会把它当成新的一趟顶掉旧的。
+ */
+export function switchPpScene(raw: string): void {
+  if (!import.meta.env.DEV) return
+  const which = resolvePpScene(raw)
+  if (which === null) return
+  const run = devPostProcessRun(which)
+  if (run === null) return
+  previewRun = run
+  previewEmit(POSTPROCESS_STARTED, {
+    presetName: run.presetName,
+    gcodeName: run.gcodeName,
+    preview: run.preview,
+  })
+  if (run.facts !== null) previewEmit(POSTPROCESS_FACTS, run.facts)
+  if (run.progress !== null) previewEmit(POSTPROCESS_PROGRESS, run.progress)
+  if (run.question !== null) previewEmit(POSTPROCESS_QUESTION, run.question)
+  if (run.finished !== null) previewEmit(POSTPROCESS_FINISHED, run.finished)
+}
+
 import type {
   ActiveOrigin,
   ActivePreset,
   ArchivedFile,
+  AssetState,
   Axes,
   BasedOnFacts,
   CalibModel,
@@ -580,8 +1177,8 @@ import type {
   MkpApi,
   CloudVersion,
   DownloadOutcome,
+  DownloadReceipt,
   DownloadTick,
-  GuideTarget,
   LocalePref,
   OnDiskFile,
   ParamDecision,
@@ -617,7 +1214,10 @@ import {
   copyToSlicerIn,
   localFileIds,
   menuEntries,
+  MOCK_GUIDE_ASSETS,
+  MOCK_TUTORIALS,
   mockCatalogFiles,
+  mockGuideSha,
   paramMeta,
   reportDetail,
   reportExportPaths,
@@ -666,12 +1266,32 @@ import {
  */
 const calibModels: CalibModel[] = [
   {
+    /* `combined` 是「模型版本」下拉的默认档（`DEFAULT_VERSION_ID`）—— 少了它，
+     * 浏览器预览里那个框永远查不到缓存，只能停在「正在检查缓存…」 */
+    id: 'combined',
+    name: 'Z / XY 校准（多合一）',
+    desc: '一块文件装下 Z、XY 与 EASE 校准板；切哪一盘就按那一盘校准',
+    fileName: 'Calibration_Combined.3mf',
+    size: '491 KB',
+    ready: true,
+    cachedSize: 503485,
+    cachedSha256: '490d588cb96d60d1dc32410b00e08bd3d7fb0902893db43cc6d9be0e9ad51805',
+    cloudSize: 503485,
+    cloudSha256: '490d588cb96d60d1dc32410b00e08bd3d7fb0902893db43cc6d9be0e9ad51805',
+    cacheState: 'same',
+  },
+  {
     id: 'z',
     name: 'Z 轴校准',
     desc: '校准喷嘴高度与第一层，先打这个',
     fileName: 'ZOffset_Calibration.3mf',
     size: '284 KB',
     ready: true,
+    cachedSize: 290816,
+    cachedSha256: null,
+    cloudSize: 290816,
+    cloudSha256: null,
+    cacheState: 'same',
   },
   {
     id: 'z-ext',
@@ -680,6 +1300,11 @@ const calibModels: CalibModel[] = [
     fileName: 'ZOffset_Calibration_ext.3mf',
     size: '284 KB',
     ready: true,
+    cachedSize: 160242,
+    cachedSha256: null,
+    cloudSize: 160242,
+    cloudSha256: null,
+    cacheState: 'same',
   },
   {
     id: 'xy',
@@ -688,6 +1313,11 @@ const calibModels: CalibModel[] = [
     fileName: 'Precise_Calibration.3mf',
     size: '377 KB',
     ready: true,
+    cachedSize: 386048,
+    cachedSha256: null,
+    cloudSize: 386048,
+    cloudSha256: null,
+    cacheState: 'same',
   },
   {
     id: 'xy-ext',
@@ -696,6 +1326,11 @@ const calibModels: CalibModel[] = [
     fileName: 'Precise_Calibration_ext.3mf',
     size: '178 KB',
     ready: true,
+    cachedSize: 182272,
+    cachedSha256: null,
+    cloudSize: 182272,
+    cloudSha256: null,
+    cacheState: 'same',
   },
   {
     id: 'test-models',
@@ -704,6 +1339,11 @@ const calibModels: CalibModel[] = [
     fileName: 'MKP_support_test_models.3mf',
     size: '3.2 MB',
     ready: true,
+    cachedSize: 2975059,
+    cachedSha256: null,
+    cloudSize: 2975059,
+    cloudSha256: null,
+    cacheState: 'same',
   },
 ]
 
@@ -808,9 +1448,14 @@ const MOCK_FACTS: BasedOnFacts = {
   cloudSha256: null,
   /* 发布线 / 序号：演示数据里也没有真目录身份 —— 照样留空（老目录那种"说不清"） */
   sourceCatalog: null,
-  sourceSerial: null,
+  sourceTag: null,
+  sourceReleaseVersion: null,
   cloudCatalog: null,
-  cloudSerial: null,
+  cloudTag: null,
+  identityKind: null,
+  devRev: null,
+  publishedAt: null,
+  needsDevIdentityRebind: false,
   unverifiedReason: null,
 }
 
@@ -828,9 +1473,9 @@ const MOCK_DOWNLOAD_FACTS: BasedOnFacts = {
   cloudSource: 'github#MuCoreBenC/MKPSupportEase@main',
   cloudPublishedAt: '2026-10-15T05:46:00Z',
   sourceCatalog: 'support-ease',
-  sourceSerial: 1,
+  sourceTag: 1,
   cloudCatalog: 'support-ease',
-  cloudSerial: 1,
+  cloudTag: 1,
 }
 
 const mockLocal: LocalPresetFile[] = [
@@ -858,10 +1503,14 @@ const mockLocal: LocalPresetFile[] = [
     size: 2048,
     modifiedUnix: 1780000000,
     sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+    generatedAt: '2026-10-15T05:46:00Z',
     kind: 'mkp_preset',
     state: 'ok',
     stateDetail: null,
     basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
     basedOnFacts: MOCK_DOWNLOAD_FACTS,
     basedOnLabel: 'delivery/mkp/presets/A1-standard.toml',
     basedOnRelease: '2026-10-05 08:00:00',
@@ -883,10 +1532,14 @@ const mockLocal: LocalPresetFile[] = [
     size: 2048,
     modifiedUnix: 1780900000,
     sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+    generatedAt: '2026-10-15T05:46:00Z',
     kind: 'mkp_preset',
     state: 'ok',
     stateDetail: null,
     basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
     basedOnFacts: MOCK_DOWNLOAD_FACTS,
     basedOnLabel: 'delivery/mkp/presets/A1-fast.toml',
     basedOnRelease: '2026-10-15 09:00:00',
@@ -911,10 +1564,14 @@ const mockLocal: LocalPresetFile[] = [
     size: 2048,
     modifiedUnix: 1780500000,
     sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+    generatedAt: '2026-10-15T05:46:00Z',
     kind: 'mkp_preset',
     state: 'ok',
     stateDetail: null,
     basedOn: 'outdated',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
     basedOnFacts: MOCK_DOWNLOAD_FACTS,
     basedOnLabel: 'delivery/mkp/presets/A1-fast.toml',
     basedOnRelease: '2026-05-29 04:26:12',
@@ -930,16 +1587,52 @@ const mockLocal: LocalPresetFile[] = [
     obtainedUnix: 1780500000,
   },
   {
+    /*
+     * 改过归属的那一份：版本从 `FAST` 改成用户自己写的 `test`，永久脱离云端。
+     * 即使把版本改回 `FAST`，标记也不会清 —— 列表上一直挂「已改归属」。
+     */
+    path: 'presets-local/A1-test.toml',
+    fileName: 'A1-test.toml',
+    size: 2048,
+    modifiedUnix: 1780500100,
+    sha256: 'demo0000000000000000000000000000000000000000000000000000000001',
+    generatedAt: '2026-10-15T05:46:00Z',
+    kind: 'mkp_preset',
+    state: 'ok',
+    stateDetail: null,
+    basedOn: 'own_attribution',
+    ownAttribution: true,
+    sourceMachineId: 'A1',
+    sourceVersionId: 'FAST',
+    basedOnFacts: MOCK_DOWNLOAD_FACTS,
+    basedOnLabel: 'delivery/mkp/presets/A1-fast.toml',
+    basedOnRelease: '2026-10-15 09:00:00',
+    basedOnMachineId: 'A1',
+    basedOnVersionId: 'FAST',
+    machineId: 'A1',
+    versionId: 'test',
+    provenanceKind: 'download',
+    originPath: null,
+    originName: null,
+    cloudFile: null,
+    versionPublishedAt: '2026-10-15T05:46:00Z',
+    obtainedUnix: 1780500100,
+  },
+  {
     /* 手工放进来的、认不出是哪一类的（`kind: null`：合法状态，详情里照实写"认不出"） */
     path: 'presets-local/Process_0.2mm.json',
     fileName: 'Process_0.2mm.json',
     size: 1024,
     modifiedUnix: 1780003600,
     sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+    generatedAt: null,
     kind: null,
     state: null,
     stateDetail: null,
     basedOn: 'unverified',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
     basedOnFacts: MOCK_FACTS,
     basedOnLabel: null,
     basedOnRelease: null,
@@ -965,10 +1658,14 @@ const mockLocal: LocalPresetFile[] = [
     size: 1536,
     modifiedUnix: 1780007200,
     sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+    generatedAt: '2026-10-15T05:46:00Z',
     kind: 'mkp_preset',
     state: 'unreadable',
     stateDetail: t('mock.err.tomlLine'),
     basedOn: 'unverified',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
     basedOnFacts: MOCK_FACTS,
     basedOnLabel: null,
     basedOnRelease: null,
@@ -1333,7 +2030,18 @@ const mockRecovery: {
   deletedAt: number
   hasOrigin: boolean
   cloudFile: string | null
+  pid?: string | null
+  logicalKey?: string | null
+  platform?: string | null
+  updateBinding?: 'following' | 'paused' | 'detached' | null
+  machine?: string | null
+  version?: string | null
+  hasDraft?: boolean
+  hasTextDraft?: boolean
+  historyEntries?: number
+  canCompare?: boolean
 }[] = []
+const mockDeletedPresets: import('./contract').DeletedPresetRecord[] = []
 const mockRecoveryFiles = new Map<string, LocalPresetFile>()
 const mockRecoveryTexts = new Map<string, string>()
 const mockRecoveryOrigins = new Map<string, string>()
@@ -1479,8 +2187,11 @@ function mockSyncOf(path: string): PresetParamSync {
     /* 「我这份来源版本」= 尾部记录里履历末条的时间；「云端当前版」= 目录发布时刻。
        两者都不读文件头 `# release_time`（那是配方自己的标记） */
     basedOnReleaseTime: mockSourceField(text, 'at'),
+    basedOnReleaseVersion: mockSourceField(text, 'release_version') ?? '0.0.20.7',
     currentReleaseTime: current === undefined ? null : mockCloudPublishedAt(),
+    currentReleaseVersion: current === undefined ? null : '0.0.20.8',
     cloudReady: current !== undefined,
+    ownAttribution: text.includes('own_attribution = true'),
     versionAdvanced: basedSha !== null && current !== undefined && basedSha !== current.sha256,
     pendingCount,
     entries,
@@ -1723,7 +2434,7 @@ function literalFor(raw: string, valueType: string): string {
  *
  * ★ 单条与批量共用这一份（2026-10-21）：两条路径的语义必须一致，分开写迟早漂。
  */
-function patchMockDraft(paramKey: string, value: string): void {
+function patchMockDraft(paramKey: string, value: string, allowInsert = false): void {
   if (mockDraft === null) throw new Error(t('mock.edit.noneForParams'))
   const def = paramMeta().find((p) => p.key === paramKey)
   if (def === undefined) throw new Error(t('mock.params.unknown', { param: paramKey }))
@@ -1732,11 +2443,15 @@ function patchMockDraft(paramKey: string, value: string): void {
   /* 找 `[section]` 那一段，在段内替换 `<tomlKey> = …` 那一行 */
   const lines = mockDraft.text.split('\n')
   let inSection = false
+  let sawSection = false
+  let sectionEnd = -1
   let done = false
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i].trim()
     if (t.startsWith('[')) {
+      if (inSection && sectionEnd === -1) sectionEnd = i
       inSection = t === `[${section}]`
+      if (inSection) sawSection = true
       continue
     }
     if (inSection && t.startsWith(`${tomlKey} =`)) {
@@ -1747,10 +2462,40 @@ function patchMockDraft(paramKey: string, value: string): void {
       break
     }
   }
+  if (!done && allowInsert && sawSection) {
+    if (sectionEnd === -1) sectionEnd = lines.length
+    /* 插在段尾最后一个非空行之后，保持其它行不动 */
+    let at = sectionEnd
+    while (at > 0 && lines[at - 1].trim() === '') at -= 1
+    lines.splice(at, 0, `${tomlKey} = ${literal}`)
+    done = true
+  }
   if (!done) {
     throw new Error(t('mock.draft.noItem', { section, key: tomlKey }))
   }
   mockDraft = { ...mockDraft, text: lines.join('\n'), updatedUnix: nowSec() }
+}
+
+/** 撤掉草稿里某个字段那一行（假后端版；真机在 `ipc::local::patch_preset_draft_batch`）。 */
+function removeMockDraftKey(paramKey: string): void {
+  if (mockDraft === null) throw new Error(t('mock.edit.noneForParams'))
+  const def = paramMeta().find((p) => p.key === paramKey)
+  if (def === undefined) throw new Error(t('mock.params.unknown', { param: paramKey }))
+  const { section, tomlKey } = def
+  const lines = mockDraft.text.split('\n')
+  let inSection = false
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim()
+    if (t.startsWith('[')) {
+      inSection = t === `[${section}]`
+      continue
+    }
+    if (inSection && t.startsWith(`${tomlKey} =`)) {
+      lines.splice(i, 1)
+      mockDraft = { ...mockDraft, text: lines.join('\n'), updatedUnix: nowSec() }
+      return
+    }
+  }
 }
 
 /*
@@ -1861,6 +2606,40 @@ const tickWait = (ms: number) => new Promise((r) => setTimeout(r, ms))
  *   MKP toml 顺手种一份演示正文（`readDownloadedText` 读它）。
  * `onTick` 不给就不发（与真机 Channel 可选同一个口径）。
  */
+/**
+ * 演示用的下载回执：形状与真机逐字段一致。
+ *
+ * 浏览器里没有真字节，摘要是固定的展示值；身份用演示源（Gitee / main），
+ * 完整性按类型分档 —— `.toml`（MKP 预设）视为目录登记过，其余如实标「未登记」。
+ */
+function mockDownloadReceipt(fileName: string): DownloadReceipt {
+  const preset = fileName.toLowerCase().endsWith('.toml')
+  return {
+    fileName,
+    path: preset ? `delivery/mkp/presets/${fileName}` : `assets/bbs/${fileName}`,
+    sha256: '0'.repeat(64),
+    integrity: preset ? 'verified' : 'notRecorded',
+    context: {
+      source: { platform: 'gitee', repo: 'mucorebenc/mkpsupportease', gitRef: 'main' },
+      release: { catalogId: 'support-ease', serial: '0', publishedAt: null },
+      catalogRevision: 'demo',
+    },
+    indexed: true,
+    /* 切片器配置在演示里也走「下完就放入」那一手：一个账号目录，全部成功 */
+    ...(preset
+      ? {}
+      : {
+          placed: {
+            fileName,
+            targets: 1,
+            written: 1,
+            replaced: false,
+            failed: [],
+          },
+        }),
+  }
+}
+
 async function mockDeliver(
   fileName: string,
   onTick?: (tick: DownloadTick) => void,
@@ -1923,6 +2702,25 @@ async function mockDeliver(
   }
 }
 
+const MOCK_LQIP =
+  'data:image/svg+xml;base64,' +
+  'PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjZTVlYmYzIi8+PC9zdmc+'
+
+function mockAssetState(assetId: string): AssetState {
+  const a = MOCK_GUIDE_ASSETS.find((x) => x.id === assetId)
+  const local = a === undefined ? null : `/assets/${a.path}`
+  return {
+    assetId,
+    fileName: a?.path.split('/').at(-1) ?? '',
+    sha256: a === undefined ? null : mockGuideSha(a.id),
+    dataUrl: local,
+    lqip: a === undefined ? null : MOCK_LQIP,
+    staleSha: null,
+    staleDataUrl: null,
+    bundledUrl: null,
+  }
+}
+
 export const mockApi: MkpApi = {
   /*
    * 校准值写进「我的那一份」（2026-10-08 作者改判：不再是独立的 offsets.json）。
@@ -1954,6 +2752,16 @@ export const mockApi: MkpApi = {
       'slicerApp =',
       opts?.slicerApp ?? '',
     )
+  },
+
+  async revealModelFile(modelId) {
+    /* 假后端没有文件系统：照实说一声，不假装开了一个窗 */
+    console.info('[mock] revealModelFile', modelId)
+  },
+
+  async clearModelCache(modelId) {
+    /* 假后端没有文件系统：只把动作记下来，状态不会真的变 */
+    console.info('[mock] clearModelCache', modelId)
   },
 
   /*
@@ -2041,6 +2849,10 @@ export const mockApi: MkpApi = {
     if (previewRun === null) {
       throw new NotImplementedError('answerPostProcess', t('mock.preview.noRun'))
     }
+    if (previewAnswerFails) {
+      previewAnswerFails = false
+      throw new Error(t('mock.pp.answerLate'))
+    }
     if (id === 'stop') {
       previewStop(t('mock.report.stopped'))
       return
@@ -2083,6 +2895,25 @@ export const mockApi: MkpApi = {
     return allMachines()
   },
 
+  async checkActivePresetSupport() {
+    return true
+  },
+
+  async resolveAssetVersions(requests, client) {
+    void client
+    /* 浏览器 mock 没有后端发布索引：如实返回空结果，不编版本 */
+    return requests.map((r) => ({
+      assetKind: r.assetKind,
+      assetKey: r.assetKey,
+      version: null,
+      tag: null,
+      identity: null,
+      publishedAt: null,
+      sha256: null,
+      compat: 'NoCandidate',
+    }))
+  },
+
   async getVersionFiles(machineId, versionId) {
     /* null 的语义是「后端没有这个组合」，不是「这个组合下没文件」 */
     return resolveVersionFiles(machineId, versionId)
@@ -2096,6 +2927,10 @@ export const mockApi: MkpApi = {
   /* 用户线：两份**固定演示**（一份 `.toml` 认得出、一份 `.json` 认不出）+ 这份会话另存出来的 */
   async getLocalPresetFiles() {
     return mockLocal.map((f) => ({ ...f }))
+  },
+
+  async getPresetFileHistory() {
+    return { summary: {}, entries: [] }
   },
 
   /* 备注覆盖账（副标题）：整本给 / 改一条。空串也是覆盖（不回退）；null = 恢复默认 */
@@ -2112,7 +2947,7 @@ export const mockApi: MkpApi = {
 
   /*
    * 改归属：改文件头的 `# machine:` / `# variant:` 两行（与真机同一个闸：
-   * 机型必须目录里真有、**版本可自定义**；正文一个字节不动）。
+   * 机型与版本都允许自己写；正文一个字节不动）。
    */
   async setLocalPresetMachineVersion(path, machineId, versionId) {
     const mid = machineId.trim()
@@ -2122,16 +2957,30 @@ export const mockApi: MkpApi = {
     }
     const hit = mockLocal.find((f) => f.path === path)
     if (hit === undefined) throw new Error(t('mock.err.movedAway', { path }))
-    const known = allMachines().some((m) => m.id === mid)
-    if (!known) {
-      throw new Error(t('mock.attr.notMachine', { machine: mid }))
-    }
     const text = mockLocalText.get(path)
     if (text !== undefined) {
       mockLocalText.set(path, rewriteMockMachineVariant(text, mid, vid))
     }
+    /* 语义上另存：原始云端归属首次定格，之后改回原值也不清标记 */
+    if (!hit.ownAttribution) {
+      hit.sourceMachineId = hit.basedOnMachineId ?? hit.machineId
+      hit.sourceVersionId = hit.basedOnVersionId ?? hit.versionId
+    }
+    hit.ownAttribution = true
+    hit.basedOn = 'own_attribution'
     hit.machineId = mid
     hit.versionId = vid
+  },
+
+  async rebindDevSnapshot(path) {
+    const hit = mockLocal.find((f) => f.path === path)
+    if (hit === undefined) throw new Error(t('mock.err.movedAway', { path }))
+    const facts = hit.basedOnFacts
+    if (facts !== undefined) {
+      facts.needsDevIdentityRebind = false
+      facts.identityKind = 'mkp-dev'
+    }
+    hit.basedOn = 'current'
   },
 
   /** 只有这份会话另存出来的那份有正文可读（真机上每一份都能读） */
@@ -2211,8 +3060,16 @@ export const mockApi: MkpApi = {
   },
 
   /* 一次手势的多项改动：逐项改同一份草稿（真后端也是"读一次、叠完、写一次"） */
-  async patchPresetDraftBatch(edits) {
-    for (const e of edits) patchMockDraft(e.paramKey, e.value)
+  async patchPresetDraftBatch(edits, allowInsertKeys, removeKeys) {
+    const allow = new Set(allowInsertKeys ?? [])
+    for (const key of removeKeys ?? []) {
+      if (!allow.has(key)) {
+        const section = paramMeta().find((p) => p.key === key)?.section ?? ''
+        throw new Error(t('mock.draft.noItem', { section, key }))
+      }
+    }
+    for (const e of edits) patchMockDraft(e.paramKey, e.value, allow.has(e.paramKey))
+    for (const key of removeKeys ?? []) removeMockDraftKey(key)
   },
 
   async discardPresetDraft() {
@@ -2286,6 +3143,20 @@ export const mockApi: MkpApi = {
     )
   },
 
+  async inspectBackup() {
+    throw new NotImplementedError(
+      'inspectBackup',
+      t('mock.preview.noRestore'),
+    )
+  },
+
+  async restoreBackupBlocks() {
+    throw new NotImplementedError(
+      'restoreBackupBlocks',
+      t('mock.preview.noRestore'),
+    )
+  },
+
   async restoreBackup() {
     throw new NotImplementedError(
       'restoreBackup',
@@ -2306,7 +3177,7 @@ export const mockApi: MkpApi = {
     throw new Error(t('mock.reveal.finder', { path }))
   },
 
-  /* ——— 交互记录 + 导出日志（2026-11-12）———
+  /* ——— 交互记录 + 导出诊断包 + 打开日志目录 ———
      浏览器里没有 `ui.log`，也没有盘上的日志目录：清单给一份**看得出是演示**的
      假数据（最近三天、三条流各一份），导出照常走完流程，落点还是那个假桌面。 */
   async logUiEvents() {},
@@ -2329,11 +3200,17 @@ export const mockApi: MkpApi = {
       bytes: files.reduce((sum, f) => sum + f.bytes, 0),
       from: day(2),
       to: day(0),
+      reportCount: 3,
     }
   },
 
   async defaultLogDir() {
     return '/Users/wzy/Desktop'
+  },
+
+  /* 浏览器里没有文件管理器：给一个像样的假日志目录，流程照常走完 */
+  async openLogFolder() {
+    return '/Users/you/Library/Application Support/MKPSupportEase/logs'
   },
 
   async exportLogs(dir) {
@@ -2387,12 +3264,16 @@ export const mockApi: MkpApi = {
       size,
       modifiedUnix: nowSec(),
       sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+      generatedAt: '2026-10-15T05:46:00Z',
       kind: 'mkp_preset',
       /* 刚存出来的那份：假后端不解析 TOML，按演示口径记"能读"（真机上是后端算的） */
       state: 'ok',
       stateDetail: null,
       /* 刚存出来的这份就是基于**当前**目录那一版（演示里那份恰好对得上目录） */
       basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
       basedOnFacts: MOCK_FACTS,
       basedOnLabel: label,
       basedOnRelease: null,
@@ -2468,6 +3349,8 @@ export const mockApi: MkpApi = {
       /* 比不出来（演示里读不到这一份）时保守算脏 */
       dirty: !clean,
       changed: clean ? 0 : Math.max(1, changed),
+      /* 统一口径：值改了才算改过（与真机 `draft_edit_state` 同一档位） */
+      state: changed > 0 ? ('changed' as const) : ('clean' as const),
       updatedUnix: mockDraft.updatedUnix,
     }
   },
@@ -2773,10 +3656,14 @@ export const mockApi: MkpApi = {
         size: MOCK_IMPORTED_TEXT.length,
         modifiedUnix: nowSec(),
         sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+        generatedAt: '2026-10-15T05:46:00Z',
         kind: 'mkp_preset',
         state: 'ok',
         stateDetail: null,
         basedOn: 'unverified',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
         basedOnFacts: MOCK_FACTS,
         basedOnLabel: null,
         basedOnRelease: null,
@@ -2888,6 +3775,21 @@ export const mockApi: MkpApi = {
   },
 
   async purgeRecovery(id) {
+    const entry = mockRecovery.find((e) => e.id === id)
+    if (entry !== undefined) {
+      mockDeletedPresets.push({
+        id: `deleted_${id}`,
+        pid: entry.pid ?? null,
+        logicalKey: entry.logicalKey ?? null,
+        name: entry.fileName,
+        machine: entry.machine ?? null,
+        version: entry.version ?? null,
+        originalPath: entry.path,
+        sha256: null,
+        deletedAt: Math.floor(Date.now() / 1000),
+        reason: 'permanent_delete',
+      })
+    }
     mockRecoveryFiles.delete(id)
     mockRecoveryTexts.delete(id)
     mockRecoveryOrigins.delete(id)
@@ -2896,12 +3798,58 @@ export const mockApi: MkpApi = {
   },
 
   async emptyRecovery() {
-    const n = mockRecovery.length
-    mockRecovery.length = 0
-    mockRecoveryFiles.clear()
-    mockRecoveryTexts.clear()
-    mockRecoveryOrigins.clear()
+    const ids = mockRecovery.map((e) => e.id)
+    for (const id of ids) await this.purgeRecovery(id)
+    return ids.length
+  },
+
+  async readRecoveryText(id: string) {
+    const text = mockRecoveryTexts.get(id)
+    if (text === undefined) throw new Error(t('mock.trash.notFound'))
+    return text
+  },
+
+  async readRecoveryParams(id: string) {
+    const text = mockRecoveryTexts.get(id)
+    const entry = mockRecovery.find((e) => e.id === id)
+    if (text === undefined || entry === undefined) throw new Error(t('mock.trash.notFound'))
+    return {
+      path: `recovery:${id}`,
+      fileName: entry.fileName,
+      values: {},
+      problem: null,
+    }
+  },
+
+  async listDeletedPresets() {
+    return mockDeletedPresets.map((e) => ({ ...e }))
+  },
+
+  async clearDeletedPresets() {
+    const n = mockDeletedPresets.length
+    mockDeletedPresets.length = 0
     return n
+  },
+
+  async removeDeletedPreset(id: string) {
+    const i = mockDeletedPresets.findIndex((e) => e.id === id)
+    if (i === -1) return false
+    mockDeletedPresets.splice(i, 1)
+    return true
+  },
+
+  async replaceLegacyPreset(path: string, cloudFile?: string | null) {
+    const hit = mockLocal.find((f) => f.path === path)
+    if (hit === undefined) throw new Error(t('mock.err.movedAway', { path }))
+    return {
+      oldRecoveryId: `mock-${Date.now()}`,
+      oldModified: false,
+      oldWasActive: false,
+      newIdentityId: 'pid_mock_new',
+      newPath: `presets-local/A1/STANDARD/main/${cloudFile ?? hit.fileName}`,
+      newFileName: cloudFile ?? hit.fileName,
+      newLayout: true,
+    }
   },
 
   async getSlicerCopied() {
@@ -2981,6 +3929,29 @@ export const mockApi: MkpApi = {
     return reportDetail(id)
   },
 
+  /* 设置页「清理数据」框预览：演示用占用表（不碰真的 gcode_history） */
+  async getReportHistoryUsage() {
+    return demoHistoryUsage()
+  },
+
+  async clearReportHistory(keepRecentDays) {
+    const usage = demoHistoryUsage()
+    const keep = new Set(
+      keepRecentDays !== null && keepRecentDays > 0
+        ? usage.days.filter((d) => d.keep).map((d) => d.day)
+        : [],
+    )
+    const all = demoHistory()
+    const kept = all.filter((row) => keep.has(row.day))
+    const removed = all.filter((row) => !keep.has(row.day))
+    demoHistoryDays = kept
+    return {
+      keptRecords: kept.reduce((sum, r) => sum + r.records, 0),
+      removedRecords: removed.reduce((sum, r) => sum + r.records, 0),
+      removedBytes: removed.reduce((sum, r) => sum + r.bytes, 0),
+    }
+  },
+
   async getReportExportPlan(id) {
     return reportExportPlan(id)
   },
@@ -3026,12 +3997,35 @@ export const mockApi: MkpApi = {
   },
 
   /**
+   * 导出**之前**那颗「打开位置」：开的是保存目录本身（落点那层还没建出来）。
+   * 同上：假后端没有文件系统，照实说它在真机上会停在哪儿。
+   */
+  async revealReportExportDir(dir) {
+    throw new Error(t('mock.reveal.folder', { dir }))
+  },
+
+  /**
    * 信息页那颗「定位」（归档里那一份）。同上：假后端没有文件系统，
    * **照实说它在真机上会选中哪一份** —— 不假装打开了文件管理器。
    */
   async revealReportSource(id, kind) {
     const file = reportExportPlan(id).files.find((f) => f.kind === kind)
     throw new Error(t('mock.reveal.finder', { path: file?.path ?? '' }))
+  },
+
+  /**
+   * 「文件与校验」三行那颗「打开位置」。同上：假后端没有文件系统，**照实说它在
+   * 真机上会选中哪一份**（输入 / 输出 / 预设三种角色的路径来自同一份夹具）。
+   */
+  async revealReportPath(id, role) {
+    const d = reportDetail(id)
+    const path =
+      role === 'input'
+        ? (d.inputFile?.path ?? '')
+        : role === 'output'
+          ? (d.outputFile?.path ?? '')
+          : (d.presetPath ?? '')
+    throw new Error(t('mock.reveal.finder', { path }))
   },
 
   /**
@@ -3087,6 +4081,12 @@ export const mockApi: MkpApi = {
       ],
       /* 目录登记的**唯一一份**演示数据：另一支消费者是「这个 combo 的套餐」（见该文件头） */
       files: mockCatalogFiles(),
+      /* 生成时间：演示也给真形状（交付产物不带这行，真机从内核产物继承） */
+      generatedAtByFile: Object.fromEntries(
+        mockCatalogFiles()
+          .filter((f) => f.kind === 'mkp_preset')
+          .map((f) => [f.fileName, '2026-12-06T00:20:39+08:00']),
+      ),
       /*
        * 资产登记（真机那份来自 `presets/assets.toml`）。**图片这一档用真 id + 真 path**：
        * 首页大图按 id 查 path 再拼 `/assets/<path>`（2026-10-03 第二刀），
@@ -3136,27 +4136,18 @@ export const mockApi: MkpApi = {
           delivery: 'bundled',
         },
         /*
-         * 引导图（2026-10-16）：与上面那几张同一条路 —— **真 id + 真 path**，
-         * 文件也被装配进 dist（`delivery = 'bundled'`），所以浏览器演示里
-         * 「去系统里改…」那张图片引导是**真取到图**的，不是画个占位。
+         * 引导图（2026-12-05）：真机走云端 + SHA 缓存；浏览器演示没有数据根，
+         * 用同一批 id / path 指向 dist 装配出来的本地图，逻辑仍走云端描述符。
          */
-        {
-          id: 'guide-open-with-light',
+        ...MOCK_GUIDE_ASSETS.map((a) => ({
+          id: a.id,
           type: 'guide',
-          name: '「改 .3mf 默认打开方式」引导图（浅色）',
-          /* ★ 2026-10-16 方案 A：交付的是**成品图**（框已烧进像素），原图留在仓库
-             `guides/source/` 下自己留存（客户端只读这一条） */
-          path: 'guides/open-with-light.rendered.webp',
-          delivery: 'bundled',
-        },
-        {
-          id: 'guide-open-with-dark',
-          type: 'guide',
-          name: '「改 .3mf 默认打开方式」引导图（深色）',
-          path: 'guides/open-with-dark.rendered.webp',
-          delivery: 'bundled',
-        },
+          name: a.id,
+          path: a.path,
+          delivery: 'download' as const,
+        })),
       ],
+      assetLqip: Object.fromEntries(MOCK_GUIDE_ASSETS.map((a) => [a.id, MOCK_LQIP])),
       registry: catalogRegistry(),
       /* 品牌（含品牌图的资产 id）—— 客户端在机型与版本都没图时回落到它 */
       brands: [{ id: 'Bambu Lab', name: '拓竹 (Bambu Lab)', logo: 'bambu-lab-logo' }],
@@ -3175,8 +4166,17 @@ export const mockApi: MkpApi = {
           ],
         },
       ],
+      tutorials: MOCK_TUTORIALS.map((t) => ({ ...t, steps: [...t.steps], pages: [...t.pages] })),
       plates: allPlates(),
     }
+  },
+
+  async getAssetState(assetId) {
+    return mockAssetState(assetId)
+  },
+
+  async loadGuideAsset(assetId) {
+    return mockAssetState(assetId)
   },
 
   /*
@@ -3187,6 +4187,7 @@ export const mockApi: MkpApi = {
    */
   async downloadCatalogFile(fileName, onTick, place) {
     await mockDeliver(fileName, onTick, place ?? true)
+    return mockDownloadReceipt(fileName)
   },
 
   async deleteDeliveryFile(fileName) {
@@ -3233,7 +4234,12 @@ export const mockApi: MkpApi = {
     for (const fileName of fileNames) {
       try {
         await mockDeliver(fileName, onTick, place ?? true)
-        outcomes.push({ fileName, ok: true, message: '' })
+        outcomes.push({
+          fileName,
+          ok: true,
+          message: '',
+          receipt: mockDownloadReceipt(fileName),
+        })
       } catch (e) {
         outcomes.push({ fileName, ok: false, message: String((e as Error)?.message ?? e) })
       }
@@ -3311,12 +4317,31 @@ export const mockApi: MkpApi = {
     return null
   },
 
+  async listPresetBranches() {
+    return ['main', 'feat/preset-versioning-rework']
+  },
+
+  async setPresetBranch(branch: string | null) {
+    const base = (mockSource ?? {
+      mode: 'gitee',
+      label: 'Gitee',
+      address: '',
+      fromUser: false,
+      builtin: [],
+      defaultMode: 'gitee',
+      builtinDefault: null,
+      identity: null,
+    }) as unknown as Record<string, unknown>
+    mockSource = { ...base, branch } as unknown as PresetSource
+    return mockSource
+  },
+
   /*
-   * 前端那两格偏好的出厂档（2026-11-18）：浏览器里没有二进制，回的就是出厂那一档 ——
+   * 前端那几格偏好的出厂档（2026-11-18）：浏览器里没有二进制，回的就是出厂那一档 ——
    * 与 `presets/client-defaults.toml` 的 `[Client]` 段同一个值（真机由壳递过来）。
    */
   async getClientDefaults() {
-    return { slicer: 'system', guideShow: true }
+    return { slicer: 'system', guideShow: true, onboardShow: true }
   },
 
   /*
@@ -3396,6 +4421,45 @@ export const mockApi: MkpApi = {
     return mockCopiesFollowCloud
   },
 
+  async setPresetUpdateBinding(
+    identityId: string | null,
+    path: string | null,
+    binding: 'following' | 'paused' | 'detached',
+  ) {
+    const hit = mockLocal.find((f) => f.path === path || f.identityId === identityId)
+    return {
+      identityId: hit?.identityId ?? identityId ?? 'pid_mock',
+      path: hit?.path ?? path ?? '',
+      fileName: hit?.fileName ?? '',
+      logicalKey: null,
+      basedOn: null,
+      upstream: null,
+      updateBinding: binding,
+      track: null,
+    }
+  },
+
+  async rebindPresetUpstream(
+    identityId: string | null,
+    path: string | null,
+    assetKey: string,
+  ) {
+    return {
+      identityId: identityId ?? 'pid_mock',
+      path: path ?? '',
+      fileName: '',
+      logicalKey: null,
+      basedOn: null,
+      upstream: { assetKey },
+      updateBinding: 'following' as const,
+      track: null,
+    }
+  },
+
+  async setLogicalPresetName(_logicalKey: string, name: string | null) {
+    return { displayName: name ?? null }
+  },
+
   /*
    * 「使用之后自动复制后处理脚本」（2026-11-01）：与上面那条同一套口径 ——
    * 内存镜像、回解析后的 boolean、出厂 = 开。
@@ -3472,7 +4536,11 @@ export const mockApi: MkpApi = {
       glueBottomEnabled: mockPostproc.glueBottomEnabled ?? false,
       underSupportEnabled: mockPostproc.underSupportEnabled ?? false,
       underSupportMm: mockPostproc.underSupportMm ?? 0.5,
-      skipVibrationCalibration: mockPostproc.skipVibrationCalibration ?? false,
+      skipVibrationCalibration: mockPostproc.skipVibrationCalibration ?? true,
+      suppressAmsUnload: mockPostproc.suppressAmsUnload ?? true,
+      directSkipLoad: mockPostproc.directSkipLoad ?? true,
+      directSkipBedLeveling: mockPostproc.directSkipBedLeveling ?? true,
+      endStageRetractEnabled: mockPostproc.endStageRetractEnabled ?? true,
       beginStageRetractEnabled: mockPostproc.beginStageRetractEnabled ?? true,
       beginStageRetractZLiftMm: mockPostproc.beginStageRetractZLiftMm ?? 5,
       calibrationSafeLiftMm: mockPostproc.calibrationSafeLiftMm ?? 10,
@@ -3498,8 +4566,12 @@ export const mockApi: MkpApi = {
       xyCalibrationDwellSec: mockPostproc.xyCalibrationDwellSec ?? 3,
       bedGlueEnabled: mockPostproc.bedGlueEnabled ?? false,
       bedGlueAllModels: mockPostproc.bedGlueAllModels ?? false,
+      bedGlueSpeedMmS: mockPostproc.bedGlueSpeedMmS ?? 30,
+      bedGluePreheatTempC: mockPostproc.bedGluePreheatTempC ?? 30,
+      bedGlueWaitSeconds: mockPostproc.bedGlueWaitSeconds ?? 0,
       forceCalibrationMode: mockPostproc.forceCalibrationMode ?? false,
       autoTowerPosition: mockPostproc.autoTowerPosition ?? 'ask',
+      calibrationTowerWipeEnabled: mockPostproc.calibrationTowerWipeEnabled ?? true,
     }
     return {
       raw: mockPostproc,
@@ -3516,6 +4588,10 @@ export const mockApi: MkpApi = {
         autoTopOnAsk: true,
         forceCalibrationMode: false,
         skipVibrationCalibration: true,
+        suppressAmsUnload: true,
+        directSkipLoad: true,
+        directSkipBedLeveling: true,
+        endStageRetractEnabled: true,
         beginStageRetractEnabled: true,
         beginStageRetractZLiftMm: 5,
         calibrationSafeLiftMm: 10,
@@ -3526,7 +4602,11 @@ export const mockApi: MkpApi = {
         glueBottomEnabled: false,
         bedGlueEnabled: false,
         bedGlueAllModels: false,
+        bedGlueSpeedMmS: 30,
+        bedGluePreheatTempC: 30,
+        bedGlueWaitSeconds: 0,
         autoTowerPosition: 'ask',
+        calibrationTowerWipeEnabled: true,
       },
       limits: {
         zDwell: { min: 1, max: 20 },
@@ -3534,6 +4614,9 @@ export const mockApi: MkpApi = {
         zLift: { min: 5, max: 30 },
         calibLift: { min: 6, max: 20 },
         underSupport: { min: 0, max: 2 },
+        bedGlueSpeedMmS: { min: 5, max: 100 },
+        bedGluePreheatTempC: { min: 1, max: 70 },
+        bedGlueWaitSeconds: { min: 0, max: 300 },
       },
     }
   },
@@ -3560,6 +4643,13 @@ export const mockApi: MkpApi = {
    */
   async openPresetFolder() {
     return '/Users/you/Library/Application Support/MKPSupportEase/presets-local'
+  },
+
+  async getDataUsage() {
+    return {
+      root: '/Users/you/Library/Application Support/SupportEase',
+      bytes: demoHistoryUsage().bytes + 12 * 1024 * 1024,
+    }
   },
 
   async clearAppData() {
@@ -3754,6 +4844,9 @@ export const mockApi: MkpApi = {
       mockLocal[at] = {
         ...mockLocal[at]!,
         basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
         basedOnFacts: MOCK_FACTS,
         basedOnLabel:
           before.cloudFileName === null
@@ -3810,7 +4903,15 @@ export const mockApi: MkpApi = {
 
   /* 使用中指针（新数据世界的第一个用户状态）：浏览器里记在内存，刷新即还原 */
   async getActivePreset() {
-    return mockActive
+    if (mockActive === null || mockActive.origin !== 'local') return mockActive
+    /* 真机那一份的身份由文件头派生：用户改过归属就得跟着变，浏览器演示同口径 */
+    const hit = mockLocal.find((f) => f.path === mockActive?.path)
+    if (hit === undefined) return mockActive
+    return {
+      ...mockActive,
+      machineId: hit.machineId ?? hit.basedOnMachineId ?? '',
+      versionId: hit.versionId ?? hit.basedOnVersionId ?? '',
+    }
   },
 
   /*
@@ -3870,8 +4971,8 @@ export const mockApi: MkpApi = {
       path: hit.path,
       /* 指纹是应用那一刻的字节摘要；浏览器里没有真字节，用路径占位（形状不编） */
       sha256: `mock:${hit.path}`,
-      machineId: hit.basedOnMachineId ?? '',
-      versionId: hit.basedOnVersionId ?? '',
+      machineId: hit.machineId ?? hit.basedOnMachineId ?? '',
+      versionId: hit.versionId ?? hit.basedOnVersionId ?? '',
       intact: true,
     }
     return mockActive
@@ -3921,10 +5022,14 @@ export const mockApi: MkpApi = {
         size: text.length,
         modifiedUnix: nowSec(),
         sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+        generatedAt: '2026-10-15T05:46:00Z',
         kind: 'mkp_preset',
         state: 'ok',
         stateDetail: null,
         basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
         basedOnFacts: MOCK_FACTS,
         basedOnLabel: label,
         basedOnRelease: '2026-10-06 03:34:17',
@@ -3948,7 +5053,9 @@ export const mockApi: MkpApi = {
      * 默认不动它（把"谁占了 + 会改成什么"交给界面问）；用户同意后的那次调用按
      * 没被占的名字再落一份新的，原来那份一个字节不动。
      */
-    if (created) return { fetched: false, created, fileName, path }
+    if (created) {
+      return { fetched: false, created, fileName, path, receipt: mockDownloadReceipt(fileName) }
+    }
     if (renameIfTaken) {
       const name = mockUntakenName(fileName)
       const newPath = `presets-local/${name}`
@@ -3968,10 +5075,14 @@ export const mockApi: MkpApi = {
         size: text.length,
         modifiedUnix: nowSec(),
         sha256: 'demo0000000000000000000000000000000000000000000000000000000000ff',
+        generatedAt: '2026-10-15T05:46:00Z',
         kind: 'mkp_preset',
         state: 'ok',
         stateDetail: null,
         basedOn: 'current',
+    ownAttribution: false,
+    sourceMachineId: null,
+    sourceVersionId: null,
         basedOnFacts: MOCK_FACTS,
         basedOnLabel: label,
         basedOnRelease: '2026-10-06 03:34:17',
@@ -3988,7 +5099,13 @@ export const mockApi: MkpApi = {
             ?.publishedAt ?? null,
         obtainedUnix: nowSec(),
       })
-      return { fetched: false, created: true, fileName: name, path: newPath }
+      return {
+        fetched: false,
+        created: true,
+        fileName: name,
+        path: newPath,
+        receipt: mockDownloadReceipt(fileName),
+      }
     }
     return {
       fetched: false,
@@ -3997,6 +5114,7 @@ export const mockApi: MkpApi = {
       path,
       takenBy: path,
       suggestedName: mockUntakenName(fileName),
+      receipt: mockDownloadReceipt(fileName),
     }
   },
 
@@ -4024,30 +5142,20 @@ export const mockApi: MkpApi = {
     return MOCK_APP_VERSION
   },
 
-  async getInstallFlavor() {
-    return 'installed'
+  async getClientIdentity() {
+    return { version: MOCK_APP_VERSION, buildKind: 'installed', fingerprint: 'mock' } as const
   },
 
-  /*
-   * 屏幕引导（2026-10-15）：**浏览器里没有这一档** —— 它要读切片器窗口的坐标，
-   * 那是 macOS Accessibility 的活，浏览器里既没有切片器也没有那个 API。
-   * 照实回"指不了" + 一句人话（界面因此显示原因，而不是画一个指错地方的箭头）。
-   * 形状与真后端同形（`ready` + `reason`），值不编。
-   */
-  async locateBedTypeControl(): Promise<GuideTarget> {
+  async getAboutInfo() {
     return {
-      ready: false,
-      reason: t('mock.dev.noScreenGuide'),
-    }
-  },
-
-  /* 同上：浏览器里没有切片器窗口可指，照实回"指不了"，界面因此只显示原因 */
-  async guideShow(): Promise<GuideTarget> {
-    return this.locateBedTypeControl()
-  },
-
-  async guideClose() {
-    /* 没开过也是成功 */
+      version: MOCK_APP_VERSION,
+      buildKind: 'installed',
+      buildTier: 'client',
+      commit: 'mock-commit',
+      builtAt: 'unknown',
+      os: 'mock',
+      arch: 'mock',
+    } as const
   },
 
   /** 演示：一次"检查成功"，返回整份快照（候选 + 检查记录）。 */

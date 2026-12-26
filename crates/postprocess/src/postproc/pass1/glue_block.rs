@@ -19,11 +19,25 @@ use crate::gcode::{
 };
 use crate::ir::{Ir, num_strip};
 use crate::postproc::marks;
+use crate::postproc::path_role::{PathFact, PathOrigin};
 
 use super::LineSink;
-use super::model_iface::{IfaceBbox, split_iface_by_model, total_path_length};
+use super::arc_geom::{Pt, extract_e, parse_motion};
+use super::contact_region::{
+    ContactIndex, below_material_is_model, classify_glue_runs, curve_has_glue_conflict,
+};
+use super::edge_band::PathBlock;
+use super::glue_group::{group_segments, group_segments_with_faces};
+use super::glue_height::{
+    GlueHeights, GlueTarget, HeightParams, MoveFacts, PenController, PenState, decide_target,
+};
+use super::glue_pacing::{group_feed_mm_min, group_wait_ms};
+use super::glue_trace::{self, MoveRecordInput};
+use super::model_iface::{IfaceBbox, total_path_length};
+use super::path_source::PathSource;
 use super::scan::{find_seg_start_cmd, parse_xy_from_g1, strip_z_and_e};
 use super::stages::{MkpStage, stage_comment_line};
+use super::support_face::FaceMap;
 
 /// Z 补偿包围盒每侧外扩量（pass1_emit.go ZCompExpandMM，±2mm/侧）。
 const Z_COMP_EXPAND_MM: f64 = 2.0;
@@ -104,11 +118,12 @@ pub(crate) fn calc_glue_z(
 /// 笔的姿态。**所有** 涂胶高度都必须经过这里，避免同一公式散落成多份。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PenZ {
-    /// 段间跳转：笔尖离层顶 `inter_model_lift_height`
+    /// 段间跳转：笔尖离层顶 `inter_model_lift_height`（测试/兼容用；生产走三档）
+    #[allow(dead_code)]
     Hop,
     /// 平飞 / 收笔 / 装笔：笔尖离层顶 `z_lift_height`（首层分支用 `_first_layers`，判据是层顶高度）
     Travel,
-    /// 落笔：笔尖压进上一层 `glue_z_offset`
+    /// 落笔：笔尖到达层顶（不再叠加额外涂胶 Z 下压）
     Landed,
 }
 
@@ -126,7 +141,7 @@ fn glue_pen_z(ir_data: &Ir, layer_z: f64, kind: PenZ) -> f64 {
                 ir_data.glue.z_lift_height
             }
         }
-        PenZ::Landed => ir_data.glue.z_offset,
+        PenZ::Landed => 0.0,
     };
     layer_z + clearance
 }
@@ -142,35 +157,28 @@ fn glue_nozzle_z(ir_data: &Ir, layer_z: f64, kind: PenZ) -> f64 {
 /// 旧实现只把标记后**紧邻的一条**交出去，后面的空走要么被 `delete_wipe` 丢弃、
 /// 要么按涂胶线原样发出 —— 两者都会让笔在落笔高度飞过一段距离。
 /// 这里按「连续空走」整段抬着走完，返回第一条未消费的下标。
-/* 8 个入参全是从调用点现拿的事实（层高 / 两个高度 / 笔在不在上面），
-不值得为它造一个只在这个文件里用一次的包装结构。 */
+/// 一段连续空走的发射（跳转 / 段间平飞 / 段内空走共用）。
+///
+/// 新口径（2026-12-19）：这里**只负责把笔抬到空驶状态并把空走发完**，不再决定
+/// 落笔高度；空驶结束后的第一条涂胶路径由 `write_glue_lines` 用 `PenController::reach`
+/// 无条件落到决策层给出的目标档（即使 Hop 与 ModelLift 数值相同，也按状态切换）。
+/// 返回 `(下一条未消费行, 最后 X, 最后 Y)`；没移动过时 X/Y 为 `None`。
 #[allow(clippy::too_many_arguments)]
-fn emit_jump_run(
+fn emit_travel_run(
     sink: &mut LineSink,
     lines: &[String],
     from: usize,
     ir_data: &Ir,
-    current_layer_height: f64,
-    last_layer_height: f64,
-    already_up: bool,
-    /* 落在「正常落笔高度」之上的额外高度（mm）。边缘带那一段用 `Glue.EdgeLift`：
-    笔在贴近边界时离面更高，XY/Z 有偏差也不会刮到模型。 */
-    extra_land_lift: f64,
-) -> Result<(usize, f64, f64, f64), PostprocError> {
+    pen: &mut PenController,
+) -> Result<(usize, Option<f64>, Option<f64>), PostprocError> {
     let lift_height = ir_data.glue.inter_model_lift_height;
-    let mut cur_z = glue_nozzle_z(ir_data, current_layer_height, PenZ::Hop);
-    if already_up {
-        cur_z = f64::NAN; // 交给调用方保持它自己记的那个值
-    } else {
-        sink.push_str(&format!(
-            "G1 F{}",
-            format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
-        ));
-        sink.push_str(&format!(
-            "G1 Z{}",
-            format_z(glue_nozzle_z(ir_data, current_layer_height, PenZ::Hop))
-        ));
+    if let Some(z) = pen.lift_for_travel() {
+        emit_lift_z(sink, ir_data, z);
     }
+    sink.push_str(&format!(
+        "G1 F{}",
+        format_speed(travel_feed_mm_min(ir_data))
+    ));
 
     let mut i = from;
     let mut moved = 0usize;
@@ -189,6 +197,7 @@ fn emit_jump_run(
         }
         let processed = crate::postproc::offset::process_gcode_offset(
             &jump_cmd,
+            PathFact::glue_travel(PathOrigin::Pass1Glue),
             ir_data.toolhead.x_offset,
             ir_data.toolhead.y_offset,
             ir_data.toolhead.z_offset + lift_height,
@@ -213,6 +222,7 @@ fn emit_jump_run(
         let jump_cmd = strip_z_and_e(lines[from].trim());
         let processed = crate::postproc::offset::process_gcode_offset(
             &jump_cmd,
+            PathFact::glue_travel(PathOrigin::Pass1Glue),
             ir_data.toolhead.x_offset,
             ir_data.toolhead.y_offset,
             ir_data.toolhead.z_offset + lift_height,
@@ -222,84 +232,12 @@ fn emit_jump_run(
         sink.push_str(&processed);
         i = from + 1;
     }
-
-    /*
-     * 后面紧跟的仍然是标记 ⇒ 说明这一跳还没结束（切片器把一次跳转拆成多行，
-     * `delete_wipe` 又在中间插了标记）。此时**不许落**：保持抬着，由下一个标记接着走，
-     * 直到真正出现涂胶行再落。返回 `false` 表示「还抬着」。
-     */
-    // 往后看穿空行/注释：中间夹一句注释不代表这次跳转结束了
-    let next_is_marker = lines
-        .iter()
-        .skip(i)
-        .find(|l| {
-            let t = l.trim();
-            !t.is_empty() && !t.starts_with(';')
-        })
-        .map(|l| {
-            let t = l.trim();
-            t.contains(crate::gcode::MARKER_ZJUMP_START)
-                || t.contains(crate::gcode::MARKER_ZJUMP_INTERNAL)
-                || t.contains(crate::gcode::MARKER_MICRO_LIFT)
-        })
-        .unwrap_or(false);
-    if next_is_marker {
-        return Ok((i, last.0, last.1, cur_z));
-    }
-
-    /*
-     * 落笔高度要看**下一段**是边缘带还是正常档。
-     *
-     * 标记是紧贴着涂胶行插的（`;EDGE_RAISE` 之后紧跟第一条涂胶移动），而落笔发生在
-     * 它**之前** —— 只看 `pending_raise`（上一次的状态）就会先落到正常高度，
-     * 于是那条贴着边的涂胶段笔下得太低（2026-11-16 实测漏判的那一段就是这个原因）。
-     */
-    let lift = match upcoming_edge_raise(lines, i) {
-        Some(true) => ir_data.glue.edge_lift.max(0.0),
-        Some(false) => 0.0,
-        None => extra_land_lift,
+    let (lx, ly) = if moved > 0 && last.0.is_finite() && last.1.is_finite() {
+        (Some(last.0), Some(last.1))
+    } else {
+        (None, None)
     };
-    let landed_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed) + lift;
-    sink.push_str(&format!("G1 Z{}", format_z(landed_z)));
-    sink.push_str(&format!(
-        "G1 F{}",
-        format_speed(ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor)
-    ));
-    Ok((i, last.0, last.1, landed_z))
-}
-
-/// 从 `from` 往后看：**下一段涂胶**落在哪个档（`Some(true)` = 边缘带）。
-///
-/// 途中允许穿过空行、其余注释、空走与嵌套的跳转标记 —— 那些都不改变"这一段是抬是落"。
-/// 一旦遇到真正的移动行（带 E 或不是空走）就收手：那说明标记不在这趟里，
-/// 交给调用方沿用上一次的状态（`None`）。
-fn upcoming_edge_raise(lines: &[String], from: usize) -> Option<bool> {
-    for line in lines.iter().skip(from) {
-        let t = line.trim();
-        if t.is_empty() || t.starts_with("; FEATURE") || t.starts_with(";FEATURE") {
-            continue;
-        }
-        if t.contains(crate::gcode::MARKER_EDGE_RAISE) {
-            return Some(true);
-        }
-        if t.contains(crate::gcode::MARKER_EDGE_NORMAL) {
-            return Some(false);
-        }
-        if t.contains(crate::gcode::MARKER_ZJUMP_START)
-            || t.contains(crate::gcode::MARKER_ZJUMP_INTERNAL)
-            || t.contains(crate::gcode::MARKER_MICRO_LIFT)
-        {
-            continue;
-        }
-        if is_travel_line(t) {
-            continue;
-        }
-        if t.starts_with(';') {
-            continue;
-        }
-        return None;
-    }
-    None
+    Ok((i, lx, ly))
 }
 
 /// 这一段连续空走是否真的把笔挪了位置（零长度重复句不算）。
@@ -381,21 +319,325 @@ fn leading_travel_run(seg: &[String]) -> Option<(String, usize)> {
     Some((seg[end].trim().to_string(), end + 1))
 }
 
-/// `writeGlueLines`（pass1_emit.go:120）：发射一个段的涂胶移动。
-/// 注意：稀疏化分支会**修改** `lines`（Go 同名行为，调用方负责传拷贝）。
+/// 段内每一条移动的模型事实：
+/// - `glue_over_model`：收紧口径（胶线中心线与模型实际重叠），只用于涂胶目标；
+/// - `travel_over_model`：宽口径（含支撑半宽膨胀，同层/下层/旁边模型都算），用于跨越判断。
+///
+/// 圆弧按真实曲线采样（`Curve::sample_points`）。
+fn segment_model_flags(
+    seg: &[String],
+    index: Option<&ContactIndex>,
+    support_z: f64,
+    support_half: f64,
+    start_xy: Option<Pt>,
+) -> (Vec<bool>, Vec<bool>) {
+    let mut glue_flags = vec![false; seg.len()];
+    let mut travel_flags = vec![false; seg.len()];
+    let Some(index) = index else {
+        return (glue_flags, travel_flags);
+    };
+    /* 上一段终点作为本段前导空走的起点：否则第一段移动会被当成零长度、漏判整条 travel */
+    let mut last = start_xy;
+    for (line_idx, line) in seg.iter().enumerate() {
+        let t = line.trim();
+        let Some(pm) = parse_motion(last, t) else {
+            continue;
+        };
+        last = Some(pm.to);
+        if pm.arc_parse_failed {
+            /* 解析失败 = 材料关系未知：保守按压模型处理 */
+            if line_is_glue(t) {
+                glue_flags[line_idx] = true;
+            }
+            continue;
+        }
+        if line_is_glue(t) {
+            if curve_has_glue_conflict(&pm.curve, index, support_z, support_half) {
+                glue_flags[line_idx] = true;
+            }
+        }
+        for p in pm.curve.sample_points(0.5, 4096) {
+            if !travel_flags[line_idx] && below_material_is_model(p, index, support_z, support_half)
+            {
+                travel_flags[line_idx] = true;
+                break;
+            }
+        }
+    }
+    (glue_flags, travel_flags)
+}
+
+/// 这一行是不是带非负 E 的涂胶移动（G1/G2/G3；Support ironing 的 E0 也算）。
+fn line_is_glue(t: &str) -> bool {
+    let is_move = t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ");
+    is_move && !t.starts_with("G1 F") && extract_e(t).is_some_and(|v| v >= 0.0)
+}
+
+/// **按局部材料关系拆分涂胶移动（2026-12-20）**。
+///
+/// 同一条直线 / 圆弧沿曲线 0.1mm 采样，冲突段与非冲突段在这里就分开成子移动，
+/// 各自携带原来的 `EdgeFact` / `PathSource`；后续 `decide_target` 逐行决策即可。
+/// - 整条同目标、或来源是 `SupportIroning`（豁免压模型）⇒ 原行原样保留（逐字节不变）；
+/// - 直线重算端点、圆弧重算相对新起点的 I/J、E 按弧长/参数比例分摊（复用 `arc_geom`）。
+fn split_segments_for_local_heights(
+    blocks: Vec<PathBlock>,
+    index: Option<&ContactIndex>,
+    support_z: f64,
+    support_half: f64,
+) -> Vec<PathBlock> {
+    let Some(index) = index else {
+        return blocks;
+    };
+    blocks
+        .into_iter()
+        .map(|block| {
+            let mut out = PathBlock::default();
+            let mut pen: Option<Pt> = None;
+            for (i, line) in block.lines.iter().enumerate() {
+                let t = line.trim();
+                let edge = block.edge.get(i).copied().unwrap_or_default();
+                let source = block.source.get(i).copied().unwrap_or(PathSource::Other);
+                let Some(pm) = parse_motion(pen, t) else {
+                    out.push_line(line.clone(), edge, source);
+                    continue;
+                };
+                pen = Some(pm.to);
+                if pm.arc_parse_failed || !line_is_glue(t) || source.exempt_from_model_lift() {
+                    out.push_line(line.clone(), edge, source);
+                    continue;
+                }
+                let runs = classify_glue_runs(&pm.curve, index, support_z, support_half);
+                let has_conflict = runs.iter().any(|r| r.conflict);
+                let has_clean = runs.iter().any(|r| !r.conflict);
+                if runs.len() <= 1 || !(has_conflict && has_clean) {
+                    out.push_line(line.clone(), edge, source);
+                    continue;
+                }
+                let e = pm.e.unwrap_or(0.0);
+                for r in &runs {
+                    let e_part = e * (r.t1 - r.t0);
+                    glue_trace::mark_split_curve(pm.curve.sub_curve(r.t0, r.t1));
+                    let sub = pm.curve.sub_move_line(r.t0, r.t1, e_part);
+                    out.push_line(sub, edge, source);
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// 段内最后一条平面移动（G1/G2/G3）的终点；圆弧按真实端点推进。
+fn last_xy_of_segment(seg: &[String]) -> Option<Pt> {
+    let mut last: Option<Pt> = None;
+    for line in seg {
+        if let Some(pm) = parse_motion(last, line.trim()) {
+            last = Some(pm.to);
+        }
+    }
+    last
+}
+
+/// 把边缘带的 `EdgeFact` 与两类模型事实合并成逐行 `MoveFacts`（与 `lines` 等长）。
+fn build_move_facts(
+    block: &PathBlock,
+    glue_over_model: &[bool],
+    travel_over_model: &[bool],
+) -> Vec<MoveFacts> {
+    block
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            let t = line.trim();
+            let is_move = t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ");
+            let is_glue = is_move
+                && !t.starts_with("G1 F")
+                && super::arc_geom::extract_e(t).is_some_and(|v| v >= 0.0);
+            let ef = block.edge.get(i).copied().unwrap_or_default();
+            MoveFacts {
+                is_glue,
+                on_edge: ef.on_edge,
+                under_support_ok: ef.under_support_ok,
+                glue_over_model: glue_over_model.get(i).copied().unwrap_or(false),
+                travel_over_model: travel_over_model.get(i).copied().unwrap_or(false),
+                source: block.source.get(i).copied().unwrap_or(PathSource::Other),
+            }
+        })
+        .collect()
+}
+
+/// 段内第一条涂胶移动的决策目标（用于段首落笔，不依赖任何标记）。
+fn first_glue_target(facts: &[MoveFacts], params: &HeightParams) -> GlueTarget {
+    facts
+        .iter()
+        .find(|f| f.is_glue)
+        .map(|f| decide_target(f, params))
+        .unwrap_or(GlueTarget::Land)
+}
+
+/// 段内落在正常（落笔档）的涂胶路径长度（mm）：按曲线弧长累计，供小面积停留判据。
+fn low_glue_length(seg: &[String], facts: &[MoveFacts], params: &HeightParams) -> f64 {
+    let mut pen: Option<Pt> = None;
+    let mut total = 0.0;
+    for (i, line) in seg.iter().enumerate() {
+        let t = line.trim();
+        if t.contains(crate::gcode::MARKER_ZJUMP_START)
+            || t.contains(crate::gcode::MARKER_ZJUMP_INTERNAL)
+        {
+            pen = None;
+            continue;
+        }
+        let Some(pm) = parse_motion(pen, t) else {
+            continue;
+        };
+        pen = Some(pm.to);
+        if pm.arc_parse_failed {
+            continue;
+        }
+        let is_glue = facts.get(i).is_some_and(|f| f.is_glue);
+        if is_glue && decide_target(&facts[i], params) == GlueTarget::Land {
+            total += pm.curve.length();
+        }
+    }
+    total
+}
+
+/// 需要离开低位时把「小面积低位停留」的 `G4 P` 发出去（只在笔真的停在低位时）。
+fn flush_low_dwell(
+    sink: &mut LineSink,
+    dwell_ms: Option<i64>,
+    armed: &mut bool,
+    done: &mut bool,
+    pen_at_low: bool,
+) {
+    if !pen_at_low || !*armed || *done {
+        return;
+    }
+    if let Some(ms) = dwell_ms {
+        sink.push_str(&format!(
+            "G4 P{} ; 小面积低位停留 {:.2}s",
+            ms,
+            ms as f64 / 1000.0
+        ));
+        *done = true;
+        *armed = false;
+    }
+}
+
+/// 涂胶速度（mm/min）：涂胶 XY 用这个 F。
+fn glue_feed_mm_min(ir_data: &Ir) -> f64 {
+    ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor
+}
+
+/// 空驶 XY 速度（mm/min）。
+fn travel_feed_mm_min(ir_data: &Ir) -> f64 {
+    ir_data.machine.travel_speed * super::MM_PER_MINUTE
+}
+
+/// 下降到支撑面的 Z 速度（mm/min）：独立参数 `Glue.ZDescendSpeed`（mm/s），0 跟随涂胶速度。
+fn descend_feed_mm_min(ir_data: &Ir) -> f64 {
+    let speed = ir_data.glue.z_descend_speed;
+    if speed > 0.0 {
+        speed * super::MM_PER_MINUTE
+    } else {
+        glue_feed_mm_min(ir_data)
+    }
+}
+
+/// 离开支撑面向上的抬起 Z 速度（mm/min）：独立参数 `Glue.ZLiftSpeed`，0 回落空驶速度。
+fn lift_feed_mm_min(ir_data: &Ir) -> f64 {
+    let speed = ir_data.glue.z_lift_speed;
+    if speed > 0.0 {
+        speed * super::MM_PER_MINUTE
+    } else {
+        travel_feed_mm_min(ir_data)
+    }
+}
+
+/// 发一次向上抬升：先切抬起速度 F，再 `G1 Z`。
+fn emit_lift_z(sink: &mut LineSink, ir_data: &Ir, z: f64) {
+    sink.push_str(&format!("G1 F{}", format_speed(lift_feed_mm_min(ir_data))));
+    sink.push_str(&format!("G1 Z{}", format_z(z)));
+}
+
+fn emit_travel_f(sink: &mut LineSink, ir_data: &Ir) {
+    sink.push_str(&format!(
+        "G1 F{}",
+        format_speed(travel_feed_mm_min(ir_data))
+    ));
+}
+
+fn emit_glue_f(sink: &mut LineSink, ir_data: &Ir) {
+    sink.push_str(&format!("G1 F{}", format_speed(glue_feed_mm_min(ir_data))));
+}
+
+/// 段间/空驶前：先按抬起速度抬到 Middle（Hop），再切回空驶速度准备横移。
+fn hop_for_travel(sink: &mut LineSink, pen: &mut PenController, ir_data: &Ir) {
+    if let Some(z) = pen.go_hop() {
+        emit_lift_z(sink, ir_data, z);
+    }
+    emit_travel_f(sink, ir_data);
+}
+
+/// 发一次 Z 移动：向下用下降速度、向上用抬起速度；若随后要在目标高度涂胶，
+/// 与涂胶速度不同则切回涂胶速度。
+fn emit_z_with_speed(sink: &mut LineSink, ir_data: &Ir, from_z: f64, to_z: f64) {
+    let z_feed = if to_z < from_z - 1e-9 {
+        descend_feed_mm_min(ir_data)
+    } else {
+        lift_feed_mm_min(ir_data)
+    };
+    sink.push_str(&format!("G1 F{}", format_speed(z_feed)));
+    sink.push_str(&format!("G1 Z{}", format_z(to_z)));
+    let glue = glue_feed_mm_min(ir_data);
+    if (z_feed - glue).abs() > 1e-6 {
+        emit_glue_f(sink, ir_data);
+    }
+}
+
+/// 进入涂胶目标档：按方向切对应的 Z 速度（下降用下降速度、向上用抬起速度），
+/// 移动完成后恢复涂胶速度给 XY 涂胶用（与 Z 速度相同则不重复发 F）。
+fn reach_for_glue(sink: &mut LineSink, pen: &mut PenController, target: GlueTarget, ir_data: &Ir) {
+    let before = pen.current_z();
+    let reach = pen.reach(target);
+    if let Some(z) = reach.z {
+        emit_z_with_speed(sink, ir_data, before, z);
+    } else if reach.entered_from_travel {
+        emit_glue_f(sink, ir_data);
+    }
+}
+
+/// 找到 `from` 起下一条涂胶移动的目标档；没有则按 `Land` 处理。
+fn next_glue_target(facts: &[MoveFacts], from: usize, params: &HeightParams) -> GlueTarget {
+    facts
+        .iter()
+        .skip(from)
+        .find(|f| f.is_glue)
+        .map(|f| decide_target(f, params))
+        .unwrap_or(GlueTarget::Land)
+}
+
+/// 发射一个段的涂胶移动（2026-12-19 状态机版）。
+///
+/// - 目标档由 `decide_target` 逐行纯函数决定（边缘带 + 压模型事实），不再读文本标记；
+/// - `PenController` 只负责切档：进入涂胶必 `reach(target)`，空驶只进入 `Hop`；
+/// - 原先 `pen_is_up` / `pending_raise` / `cur_raised` 的数值推断全部移除。
+#[allow(clippy::too_many_arguments)]
 fn write_glue_lines(
     sink: &mut LineSink,
     lines: &mut Vec<String>,
+    facts: &mut Vec<MoveFacts>,
     ir_data: &Ir,
-    current_layer_height: f64,
-    last_layer_height: f64,
-    start_z: f64,
     skip_leading: usize,
+    params: &HeightParams,
+    pen: &mut PenController,
+    dwell_ms: Option<i64>,
+    contact_index: Option<&ContactIndex>,
+    support_z: f64,
+    support_half: f64,
 ) -> Result<(), PostprocError> {
     use crate::gcode::MARKER_MICRO_LIFT;
-    use crate::gcode::{
-        MARKER_EDGE_NORMAL, MARKER_EDGE_RAISE, MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START,
-    };
+    use crate::gcode::{MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START};
 
     if ir_data.machine.nozzle_diameter <= 0.3 && ir_data.glue.sparse_ratio > 0.0 {
         let mut move_indices: Vec<usize> = Vec::new();
@@ -423,11 +665,20 @@ fn write_glue_lines(
             keep_set.insert(move_indices[0]);
             let last = *move_indices.last().unwrap();
             keep_set.insert(last);
-            for &mi in move_indices.iter().rev() {
-                if !keep_set.contains(&mi) {
-                    lines.remove(mi);
+            let mut new_lines = Vec::with_capacity(lines.len());
+            let mut new_facts = Vec::with_capacity(facts.len());
+            for (i, l) in lines.iter().enumerate() {
+                let glued_or_not_move =
+                    move_indices.binary_search(&i).is_err() || keep_set.contains(&i);
+                if glued_or_not_move {
+                    new_lines.push(l.clone());
+                    if let Some(f) = facts.get(i).copied() {
+                        new_facts.push(f);
+                    }
                 }
             }
+            *lines = new_lines;
+            *facts = new_facts;
         }
     }
 
@@ -463,9 +714,6 @@ fn write_glue_lines(
         }
     }
 
-    // prevX/prevY 维护笔当前所在点（G1 可能只含单轴）。段首由 `emit_glue_block`
-    // 回位并落笔到段起点，所以起点取 iface 里第一处 XY 的落点 —— 否则那句与回位
-    // 重复的零长度空走会被误判成「需要抬一次」。
     let mut prev_x = 0.0;
     let mut prev_y = 0.0;
     if skip_leading > 0 {
@@ -489,28 +737,18 @@ fn write_glue_lines(
         }
     }
 
-    /*
-     * 笔的**实际喷嘴 Z**。所有「要不要抬 / 要不要落」都从这一格推出来，
-     * 不用布尔假设 —— 之前用「以为抬着」的标志，会在笔其实已经落到落笔高度时
-     * 仍然跳过抬升，直接把那段空走放到贴面高度飞（实测 R2 从 24 反弹到 113）。
-     */
-    let land_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed);
-    /*
-     * 边缘带：「贴边那一段」的落笔高度 = 正常落笔 + `Glue.EdgeLift`。
-     * 标记由 `pass1::edge_band` 插在路径里（`;EDGE_RAISE` / `;EDGE_NORMAL`），一段不删。
-     */
-    let edge_lift = ir_data.glue.edge_lift.max(0.0);
-    let raised_z = land_z + edge_lift;
-    /* 下一次落笔多抬多少：抬着落 vs 正常落 */
-    let edge_land_lift = |raise: bool| if raise { edge_lift } else { 0.0 };
-    /* 下一次落笔要不要抬（跨过一次跳转也保持，标记插在跳转之前） */
-    let mut pending_raise = false;
-    /* 现在笔停在哪一档（只有笔落着的时候才有意义） */
-    let mut cur_raised = false;
-    let mut pen_z = start_z;
-    /* 「抬着」的判据要把边缘带那一档也算成"落着"：
-    否则从边缘带跳出去时不会抬到平飞高度，会贴着面飞 */
-    let pen_is_up = |z: f64| z > land_z + edge_lift + 1e-6;
+    let dwell_ms = dwell_ms.filter(|ms| *ms > 0);
+    let mut dwell_armed = false;
+    let mut dwell_done = false;
+    /* 诊断用笔位：跟踪本段实际发出的移动（含空走），给局部材料判定还原曲线起点。 */
+    let mut diag_pen: Option<Pt> = if skip_leading > 0 {
+        lines.get(skip_leading - 1).and_then(|l| {
+            let (x, y, ok) = parse_xy_from_g1(l.trim());
+            ok.then_some((x, y))
+        })
+    } else {
+        None
+    };
 
     /*
      * 段尾的多余空走：最后一条涂胶行之后的空走没有任何用处（收笔由 `;Glueing Finished`
@@ -520,92 +758,23 @@ fn write_glue_lines(
         let t = l.trim();
         (t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ")) && t.contains(" E")
     });
-    /*
-     * 段首那条前导空走会被 `emit_glue_block` 整段跳过（`skip_leading`），而边缘标记是
-     * 插在「这一段的第一条移动」之前的 —— 那条移动有可能正是被跳过的那条空走。
-     * 先把被跳过那几行里的标记读进来，别让边缘带因为"位置太靠前"静默失效。
-     */
-    for line in lines.iter().take(skip_leading.min(lines.len())) {
-        let t = line.trim();
-        if t.contains(MARKER_EDGE_RAISE) {
-            pending_raise = true;
-        } else if t.contains(MARKER_EDGE_NORMAL) {
-            pending_raise = false;
-        }
-    }
     let mut emitted_move = skip_leading > 0;
     let mut idx = skip_leading;
     while idx < lines.len() {
         let il = lines[idx].trim().to_string();
-        // 只丢「段尾的空走」，其余（`M204` 之类的状态行）照旧发出去
         if last_glue.is_some_and(|i| idx > i) && is_travel_line(&il) {
             idx += 1;
             continue;
         }
-        /* 边缘带：只改落笔高度、**不删路径**（标记由 `edge_band` 插在路径里）。
-        笔落着就当场改高度；笔抬着则由下面这次落笔读 `pending_raise` 决定落多高。 */
-        if il.contains(MARKER_EDGE_RAISE) {
-            pending_raise = true;
-            if !pen_is_up(pen_z) && !cur_raised {
-                sink.push_str(&format!("G1 Z{}", format_z(raised_z)));
-                pen_z = raised_z;
-                cur_raised = true;
-            }
-            idx += 1;
-            continue;
-        }
-        if il.contains(MARKER_EDGE_NORMAL) {
-            pending_raise = false;
-            if !pen_is_up(pen_z) && cur_raised {
-                sink.push_str(&format!("G1 Z{}", format_z(land_z)));
-                pen_z = land_z;
-                cur_raised = false;
-            }
-            idx += 1;
-            continue;
-        }
-        if il.contains(MARKER_ZJUMP_START) {
-            let mut next_start_idx: isize = -1;
-            for ni in idx + 1..lines.len() {
-                if lines[ni].contains("G1 X") || lines[ni].contains("G1 Y") {
-                    next_start_idx = ni as isize;
-                    break;
+        if il.contains(MARKER_ZJUMP_START)
+            || il.contains(MARKER_ZJUMP_INTERNAL)
+            || il.contains(MARKER_MICRO_LIFT)
+        {
+            if il.contains(MARKER_ZJUMP_INTERNAL) {
+                let feature_idx = il.find("; FEATURE:").or_else(|| il.find(";FEATURE:"));
+                if let Some(fi) = feature_idx {
+                    sink.push_str(&format!(";Feature transition: {}", &il[fi..]));
                 }
-            }
-            if next_start_idx < 0 {
-                idx += 1;
-                continue;
-            }
-            // 空走没有实际位移（段首那句与回位重复的零长度移动）⇒ 不抬不落，
-            // 原样交给下面的普通分支发出。上游多插一个标记也不会多一次抬落。
-            if !travel_run_moves(lines, next_start_idx as usize, prev_x, prev_y) {
-                idx = next_start_idx as usize;
-                continue;
-            }
-            let (next, lx, ly, z_after) = emit_jump_run(
-                sink,
-                lines,
-                next_start_idx as usize,
-                ir_data,
-                current_layer_height,
-                last_layer_height,
-                pen_is_up(pen_z),
-                edge_land_lift(pending_raise),
-            )?;
-            prev_x = lx;
-            prev_y = ly;
-            if !z_after.is_nan() {
-                pen_z = z_after;
-                /* 这次落了：按**实际落到的 Z** 记住档位（落笔可能已经用了下一段的标记） */
-                cur_raised = z_after > land_z + 1e-6;
-            }
-            idx = next;
-            continue;
-        }
-        if il.contains(MARKER_ZJUMP_INTERNAL) {
-            let feature_idx = il.find("; FEATURE:").or_else(|| il.find(";FEATURE:"));
-            if let Some(fi) = feature_idx {
-                sink.push_str(&format!(";Feature transition: {}", &il[fi..]));
             }
             let mut next_start_idx: isize = -1;
             for ni in idx + 1..lines.len() {
@@ -618,72 +787,30 @@ fn write_glue_lines(
                 idx += 1;
                 continue;
             }
-            // 空走没有实际位移（段首那句与回位重复的零长度移动）⇒ 不抬不落，
-            // 原样交给下面的普通分支发出。上游多插一个标记也不会多一次抬落。
             if !travel_run_moves(lines, next_start_idx as usize, prev_x, prev_y) {
                 idx = next_start_idx as usize;
                 continue;
             }
-            let (next, lx, ly, z_after) = emit_jump_run(
+            flush_low_dwell(
                 sink,
-                lines,
-                next_start_idx as usize,
-                ir_data,
-                current_layer_height,
-                last_layer_height,
-                pen_is_up(pen_z),
-                edge_land_lift(pending_raise),
-            )?;
-            prev_x = lx;
-            prev_y = ly;
-            if !z_after.is_nan() {
-                pen_z = z_after;
-                /* 这次落了：按**实际落到的 Z** 记住档位（落笔可能已经用了下一段的标记） */
-                cur_raised = z_after > land_z + 1e-6;
+                dwell_ms,
+                &mut dwell_armed,
+                &mut dwell_done,
+                pen.state() == PenState::Landed(GlueTarget::Land),
+            );
+            let (next, lx, ly) =
+                emit_travel_run(sink, lines, next_start_idx as usize, ir_data, pen)?;
+            if let (Some(x), Some(y)) = (lx, ly) {
+                prev_x = x;
+                prev_y = y;
+                diag_pen = Some((x, y));
             }
+            let target = next_glue_target(facts, next, params);
+            reach_for_glue(sink, pen, target, ir_data);
             idx = next;
             continue;
         }
-        if il.contains(MARKER_MICRO_LIFT) {
-            let mut next_start_idx: isize = -1;
-            for ni in idx + 1..lines.len() {
-                if lines[ni].contains("G1 X") || lines[ni].contains("G1 Y") {
-                    next_start_idx = ni as isize;
-                    break;
-                }
-            }
-            if next_start_idx < 0 {
-                idx += 1;
-                continue;
-            }
-            // 空走没有实际位移（段首那句与回位重复的零长度移动）⇒ 不抬不落，
-            // 原样交给下面的普通分支发出。上游多插一个标记也不会多一次抬落。
-            if !travel_run_moves(lines, next_start_idx as usize, prev_x, prev_y) {
-                idx = next_start_idx as usize;
-                continue;
-            }
-            let (next, lx, ly, z_after) = emit_jump_run(
-                sink,
-                lines,
-                next_start_idx as usize,
-                ir_data,
-                current_layer_height,
-                last_layer_height,
-                pen_is_up(pen_z),
-                edge_land_lift(pending_raise),
-            )?;
-            prev_x = lx;
-            prev_y = ly;
-            if !z_after.is_nan() {
-                pen_z = z_after;
-                /* 这次落了：按**实际落到的 Z** 记住档位（落笔可能已经用了下一段的标记） */
-                cur_raised = z_after > land_z + 1e-6;
-            }
-            idx = next;
-            continue;
-        }
-        // 段首那句与回位同点的定位行：只在「本段还没发出任何移动」时丢，
-        // 0mm 空操作，发出去只会在预览里多一根竖线。
+        // 段首那句与回位同点的定位行：只在「本段还没发出任何移动」时丢
         if !emitted_move && is_travel_line(&il) {
             let (tx, ty, ok) = parse_xy_from_g1(&il);
             if ok && (tx - prev_x).abs() < 1e-9 && (ty - prev_y).abs() < 1e-9 {
@@ -692,24 +819,21 @@ fn write_glue_lines(
             }
         }
         if is_travel_line(&il) && travel_run_moves(lines, idx, prev_x, prev_y) {
-            // 笔还在落笔状态而下一段是空走 —— 先抬起来再走（同标记分支的抬法）
-            let (next, lx, ly, z_after) = emit_jump_run(
+            flush_low_dwell(
                 sink,
-                lines,
-                idx,
-                ir_data,
-                current_layer_height,
-                last_layer_height,
-                pen_is_up(pen_z),
-                edge_land_lift(pending_raise),
-            )?;
-            prev_x = lx;
-            prev_y = ly;
-            if !z_after.is_nan() {
-                pen_z = z_after;
-                /* 这次落了：按**实际落到的 Z** 记住档位（落笔可能已经用了下一段的标记） */
-                cur_raised = z_after > land_z + 1e-6;
+                dwell_ms,
+                &mut dwell_armed,
+                &mut dwell_done,
+                pen.state() == PenState::Landed(GlueTarget::Land),
+            );
+            let (next, lx, ly) = emit_travel_run(sink, lines, idx, ir_data, pen)?;
+            if let (Some(x), Some(y)) = (lx, ly) {
+                prev_x = x;
+                prev_y = y;
+                diag_pen = Some((x, y));
             }
+            let target = next_glue_target(facts, next, params);
+            reach_for_glue(sink, pen, target, ir_data);
             idx = next;
             continue;
         }
@@ -717,16 +841,69 @@ fn write_glue_lines(
         let is_move_cmd = il.starts_with("G1 ") || il.starts_with("G2 ") || il.starts_with("G3 ");
         if is_move_cmd && !il.contains("G1 F") {
             emitted_move = true;
-            // 抬着走过来、终于遇到涂胶行 ⇒ 先落再涂
-            if pen_is_up(pen_z) && il.contains(" E") {
-                let target = if pending_raise { raised_z } else { land_z };
-                sink.push_str(&format!("G1 Z{}", format_z(target)));
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor)
-                ));
-                pen_z = target;
-                cur_raised = pending_raise;
+            let fact = facts.get(idx).copied().unwrap_or_default();
+            let mut diag_comment: Option<String> = None;
+            if fact.is_glue {
+                let target = decide_target(&fact, params);
+                if glue_trace::is_active() {
+                    let pm = parse_motion(diag_pen, &il);
+                    if let Some(pm) = pm {
+                        diag_pen = Some(pm.to);
+                        let runs = if let (Some(idx), false) = (contact_index, pm.arc_parse_failed)
+                        {
+                            classify_glue_runs(&pm.curve, idx, support_z, support_half)
+                        } else {
+                            Vec::new()
+                        };
+                        let reason = if let Some(r) = runs.iter().find(|r| r.conflict) {
+                            if fact.source.exempt_from_model_lift() {
+                                "support_ironing_exempt"
+                            } else {
+                                r.reason
+                            }
+                        } else if target == GlueTarget::Edge {
+                            "edge_band"
+                        } else if target == GlueTarget::Middle {
+                            if fact.glue_over_model {
+                                "model_unknown_conservative"
+                            } else {
+                                "height_lift"
+                            }
+                        } else if runs.is_empty() {
+                            if contact_index.is_none() {
+                                "contact_region_off"
+                            } else {
+                                "model_or_parse_unknown"
+                            }
+                        } else {
+                            runs[0].reason
+                        };
+                        let move_id = glue_trace::record_move(MoveRecordInput {
+                            source: fact.source.label(),
+                            curve: pm.curve,
+                            target: target.label(),
+                            reason,
+                            runs: &runs,
+                        });
+                        if !move_id.is_empty() && glue_trace::embed_enabled() {
+                            diag_comment = Some(format!(
+                                ";SupportEase move={move_id} target={} reason={reason}",
+                                target.label()
+                            ));
+                        }
+                    }
+                }
+                if target != GlueTarget::Land && pen.state() == PenState::Landed(GlueTarget::Land) {
+                    flush_low_dwell(sink, dwell_ms, &mut dwell_armed, &mut dwell_done, true);
+                }
+                reach_for_glue(sink, pen, target, ir_data);
+                if target == GlueTarget::Land {
+                    dwell_armed = true;
+                }
+            } else if glue_trace::is_active() {
+                if let Some(pm) = parse_motion(diag_pen, &il) {
+                    diag_pen = Some(pm.to);
+                }
             }
             let mut glue_line = il.clone();
             if glue_line.contains(" E") {
@@ -758,12 +935,16 @@ fn write_glue_lines(
                 let comp_z = calc_glue_z(0.0, prev_x, prev_y, ir_data, layer_bbox);
                 let processed = crate::postproc::offset::process_gcode_offset(
                     &glue_line,
+                    PathFact::glue_stroke(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
-                    ir_data.toolhead.z_offset + ir_data.glue.z_offset + comp_z,
+                    ir_data.toolhead.z_offset + comp_z,
                     crate::gcode::OffsetMode::Normal,
                     ir_data,
                 )?;
+                if let Some(comment) = diag_comment.as_deref() {
+                    sink.push_str(comment);
+                }
                 sink.push_str(&processed);
             }
         } else if il.contains("M204") {
@@ -771,6 +952,14 @@ fn write_glue_lines(
         }
         idx += 1;
     }
+    /* 段尾仍在低位：在最后一条低位涂胶之后、调用方抬笔之前停一次 */
+    flush_low_dwell(
+        sink,
+        dwell_ms,
+        &mut dwell_armed,
+        &mut dwell_done,
+        pen.state() == PenState::Landed(GlueTarget::Land),
+    );
     Ok(())
 }
 
@@ -983,9 +1172,37 @@ pub(crate) fn restore_fan_state(sink: &mut LineSink, ir_data: &Ir, machine_type:
 /// 副作用：修改 ir_data.state.this_layer_revitalization 与 stats 计数字段；
 /// write_glue_lines 可能修改传入的 iface（稀疏化），调用方按 既有语义传拷贝。
 #[allow(clippy::too_many_arguments)]
+/// 按 `;ZJUMP_START` 切段，同时保持 `lines` 与 `edge` 一一对应（与 `split_iface_by_model`
+/// 同语义，空输入返回一个空段）。
+fn split_block_by_zjump(block: &PathBlock) -> Vec<PathBlock> {
+    let mut segments: Vec<PathBlock> = Vec::new();
+    let mut current = PathBlock::default();
+    let source_at = |i: usize| block.source.get(i).copied().unwrap_or(PathSource::Other);
+    for (i, (line, fact)) in block.lines.iter().zip(block.edge.iter()).enumerate() {
+        if line.contains(crate::gcode::MARKER_ZJUMP_START) {
+            if !current.is_empty() {
+                segments.push(current);
+            }
+            current = PathBlock::default();
+            continue;
+        }
+        current.push_line(line.clone(), *fact, source_at(i));
+    }
+    if !current.is_empty() {
+        segments.push(current);
+    }
+    if segments.is_empty() {
+        segments.push(block.clone());
+    }
+    segments
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_glue_block(
     sink: &mut LineSink,
-    iface: &[String],
+    iface: &PathBlock,
+    faces: Option<&FaceMap>,
+    contact_index: Option<&ContactIndex>,
     ir_data: &mut Ir,
     current_layer_height: f64,
     last_layer_height: f64,
@@ -993,6 +1210,19 @@ pub(crate) fn emit_glue_block(
     _layer_feature_map: &HashMap<ZKey, bool>,
     stats: &mut super::ProcessStats,
 ) -> Result<(), PostprocError> {
+    /*
+     * 先按既有的分段 + active 口径判断有没有真正带挤出的涂胶段：整层被裁空
+     * （只剩注释 / 标记 / 空走）时直接跳过整块 —— 不写换笔与涂胶标记、不挂卸笔、
+     * 不动统计与事件序号；有效段存在时保持原有发射流程一个字节不动。
+     */
+    let segments = split_block_by_zjump(iface);
+    let active: Vec<usize> = (0..segments.len())
+        .filter(|&i| segments[i].lines.iter().any(|l| l.contains(" E")))
+        .collect();
+    if active.is_empty() {
+        return Ok(());
+    }
+
     // MKP 标记协议 v1：本块的事件序号。glue_cutter_changes 在下面 +1，这里先读，
     // 三个区间共享同一个值。最终 ev 会在 marks::finalize 里按落盘行序重编号。
     let ev = stats.glue_cutter_changes + 1;
@@ -1028,7 +1258,14 @@ pub(crate) fn emit_glue_block(
     // 1) 小螺旋只做 z-hop：抬到「层顶 + swap_hop_height」脱离层顶（默认 1.0，面板可调）。
     //    尺度与切片器自己的 `G3 Z.8 I.706 J.991 P1` 一致（只脱层 0.2~1.0）；
     //    I/J 分量沿用切片器（`sqrt(.706² + .991²) = 1.217`），不用 `I{半径} J0` 那种写法。
-    sink.push_str("M204 S10000");
+    let leave = ir_data.tower.leave(
+        ir_data.machine.nozzle_diameter,
+        ir_data.machine.typical_layer_height,
+    );
+    sink.push_str(&format!(
+        "M204 S{}",
+        leave.swap_spiral_accel.unwrap() as i64
+    ));
     sink.push_str("G17");
     /* 回抽单独一行，位置由 `MKP_retract_at` 决定（默认就是这里：起飞前）。
      * 小螺旋只做脱层 —— 它那句的 F 是空走速度（700 mm/s），带着 E 就等于按空走速度抽。 */
@@ -1039,8 +1276,12 @@ pub(crate) fn emit_glue_block(
             sink.push_str(&r.line());
         }
     }
+    let si = crate::gcode::format_float(leave.swap_spiral_i.unwrap());
+    let sj = crate::gcode::format_float(leave.swap_spiral_j.unwrap());
+    let si = si.strip_prefix('0').unwrap_or(&si);
+    let sj = sj.strip_prefix('0').unwrap_or(&sj);
     sink.push_str(&format!(
-        "G3 Z{} I.706 J.991 P1 F{}",
+        "G3 Z{} I{si} J{sj} P1 F{}",
         format_z(current_layer_height + ir_data.glue.swap_hop_height),
         format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
     ));
@@ -1067,23 +1308,244 @@ pub(crate) fn emit_glue_block(
     sink.push_str(";Glueing Started");
     sink.push_str(&stage_comment_line(MkpStage::GlueStart, ""));
     sink.push_str(&marks::paint_begin(ev, current_layer_height));
-    let segments = split_iface_by_model(iface);
+
+    /* 落笔档：Land（层顶+ZOffset）/ Edge（Land+边缘抬笔高度）/ Middle（Land+InterModelLiftHeight）/ Travel（安全平飞） */
+    let land_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed);
+    let edge_z = land_z + ir_data.glue.edge_lift.max(0.0);
+    let middle_z = land_z + ir_data.glue.inter_model_lift_height.max(0.0);
+    let travel_z = extended_travel_z(ir_data, current_layer_height);
+    let block_id = glue_trace::begin_block(
+        ev as u64,
+        current_layer_height,
+        last_layer_height,
+        land_z,
+        middle_z,
+        travel_z,
+    );
+    if glue_trace::embed_enabled() {
+        sink.push_str(&format!(
+            ";SupportEase block={block_id} ev={ev} z={} land={} middle={}",
+            format_z(current_layer_height),
+            format_z(land_z),
+            format_z(middle_z)
+        ));
+    }
 
     stats.glue_cutter_changes += 1;
     stats.glue_layer_count += 1;
     for seg in &segments {
-        stats.glue_total_length += total_path_length(seg) * ir_data.glue.pass_count as f64;
+        stats.glue_total_length += total_path_length(&seg.lines) * ir_data.glue.pass_count as f64;
     }
 
-    for (seg_idx, seg) in segments.iter().enumerate() {
-        // 原口径此处先累计 segESum，但该值从未被消费（死存储），未移植。
+    /*
+     * 段的分组：`glue.group_mode` 选 global（默认）/ kernel，间隙 `glue.group_gap`。
+     * 组只用来插标记与后续配速/等待，**段顺序与发射结构一个字节不动**。
+     */
+    /* 支撑面层自身/下方压着模型的段：逐点判定（胶线收紧、空驶放宽） */
+    let support_half = contact_index
+        .map(|idx| idx.support_half(last_layer_height, ir_data.machine.nozzle_diameter))
+        .unwrap_or(0.0);
+    let active_segments: Vec<PathBlock> = split_segments_for_local_heights(
+        active.iter().map(|&i| segments[i].clone()).collect(),
+        contact_index,
+        last_layer_height,
+        support_half,
+    );
+    let active_lines: Vec<Vec<String>> = active_segments.iter().map(|s| s.lines.clone()).collect();
+    let active_lengths: Vec<f64> = active_lines.iter().map(|s| total_path_length(s)).collect();
+    /* 每段归属的支撑面面片（只来自支撑面层；无面片地图时不改原分组与输出） */
+    let face_of_active: Vec<Option<usize>> = active_segments
+        .iter()
+        .map(|seg| faces.and_then(|fm| fm.face_of_segment(&seg.lines)))
+        .collect();
+    let model_flags_of_active: Vec<(Vec<bool>, Vec<bool>)> = active_segments
+        .iter()
+        .enumerate()
+        .map(|(i, seg)| {
+            let start_xy = if i > 0 {
+                last_xy_of_segment(&active_segments[i - 1].lines)
+            } else {
+                None
+            };
+            segment_model_flags(
+                &seg.lines,
+                contact_index,
+                last_layer_height,
+                support_half,
+                start_xy,
+            )
+        })
+        .collect();
+    /* 每条移动的完整几何事实：边缘带事实 + 压模型事实（互不决定，只在决策层相遇） */
+    let facts_of_active: Vec<Vec<MoveFacts>> = active_segments
+        .iter()
+        .enumerate()
+        .map(|(i, seg)| {
+            let (glue_flags, travel_flags) = model_flags_of_active
+                .get(i)
+                .map(|(g, t)| (g.as_slice(), t.as_slice()))
+                .unwrap_or((&[], &[]));
+            build_move_facts(seg, glue_flags, travel_flags)
+        })
+        .collect();
+    let groups = match faces {
+        Some(_) => group_segments_with_faces(
+            &active_lines,
+            &active_lengths,
+            &face_of_active,
+            &ir_data.glue.group_mode,
+            ir_data.glue.group_gap,
+        ),
+        None => group_segments(
+            &active_lines,
+            &active_lengths,
+            &ir_data.glue.group_mode,
+            ir_data.glue.group_gap,
+        ),
+    };
+    let mut group_of_active: Vec<usize> = vec![0; active.len()];
+    for (group_idx, group) in groups.iter().enumerate() {
+        for &member in &group.members {
+            if let Some(slot) = group_of_active.get_mut(member) {
+                *slot = group_idx;
+            }
+        }
+    }
 
-        /*
-         * 整段没有一条挤出移动 ⇒ 它只是段尾剩下的空走（切段时被 `;ZJUMP_START` 分出来的）。
-         * 发出去就是「涂完了还空驶一段」（作者 2026-11-04 截图 310078）。
-         */
-        if !seg.iter().any(|l| l.contains(" E")) {
-            continue;
+    /*
+     * 事务区间：一个逻辑组可能被别的组插开，发射顺序里就出现多个 run。
+     * `;MKP_GROUP_BEGIN/END` 用 `occ` 区分这些 run，后处理再按 `id` 归并回逻辑组。
+     */
+    #[derive(Clone, Copy)]
+    struct GroupRun {
+        occ: usize,
+        start: usize,
+        end: usize,
+    }
+    let mut occurrence_count: Vec<usize> = vec![0; groups.len()];
+    let mut runs: Vec<GroupRun> = Vec::new();
+    let mut run_of_active: Vec<usize> = vec![0; active.len()];
+    let mut cursor = 0;
+    while cursor < active.len() {
+        let group_idx = group_of_active[cursor] as usize;
+        occurrence_count[group_idx] += 1;
+        let start = cursor;
+        while cursor + 1 < active.len() && group_of_active[cursor + 1] == group_idx {
+            cursor += 1;
+        }
+        let run_idx = runs.len();
+        for slot in run_of_active.iter_mut().take(cursor + 1).skip(start) {
+            *slot = run_idx;
+        }
+        runs.push(GroupRun {
+            occ: occurrence_count[group_idx],
+            start,
+            end: cursor,
+        });
+        cursor += 1;
+    }
+
+    /*
+     * 组速度与组等待：`feed` 是 mm/min（与 `F` 同口径），`wait_ms` 为 0 时不写 G4。
+     * 段循环里临时改 `max_speed`，组内所有涂胶 F 就都跟着这一组的数走；循环结束恢复。
+     */
+    let base_feed = ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor;
+    let feed_by_group: Vec<f64> = groups
+        .iter()
+        .map(|group| {
+            group_feed_mm_min(
+                group.length_mm,
+                &ir_data.glue.group_speed_mode,
+                ir_data.glue.group_speed_threshold,
+                ir_data.glue.group_speed_linear_end,
+                ir_data.glue.group_speed_long,
+                base_feed,
+            )
+        })
+        .collect();
+    let wait_by_group: Vec<i64> = groups
+        .iter()
+        .map(|group| {
+            group_wait_ms(
+                group.length_mm,
+                &ir_data.glue.group_wait_mode,
+                &ir_data.glue.group_wait_by_length_mode,
+                ir_data.glue.group_wait_seconds,
+                ir_data.glue.group_wait_threshold,
+                ir_data.glue.group_wait_linear_end,
+                ir_data.glue.group_wait_long_seconds,
+            )
+        })
+        .collect();
+    let saved_max_speed = ir_data.toolhead.max_speed;
+
+    let heights = GlueHeights {
+        land_z,
+        edge_z,
+        middle_z,
+        travel_z,
+    };
+    let params = HeightParams {
+        edge_band_enabled: ir_data.glue.edge_lines > 0 && ir_data.glue.edge_lift > 0.0,
+        model_lift_enabled: contact_index.is_some(),
+    };
+    let mut pen = PenController::new(PenState::Travel, travel_z, heights);
+
+    for (active_idx, &seg_idx) in active.iter().enumerate() {
+        let seg_block = &active_segments[active_idx];
+        let seg = &seg_block.lines;
+        let seg_facts = facts_of_active
+            .get(active_idx)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let _ = seg_idx;
+        let group_idx = group_of_active.get(active_idx).copied().unwrap_or(0);
+        let run_idx = run_of_active.get(active_idx).copied().unwrap_or(0);
+        let run = runs.get(run_idx).copied();
+
+        /* 这一组的涂胶速度：组内每一段、每一遍、润笔共用同一个 F */
+        let group_feed = feed_by_group.get(group_idx).copied().unwrap_or(base_feed);
+        let factor = ir_data.wiping.small_feature_factor;
+        ir_data.toolhead.max_speed = if factor > 1e-9 {
+            group_feed / factor
+        } else {
+            saved_max_speed
+        };
+
+        /* 换 run 了：先报这一组的身份，后处理按 `;MKP_GROUP_BEGIN` 找 */
+        if run.is_some_and(|r| r.start == active_idx) {
+            if let (Some(group), Some(r)) = (groups.get(group_idx), run) {
+                let first = group
+                    .members
+                    .first()
+                    .map(|m| m + 1)
+                    .unwrap_or(active_idx + 1);
+                let last = group
+                    .members
+                    .last()
+                    .map(|m| m + 1)
+                    .unwrap_or(active_idx + 1);
+                let extra = format!(
+                    "{}/{} 段{}-{} 长度{:.2}",
+                    group_idx + 1,
+                    groups.len(),
+                    first,
+                    last,
+                    group.length_mm
+                );
+                sink.push_str(&stage_comment_line(MkpStage::GlueGroup, &extra));
+                sink.push_str(&marks::group_begin_with_face(
+                    group_idx + 1,
+                    r.occ,
+                    groups.len(),
+                    r.start + 1,
+                    r.end + 1,
+                    group.length_mm,
+                    group_feed,
+                    wait_by_group.get(group_idx).copied().unwrap_or(0),
+                    group.face,
+                ));
+            }
         }
 
         // 段首若是「先飞到特征前、再飞到起点」的两段空走，回位直接取后者（见 leading_travel_run）
@@ -1092,25 +1554,20 @@ pub(crate) fn emit_glue_block(
             None => (find_seg_start_cmd(seg), 0),
         };
 
-        // 回位结束时笔**实际**在哪一格（喷嘴 Z）。发射层据此判断要不要再抬。
-        let land_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed);
-        let mut start_z = land_z;
         if !seg_start_cmd.is_empty() {
             let repos_cmd = strip_z_and_e(&seg_start_cmd);
             /*
              * 段首那一句如果是**空走**，说明这一段的第一个动作是「跳到某处」而不是
              * 「就在起点涂」。此时回位不该先落一次笔：落了又立刻为同一次跳转抬起，
              * 就是成品里「点一下又抬」的来源（一段一处，实测 135 处）。
-             * 保持抬着交给 `write_glue_lines`，由它在真正的涂胶行之前落。
+             * 保持抬着交给 `write_glue_lines`，由它在真正的涂胶行之前落到目标档。
              */
             let starts_with_jump = is_travel_line(seg_start_cmd.trim());
-            if seg_idx == 0 {
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
-                ));
+            if active_idx == 0 {
+                emit_travel_f(sink, ir_data);
                 let offset_result = crate::postproc::offset::process_gcode_offset(
                     &repos_cmd,
+                    PathFact::glue_travel(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
                     ir_data.toolhead.z_offset,
@@ -1119,30 +1576,20 @@ pub(crate) fn emit_glue_block(
                 )?;
                 sink.push_str(&offset_result);
                 if starts_with_jump {
-                    start_z = glue_nozzle_z(ir_data, current_layer_height, PenZ::Travel);
+                    pen.force(PenState::Travel, travel_z);
                 } else {
-                    sink.push_str(&format!(
-                        "G1 Z{}",
-                        format_z(glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed))
-                    ));
-                    sink.push_str(&format!(
-                        "G1 F{}",
-                        format_speed(
-                            ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor
-                        )
-                    ));
+                    let target = first_glue_target(seg_facts, &params);
+                    reach_for_glue(sink, &mut pen, target, ir_data);
                 }
-            } else if ir_data.glue.inter_model_lift_height > 0.0 {
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
-                ));
-                sink.push_str(&format!(
-                    "G1 Z{}",
-                    format_z(glue_nozzle_z(ir_data, current_layer_height, PenZ::Hop))
-                ));
+            } else {
+                /*
+                 * 段间平飞统一走 Hop/Middle（跨模型必抬）：空驶高度与涂胶目标分离；
+                 * 到达后是否落笔由下面的 reach 决定。
+                 */
+                hop_for_travel(sink, &mut pen, ir_data);
                 let offset_result = crate::postproc::offset::process_gcode_offset(
                     &repos_cmd,
+                    PathFact::glue_travel(PathOrigin::Pass1Glue),
                     ir_data.toolhead.x_offset,
                     ir_data.toolhead.y_offset,
                     ir_data.toolhead.z_offset + ir_data.glue.inter_model_lift_height,
@@ -1150,38 +1597,10 @@ pub(crate) fn emit_glue_block(
                     ir_data,
                 )?;
                 sink.push_str(&offset_result);
-                if starts_with_jump {
-                    start_z = glue_nozzle_z(ir_data, current_layer_height, PenZ::Hop);
-                } else {
-                    sink.push_str(&format!(
-                        "G1 Z{}",
-                        format_z(glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed))
-                    ));
-                    sink.push_str(&format!(
-                        "G1 F{}",
-                        format_speed(
-                            ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor
-                        )
-                    ));
+                if !starts_with_jump {
+                    let target = first_glue_target(seg_facts, &params);
+                    reach_for_glue(sink, &mut pen, target, ir_data);
                 }
-            } else {
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
-                ));
-                let offset_result = crate::postproc::offset::process_gcode_offset(
-                    &repos_cmd,
-                    ir_data.toolhead.x_offset,
-                    ir_data.toolhead.y_offset,
-                    ir_data.toolhead.z_offset,
-                    crate::gcode::OffsetMode::Normal,
-                    ir_data,
-                )?;
-                sink.push_str(&offset_result);
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor)
-                ));
             }
         }
 
@@ -1193,36 +1612,13 @@ pub(crate) fn emit_glue_block(
             sink.push_str(";Gluepen Revitalization Start");
             sink.push_str(&stage_comment_line(MkpStage::RevitalizationStart, ""));
             /*
-             * 润笔要在**落笔高度**上重画：这一段之前只发过 XY 回位（Z 还停在净空高度），
-             * 少了这一句整段就悬在模型上方画（2026-11-17 实测 Z12.3、层顶 7.3）。
-             * 高度口径与正式涂胶同一套：`Landed` = 层顶 + 胶 Z 偏移。
-             *
-             * **抬高跟随正式涂胶**：`edge_band` 已经把 `;EDGE_RAISE` / `;EDGE_NORMAL`
-             * 插在同一份路径里，润笔就是这段路径提前重画一遍，同一位置用同一档高度。
-             * 不另算判据，也不无条件用 `land_z` —— 那样同一圈会出现两个高度
-             * （2026-11-17 实测：涂胶段抬到 11.13、润笔段还在 10.63）。
+             * 润笔在**目标高度**上重画：高度口径与正式涂胶共用 `decide_target`，
+             * 不再读边缘标记；同一位置提前重画一遍用同一档。
              */
             let prime_iface = seg;
-            /* 抬高档与 `write_glue_lines` 同一套：正常落笔 + `Glue.EdgeLift` */
-            let revit_raised_z = land_z + ir_data.glue.edge_lift.max(0.0);
-            let mut revit_z = land_z;
-            for line in prime_iface {
-                let t = line.trim();
-                if t.contains(crate::gcode::MARKER_ZJUMP_START) {
-                    break;
-                }
-                if t.contains(crate::gcode::MARKER_EDGE_RAISE) {
-                    revit_z = revit_raised_z;
-                } else if t.contains(crate::gcode::MARKER_EDGE_NORMAL) {
-                    revit_z = land_z;
-                } else if t.starts_with("G1 ") && !t.contains("G1 F") {
-                    break;
-                }
-            }
-            sink.push_str(&format!("G1 Z{}", format_z(revit_z)));
-            let revitalization_speed =
-                ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor;
-            sink.push_str(&format!("G1 F{}", format_speed(revitalization_speed)));
+            let mut revit_target = first_glue_target(seg_facts, &params);
+            let mut revit_z = heights.target_z(revit_target);
+            emit_z_with_speed(sink, ir_data, pen.current_z(), revit_z);
             let mut target_length = ir_data.prime.length;
             if target_length < 20.0 {
                 target_length = 100.0;
@@ -1230,25 +1626,22 @@ pub(crate) fn emit_glue_block(
             let mut accumulated_dist = 0.0;
             let mut last_rx = f64::NAN;
             let mut last_ry = f64::NAN;
-            for iface_line in prime_iface {
+            for (pi, iface_line) in prime_iface.iter().enumerate() {
                 let il = iface_line.trim();
                 if il.contains(crate::gcode::MARKER_ZJUMP_START) {
                     break;
                 }
-                /* 档位切换：笔落着就当场改高度，口径与 `write_glue_lines` 的主循环一致 */
-                if il.contains(crate::gcode::MARKER_EDGE_RAISE) {
-                    if revit_z != revit_raised_z {
-                        revit_z = revit_raised_z;
-                        sink.push_str(&format!("G1 Z{}", format_z(revit_z)));
+                if let Some(f) = seg_facts.get(pi) {
+                    if f.is_glue {
+                        let tz = decide_target(f, &params);
+                        let z = heights.target_z(tz);
+                        if tz != revit_target || (revit_z - z).abs() > 1e-9 {
+                            let from_z = revit_z;
+                            revit_target = tz;
+                            revit_z = z;
+                            emit_z_with_speed(sink, ir_data, from_z, revit_z);
+                        }
                     }
-                    continue;
-                }
-                if il.contains(crate::gcode::MARKER_EDGE_NORMAL) {
-                    if revit_z != land_z {
-                        revit_z = land_z;
-                        sink.push_str(&format!("G1 Z{}", format_z(revit_z)));
-                    }
-                    continue;
                 }
                 if !il.starts_with("G1 ") || il.contains("G1 F") {
                     continue;
@@ -1322,9 +1715,10 @@ pub(crate) fn emit_glue_block(
                     }
                     let processed = crate::postproc::offset::process_gcode_offset(
                         &revit_line,
+                        PathFact::glue_stroke(PathOrigin::Pass1Glue),
                         ir_data.toolhead.x_offset,
                         ir_data.toolhead.y_offset,
-                        ir_data.toolhead.z_offset + ir_data.glue.z_offset,
+                        ir_data.toolhead.z_offset,
                         crate::gcode::OffsetMode::Normal,
                         ir_data,
                     )?;
@@ -1333,76 +1727,58 @@ pub(crate) fn emit_glue_block(
             }
             sink.push_str(";Gluepen Revitalization End");
             sink.push_str(&stage_comment_line(MkpStage::RevitalizationEnd, ""));
-            /*
-             * 回位是空走：抬回平飞高度再走，别贴着面横移。
-             * 段间抬升开着（默认 2mm）的那条分支自己会抬到 `Hop`，这里只管那一条
-             * 不抬的分支 —— 顺手把 `start_z` 记成笔实际在的高度，发射端才知道要落笔。
-             */
-            if ir_data.glue.inter_model_lift_height <= 0.0 {
-                start_z = glue_nozzle_z(ir_data, current_layer_height, PenZ::Travel);
-                sink.push_str(&format!("G1 Z{}", format_z(start_z)));
-            }
+            pen.force(PenState::Landed(revit_target), revit_z);
             stats.prime_total_length += accumulated_dist;
             if !ir_data.prime.per_model {
                 ir_data.state.this_layer_revitalization = false;
             }
+            /* 回位是空走：抬回 Hop 再走；到达后是否落笔由 reach 决策，不继承空驶高度。 */
             let revit_repos_cmd = strip_z_and_e(&seg_start_cmd);
-            if ir_data.glue.inter_model_lift_height > 0.0 {
-                sink.push_str(&format!(
-                    "G1 Z{}",
-                    format_z(glue_nozzle_z(ir_data, current_layer_height, PenZ::Hop))
-                ));
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
-                ));
-                let offset_result = crate::postproc::offset::process_gcode_offset(
-                    &revit_repos_cmd,
-                    ir_data.toolhead.x_offset,
-                    ir_data.toolhead.y_offset,
-                    ir_data.toolhead.z_offset + ir_data.glue.inter_model_lift_height,
-                    crate::gcode::OffsetMode::Normal,
-                    ir_data,
-                )?;
-                sink.push_str(&offset_result);
-                sink.push_str(&format!(
-                    "G1 Z{}",
-                    format_z(glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed))
-                ));
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor)
-                ));
-            } else {
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
-                ));
-                let offset_result = crate::postproc::offset::process_gcode_offset(
-                    &revit_repos_cmd,
-                    ir_data.toolhead.x_offset,
-                    ir_data.toolhead.y_offset,
-                    ir_data.toolhead.z_offset,
-                    crate::gcode::OffsetMode::Normal,
-                    ir_data,
-                )?;
-                sink.push_str(&offset_result);
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor)
-                ));
+            hop_for_travel(sink, &mut pen, ir_data);
+            let offset_result = crate::postproc::offset::process_gcode_offset(
+                &revit_repos_cmd,
+                PathFact::glue_travel(PathOrigin::Pass1Glue),
+                ir_data.toolhead.x_offset,
+                ir_data.toolhead.y_offset,
+                ir_data.toolhead.z_offset + ir_data.glue.inter_model_lift_height,
+                crate::gcode::OffsetMode::Normal,
+                ir_data,
+            )?;
+            sink.push_str(&offset_result);
+            if !is_travel_line(seg_start_cmd.trim()) {
+                let target = first_glue_target(seg_facts, &params);
+                reach_for_glue(sink, &mut pen, target, ir_data);
             }
         }
 
+        /* 小面积低位停留：仅接触区开启 + 秒数 > 0；段内低位涂胶长度 ≤ 上限才算 */
+        let low_dwell_ms: Option<i64> =
+            if ir_data.glue.contact_region_only && ir_data.glue.small_area_dwell_seconds > 0.0 {
+                let max_len = if ir_data.glue.small_area_dwell_max_length > 0.0 {
+                    ir_data.glue.small_area_dwell_max_length
+                } else {
+                    2.0
+                };
+                let ms = (ir_data.glue.small_area_dwell_seconds * 1000.0).round() as i64;
+                let low_len = low_glue_length(seg, seg_facts, &params);
+                (ms > 0 && low_len > 0.0 && low_len <= max_len).then_some(ms)
+            } else {
+                None
+            };
         let mut seg_owned = seg.clone();
+        let mut facts_owned = seg_facts.to_vec();
         write_glue_lines(
             sink,
             &mut seg_owned,
+            &mut facts_owned,
             ir_data,
-            current_layer_height,
-            last_layer_height,
-            start_z,
             skip_leading,
+            &params,
+            &mut pen,
+            low_dwell_ms,
+            contact_index,
+            last_layer_height,
+            support_half,
         )?;
 
         for pass_idx in 1..ir_data.glue.pass_count {
@@ -1412,74 +1788,69 @@ pub(crate) fn emit_glue_block(
                 &format!("{}", pass_idx + 1),
             ));
             let inpos_cmd = strip_z_and_e(&seg_start_cmd);
-            if ir_data.glue.inter_model_lift_height > 0.0 {
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
-                ));
-                sink.push_str(&format!(
-                    "G1 Z{}",
-                    format_z(glue_nozzle_z(ir_data, current_layer_height, PenZ::Hop))
-                ));
-                let offset_result = crate::postproc::offset::process_gcode_offset(
-                    &inpos_cmd,
-                    ir_data.toolhead.x_offset,
-                    ir_data.toolhead.y_offset,
-                    ir_data.toolhead.z_offset + ir_data.glue.inter_model_lift_height,
-                    crate::gcode::OffsetMode::Normal,
-                    ir_data,
-                )?;
-                sink.push_str(&offset_result);
-                sink.push_str(&format!(
-                    "G1 Z{}",
-                    format_z(glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed))
-                ));
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor)
-                ));
-            } else {
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
-                ));
-                let offset_result = crate::postproc::offset::process_gcode_offset(
-                    &inpos_cmd,
-                    ir_data.toolhead.x_offset,
-                    ir_data.toolhead.y_offset,
-                    ir_data.toolhead.z_offset,
-                    crate::gcode::OffsetMode::Normal,
-                    ir_data,
-                )?;
-                sink.push_str(&offset_result);
-                sink.push_str(&format!(
-                    "G1 F{}",
-                    format_speed(ir_data.toolhead.max_speed * ir_data.wiping.small_feature_factor)
-                ));
+            hop_for_travel(sink, &mut pen, ir_data);
+            let offset_result = crate::postproc::offset::process_gcode_offset(
+                &inpos_cmd,
+                PathFact::glue_travel(PathOrigin::Pass1Glue),
+                ir_data.toolhead.x_offset,
+                ir_data.toolhead.y_offset,
+                ir_data.toolhead.z_offset + ir_data.glue.inter_model_lift_height,
+                crate::gcode::OffsetMode::Normal,
+                ir_data,
+            )?;
+            sink.push_str(&offset_result);
+            if !is_travel_line(seg_start_cmd.trim()) {
+                let target = first_glue_target(&facts_owned, &params);
+                reach_for_glue(sink, &mut pen, target, ir_data);
             }
-            // 多遍涂胶：每遍都从落笔开始（Q7：第二阶段之前不改这个语义）
+            // 多遍涂胶：每遍都从目标档开始（Q7：第二阶段之前不改这个语义）；停留只在首遍每段一次
             write_glue_lines(
                 sink,
                 &mut seg_owned,
+                &mut facts_owned,
                 ir_data,
-                current_layer_height,
-                last_layer_height,
-                glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed),
                 0,
+                &params,
+                &mut pen,
+                None,
+                contact_index,
+                last_layer_height,
+                support_half,
             )?;
         }
 
         if !ir_data.prime.per_model {
             ir_data.state.this_layer_revitalization = false;
         }
+
+        /* 这一组发完了：跟下一段不是同一组（或已是最后一段）就收口 */
+        if run.is_some_and(|r| r.end == active_idx) {
+            let wait_ms = wait_by_group.get(group_idx).copied().unwrap_or(0);
+            if wait_ms > 0 {
+                /* 先按抬起速度抬到组间高度再等：笔留在面上会继续积胶 */
+                hop_for_travel(sink, &mut pen, ir_data);
+                sink.push_str(&format!(
+                    "G4 P{} ; 涂胶组静置 {:.1}s",
+                    wait_ms,
+                    wait_ms as f64 / 1000.0
+                ));
+            }
+            sink.push_str(&stage_comment_line(
+                MkpStage::GlueGroupEnd,
+                &format!("{}", group_idx + 1),
+            ));
+            if let Some(r) = run {
+                sink.push_str(&marks::group_end(group_idx + 1, r.occ));
+            }
+        }
     }
+
+    /* 恢复进入前的涂胶速度，后面的层与其它逻辑还按原值走 */
+    ir_data.toolhead.max_speed = saved_max_speed;
+    glue_trace::end_block();
 
     sink.push_str(";Glueing Finished");
     sink.push_str(&stage_comment_line(MkpStage::GlueEnd, ""));
-    sink.push_str(&format!(
-        "G1 F{}",
-        format_speed(ir_data.machine.travel_speed * super::MM_PER_MINUTE)
-    ));
     let mut glue_finished_z =
         current_layer_height + ir_data.toolhead.z_offset + ir_data.glue.z_lift_height;
     if current_layer_height < 3.0 {
@@ -1487,7 +1858,8 @@ pub(crate) fn emit_glue_block(
             + ir_data.toolhead.z_offset
             + ir_data.glue.z_lift_height_first_layers;
     }
-    sink.push_str(&format!("G1 Z{}", format_z(glue_finished_z)));
+    emit_lift_z(sink, ir_data, glue_finished_z);
+    emit_travel_f(sink, ir_data);
     sink.push_str(&format!(";Lift-z:{}", format_z(glue_finished_z)));
     sink.push_str(&marks::end("paint"));
 
@@ -1510,6 +1882,7 @@ pub(crate) fn emit_glue_block(
         );
         let offset_result = crate::postproc::offset::process_gcode_offset(
             "G1 X20 Y10.19",
+            PathFact::tower_move(),
             ir_data.wiping.wiper_x - tower_bbox.min_x,
             ir_data.wiping.wiper_y - tower_bbox.min_y,
             current_layer_height + 3.0,
@@ -1519,7 +1892,9 @@ pub(crate) fn emit_glue_block(
         sink.push_str(&offset_result);
         sink.push_str(";Prepare for next tower");
         if ir_data.wiping.nozzle_cooling {
-            if ir_data.wiping.user_dry_time != 0 {
+            /* 有涂胶后等待时不用等喷嘴降到换笔温度：等待期间它会自然降温。 */
+            let wait_on = !matches!(ir_data.glue.group_wait_mode.as_str(), "" | "off");
+            if wait_on {
                 sink.push_str(&format!(
                     "M104 S{:.0}",
                     ir_data.toolhead.nozzle_switch_temperature
@@ -1579,8 +1954,8 @@ mod continuity_tests {
         ir.toolhead.x_offset = -0.7;
         ir.toolhead.y_offset = 24.4;
         ir.toolhead.z_offset = 3.95;
-        ir.toolhead.glue_z_offset = -0.05;
-        ir.glue.z_offset = -0.05;
+        ir.toolhead.glue_z_offset = 0.0;
+        ir.glue.z_offset = 0.0;
         ir.glue.z_lift_height = 5.0;
         ir.glue.z_lift_height_first_layers = 6.0;
         ir.glue.inter_model_lift_height = 2.0;
@@ -1607,25 +1982,67 @@ mod continuity_tests {
     }
 
     fn hop_z() -> f64 {
-        LAYER_Z + 3.95 + 2.0
+        LAST_LAYER_Z + 3.95 + 2.0
     }
 
     fn land_z() -> f64 {
-        LAST_LAYER_Z + 3.95 + -0.05
+        LAST_LAYER_Z + 3.95
+    }
+
+    fn test_heights(ir: &Ir) -> GlueHeights {
+        let land = glue_nozzle_z(ir, LAST_LAYER_Z, PenZ::Landed);
+        let edge = land + ir.glue.edge_lift;
+        let middle = land + ir.glue.inter_model_lift_height;
+        GlueHeights {
+            land_z: land,
+            edge_z: edge,
+            middle_z: middle,
+            travel_z: extended_travel_z(ir, LAYER_Z),
+        }
+    }
+
+    fn test_params(ir: &Ir) -> HeightParams {
+        HeightParams {
+            edge_band_enabled: ir.glue.edge_lines > 0 && ir.glue.edge_lift > 0.0,
+            model_lift_enabled: false,
+        }
+    }
+
+    fn test_facts(lines: &[String], block: &PathBlock) -> Vec<MoveFacts> {
+        lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let t = l.trim();
+                let is_move = t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ");
+                let is_glue = is_move
+                    && !t.starts_with("G1 F")
+                    && super::super::arc_geom::extract_e(t).is_some_and(|v| v >= 0.0);
+                let ef = block.edge.get(i).copied().unwrap_or_default();
+                MoveFacts {
+                    is_glue,
+                    on_edge: ef.on_edge,
+                    under_support_ok: ef.under_support_ok,
+                    glue_over_model: false,
+                    travel_over_model: false,
+                    source: block.source.get(i).copied().unwrap_or(PathSource::Other),
+                }
+            })
+            .collect()
     }
 
     fn emit(iface: &[String]) -> Vec<String> {
-        let mut lines = iface.to_vec();
-        let mut sink = LineSink { lines: Vec::new() };
         let ir = test_ir();
+        let block = PathBlock::unchanged(iface);
+        let mut lines = iface.to_vec();
+        let mut facts = test_facts(iface, &block);
+        let heights = test_heights(&ir);
+        let params = test_params(&ir);
+        let mut sink = LineSink { lines: Vec::new() };
+        let mut pen =
+            PenController::new(PenState::Landed(GlueTarget::Land), heights.land_z, heights);
         write_glue_lines(
-            &mut sink,
-            &mut lines,
-            &ir,
-            LAYER_Z,
-            LAST_LAYER_Z,
-            glue_nozzle_z(&ir, LAST_LAYER_Z, PenZ::Landed),
-            0,
+            &mut sink, &mut lines, &mut facts, &ir, 0, &params, &mut pen, None, None, 0.0, 0.0,
         )
         .expect("write_glue_lines 失败");
         sink.lines
@@ -1839,6 +2256,155 @@ mod continuity_tests {
         assert!(swap_retract(&ir).is_none(), "回抽填 0 就一行都不发");
     }
 
+    /// 组速度与组等待：短组走基础速度、长组走长组速度，等待在组末抬笔后各一次。
+    #[test]
+    fn group_speed_and_wait_follow_group_length() {
+        let mut ir = swap_ir();
+        ir.toolhead.max_speed = 70.0 * 60.0;
+        ir.wiping.small_feature_factor = 1.0;
+        ir.glue.group_gap = 1.0;
+        ir.glue.group_mode = "global".to_string();
+        ir.glue.group_speed_mode = "threshold".to_string();
+        ir.glue.group_speed_threshold = 10.0;
+        ir.glue.group_speed_linear_end = 200.0;
+        ir.glue.group_speed_long = 90.0;
+        ir.glue.group_wait_mode = "on".to_string();
+        ir.glue.group_wait_seconds = 2.0;
+
+        /* 短面 5mm + 长面 20mm，中间用 ZJUMP_START 切开 */
+        let iface: Vec<String> = [
+            "G1 X10 Y50 E.001",
+            "G1 X15 Y50 E.001",
+            ";ZJUMP_START",
+            "G1 X100 Y50 E.001",
+            "G1 X120 Y50 E.001",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+
+        let mut sink = LineSink { lines: Vec::new() };
+        let mut stats = crate::postproc::pass1::ProcessStats::default();
+        let features = HashMap::new();
+        emit_glue_block(
+            &mut sink,
+            &PathBlock::unchanged(&iface),
+            None,
+            None,
+            &mut ir,
+            LAYER_Z,
+            LAST_LAYER_Z,
+            "A1",
+            &features,
+            &mut stats,
+        )
+        .expect("emit_glue_block 失败");
+
+        let out = sink.lines;
+        assert!(
+            out.iter().any(|l| l.starts_with("G1 F4200")),
+            "短组应走基础速度 G1 F4200，输出：\n{}",
+            out.join("\n")
+        );
+        assert!(
+            out.iter().any(|l| l.starts_with("G1 F5400")),
+            "长组应走长组速度 G1 F5400，输出：\n{}",
+            out.join("\n")
+        );
+
+        let g4: Vec<usize> = out
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.starts_with("G4 P"))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(g4.len(), 2, "两组各等一次，实际 {} 次：{g4:?}", g4.len());
+        assert!(
+            out[g4[0]].starts_with("G4 P2000"),
+            "等待秒数应换算成毫秒：{}",
+            out[g4[0]]
+        );
+        assert!(
+            out[..g4[0]]
+                .iter()
+                .rev()
+                .take(3)
+                .any(|l| l.starts_with("G1 Z")),
+            "G4 之前应先把笔抬起来：{:?}",
+            &out[g4[0] - 3..=g4[0]]
+        );
+        assert!(
+            out[g4[0] + 1].contains("GlueGroupEnd"),
+            "G4 之后应跟组结束标记：{}",
+            out[g4[0] + 1]
+        );
+    }
+
+    /// 组事务协议：同一个逻辑组被别的组插开时，用 `occ` 记成两个 run。
+    #[test]
+    fn group_marks_are_transactional_with_occurrences() {
+        let mut ir = swap_ir();
+        ir.toolhead.max_speed = 70.0 * 60.0;
+        ir.wiping.small_feature_factor = 1.0;
+        ir.glue.group_gap = 1.0;
+        ir.glue.group_mode = "global".to_string();
+        ir.glue.group_speed_mode = "threshold".to_string();
+        ir.glue.group_speed_threshold = 10.0;
+        ir.glue.group_speed_linear_end = 200.0;
+        ir.glue.group_speed_long = 90.0;
+        ir.glue.group_wait_mode = "on".to_string();
+        ir.glue.group_wait_seconds = 2.0;
+
+        /* A 左、B 远、C 又回到 A 旁边：逻辑组 1 在发射顺序里出现两次 */
+        let iface: Vec<String> = [
+            "G1 X10 Y50 E.001",
+            "G1 X14 Y50 E.001",
+            ";ZJUMP_START",
+            "G1 X100 Y50 E.001",
+            "G1 X120 Y50 E.001",
+            ";ZJUMP_START",
+            "G1 X14.5 Y50 E.001",
+            "G1 X18.5 Y50 E.001",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+
+        let mut sink = LineSink { lines: Vec::new() };
+        let mut stats = crate::postproc::pass1::ProcessStats::default();
+        let features = HashMap::new();
+        emit_glue_block(
+            &mut sink,
+            &PathBlock::unchanged(&iface),
+            None,
+            None,
+            &mut ir,
+            LAYER_Z,
+            LAST_LAYER_Z,
+            "A1",
+            &features,
+            &mut stats,
+        )
+        .expect("emit_glue_block 失败");
+
+        let marks: Vec<&String> = sink
+            .lines
+            .iter()
+            .filter(|l| l.starts_with(";MKP_GROUP_BEGIN") || l.starts_with(";MKP_GROUP_END"))
+            .collect();
+        assert_eq!(
+            marks,
+            vec![
+                ";MKP_GROUP_BEGIN v=1 id=1 occ=1 of=2 run=1-1 len=8.000 feed=4200.000 wait_ms=2000",
+                ";MKP_GROUP_END v=1 id=1 occ=1",
+                ";MKP_GROUP_BEGIN v=1 id=2 occ=1 of=2 run=2-2 len=20.000 feed=5400.000 wait_ms=2000",
+                ";MKP_GROUP_END v=1 id=2 occ=1",
+                ";MKP_GROUP_BEGIN v=1 id=1 occ=2 of=2 run=3-3 len=8.000 feed=4200.000 wait_ms=2000",
+                ";MKP_GROUP_END v=1 id=1 occ=2",
+            ]
+        );
+    }
+
     /// 默认那一档：一笔 `G1 E..` 落在小螺旋之前，挂载段里干净。
     ///
     /// 0.0.11 在 `mount_toolhead` 末尾又补了一笔，小螺旋那笔没让位 —— 每次换笔抽 −10，
@@ -1901,7 +2467,9 @@ mod continuity_tests {
             let features = HashMap::new();
             emit_glue_block(
                 &mut sink,
-                &iface,
+                &PathBlock::unchanged(&iface),
+                None,
+                None,
                 &mut ir,
                 LAYER_Z,
                 LAST_LAYER_Z,
@@ -1968,7 +2536,9 @@ mod continuity_tests {
         let features = HashMap::new();
         emit_glue_block(
             &mut sink,
-            &iface,
+            &PathBlock::unchanged(&iface),
+            None,
+            None,
             &mut ir,
             LAYER_Z,
             LAST_LAYER_Z,
@@ -2004,5 +2574,299 @@ mod continuity_tests {
             .map(|s| s.to_string())
             .collect();
         ir
+    }
+
+    #[test]
+    fn first_glue_target_uses_edge_fact_after_leading_travel() {
+        let seg = vec!["G1 X0 Y0".to_string(), "G1 X10 Y0 E1.0".to_string()];
+        let mut block = PathBlock::unchanged(&seg);
+        block.edge[1] = super::super::edge_band::EdgeFact {
+            on_edge: true,
+            under_support_ok: false,
+        };
+        let facts = build_move_facts(&block, &[], &[]);
+        let ir = test_ir();
+        let params = HeightParams {
+            edge_band_enabled: true,
+            model_lift_enabled: false,
+        };
+        assert_eq!(
+            first_glue_target(&facts, &params),
+            GlueTarget::Edge,
+            "前导空走之后的边缘涂胶行必须用边缘抬笔档作为首落档"
+        );
+        /* 支撑免抬只抵消边缘档 */
+        block.edge[1].under_support_ok = true;
+        let facts_skip = build_move_facts(&block, &[], &[]);
+        assert_eq!(first_glue_target(&facts_skip, &params), GlueTarget::Land);
+        let _ = ir;
+    }
+
+    /// 压模型判定必须沿真实圆弧采样：半圆弧经过 (2,2) 的模型，按弦 (0,0)-(4,0) 会漏判。
+    #[test]
+    fn below_model_flags_follow_arc_not_chord() {
+        let content: Vec<String> = [
+            "; Z_HEIGHT: 0.4",
+            "; FEATURE: Inner wall",
+            "; LINE_WIDTH: 0.42",
+            "G1 X0 Y2 E1.0",
+            "G1 X4 Y2 E1.0",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let idx = super::super::contact_region::build_index(&content, 0.4);
+        let seg = vec!["G2 X4 Y0 I2 J0 E0.01".to_string()];
+        let (glue_flags, travel_flags) =
+            segment_model_flags(&seg, Some(&idx), 0.4, 0.2, Some((0.0, 0.0)));
+        assert!(
+            glue_flags[0],
+            "半圆弧经过模型线 y=2，真实弧采样应判压模型（按弦会漏判）"
+        );
+        assert!(travel_flags[0], "空驶宽口径同样应判经过模型");
+    }
+
+    /// 端到端：同一条压模型涂胶路径，只有 SupportIroning 来源免发模型档；
+    /// SupportInterface / Fallback / Other 都保留模型保护（不改变其他高度规则）。
+    #[test]
+    fn ironing_source_exempts_model_lift_in_glue_emitter() {
+        let content: Vec<String> = [
+            "; Z_HEIGHT: 0.2",
+            "; FEATURE: Inner wall",
+            "; LINE_WIDTH: 0.42",
+            "G1 X10 Y12 E1.0",
+            "G1 X14 Y12 E1.0",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let idx = super::super::contact_region::build_index(&content, 0.4);
+        let lines = vec![
+            "G1 X10 Y12 E0.001".to_string(),
+            "G1 X14 Y12 E0.001".to_string(),
+        ];
+        for (source, want_model) in [
+            (PathSource::SupportIroning, false),
+            (PathSource::SupportInterface, true),
+            (PathSource::Fallback, true),
+            (PathSource::Other, true),
+        ] {
+            let mut ir = swap_ir();
+            ir.glue.contact_region_only = true;
+            ir.glue.edge_lines = 0;
+            ir.glue.edge_lift = 0.0;
+            ir.prime.enabled = false;
+            let block = PathBlock {
+                lines: lines.clone(),
+                edge: vec![super::super::edge_band::EdgeFact::default(); lines.len()],
+                source: vec![source; lines.len()],
+            };
+            let mut sink = LineSink::default();
+            let mut stats = crate::postproc::pass1::ProcessStats::default();
+            let features = HashMap::new();
+            emit_glue_block(
+                &mut sink,
+                &block,
+                None,
+                Some(&idx),
+                &mut ir,
+                0.4,
+                0.2,
+                "A1",
+                &features,
+                &mut stats,
+            )
+            .expect("emit_glue_block 失败");
+            let zs: Vec<f64> = sink
+                .lines
+                .iter()
+                .filter_map(|l| {
+                    l.trim()
+                        .strip_prefix("G1 Z")
+                        .and_then(|v| v.parse::<f64>().ok())
+                })
+                .collect();
+            let land = glue_nozzle_z(&ir, 0.2, PenZ::Landed);
+            let model = glue_nozzle_z(&ir, 0.2, PenZ::Hop);
+            if want_model {
+                assert!(
+                    zs.iter().any(|z| (z - model).abs() < 1e-6),
+                    "source={source:?} 应保留模型档 {model}: {zs:?}"
+                );
+            } else {
+                assert!(
+                    zs.iter().any(|z| (z - land).abs() < 1e-6),
+                    "Support ironing 应落回 Land {land}: {zs:?}"
+                );
+                assert!(
+                    !zs.iter().any(|z| (z - model).abs() < 1e-6),
+                    "Support ironing 不应发模型档 {model}: {zs:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn split_block_keeps_sources_aligned() {
+        let block = PathBlock {
+            lines: vec![
+                "G1 X0 Y0 E1".to_string(),
+                ";ZJUMP_START".to_string(),
+                "G1 X5 Y0 E1".to_string(),
+            ],
+            edge: vec![Default::default(); 3],
+            source: vec![
+                PathSource::SupportIroning,
+                PathSource::Other,
+                PathSource::SupportInterface,
+            ],
+        };
+        let segs = split_block_by_zjump(&block);
+        assert_eq!(segs.len(), 2);
+        assert_eq!(segs[0].source, vec![PathSource::SupportIroning]);
+        assert_eq!(segs[1].source, vec![PathSource::SupportInterface]);
+        for seg in &segs {
+            assert_eq!(seg.lines.len(), seg.edge.len());
+            assert_eq!(seg.lines.len(), seg.source.len());
+        }
+    }
+
+    #[test]
+    fn small_area_dwell_stays_at_low_point() {
+        let iface = vec!["G1 X0 Y0".to_string(), "G1 X3 Y0 E1.0".to_string()];
+        let block = PathBlock::unchanged(&iface);
+        let mut lines = iface.clone();
+        let mut facts = test_facts(&iface, &block);
+        let mut sink = LineSink { lines: Vec::new() };
+        let ir = test_ir();
+        let heights = test_heights(&ir);
+        let params = test_params(&ir);
+        let mut pen =
+            PenController::new(PenState::Landed(GlueTarget::Land), heights.land_z, heights);
+        write_glue_lines(
+            &mut sink,
+            &mut lines,
+            &mut facts,
+            &ir,
+            0,
+            &params,
+            &mut pen,
+            Some(100),
+            None,
+            0.0,
+            0.0,
+        )
+        .expect("write_glue_lines 失败");
+        let out = sink.lines;
+        let g4 = out
+            .iter()
+            .position(|l| l.starts_with("G4 P100"))
+            .expect("100ms 停留应输出 G4");
+        assert!(out[g4].contains("小面积低位停留 0.10s"));
+        assert!(
+            out[g4 - 1].starts_with("G1 X") && !out[g4 - 1].contains(" Z"),
+            "G4 应在最后一条低位涂胶之后、抬笔之前: {out:?}"
+        );
+        assert!(out[g4 + 1..].iter().all(|l| !l.contains("小面积低位停留")));
+        assert!(
+            !emit(&iface).iter().any(|l| l.starts_with("G4 P")),
+            "dwell_ms=None 时不输出 G4"
+        );
+    }
+
+    #[test]
+    fn descend_and_lift_speeds_are_independent() {
+        let mut ir = test_ir();
+        ir.toolhead.max_speed = 3000.0; /* 50 mm/s */
+        ir.wiping.small_feature_factor = 1.0;
+        ir.glue.z_descend_speed = 30.0; /* F1800 */
+        ir.glue.z_lift_speed = 80.0; /* F4800 */
+        let heights = test_heights(&ir);
+        let mut pen = PenController::new(PenState::Travel, heights.travel_z, heights);
+        let mut sink = LineSink::default();
+        /* 从空驶高度下降到涂胶高度：下降用 descend，随后恢复涂胶 F */
+        reach_for_glue(&mut sink, &mut pen, GlueTarget::Land, &ir);
+        assert_eq!(
+            sink.lines,
+            vec![
+                "G1 F1800.0".to_string(),
+                format!("G1 Z{}", format_z(heights.land_z)),
+                "G1 F3000.0".to_string(),
+            ]
+        );
+        /* 从低位抬到中间档：向上用 lift，随后恢复涂胶 F */
+        sink.lines.clear();
+        reach_for_glue(&mut sink, &mut pen, GlueTarget::Middle, &ir);
+        assert_eq!(
+            sink.lines,
+            vec![
+                "G1 F4800.0".to_string(),
+                format!("G1 Z{}", format_z(heights.middle_z)),
+                "G1 F3000.0".to_string(),
+            ]
+        );
+        /* 0 = 跟随涂胶速度，不重复发 F */
+        ir.glue.z_descend_speed = 0.0;
+        let mut pen2 = PenController::new(PenState::Travel, heights.travel_z, heights);
+        let mut sink2 = LineSink::default();
+        reach_for_glue(&mut sink2, &mut pen2, GlueTarget::Land, &ir);
+        assert_eq!(
+            sink2.lines,
+            vec![
+                "G1 F3000.0".to_string(),
+                format!("G1 Z{}", format_z(heights.land_z)),
+            ]
+        );
+    }
+
+    /// 连续多段路径：只拆真正与模型同层重叠的那一段，干净段原样保留，
+    /// 子段继承 source/edge，E 按区间分摊后总和不变。
+    #[test]
+    fn local_split_keeps_continuous_clean_segments_and_preserves_total_e() {
+        use crate::postproc::pass1::contact_region::build_index;
+        let content: Vec<String> = [
+            "; Z_HEIGHT: 0.4",
+            "; LINE_WIDTH: 0.42",
+            "; FEATURE: Support interface",
+            "G1 X0 Y0 E1.0",
+            "G1 X10 Y0 E1.0",
+            "; FEATURE: Outer wall",
+            "G1 X5 Y-1 E0.2",
+            "G1 X5 Y1 E0.2",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let idx = build_index(&content, 0.4);
+        let mut block = PathBlock::default();
+        let src = PathSource::SupportInterface;
+        for line in ["G1 X0 Y0", "G1 X4 Y0 E0.4", "G1 X6 Y0 E0.2"] {
+            block.push_line(
+                line.to_string(),
+                crate::postproc::pass1::edge_band::EdgeFact::default(),
+                src,
+            );
+        }
+        let out = split_segments_for_local_heights(vec![block], Some(&idx), 0.4, 0.21);
+        assert_eq!(out.len(), 1);
+        /* 1 条空走 + 1 条干净段 + 第二段拆成 3 段 = 5 行 */
+        assert_eq!(out[0].lines.len(), 5, "{:?}", out[0].lines);
+        assert_eq!(out[0].lines[0], "G1 X0 Y0");
+        assert_eq!(out[0].lines[1], "G1 X4 Y0 E0.4", "干净的整段原样保留");
+        assert!(
+            out[0].lines[2].starts_with("G1 X4.79"),
+            "{:?}",
+            out[0].lines
+        );
+        assert!(
+            out[0].lines[3].starts_with("G1 X5.21"),
+            "{:?}",
+            out[0].lines
+        );
+        assert!(out[0].lines[4].starts_with("G1 X6"), "{:?}", out[0].lines);
+        let e_sum: f64 = out[0].lines.iter().filter_map(|l| extract_e(l)).sum();
+        assert!((e_sum - 0.6).abs() < 1e-6, "E 总和必须守恒: {e_sum}");
+        assert!(out[0].source.iter().all(|s| *s == src));
+        assert_eq!(out[0].source.len(), out[0].lines.len());
     }
 }

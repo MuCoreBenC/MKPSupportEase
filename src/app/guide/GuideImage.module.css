@@ -140,9 +140,13 @@
 }
 
 /*
- * 放大看那一档（`<GuideFigure big />`）—— 两条上限各放大一档：
- * 宽 640（作者给的截图 754 宽，这个数已经能看清窗口里的字）、
- * 高 = 视口减 150（模态框遮罩上下各留一份内衬 ≈ 52、再加底下那句提示 ≈ 30）。
+ * 放大看那一档（`<GuideFigure big />`）。
+ *
+ * ★ 上限只用来"别超出窗口"，**不拿来压素材**：`width: auto` 让图按自己的像素出，
+ *   `max-width` 只在图比窗口还宽时才缩（它不会把小的放大）。
+ *   早先写死 640，把 920 / 1080 的教程截图硬缩了一圈 —— 点开放大反而比素材本身小，
+ *   小字当然糊。
+ * ★ 高度上限 = 视口减 150（模态框遮罩上下各留一份内衬 ≈ 52、再加底下那句提示 ≈ 30）。
  * ★ 写在 `.shot` **之后**：单类名同权重，靠源序覆盖那两条 `max-*`。
  */
 .zoomShot {
@@ -150,7 +154,7 @@
      ★ `width: auto` 必须写：`.shot` 现在有定值 `width: 300px`，
        `max-width` 管不住一个写死的 width —— 不写它，"点开看大图"也只有 300 宽。 */
   width: auto;
-  max-width: min(86vw, 640px);
+  max-width: min(88vw, 1080px);
   max-height: min(calc(100vh - 150px), 820px);
 }
 
@@ -290,4 +294,109 @@
   font-style: normal;
   font-weight: 400;
   color: var(--text-3);
+}
+
+/* ---------- 云端图的加载态（一小枚转圈 → 成品淡入 / 失败一句话 + 重试） ---------- */
+
+/*
+ * 还没图可画时的那一小块（2026-12-06 作者）。
+ *
+ * 「他不要占用这么高的那个尺寸吧，他几乎就不要占用尺寸，就还不如居中一个小圆圈在转……
+ *   那个背景根本就不要用有颜色的，就用透明的」——原来铺的是一整块 300×360 的浅色
+ * 占位（深色界面里就是一大片白），每一页都要先看它闪一下。
+ *
+ * 现在：**底色透明、只有一个圈**。宽仍与图同宽（`.shot` 也是 300）——
+ * 图一到位左右不跳；高只留够摆下那枚圈，框身由右栏文字决定。
+ */
+.stage {
+  width: 300px;
+  max-width: 100%;
+  height: 88px;
+  display: grid;
+  place-items: center;
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--text-3) 24%, transparent);
+  border-top-color: var(--text-3);
+  animation: guide-spin 800ms linear infinite;
+}
+
+@keyframes guide-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* 取不到：一句话 + 重试，同样不铺色块（红只留在字与按钮上） */
+.stageNote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--danger);
+  font-size: var(--fs-label);
+}
+
+/*
+ * 成品淡入：**只给刚从"等待位"换成图的那一次**（`display.fresh`）。
+ * 缓存直接命中的那一张一上来就是图 —— 每翻一页都淡一次，看着就是"在闪"。
+ */
+.shotIn {
+  animation: shot-fade 240ms ease both;
+}
+
+@keyframes shot-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.stateTag {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  /* 压在图上的一条，跟主题走（原来写死白底 —— 深色下浅字配浅底，读不出来） */
+  background: color-mix(in srgb, var(--surface-solid) 88%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  line-height: 1.4;
+}
+
+.stateWarn {
+  color: var(--danger);
+}
+
+.retry {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent);
+  border-radius: 6px;
+  background: var(--danger-soft);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.retry:hover {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+.retry:active {
+  background: color-mix(in srgb, var(--danger) 26%, transparent);
 }

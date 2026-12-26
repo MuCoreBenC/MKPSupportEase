@@ -137,6 +137,35 @@ describe('parseBlocks / shiftBlocks', () => {
     expect(blocks[0]?.layerZ).toBeCloseTo(0.6)
   })
 
+  it('读到 MKP_GROUP 事务注释时优先于旧人读标记', () => {
+    const lines = [
+      ';MKP_BEGIN paint ev=1 z=0.6',
+      ';MKP_STAGE: GlueGroup ; 涂胶组开始 1/1 段1-1 长度9.99',
+      ';MKP_GROUP_BEGIN v=1 id=7 occ=2 of=3 run=1-1 len=12.345 feed=5400 wait_ms=2000',
+      'M204 S6000',
+      'G1 F5400',
+      'G1 X1 Y1 E.1',
+      'G4 P2000',
+      ';MKP_GROUP_END v=1 id=7 occ=2',
+      ';MKP_STAGE: GlueGroupEnd ; 涂胶组结束 1',
+      ';MKP_END paint',
+    ]
+    const marks = parseBlocks(lines.join('\n'))[0]?.groupMarks ?? []
+    expect(marks).toHaveLength(2)
+    expect(marks[0]).toMatchObject({
+      kind: 'begin',
+      index: 7,
+      occ: 2,
+      of: 3,
+      run: '1-1',
+      lengthMm: 12.345,
+      feedMmMin: 5400,
+      waitMs: 2000,
+      protocol: true,
+    })
+    expect(marks[1]).toMatchObject({ kind: 'end', index: 7, occ: 2, protocol: true })
+  })
+
   it('整体平移：坐标与笔尖 Z 跟着走，层高不动', () => {
     const block = parseBlocks(SAMPLE)[0]
     if (!block) throw new Error('fixture 没解析出块')

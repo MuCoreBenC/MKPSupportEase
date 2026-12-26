@@ -737,6 +737,10 @@ pub async fn get_postproc_prefs(app: AppHandle) -> Result<serde_json::Value, App
                 "underSupportEnabled": r.under_support_enabled,
                 "underSupportMm": r.under_support_mm,
                 "skipVibrationCalibration": r.skip_vibration_calibration,
+                "suppressAmsUnload": r.suppress_ams_unload,
+                "directSkipLoad": r.direct_skip_load,
+                "directSkipBedLeveling": r.direct_skip_bed_leveling,
+                "endStageRetractEnabled": r.end_stage_retract_enabled,
                 "beginStageRetractEnabled": r.begin_stage_retract_enabled,
                 "beginStageRetractZLiftMm": r.begin_stage_retract_z_lift_mm,
                 /* 校准「切笔」的安全抬升量（2026-11-19）：三种校准共用一个值 */
@@ -745,10 +749,15 @@ pub async fn get_postproc_prefs(app: AppHandle) -> Result<serde_json::Value, App
                 "xyCalibrationDwellSec": r.xy_calibration_dwell_sec,
                 "bedGlueEnabled": r.bed_glue_enabled,
                 "bedGlueAllModels": r.bed_glue_all_models,
+                "bedGlueSpeedMmS": r.bed_glue_speed_mm_s,
+                "bedGluePreheatTempC": r.bed_glue_preheat_temp_c,
+                "bedGlueWaitSeconds": r.bed_glue_wait_seconds,
                 /* 强制校准模式（2026-11-12）：只按外形认校准件，认不出就停下 */
                 "forceCalibrationMode": r.force_calibration_mode,
                 /* 智能塔位置三档（2026-11-04）：`off` / `auto` / `ask` */
                 "autoTowerPosition": r.auto_tower_position.wire(),
+                /* 校准打擦料塔（2026-12-25）：中途插入的一次性校准照普通模型生成擦料塔 */
+                "calibrationTowerWipeEnabled": r.calibration_tower_wipe_enabled,
                 /* 调试模式（2026-11-11）：开关 + 四个动作坐标。
                  * 这一格是**手写列字段**的，结构里加了不写在这里，界面就拿到 undefined。 */
                 "debugModeEnabled": r.debug_mode_enabled,
@@ -784,6 +793,10 @@ pub async fn get_postproc_prefs(app: AppHandle) -> Result<serde_json::Value, App
                 "autoTopOnAsk": f.auto_top_on_ask,
                 "forceCalibrationMode": f.force_calibration_mode,
                 "skipVibrationCalibration": f.skip_vibration_calibration,
+                "suppressAmsUnload": f.suppress_ams_unload,
+                "directSkipLoad": f.direct_skip_load,
+                "directSkipBedLeveling": f.direct_skip_bed_leveling,
+                "endStageRetractEnabled": f.end_stage_retract_enabled,
                 "beginStageRetractEnabled": f.begin_stage_retract_enabled,
                 "beginStageRetractZLiftMm": f.begin_stage_retract_z_lift_mm,
                 "calibrationSafeLiftMm": f.calibration_safe_lift_mm,
@@ -794,7 +807,11 @@ pub async fn get_postproc_prefs(app: AppHandle) -> Result<serde_json::Value, App
                 "glueBottomEnabled": f.glue_bottom_enabled,
                 "bedGlueEnabled": f.bed_glue_enabled,
                 "bedGlueAllModels": f.bed_glue_all_models,
+                "bedGlueSpeedMmS": f.bed_glue_speed_mm_s,
+                "bedGluePreheatTempC": f.bed_glue_preheat_temp_c,
+                "bedGlueWaitSeconds": f.bed_glue_wait_seconds,
                 "autoTowerPosition": f.auto_tower_position.wire(),
+                "calibrationTowerWipeEnabled": f.calibration_tower_wipe_enabled,
             },
             /* 量程（界面画数字框要用，**不另写一份**在 TS 里） */
             "limits": {
@@ -811,6 +828,18 @@ pub async fn get_postproc_prefs(app: AppHandle) -> Result<serde_json::Value, App
                 "underSupport": {
                     "min": runtime::app_state::UNDER_SUPPORT_MM_MIN,
                     "max": runtime::app_state::UNDER_SUPPORT_MM_MAX,
+                },
+                "bedGlueSpeedMmS": {
+                    "min": runtime::app_state::BED_GLUE_SPEED_MM_S_MIN,
+                    "max": runtime::app_state::BED_GLUE_SPEED_MM_S_MAX,
+                },
+                "bedGluePreheatTempC": {
+                    "min": runtime::app_state::BED_GLUE_PREHEAT_TEMP_C_MIN,
+                    "max": runtime::app_state::BED_GLUE_PREHEAT_TEMP_C_MAX,
+                },
+                "bedGlueWaitSeconds": {
+                    "min": runtime::app_state::BED_GLUE_WAIT_SECONDS_MIN,
+                    "max": runtime::app_state::BED_GLUE_WAIT_SECONDS_MAX,
                 },
             },
         }))
@@ -834,12 +863,13 @@ pub async fn set_postproc_prefs(
     })
 }
 
-/* ---------- 前端那两格偏好的出厂档（2026-11-18） ---------- */
+/* ---------- 前端那几格偏好的出厂档（2026-11-18） ---------- */
 
-/// 前端自己拿着的两格偏好（切片器 / 保存后的重新切片提示）在"没设过"时用什么。
+/// 前端自己拿着的几格偏好（切片器 / 重新切片提示 / 操作引导）在"没设过"时用什么。
 ///
-/// ★ 这两格住在 webview 的 localStorage（`mkp.A40.slicer` / `mkp.A40.guide.show`），
-///   壳读不到它们，所以出厂值只能**从这里递过去**：前端启动时问一次，之后按它兜底。
+/// ★ 这几格住在 webview 的 localStorage（`mkp.A40.slicer` / `mkp.A40.guide.show` /
+///   `mkp.A40.onboard.show`），壳读不到它们，所以出厂值只能**从这里递过去**：
+///   前端启动时问一次，之后按它兜底。
 ///   判据仍是 `presets/client-defaults.toml` 的 `[Client]` 段，前端不另写一份。
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -848,6 +878,8 @@ pub struct ClientDefaultsDto {
     pub slicer: String,
     /// 保存参数后要不要弹「回切片器重新切片」那一屏
     pub guide_show: bool,
+    /// 应用内操作引导（悬浮提示 + 教程入口）要不要出现
+    pub onboard_show: bool,
 }
 
 #[tauri::command]
@@ -857,6 +889,7 @@ pub async fn get_client_defaults() -> Result<ClientDefaultsDto, AppError> {
         Ok(ClientDefaultsDto {
             slicer: d.slicer.wire().to_owned(),
             guide_show: d.guide_show,
+            onboard_show: d.onboard_show,
         })
     })
 }

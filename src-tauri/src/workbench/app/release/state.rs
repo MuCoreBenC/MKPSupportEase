@@ -17,12 +17,14 @@
 //! 网络读进 [`Snapshot`] 之后，[`derive`] 不发一个请求、不读一个文件 —— 判据因此可以
 //! 用假远端逐条钉住（见文件末尾的测试）。
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
 use crate::runtime::release_info::{ReleaseInfo, UpdateChannel};
 use crate::workbench::app::platform::RemoteAsset;
 
-use super::platforms::{planned_artifacts, Platform, PLATFORMS};
+use super::platforms::{planned_artifacts_for, Platform, PLATFORMS};
 
 /// 一次发布走到了哪一步。**顺序就是推进方向**，跳步不允许。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -174,8 +176,8 @@ pub struct Snapshot {
     pub github_formal: Vec<RemoteAsset>,
     /// GitHub 暂存那份还是草稿（正常应为 `true`）
     pub github_staging_draft: bool,
-    /// `origin/main` 上的清单
-    pub main: Option<ReleaseInfo>,
+    /// `origin/main` 上**每平台一份**清单（键 = 平台 id）。
+    pub main_by_platform: BTreeMap<String, ReleaseInfo>,
 }
 
 /// 派生结论。
@@ -222,11 +224,41 @@ fn mismatched(staged: &RemoteAsset, published: &RemoteAsset) -> Option<String> {
 }
 
 /// **纯函数**：事实 → 状态。
-pub fn derive(version: &str, channel: UpdateChannel, snap: &Snapshot) -> ReleaseState {
-    let planned = planned_artifacts(version);
+///
+/// `declared` 是**本次声明要发的平台集合**（见 `platforms::declared_platforms`）：
+/// 只对这些平台派生状态、只要求这些平台的清单与产物齐全 —— 于是可以只发 Windows，
+/// macOS 那份清单与产物原封不动。空集合直接拒绝（不许空发布蒙混过关）。
+pub fn derive(
+    version: &str,
+    channel: UpdateChannel,
+    declared: &[&'static Platform],
+    snap: &Snapshot,
+) -> ReleaseState {
+    if declared.is_empty() {
+        return ReleaseState {
+            version: version.to_owned(),
+            channel,
+            tag: super::platforms::tag_of(version),
+            staging_tag: super::platforms::staging_tag_of(version),
+            source_commit: snap.source_commit().cloned(),
+            phase: Phase::Preparing,
+            platforms: Vec::new(),
+            manifest: ManifestState {
+                present: false,
+                version: None,
+                same_version: false,
+                missing: Vec::new(),
+                complete: false,
+            },
+            conflicts: vec!["没有声明任何要发布的平台".to_owned()],
+            seal_blockers: vec!["没有声明任何要发布的平台".to_owned()],
+            next: "先声明要发布的平台，再开始".to_owned(),
+        };
+    }
+    let planned = planned_artifacts_for(version, declared);
     let mut platforms: Vec<PlatformState> = Vec::new();
 
-    for p in PLATFORMS {
+    for p in declared {
         let mut states: Vec<ArtifactState> = Vec::new();
         for (owner, _kind, name) in planned.iter().filter(|(owner, _, _)| owner.id == p.id) {
             let _ = owner;
@@ -277,38 +309,52 @@ pub fn derive(version: &str, channel: UpdateChannel, snap: &Snapshot) -> Release
         });
     }
 
-    /* ---------- 清单状态 ---------- */
-    let names: Vec<&str> = planned.iter().map(|(_, _, n)| n.as_str()).collect();
-    let manifest = match &snap.main {
-        None => ManifestState {
-            present: false,
-            version: None,
-            same_version: false,
-            missing: names.iter().map(|n| (*n).to_owned()).collect(),
-            complete: false,
-        },
-        Some(info) => {
-            let listed: Vec<&str> = info
-                .assets
-                .as_deref()
-                .unwrap_or(&[])
-                .iter()
-                .map(|a| a.name.as_str())
-                .collect();
-            let missing: Vec<String> = names
-                .iter()
-                .filter(|n| !listed.contains(*n))
-                .map(|n| (*n).to_owned())
-                .collect();
-            let same = info.version.trim() == version.trim();
-            ManifestState {
-                present: true,
-                version: Some(info.version.clone()),
-                same_version: same,
-                complete: same && missing.is_empty(),
-                missing,
+    /* ---------- 清单状态（每平台一份，只对声明平台判定） ---------- */
+    let mut missing: Vec<String> = Vec::new();
+    let mut present = !declared.is_empty();
+    let mut same_version = !declared.is_empty();
+    let mut seen_version: Option<String> = None;
+    for p in declared {
+        let platform_names: Vec<&str> = planned
+            .iter()
+            .filter(|(owner, _, _)| owner.id == p.id)
+            .map(|(_, _, n)| n.as_str())
+            .collect();
+        match snap.main_by_platform.get(p.id) {
+            None => {
+                present = false;
+                same_version = false;
+                missing.extend(platform_names.iter().map(|n| (*n).to_owned()));
+            }
+            Some(info) => {
+                if info.version.trim() != version.trim() {
+                    same_version = false;
+                }
+                if seen_version.is_none() {
+                    seen_version = Some(info.version.clone());
+                }
+                let listed: Vec<&str> = info
+                    .assets
+                    .as_deref()
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|a| a.name.as_str())
+                    .collect();
+                missing.extend(
+                    platform_names
+                        .iter()
+                        .filter(|n| !listed.contains(*n))
+                        .map(|n| (*n).to_owned()),
+                );
             }
         }
+    }
+    let manifest = ManifestState {
+        present,
+        version: seen_version,
+        same_version,
+        complete: present && same_version && missing.is_empty(),
+        missing,
     };
 
     /* ---------- 冲突 ---------- */
@@ -476,6 +522,7 @@ pub fn platform_of(id: &str) -> Option<&'static Platform> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::platforms::{all_platforms, by_id};
     use super::*;
     use crate::workbench::app::platform::RemoteAsset;
 
@@ -495,7 +542,7 @@ mod tests {
             github_staging_draft: true,
             ..Default::default()
         };
-        for (_, _, name) in planned_artifacts(version) {
+        for (_, _, name) in planned_artifacts_for(version, &all_platforms()) {
             snap.gitee_staging.push(asset(&name, 10));
             snap.github_staging.push(asset(&name, 10));
         }
@@ -503,7 +550,7 @@ mod tests {
     }
 
     fn manifest(version: &str) -> ReleaseInfo {
-        let assets = planned_artifacts(version)
+        let assets = planned_artifacts_for(version, &all_platforms())
             .into_iter()
             .map(
                 |(_, kind, name)| crate::runtime::release_info::ReleaseAsset {
@@ -531,9 +578,31 @@ mod tests {
         }
     }
 
+    fn put_manifests(snap: &mut Snapshot, version: &str, platforms: &[&'static Platform]) {
+        let full = manifest(version);
+        for p in platforms {
+            let mut info = full.clone();
+            info.assets = Some(
+                full.assets
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .filter(|a| a.platform.as_deref() == Some(p.id))
+                    .cloned()
+                    .collect(),
+            );
+            snap.main_by_platform.insert(p.id.to_owned(), info);
+        }
+    }
+
     #[test]
     fn nothing_on_the_remote_is_preparing() {
-        let s = derive("0.0.16", UpdateChannel::Stable, &Snapshot::default());
+        let s = derive(
+            "0.0.16",
+            UpdateChannel::Stable,
+            &all_platforms(),
+            &Snapshot::default(),
+        );
         assert_eq!(s.phase, Phase::Preparing);
         assert!(s
             .platforms
@@ -547,13 +616,18 @@ mod tests {
             staging_tag_commit: Some("abc1234".to_owned()),
             ..Default::default()
         };
-        let s = derive("0.0.16", UpdateChannel::Stable, &snap);
+        let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &snap);
         assert_eq!(s.phase, Phase::Frozen);
     }
 
     #[test]
     fn both_platforms_on_both_sources_is_staged() {
-        let s = derive("0.0.16", UpdateChannel::Stable, &all_staged("0.0.16"));
+        let s = derive(
+            "0.0.16",
+            UpdateChannel::Stable,
+            &all_platforms(),
+            &all_staged("0.0.16"),
+        );
         assert_eq!(s.phase, Phase::Staged);
         assert!(s.platforms.iter().all(|p| p.stage == PlatformStage::Staged));
         assert!(s.platforms.iter().all(|p| p.gitee_done && p.github_done));
@@ -564,7 +638,7 @@ mod tests {
         let mut snap = all_staged("0.0.16");
         snap.gitee_staging.retain(|a| !a.name.contains("x64"));
         snap.github_staging.retain(|a| !a.name.contains("x64"));
-        let s = derive("0.0.16", UpdateChannel::Stable, &snap);
+        let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &snap);
         assert_eq!(s.phase, Phase::Building);
         let win = s.platforms.iter().find(|p| p.id == "windows").unwrap();
         assert_eq!(win.stage, PlatformStage::Missing);
@@ -573,8 +647,8 @@ mod tests {
     #[test]
     fn manifest_plus_staged_assets_is_verified() {
         let mut snap = all_staged("0.0.16");
-        snap.main = Some(manifest("0.0.16"));
-        let s = derive("0.0.16", UpdateChannel::Stable, &snap);
+        put_manifests(&mut snap, "0.0.16", &all_platforms());
+        let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &snap);
         assert_eq!(s.phase, Phase::Verified);
         assert!(s.seal_blockers.is_empty());
     }
@@ -582,27 +656,40 @@ mod tests {
     #[test]
     fn a_manifest_missing_a_platform_is_a_conflict() {
         let mut snap = all_staged("0.0.16");
-        let mut info = manifest("0.0.16");
-        info.assets
+        put_manifests(&mut snap, "0.0.16", &all_platforms());
+        // macOS 那份清单被手改得只剩一份资产
+        let mac = snap.main_by_platform.get_mut("macos").unwrap();
+        mac.assets
             .as_mut()
             .unwrap()
-            .retain(|a| a.name.contains("aarch64"));
-        snap.main = Some(info);
-        let s = derive("0.0.16", UpdateChannel::Stable, &snap);
+            .retain(|a| a.name.contains("dmg"));
+        let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &snap);
         assert!(!s.conflicts.is_empty(), "缺平台资产的清单要判冲突");
-        assert_eq!(s.manifest.missing.len(), 2);
+        assert_eq!(s.manifest.missing.len(), 1);
+    }
+
+    /// 只声明 Windows：macOS 那份清单缺失也不影响这一代封版。
+    #[test]
+    fn a_single_declared_platform_needs_only_its_own_manifest() {
+        let mut snap = all_staged("0.0.16");
+        put_manifests(&mut snap, "0.0.16", &[by_id("windows").unwrap()]);
+        let only_win = [by_id("windows").unwrap()];
+        let s = derive("0.0.16", UpdateChannel::Stable, &only_win, &snap);
+        assert_eq!(s.phase, Phase::Verified, "Windows 一份齐就该到 Verified");
+        assert!(s.seal_blockers.is_empty());
+        assert_eq!(s.platforms.len(), 1);
     }
 
     #[test]
     fn a_sealed_release_is_sealed() {
         let mut snap = all_staged("0.0.16");
-        snap.main = Some(manifest("0.0.16"));
+        put_manifests(&mut snap, "0.0.16", &all_platforms());
         snap.formal_tag_commit = Some("abc1234".to_owned());
-        for (_, _, name) in planned_artifacts("0.0.16") {
+        for (_, _, name) in planned_artifacts_for("0.0.16", &all_platforms()) {
             snap.gitee_formal.push(asset(&name, 10));
             snap.github_formal.push(asset(&name, 10));
         }
-        let s = derive("0.0.16", UpdateChannel::Stable, &snap);
+        let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &snap);
         assert_eq!(s.phase, Phase::Sealed);
         assert!(s.seal_blockers.is_empty());
     }
@@ -610,11 +697,11 @@ mod tests {
     #[test]
     fn different_bytes_between_staging_and_formal_is_a_conflict() {
         let mut snap = all_staged("0.0.16");
-        for (_, _, name) in planned_artifacts("0.0.16") {
+        for (_, _, name) in planned_artifacts_for("0.0.16", &all_platforms()) {
             snap.gitee_formal.push(asset(&name, 11));
             snap.github_formal.push(asset(&name, 11));
         }
-        let s = derive("0.0.16", UpdateChannel::Stable, &snap);
+        let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &snap);
         assert!(s.conflicts.iter().any(|c| c.contains("字节")));
     }
 
@@ -622,14 +709,19 @@ mod tests {
     fn a_non_draft_github_staging_blocks_the_seal() {
         let mut snap = all_staged("0.0.16");
         snap.github_staging_draft = false;
-        snap.main = Some(manifest("0.0.16"));
-        let s = derive("0.0.16", UpdateChannel::Stable, &snap);
+        put_manifests(&mut snap, "0.0.16", &all_platforms());
+        let s = derive("0.0.16", UpdateChannel::Stable, &all_platforms(), &snap);
         assert!(s.seal_blockers.iter().any(|b| b.contains("不是草稿")));
     }
 
     #[test]
     fn platform_stage_covers_every_planned_artifact() {
-        let s = derive("0.0.16", UpdateChannel::Stable, &Snapshot::default());
+        let s = derive(
+            "0.0.16",
+            UpdateChannel::Stable,
+            &all_platforms(),
+            &Snapshot::default(),
+        );
         let mac = s.platforms.iter().find(|p| p.id == "macos").unwrap();
         assert_eq!(mac.artifacts.len(), 2);
         let win = s.platforms.iter().find(|p| p.id == "windows").unwrap();

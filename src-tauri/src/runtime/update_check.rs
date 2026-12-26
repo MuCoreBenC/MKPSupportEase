@@ -51,9 +51,8 @@ pub fn reset_session_check() {
 ///   的自动通知都只能是正式版，结构上就不可能把预览版推给人。
 pub fn fetch_stable_info(root: &Path) -> Result<release_info::ReleaseInfo, AppError> {
     let resolved = source::resolve_source(root)?;
-    let release_url = resolved.release_url()?;
-    let bytes = net::get_release(&release_url)?;
-    release_info::parse(&bytes)
+    let release_url = resolved.stable_release_url_for_host()?;
+    net::get_release_verified(&release_url)
 }
 
 /// 取一份「有没有新版本」的结论（正式版，自动通知与标题栏共用这一处）。
@@ -63,8 +62,8 @@ pub fn fetch_stable_info(root: &Path) -> Result<release_info::ReleaseInfo, AppEr
 pub fn fetch_update(root: &Path) -> Result<release_info::SoftwareUpdate, AppError> {
     let resolved = source::resolve_source(root)?;
     let source_name = resolved.mode().wire();
-    let release_url = resolved.release_url()?;
-    let info = release_info::parse(&net::get_release(&release_url)?)?;
+    let release_url = resolved.stable_release_url_for_host()?;
+    let info = net::get_release_verified(&release_url)?;
     Ok(release_info::to_update_for_source(
         &info,
         super::structure::APP_VERSION,
@@ -120,6 +119,40 @@ pub fn candidates_from_infos_with_source(
     list
 }
 
+/// 候选集：正式 / 预览各自可选，任一边取不到不挡另一边（选测试版时正式清单没签名
+/// 不该让预览候选消失）。纯函数，便于判据直测。
+pub fn candidates_from_both(
+    stable: Option<&release_info::ReleaseInfo>,
+    preview: Option<&release_info::ReleaseInfo>,
+    source: Option<&str>,
+) -> Vec<release_info::UpdateCandidate> {
+    let stable_version = stable
+        .map(|s| s.version.trim().to_owned())
+        .unwrap_or_default();
+    let mut list = Vec::new();
+    if let Some(s) = stable {
+        if release_info::is_newer_version(&s.version, super::structure::APP_VERSION) {
+            list.push(release_info::UpdateCandidate::from_info_with_source(
+                release_info::UpdateChannel::Stable,
+                s,
+                source,
+            ));
+        }
+    }
+    if let Some(p) = preview {
+        if p.version.trim() != stable_version
+            && release_info::is_newer_version(&p.version, super::structure::APP_VERSION)
+        {
+            list.push(release_info::UpdateCandidate::from_info_with_source(
+                release_info::UpdateChannel::Preview,
+                p,
+                source,
+            ));
+        }
+    }
+    list
+}
+
 /// **用户主动点「重新检查」**才走这里：正式版 + 预览版**各取一次**
 /// （一次手势最多两次 GET，不逐版本串行、不重复取正式清单）。
 ///
@@ -137,27 +170,55 @@ pub fn fetch_update_bundle(
 > {
     let resolved = source::resolve_source(root)?;
     let source_name = resolved.mode().wire();
-    let stable_url = resolved.release_url()?;
-    let stable = release_info::parse(&net::get_release(&stable_url)?)?;
+    /* ★ 正式 / 预览两条清单**各自独立取、各记各的失败**，不串行、不互相挡：
+     *   用户选测试版时，正式清单没签名 / 没配，不该让预览候选也看不见。
+     *   任一边失败只影响那一边；预览通道本就与正式版用户无关（既有口径）。 */
+    let stable = match resolved.stable_release_url_for_host() {
+        Ok(url) => match net::get_release_verified(&url) {
+            Ok(info) => Some(info),
+            Err(e) => {
+                tracing::debug!("正式清单这次没取到（不挡预览）：{}", e.message);
+                None
+            }
+        },
+        Err(e) => {
+            tracing::debug!("正式清单没配（不挡预览）：{}", e.message);
+            None
+        }
+    };
 
-    let preview = match resolved.release_preview_url()? {
-        None => None,
-        Some(url) => match net::get_release(&url) {
-            Ok(bytes) => release_info::parse(&bytes).ok(),
+    let preview = match resolved.preview_release_url_for_host() {
+        Ok(Some(url)) => match net::get_release_verified(&url) {
+            Ok(info) => Some(info),
             Err(e) => {
                 tracing::debug!("预览清单这次没取到（不算故障）：{}", e.message);
                 None
             }
         },
+        Ok(None) => None,
+        Err(e) => {
+            tracing::debug!("预览清单没配：{}", e.message);
+            None
+        }
     };
-    Ok((
-        release_info::to_update_for_source(
-            &stable,
+
+    /* 候选由成功的那些拼出：正式清单失败但预览成功 ⇒ 只出预览候选；
+     * 两边都失败 ⇒ Err（run_check 记 checked.ok=false + 原因，不冒充"已是最新"）。 */
+    if stable.is_none() && preview.is_none() {
+        return Err(crate::error::AppError::corrupted(
+            postprocess::diag::messages::text("ui.runtime.updater.498", &[]),
+        ));
+    }
+    let candidates = candidates_from_both(stable.as_ref(), preview.as_ref(), Some(source_name));
+    let head = match stable.as_ref().or(preview.as_ref()) {
+        Some(info) => release_info::to_update_for_source(
+            info,
             super::structure::APP_VERSION,
             Some(source_name),
         ),
-        candidates_from_infos_with_source(&stable, preview.as_ref(), Some(source_name)),
-    ))
+        None => release_info::none_available(),
+    };
+    Ok((head, candidates))
 }
 
 /// 只要候选集时用这个（下载按通道挑资产）。
@@ -185,7 +246,8 @@ pub fn run_check(root: &Path, trigger: CheckTrigger) -> Result<UpdateSnapshot, A
             Ok(snap)
         }
         Err(e) => {
-            apply_check(&mut snap, Err(e.message.clone()), trigger, channel, &at);
+            // 软状态给「人话 + 错误码」（`AppError::text`），不冒充「已是最新」、不甩英文原文
+            apply_check(&mut snap, Err(e.text()), trigger, channel, &at);
             /* 写盘失败不该把"这次没查成"也吞掉：记日志，原错误照旧往上抛 */
             if let Err(w) = update_state::save(root, &snap) {
                 tracing::warn!("检查失败的记录没写进快照：{}", w.message);
@@ -412,6 +474,23 @@ mod tests {
             .as_bytes(),
         )
         .unwrap()
+    }
+
+    /// **正式清单取不到不挡预览候选**：选测试版时，正式清单没签名 / 没配，
+    /// 预览候选仍要出得来；两边都失败由 bundle 报 Err，不冒充「已是最新」。
+    #[test]
+    fn a_missing_stable_manifest_does_not_hide_preview_candidates() {
+        let preview = info("9.9.9-preview.1");
+        let only_preview = candidates_from_both(None, Some(&preview), None);
+        assert_eq!(only_preview.len(), 1);
+        assert_eq!(only_preview[0].channel, UpdateChannel::Preview);
+
+        let stable = info("9.9.9");
+        let both = candidates_from_both(Some(&stable), Some(&preview), None);
+        assert_eq!(both.len(), 2, "两边都成功时并列展示");
+
+        let none = candidates_from_both(None, None, None);
+        assert!(none.is_empty(), "两边都没有时无候选（bundle 会报 Err）");
     }
 
     /// **预览版不许进正式版用户的候选集**：给定正式版 0.0.6、预览版

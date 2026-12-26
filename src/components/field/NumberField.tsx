@@ -35,7 +35,8 @@
  * 步进**从框里那个数起步**（`autoValue`）：6.50 上点 ▲ 得 6.60，不是 0.10。
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useT } from '../../i18n'
 import { decimalsOf, formatNum } from './value'
 import s from './NumberField.module.css'
@@ -163,6 +164,9 @@ export default function NumberField({
    */
   const [fieldFocused, setFieldFocused] = useState(false)
   const [fieldHovered, setFieldHovered] = useState(false)
+  /** 校验气泡的锚点（框外那层 `withHint`）；气泡 portal 到 body 后再按它算 fixed 位置 */
+  const anchorRef = useRef<HTMLSpanElement>(null)
+  const [hintPos, setHintPos] = useState<{ left: number; top: number } | null>(null)
   /** 失焦闸正在拉焦点回来的标记：别重复排队，也别让气泡闪一下 */
   const recaptureRef = useRef(false)
 
@@ -366,6 +370,30 @@ export default function NumberField({
     if (outOfRange) return Number.isFinite(value) ? typed !== value : true
     return false
   }
+
+  const showHint = hint !== null && (fieldFocused || fieldHovered)
+  /*
+   * 校验气泡**不能留在数字框的 DOM 里**：参数页的折叠子卡（`.accBody > div`）为了
+   * 0fr↔1fr 动画挂着 `overflow: hidden`，提示会刚好在条件卡上沿被裁掉（即使 z-index
+   * 调高也没用，裁切发生在祖先）。所以浮到 body 用 fixed + 全局高层级，按输入框的
+   * 视口矩形定位；滚动 / 窗口尺寸变化时跟着重算。
+   */
+  useLayoutEffect(() => {
+    if (!showHint) return
+    const place = () => {
+      const el = anchorRef.current
+      if (el === null) return
+      const r = el.getBoundingClientRect()
+      setHintPos({ left: r.right, top: r.top - 4 })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [showHint])
 
   /* 打字不合法且正在编辑 —— 宿主的「还原」出口按它显示（见 Props.onInvalidTyping） */
   const invalidTyping = hint !== null && fieldFocused
@@ -574,15 +602,24 @@ export default function NumberField({
    */
   return (
     <span
+      ref={anchorRef}
       className={s.withHint}
-      data-show={(hint !== null && (fieldFocused || fieldHovered)) || undefined}
       onMouseEnter={() => setFieldHovered(true)}
       onMouseLeave={() => setFieldHovered(false)}
     >
       {box}
-      <span className={s.hint} role="status">
-        {hint ?? ''}
-      </span>
+      {showHint &&
+        hintPos !== null &&
+        createPortal(
+          <span
+            className={s.hint}
+            style={{ left: hintPos.left, top: hintPos.top }}
+            role="status"
+          >
+            {hint}
+          </span>,
+          document.body,
+        )}
     </span>
   )
 }

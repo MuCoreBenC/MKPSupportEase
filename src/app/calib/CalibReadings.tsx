@@ -26,7 +26,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
-import SkeletonA44 from '../home/Skeleton'
+import SkeletonA44 from '../shared/Skeleton'
 import type { AxisLimits } from '../../api/contract'
 import { AXIS_ROWS, type Axes, type Axis, type AxisView } from './calibAxes'
 import s from './CalibReadings.module.css'
@@ -193,7 +193,12 @@ export default function CalibReadings({
                   <span className={s.unit}>mm</span>
                 </label>
               ) : view === 'loading' ? (
-                <SkeletonA44 label={tr('calib.loadingPreset')} />
+                <span className={s.field} data-readonly="true">
+                  <SkeletonA44 width="4.2em" label={tr('calib.loadingPreset')} />
+                  <span className={s.unit} data-ghost="true">
+                    mm
+                  </span>
+                </span>
               ) : (
                 <span className={s.axisBlank}>—</span>
               )}

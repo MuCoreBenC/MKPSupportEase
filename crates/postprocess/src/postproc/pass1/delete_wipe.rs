@@ -1,4 +1,7 @@
 //! 擦拭段删除与特征跳转插入（对照 processor/delete_wipe.go / delete_wipe_continuous.go）。
+//!
+//! 转移空走后的 G2/G3 涂胶弧（含 Support ironing 的 E0）与 G1 同样视为涂胶移动保留；
+//! 旧逻辑只认 G1，会把圆弧全部删掉，让下一条 G1 的起点接在空走终点形成假斜线。
 
 // 结构逐字对照 delete_wipe.go：嵌套 if / 手工索引循环与 同形，不改写。
 #![allow(
@@ -120,7 +123,15 @@ pub(crate) fn delete_wipe(iface: &[String]) -> Vec<String> {
         }
 
         if after_travel {
-            if trimmed.starts_with("G1 ")
+            /*
+             * WIPE_END 后的转移空走只结束于真正的涂胶移动。圆弧（G2/G3，含
+             * Support ironing 的 E0）同样是涂胶路径的一部分；旧条件只认 G1，
+             * 会把转移后的圆弧全部丢掉，下一条 G1 的起点便接在转移空走终点，
+             * 画出原本不存在的斜线。
+             */
+            if (trimmed.starts_with("G1 ")
+                || trimmed.starts_with("G2 ")
+                || trimmed.starts_with("G3 "))
                 && (trimmed.contains('X') || trimmed.contains('Y'))
                 && trimmed.contains(" E")
             {
@@ -233,7 +244,9 @@ pub(crate) fn delete_wipe_continuous(iface: &[String]) -> Vec<String> {
         }
 
         if after_travel {
-            if trimmed.starts_with("G1 ")
+            if (trimmed.starts_with("G1 ")
+                || trimmed.starts_with("G2 ")
+                || trimmed.starts_with("G3 "))
                 && (trimmed.contains('X') || trimmed.contains('Y'))
                 && trimmed.contains(" E")
             {
@@ -552,6 +565,73 @@ mod tests {
         let input = lines(&["M204 S10000", "M204 S6000", "G1 X1 Y1 E0.5"]);
         let out = insert_micro_lift_markers(input);
         assert_eq!(out[1], MARKER_MICRO_LIFT);
+    }
+
+    /// 转移空走之后的 G2/G3（含 Support ironing 的 E0）必须保留：
+    /// 只认 G1 会把圆弧删掉，后面的 G1 起点便接在空走终点，生成虚假斜线。
+    #[test]
+    fn transfer_after_wipe_keeps_following_arcs() {
+        let input = lines(&[
+            "G1 X10 Y10 E0.5",
+            "; WIPE_START",
+            "G1 X10 Y10 E-.1",
+            "; WIPE_END",
+            "G1 E-.02 F1800",
+            "M204 S10000",
+            "G17",
+            "G3 Z2.9 I.236 J1.194 P1  F42000",
+            "G1 X127.825 Y92.473 Z2.9",
+            "G1 Z2.5",
+            "G1 E.4 F1800",
+            "M106 S127.5",
+            "M1031 S1 ;IRONING_EXTRUSIONS_START",
+            "G1 F4200",
+            "M204 S6000",
+            "G3 X127.81 Y90.851 I34.869 J-1.144 E0",
+            "G2 X126.485 Y85.621 I-7.98 J-.761 E0",
+            "G1 X126.254 Y85.291 E0",
+        ]);
+        let out = delete_wipe(&input);
+        assert!(
+            out.iter()
+                .any(|l| l.contains("G3 X127.81 Y90.851 I34.869 J-1.144 E0")),
+            "转移后的圆弧被删掉：{out:?}"
+        );
+        assert!(
+            out.iter()
+                .any(|l| l.contains("G2 X126.485 Y85.621 I-7.98 J-.761 E0")),
+            "转移后的圆弧被删掉：{out:?}"
+        );
+        assert!(out.iter().any(|l| l.contains("G1 X126.254 Y85.291 E0")));
+        assert!(
+            out.iter().any(|l| l == "G1 X127.825 Y92.473"),
+            "转移落点应保留（Z 剥离）：{out:?}"
+        );
+    }
+
+    #[test]
+    fn continuous_transfer_keeps_following_arcs() {
+        let input = lines(&[
+            "G1 X10 Y10 E0.5",
+            "; WIPE_START",
+            "G1 X10 Y10 E-.1",
+            "; WIPE_END",
+            "G1 X127.825 Y92.473 Z2.9",
+            "G3 X127.81 Y90.851 I34.869 J-1.144 E0",
+            "G2 X126.485 Y85.621 I-7.98 J-.761 E0",
+            "G1 X126.254 Y85.291 E0",
+        ]);
+        let out = delete_wipe_continuous(&input);
+        assert!(
+            out.iter()
+                .any(|l| l.contains("G3 X127.81 Y90.851 I34.869 J-1.144 E0")),
+            "连续模式下转移后的圆弧被删掉：{out:?}"
+        );
+        assert!(
+            out.iter()
+                .any(|l| l.contains("G2 X126.485 Y85.621 I-7.98 J-.761 E0")),
+            "连续模式下转移后的圆弧被删掉：{out:?}"
+        );
     }
 
     #[test]

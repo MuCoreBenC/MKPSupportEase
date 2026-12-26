@@ -51,6 +51,9 @@ export function useSplitRail(page: string, bodyRef: RefObject<HTMLElement | null
         onCommit={setW}
         label="左栏宽度"
         className={s.splitSplit}
+        /* 左栏是卡片网格（一列几十张图）：实时改宽会让整格重排，拖起来发卡。
+           这里只挪线、松手才落宽 —— 手感仍是「拖到哪就是哪」，代价是跟手的是线不是内容 */
+        live={false}
       />
     ) as ReactElement,
   }

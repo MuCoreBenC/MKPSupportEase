@@ -188,7 +188,8 @@ fn fixtures(repo: &Path) -> PathBuf {
 }
 
 fn delivery_preset(repo: &Path, name: &str) -> PathBuf {
-    repo.join("presets/delivery/mkp/presets").join(name)
+    repo.join("preset-data/production/delivery/mkp/presets")
+        .join(name)
 }
 
 /// 八档。**顺序 = 跑全部时的顺序**（快的先跑，慢的 / 要人的放后面）。

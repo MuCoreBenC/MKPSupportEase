@@ -509,7 +509,7 @@ export default function PublishGateModal({
           report.stage === 'blockedAudit'
             ? '停在发布检查，没有写入。'
             : report.stage === 'noChange'
-              ? '没有要发的东西，序号没推进。'
+              ? '没有要发的东西，发布 Tag 没推进。'
               : `本轮走到「${steps.filter((x) => x.state === 'done').length}/${steps.length}」步`
         }
         closeOnScrim={false}
@@ -547,18 +547,18 @@ export default function PublishGateModal({
                 </button>
               )}
             {/*
-              **内容没变也可以显式再发一版**（发到分支自测要一个号）。
-              `republish` 是内核的用户显式逃生口：只涨号、字节不动；默认那条路照旧不涨号。
+              **内容没变也可以显式再发一版**（发到分支自测要一个 Tag）。
+              `republish` 是内核的用户显式逃生口：只推进发布 Tag、字节不动；默认那条路照旧不推进。
             */}
             {report.stage === 'noChange' && (
               <button
                 type="button"
                 className={c.btn}
                 disabled={busy || mergeBusy || refreshBusy || syncBusy}
-                title="内容不变，只把序号 +1。"
+                title="内容不变，只把发布 Tag +1。"
                 onClick={() => void publish({ republish: true })}
               >
-                {busy ? '发布中…' : '仍然发一版（序号 +1）'}
+                {busy ? '发布中…' : '仍然发一版（发布 Tag +1）'}
               </button>
             )}
             <button type="button" className={c.btn} onClick={onClose} disabled={mergeBusy}>
@@ -604,7 +604,7 @@ export default function PublishGateModal({
               {report.stage === 'blockedAudit'
                 ? '停在发布检查，没有写入，也就没有变化清单。'
                 : report.stage === 'noChange'
-                  ? '没有变化清单 —— 这一代与已发布的那一号逐字节相同'
+                  ? '没有变化清单 —— 这一代与已发布的发布 Tag 逐字节相同'
                   : '这一轮没走到生成，拿不到变化清单'}
             </p>
           ) : (
@@ -662,11 +662,10 @@ export default function PublishGateModal({
           {report.stage === 'noChange' ? (
             <>
               <p className={s.blockLine}>
-                审计过了、也生成过了，但盘上这一代与已发布的 {report.catalogId ?? '这条线'} 第{' '}
-                {report.publishSerial ?? '—'} 号逐字节相同 —— 没有提交、没有推送，序号也没动。
+                审计过了、也生成过了，但盘上这一代与已发布的 {report.catalogId ?? '这条线'} {report.publishTag ?? '—'} 逐字节相同 —— 没有提交、没有推送，发布 Tag 也没动。
               </p>
               <p className={s.blockLine}>
-                要发一版只涨号的用页脚那颗按钮：只涨号、不改字节，待处理项不会复活。
+                要发一版只推进发布 Tag 的用页脚那颗按钮：只涨 Tag、不改字节，待处理项不会复活。
               </p>
             </>
           ) : (
@@ -699,11 +698,19 @@ export default function PublishGateModal({
              * 以前回执里只有 `revision` 前 8 位，翻遍界面都看不到"第几号"。
              */}
             这一版是{' '}
-            {report.publishSerial == null || report.publishSerial <= 0 ? (
-              <>第几号未知（这次没走到分配）</>
+            {report.releaseKind === 'resources' ? (
+              <>
+                <b>资源修订</b> —— 不占用预设批次号（预设批次仍{' '}
+                <b>
+                  {report.catalogId ?? '未知'} {report.presetTag ?? '—'}
+                </b>
+                ）
+              </>
+            ) : !report.publishTag ? (
+              <>发布 Tag 未知（这次没走到分配）</>
             ) : (
               <b>
-                {report.catalogId ?? '未知'} 第 {report.publishSerial} 号
+                {report.catalogId ?? '未知'} {report.publishTag}
               </b>
             )}
             <span className={s.sep}>|</span>
@@ -835,34 +842,42 @@ export default function PublishGateModal({
              *   `undefined === ''` 是 false，于是渲染出「写成 第 号」这种半句话。
              *   拿不到就明说拿不到，别让界面在那儿漏字。
              */}
-            {!audit.catalogId || !(audit.publishSerial > 0) ? (
-              <>读不到发布号。</>
+            {audit.releaseKind === 'resources' ? (
+              <>
+                本次是<b>资源修订</b> —— 不占用预设批次号（预设批次仍{' '}
+                <b>
+                  {audit.catalogId} {audit.tagNow ?? '—'}
+                </b>
+                ），只刷新目录内容与发布戳。
+              </>
+            ) : !audit.catalogId || !audit.publishTag ? (
+              <>读不到发布 Tag。</>
             ) : audit.nothingToPublish === true ? (
               /*
                * ★ **没有要发的东西**（2026-10-29 作者：「我一点击它就要变成 2 了，那不是
-               *   没什么意义吗」）。`publishSerial` 是"下一号"，不是"这次会写成几号" ——
+               *   没什么意义吗」）。`publishTag` 是"下一号"，不是"这次会写成几号" ——
                *   这一代与已发布的那一号逐字节相同时，事务会在分配序号**之前**判 `noChange`
                *   （零写入、不提交）。所以这里必须换成那句实话，不能让人以为点一下就涨号。
                */
               <>
                 这一代与已发布的{' '}
                 <b>
-                  {audit.identityNow ?? audit.catalogId} 第 {audit.serialNow ?? '—'} 号
+                  {audit.catalogId} {audit.tagNow ?? '—'}
                 </b>{' '}
-                逐字节相同，<b>没有要发的东西</b>，序号不会推进。
+                逐字节相同，<b>没有要发的东西</b>，发布 Tag 不会推进。
               </>
             ) : (
               <>
                 这次会把目录写成{' '}
                 <b>
-                  {audit.catalogId} 第 {audit.publishSerial} 号
+                  {audit.catalogId} {audit.publishTag}
                 </b>
                 {/* 目录现在有没有身份：老目录是"无 → 有"，读的人要能看出这是一次换代 */}
-                {!audit.identityNow || !(audit.serialNow != null && audit.serialNow > 0) ? (
-                  <>第一次发布，会给目录盖上发布号。</>
+                {!audit.identityNow || !audit.tagNow ? (
+                  <>第一次发布，会给目录盖上发布 Tag。</>
                 ) : (
                   <>
-                    （目录现在是 {audit.identityNow} 第 {audit.serialNow} 号）
+                    （目录现在是 {audit.identityNow} {audit.tagNow}）
                   </>
                 )}
                 {/* 账本是新建还是沿用：首次发布会多出一个文件，值得让人知道 */}
@@ -914,6 +929,15 @@ export default function PublishGateModal({
                     <span className={`${c.mono} ${s.id}`}>{i.id}</span>
                   </span>
                   <span className={s.details}>{i.details}</span>
+                  {i.compatDetail && i.compatDetail.length > 0 && (
+                    <span className={s.files}>
+                      {i.compatDetail.map((line) => (
+                        <code key={line} className={c.mono}>
+                          {line}
+                        </code>
+                      ))}
+                    </span>
+                  )}
                   {i.affectedFiles.length > 0 && (
                     <span className={s.files}>
                       {i.affectedFiles.slice(0, FILE_CAP).map((f) => (

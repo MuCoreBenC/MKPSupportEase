@@ -2,23 +2,29 @@
  * ★★ **全站层表（唯一一份，2026-10-14 作者定）** —— 改层级前先读这里，别各改各的。
  *
  * ```text
- *   96  通知停泊区（右上角卡片）／ **提示气泡 `TipLayer`**（纯展示、不吃鼠标）
- *   95  后处理那一屏「跑着」的拖窗带（标题栏其余部分归它；Windows 的窗控键那一格
- *       让出来，照旧按得着 —— 见 `PostProcessModal.module.css` 的 `.dragShield`）
- *   94  标题栏右侧的窗控键那组（`.controls`）
- *   93  窗口内侧那圈 resize 命中条 ／ **标题栏本身**（`TopTabs` 的 `.bar`，它是窗口把手）
- *   92  后处理那一屏的层（**铺满内容区 `.stage`** —— 标题栏抬到 93 之后仍点得着）
- *   91  标题栏上的浮层（软件更新详情面板）—— ★ 压过内容区一切模态框
- *   90  通用浮层层 FieldLayer（右键菜单 / 下拉）
- *   60  外壳内阴影 `.shell::after`（顶部 1px 高光 + 四周内影）
- *   40  通用模态框遮罩 `.scrim`（**只盖内容区 `.stage`**，不盖标题栏）
- *   0   内容流（含提示条 NoteBar —— 它在文档流里，不用抬）
+ *   99999  标题栏本身（`TopTabs` 的 `.bar`，窗口把手）—— **全站最高**：
+ *          放大层 / 通知 / 气泡 / 后处理都不许盖住它；窗控键（94）与更新面板（91）住在它里面
+ *   100000 morph 飞行层（`--z-morph-frame`，只活在后处理框展开 / 收起那几帧，落位后降回 97）
+ *   98     **从后处理框内部再打开的那一层**（嵌套教程，遮罩 `--z-modal-nested`）
+ *   97     **后处理那一屏的层**（**内容区最高**，铺满 `.stage`；盖过教程 / 放大层 / 通知）
+ *   96     通知停泊区（右上角卡片）／ **提示气泡 `TipLayer`**（纯展示、不吃鼠标）
+ *   95     **模态框里点开的 `ZoomLayer`**（盖过那扇框；见它 CSS 的 `[data-elevated]`）
+ *   94     标题栏右侧的窗控键那组（`.controls`，在标题栏内部）
+ *   93     窗口内侧那圈 resize 命中条
+ *   91     标题栏上的浮层（软件更新详情面板，在标题栏内部）／
+ *          **页面里点开的 `ZoomLayer`**（报告页的俯视图 / 图片，portal 到 body）
+ *   90     通用浮层层 FieldLayer（右键菜单 / 下拉）
+ *   89     操作引导的提示层 `TourLayer`（贴目标按钮的悬浮卡；portal 到 body、不吃鼠标）
+ *   60     外壳内阴影 `.shell::after`（顶部 1px 高光 + 四周内影）
+ *   40     通用模态框遮罩 `.scrim`（**只盖内容区 `.stage`**，不盖标题栏）
+ *   0      内容流（含提示条 NoteBar —— 它在文档流里，不用抬）
  * ```
  *
  * 三条口径：
- *  1. **后处理那一屏最高**（跑着时整块内容区归它）—— 它是"这一趟正在跑"的唯一焦点；
- *     标题栏那一条由它的拖窗带（95）接管。
- *  2. **标题栏上的东西压过模态框**（91 > 40）：更新指示器挂在标题栏，理应在最上。
+ *  1. **标题栏永远最高**（99999）—— 它是窗口把手，任何层都不许盖住它。
+ *     内容区里后处理那一屏（97）是最高层：页面里打开的教程 / 放大层（95）/ 通知（96）
+ *     都压不过它；只有**从后处理框内部**再打开的嵌套教程（98）才在它之上。
+ *  2. **标题栏上的东西压过模态框**：更新指示器与窗控键住在标题栏里，随它一起在最上。
  *  3. **模态框不盖标题栏**（遮罩挂在 `.stage` 上，而 `.stage` 从标题栏下沿开始）——
  *     于是"标题栏 > 模态框"这条**天然成立**，不靠 z-index 硬拼。
  */
@@ -38,10 +44,6 @@
    *     （否则拖窗带压在关闭键上，后处理期间窗口关不掉，见 `PostProcessModal.module.css`）。
    * 密度由外壳分档（那边 `data-density` 与本变量的两个值同一套）。
    */
-  --winctrl-w: 46px;
-}
-
-.shell[data-density='mini'] {
   --winctrl-w: 40px;
 }
 
@@ -71,11 +73,16 @@
   content: '';
   position: absolute;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-shell-inner-shadow);
   pointer-events: none;
+  /*
+   * 2026-12-06：这圈窗内阴影**两档同一个值**。
+   * 原来 compact 24px / wide 60px —— 窗口跨过 1080 时四边突然多出一圈很重的阴影，
+   * 正好和作者看到的"闪一下、四边加阴影"对上。固定成一档之后跨档不再变。
+   */
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 90%),
-    inset 0 0 60px rgb(20 32 45 / 4%);
+    inset 0 0 28px rgb(20 32 45 / 2.5%);
   /*
    * ★★ **整窗的装饰必须待在自己那一层里**（2026-11-01，作者报「滚起来帧率很低、
    *   到处悬停都不跟手」）。
@@ -90,12 +97,6 @@
    * 装饰只栅格化一次，之后滚动/悬停由合成器把这一层贴上去。像素一点没变。
    */
   transform: translateZ(0);
-}
-
-.shell[data-density='mini']::after {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 90%),
-    inset 0 0 24px rgb(20 32 45 / 2%);
 }
 
 /*
@@ -119,13 +120,7 @@
 [data-theme='dark'] .shell::after {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 6%),
-    inset 0 0 60px rgb(0 0 0 / 26%);
-}
-
-[data-theme='dark'] .shell[data-density='mini']::after {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 6%),
-    inset 0 0 24px rgb(0 0 0 / 16%);
+    inset 0 0 28px rgb(0 0 0 / 18%);
 }
 
 /*
@@ -250,7 +245,7 @@
 /*
  * 懒加载页第一帧的占位（见 `App.tsx` 的 `PageLoading`）。
  *
- * 条子自己会呼吸（`home/Skeleton`），这里只管把它们排成"一页"的样子：
+ * 条子自己会呼吸（`shared/Skeleton`），这里只管把它们排成"一页"的样子：
  * 列表页给工具条 + 表头 + 三行，向导页给步骤条 + 图 + 侧栏，分栏页给左列表 + 右详情，
  * 设置页给三组卡片。别加背景 —— 底下就是窗底，多一层色会与真页面跳色。
  */
@@ -356,6 +351,133 @@
   border-top: 1px solid var(--hairline);
 }
 
+/* 校准：全宽板 + 底部三轴读数 + 一颗动作；不画真页没有的侧栏 */
+.skCalibBoard {
+  flex: 1;
+  min-height: 180px;
+  border-radius: 12px;
+  background: var(--hover-1);
+  opacity: 0.55;
+}
+
+.skCalibBottom {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.skCalibAxes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  flex: 1;
+  max-width: 520px;
+}
+
+.skAxis {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 3px 10px;
+  margin: 0 -10px;
+}
+
+/* 工艺：工具条 / 页签 / 左抽屉 + 参数分组，栏宽跟真页变量走 */
+.skBbsBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 18px;
+}
+
+.skBbsDrawer {
+  width: var(--bbs-drawer-w, 248px);
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-right: 16px;
+  border-right: 1px solid var(--hairline);
+}
+
+.skBbsMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.skBbsGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.skBbsRow {
+  display: grid;
+  grid-template-columns: var(--bbs-label-w, 10em) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 24px;
+}
+
+/* 报告：左侧记录列表 + 右侧文件头/页签/两列字段 */
+.skReportBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 22px;
+}
+
+.skReportSide {
+  width: 340px;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 18px;
+  border-right: 1px solid var(--hairline);
+}
+
+.skReportSearch {
+  height: 30px;
+  border-radius: 999px;
+  background: var(--hover-1);
+  opacity: 0.55;
+}
+
+.skReportItem {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.skReportMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.skReportGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+
 @keyframes page-in {
   from {
     opacity: 0;
@@ -363,3 +485,23 @@
   }
 }
 
+
+/*
+ * **拖窗口期间：动效全停**（2026-12-06）。
+ *
+ * 作者要的是「窗口缩放这件事单独管理」：拖动时只让布局跟着变，不要再演过渡 /
+ * 入场动画 —— 它们会让每一帧多出一层合成与重绘，在 WKWebView 里就是掉帧。
+ * 松手 160ms 后 App 摘掉这个属性，动效恢复。
+ *
+ * 用通配是为了不漏掉各页自己的过渡；这段时间很短，不会影响正常交互的观感。
+ */
+/*
+ * ★ 只停**过渡**，不停 `animation`：页签槽的 `page-in` 是常驻的入场动画，
+ *   拖动时把它 `none` 掉、松手再恢复，浏览器会**从头重播** —— 那一下就是作者
+ *   看到的「拖完最后闪一下」。动画本来就只在切页时跑，拖窗口时不必管它。
+ */
+.shell[data-resizing='true'] *,
+.shell[data-resizing='true'] *::before,
+.shell[data-resizing='true'] *::after {
+  transition: none !important;
+}

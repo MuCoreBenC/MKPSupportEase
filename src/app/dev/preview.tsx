@@ -40,6 +40,7 @@ import type { ReactNode } from 'react'
 import { listen } from '../../api'
 import { DEV_PREVIEW_EVENT, slotOf } from './scene'
 import type { DevSlot, Occupied, Slot } from './scene'
+import type { AppError } from '../../api/contract'
 import { DevPreviewContext } from './context'
 import { DEV_FAULT_EVENT, setArmedFault } from './fault'
 import type { DevFaultDto } from './fault'
@@ -53,11 +54,15 @@ export function DevPreviewProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let alive = true
     let off: (() => void) | null = null
-    void listen<{ scene: string }>(DEV_PREVIEW_EVENT, (payload) => {
+    void listen<{ scene: string; error?: AppError | null }>(DEV_PREVIEW_EVENT, (payload) => {
       if (!alive) return
       const s = slotOf(payload.scene)
       nonceRef.current += 1
-      const occupied: Occupied = { scene: payload.scene, nOnce: nonceRef.current }
+      const occupied: Occupied = {
+        scene: payload.scene,
+        nOnce: nonceRef.current,
+        error: payload.error ?? null,
+      }
       setBySlot((prev) => {
         const next = new Map(prev)
         /* ★ 只顶掉**自己那一类**里的上一格；别的类原样留着（异类并存） */

@@ -162,6 +162,10 @@ impl Hosting for GitHub {
         review_from_json(&v)
     }
 
+    fn commit_checks(&self, owner: &str, repo: &str, sha: &str) -> Result<ChecksSummary, AppError> {
+        self.checks_for_sha(owner, repo, sha)
+    }
+
     fn get_review(&self, id: &ReviewId) -> Result<RemoteReview, AppError> {
         let mut review = review_from_json(&self.get(&format!(
             "/repos/{}/{}/pulls/{}",

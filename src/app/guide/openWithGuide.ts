@@ -31,12 +31,11 @@
  * `path` → `/assets/<path>`。换图 / 改裁切 / 换成员 / 改组名都在数据侧发生，这里一行不用动。
  * （从前这里写死两个资产 id，改名就得重编客户端 —— 组进来之后那条线断了。）
  *
- * # 以后要按需下载（作者定的方向）
+ * # 取图走云端缓存（2026-12-05）
  *
- * 「图片……后续按需下载……到那一页的时候就下载下来」。那时把台账那两行的
- * `delivery = 'bundled'` 删掉（不写 = 进交付集合 = 按需），再给客户端补一条
- * **"读下载区图片"**的口子（今天没有：下载区的东西只有文本走 IPC）。
- * ★ **这个文件的 `marks` 一个字都不用改**，只有取图那两行的来源变。
+ * 台账那两行已去掉 `delivery = 'bundled'`：成品图进交付集合，目录按真字节算 SHA。
+ * 这里只把组里的成员变成 `{ assetId, sha256, lqip }` 描述符，取字节与缓存由
+ * `GuideFigure` 走 IPC；`marks` 一个字都不用改。
  *
  * # 坐标怎么量的（2026-10-16，作者的两张图 754×904）
  *
@@ -73,9 +72,13 @@
  * ★ 颜色不在 `style` 的可调项里：颜色必须跟主题走（浅 / 深两套 token），见 `GuideMarkStyle`。
  */
 
-import type { CatalogAsset, CatalogGroup } from '../../api/contract'
+import type { CatalogAsset, CatalogGroup, RuntimeCatalogFile } from '../../api/contract'
 import { t } from '../../i18n'
-import { assetUrlOf } from '../home/heroArt'
+import {
+  buildGuideIndex,
+  guideImageSourceOf,
+  type GuideImageSource,
+} from '../assets/guideAsset'
 import type { GuideFigureSpec } from './GuideImage'
 
 /**
@@ -88,10 +91,14 @@ import type { GuideFigureSpec } from './GuideImage'
  */
 const OPEN_WITH_GROUP = 'open-with'
 
-/** 组里演某个角色的那张，换成能直接喂给 `<img src>` 的地址；组里没这个角色 = `null` */
-function urlOfRole(assets: CatalogAsset[], group: CatalogGroup, role: string): string | null {
+/** 组里演某个角色的那张；组里没这个角色 = `null` */
+function sourceOfRole(
+  index: ReturnType<typeof buildGuideIndex>,
+  group: CatalogGroup,
+  role: string,
+): GuideImageSource | null {
   const m = group.members.find((x) => (x.role ?? '').trim().toLowerCase() === role)
-  return m === undefined ? null : assetUrlOf(assets, m.asset)
+  return m === undefined ? null : guideImageSourceOf(index, m.asset)
 }
 
 /**
@@ -103,16 +110,19 @@ function urlOfRole(assets: CatalogAsset[], group: CatalogGroup, role: string): s
  */
 export function openWithGuideFigure(
   assets: CatalogAsset[],
+  files: RuntimeCatalogFile[],
+  lqip: Record<string, string>,
   groups: CatalogGroup[] | undefined,
 ): GuideFigureSpec | null {
   const want = OPEN_WITH_GROUP.toLowerCase()
   const group = (groups ?? []).find((g) => g.id.trim().toLowerCase() === want)
   if (group === undefined) return null
+  const index = buildGuideIndex(assets, files, lqip)
   const light =
-    urlOfRole(assets, group, 'light') ??
-    assetUrlOf(assets, group.members[0]?.asset ?? '')
+    sourceOfRole(index, group, 'light') ??
+    guideImageSourceOf(index, group.members[0]?.asset ?? '')
   if (light === null) return null
-  const dark = urlOfRole(assets, group, 'dark') ?? light
+  const dark = sourceOfRole(index, group, 'dark') ?? light
   return {
     light,
     dark,

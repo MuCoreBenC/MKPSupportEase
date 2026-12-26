@@ -28,8 +28,8 @@ const LOCAL_RELEASE_DIR: &str = "target/local-release";
 
 /// 清单落点（相对仓库根）—— 与发布事务那两个常量同一个位置。
 const RELEASE_LISTS: [&str; 2] = [
-    "presets/delivery/release-preview.json",
-    "presets/delivery/release.json",
+    "preset-data/production/delivery/release-preview.json",
+    "preset-data/production/delivery/release.json",
 ];
 
 /// 有落点才给按钮：`key` 是白名单键（前端只传它），`label` 是按钮上那句话。
@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn a_release_url_requires_the_exact_version() {
         let dir = tempfile::tempdir().unwrap();
-        let delivery = dir.path().join("presets/delivery");
+        let delivery = dir.path().join("preset-data/production/delivery");
         std::fs::create_dir_all(&delivery).unwrap();
         crate::fsx::atomic::atomic_write(
             &delivery.join("release-preview.json"),

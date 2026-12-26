@@ -1,11 +1,11 @@
 /*
- * 「导出日志」框里那几样（2026-11-12）。
+ * 「导出诊断包」框里那几样（三态动画）。
  *
  * 框本身是全站那唯一一套居中模态框（`components/modal`）；这一份只管框里：
- * 保存位置胶囊、两份清单（将打包 / 隐私处理）与那两句状态字。
+ * 保存位置胶囊、将打包清单与三态结果层。
  *
- * 尺寸纪律与报告页那扇导出框一致：**成功前后不许多出一条行** ——
- * 胶囊里那颗按钮就地换字，页脚左边那句占的是本来就有的那一格。
+ * 三态（确认 / 成功 / 失败）叠在同一块里，只切 opacity：同一对 DOM 不卸载，
+ * 框高不变。图标与文案各两层，成功翻绿勾。reduced-motion 下全部关掉。
  */
 
 .body {
@@ -15,15 +15,101 @@
   min-width: 0;
 }
 
-/*
- * 保存位置那一块：胶囊本身的形状在共用件里（`app/shared/PathPill.module.css`）。
- * 这里只给它一点上下的呼吸 —— 它钉在框身下沿，与上面两块清单拉开一档。
- */
+/* 保存位置那一块：胶囊本身的形状在共用件里（`app/shared/PathPill.module.css`）。 */
 .foot {
   margin-top: 2px;
 }
 
-/* ---- 两块清单 ---- */
+/* ---- 结果层 / 确认层叠放 ---- */
+.stage {
+  position: relative;
+  min-height: 148px;
+}
+
+.confirmLayer,
+.resultLayer {
+  transition: opacity 160ms ease;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.confirmLayer[data-show='true'],
+.resultLayer[data-show='true'] {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 240ms ease 100ms;
+}
+
+/* 结果层绝对叠在确认层之上，成/败时它占满同一块地方 */
+.resultLayer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+
+/* 图标两层叠加：grid 同一格，只切 opacity */
+.resultIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+
+.iconLayer {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.iconLayer[data-show='true'] {
+  opacity: 1;
+  background: var(--accent-soft);
+  color: var(--accent);
+  transition: opacity 240ms ease 100ms;
+}
+
+.iconFail {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.iconLayer.iconFail[data-show='true'] {
+  background: color-mix(in srgb, var(--warn-ink) 12%, transparent);
+  color: var(--warn-ink);
+}
+
+/* 文案两层：grid 同一格 */
+.resultText {
+  display: grid;
+  max-width: 100%;
+}
+
+.textLayer {
+  grid-area: 1 / 1;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  opacity: 0;
+  overflow-wrap: anywhere;
+  transition: opacity 160ms ease;
+}
+
+.textLayer[data-show='true'] {
+  opacity: 1;
+  transition: opacity 240ms ease 100ms;
+}
+
+/* ---- 将打包 ---- */
 .block {
   display: flex;
   flex-direction: column;
@@ -73,27 +159,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-.privacy {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 4px;
-  font-size: var(--fs-label);
-  color: var(--text-2);
-}
-
-.privacy li::before {
-  content: '·';
-  margin-right: 6px;
-  color: var(--accent);
-}
-
 .note {
   margin: 0;
   font-size: var(--fs-label);
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+
+/* 骨架占位：值与日期还没读到，用淡点占位，高度与真值那一行一模一样 */
+.skeletonNote {
+  color: var(--text-3);
 }
 
 .noteBad {
@@ -109,4 +184,27 @@
   margin-right: auto;
   font-size: var(--fs-label);
   color: var(--text-3);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.footNote[data-show='true'] {
+  opacity: 1;
+  transition: opacity 240ms ease 100ms;
+}
+
+/* 系统「减少动态效果」：全部关掉，状态照切，只是不过场 */
+@media (prefers-reduced-motion: reduce) {
+  .confirmLayer,
+  .resultLayer,
+  .iconLayer,
+  .textLayer,
+  .footNote,
+  .confirmLayer[data-show='true'],
+  .resultLayer[data-show='true'],
+  .iconLayer[data-show='true'],
+  .textLayer[data-show='true'],
+  .footNote[data-show='true'] {
+    transition: none;
+  }
 }

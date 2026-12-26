@@ -826,7 +826,7 @@ mod tests {
     }
 
     /// 内嵌目录（安装包里编译死的那份 catalog）落后于仓库数据 = 一条待办。
-    /// 它挡不住工作台的任何产物，伤的是客户端首屏 —— 重新生成（gen-catalog）
+    /// 它挡不住工作台的任何产物，伤的是客户端首屏 —— 重新生成（presets generate）
     /// 是修复动作，所以跟交付清单那条同一口径：待办，不是阻断。
     #[test]
     fn a_stale_embedded_catalog_is_a_todo() {
@@ -877,10 +877,7 @@ mod tests {
         /* 没有渲染器：盘上没产物时是 `NeverBuilt`（正确），
         盘上**有**产物时只能保守说 `Stale` —— 后者正是要避免拿去出结论的那一档。
         这里用"有产物但没探针"来钉住它，因为那才是作者截图里那一幕。 */
-        let product = f
-            .presets
-            .root()
-            .join(crate::workbench::paths::DELIVERY_SUBDIR)
+        let product = crate::workbench::paths::delivery_root_at(f.presets.root())
             .join("mkp/presets/A1-standard.toml");
         std::fs::create_dir_all(product.parent().unwrap()).unwrap();
         crate::fsx::atomic::atomic_write(&product, b"# machine: A1\n").unwrap();
@@ -918,10 +915,7 @@ mod tests {
         {
             let b = Book::new(&f.presets, &c, &d);
             let mkp = b.version("A1/STANDARD").unwrap().mkp_file.clone();
-            let target = f
-                .presets
-                .root()
-                .join(crate::workbench::paths::DELIVERY_SUBDIR)
+            let target = crate::workbench::paths::delivery_root_at(f.presets.root())
                 .join(crate::workbench::paths::MKP_PRESETS_DIR)
                 .join(&mkp);
             std::fs::create_dir_all(target.parent().unwrap()).unwrap();
