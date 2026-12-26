@@ -549,6 +549,9 @@ function applyTheme() {
   set('--calib-mark-fill', t.markFill)
   set('--calib-mark-stroke', t.markStroke)
   set('--calib-mark-width', t.markWidth)
+  set('--calib-bar-fill', t.barFill)
+  set('--calib-bar-stroke', t.barStroke)
+  set('--calib-bar-width', t.barWidth)
   set('--calib-glyph-fill', t.glyphFill)
   set('--calib-glyph-stroke', t.glyphStroke)
   set('--calib-glyph-width', t.glyphWidth)
@@ -1288,6 +1291,8 @@ const COLOR_HINT: Record<string, string> = {
   padStroke: '刻度块描边 = 小格子的边线',
   markFill: '细线填充 = XY 板上一条条校准线的颜色',
   markStroke: '细线描边 = 校准线的边线',
+  barFill: '连接条填充 = 中间横杠 / 底部横梁（不可点，与底板不同色的那块）',
+  barStroke: '连接条描边 = 横杠的边线',
   glyphFill: '刻字填充 = 板上数字与说明文字的颜色',
   glyphStroke: '刻字描边 = 文字的边线',
   selFill: '选中填充 = 点中某个小格/线之后它变成的颜色',
@@ -1298,6 +1303,7 @@ const COLOR_HINT: Record<string, string> = {
 const colorKeysOf = (role: Role): string[] => {
   if (role === 'pad') return ['padFill', 'padStroke', 'selFill', 'selStroke']
   if (role === 'mark') return ['markFill', 'markStroke', 'selFill', 'selStroke']
+  if (role === 'bar') return ['barFill', 'barStroke']
   if (role === 'glyph') return ['glyphFill', 'glyphStroke']
   return ['plateFill', 'plateStroke', 'selFill', 'selStroke']
 }
@@ -1725,6 +1731,7 @@ function buildPanel() {
     ['刻度块填充', 'padFill'],
     ['刻度块描边', 'padStroke'],
     ['细线填充', 'markFill'],
+    ['连接条填充', 'barFill'],
     ['刻字填充', 'glyphFill'],
     ['选中填充', 'selFill'],
     ['选中描边', 'selStroke'],

@@ -180,7 +180,13 @@
 
 .box {
   display: flex;
-  max-width: 100%; /* 窄窗口里框不许比可用区宽，三档一律让位给容器 */
+  /*
+   * 宽窗上限（2026-12-26）：`min(100%, --modal-max-width=1280px)` ——
+   * 窄窗口照旧不许比可用区宽；宽窗口（尤其 `full` 那一档原来是 `width:100%` 无上限）
+   * 收在 1280 并居中，不再一路拉满整扇窗（理由见 tokens.css 那条 `--modal-max-width`）。
+   * `sm`/`md`/`lg`/`xl` 的定宽都小于这个数，不受影响。
+   */
+  max-width: min(100%, var(--modal-max-width, 1280px));
   max-height: 100%;
   flex-direction: column;
   /* 圆角 + 裁住里面那层深色（不裁的话深色会从圆角处漏出去） */

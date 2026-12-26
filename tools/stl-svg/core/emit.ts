@@ -15,6 +15,9 @@ export const VAR_MAP: [keyof ThemeOptions, string][] = [
   ['markFill', '--calib-mark-fill'],
   ['markStroke', '--calib-mark-stroke'],
   ['markWidth', '--calib-mark-width'],
+  ['barFill', '--calib-bar-fill'],
+  ['barStroke', '--calib-bar-stroke'],
+  ['barWidth', '--calib-bar-width'],
   ['glyphFill', '--calib-glyph-fill'],
   ['glyphStroke', '--calib-glyph-stroke'],
   ['glyphWidth', '--calib-glyph-width'],
@@ -235,7 +238,7 @@ export function emitTs(doc: Doc, cfg: Config, all?: Record<string, ThemeOptions>
 
   return `/* 由 tools/stl-svg 生成，勿手改。重跑工作台或 npm run stl:svg 覆盖。 */
 export interface CalibPath {
-  role: 'plate' | 'pad' | 'mark' | 'glyph'
+  role: 'plate' | 'pad' | 'mark' | 'bar' | 'glyph'
   id: string
   value?: number
   label?: string

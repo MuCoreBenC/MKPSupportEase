@@ -34,7 +34,7 @@
  * 所以成功那一刻它常常先空着；跑着 / 问句那两扇只有开场事实里有的那几格。
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 
 
@@ -59,8 +59,10 @@ import TitlebarChip from '../components/TitlebarChip'
 import { HeadNote, Modal, NoticeHero, PageToggle } from '../../components/modal'
 import { captureMark, runMorph } from '../../components/modal/morph'
 import {
+  getModalSessionVersion,
   hasPageModalOpen,
   MODAL_PRIORITY_POSTPROCESS,
+  subscribeModalSession,
 } from '../../components/modal/modalSession'
 import { questionUiState } from './questionUi'
 import { canCollapsePostProcess, estimatedPrintTimeSeconds } from './facts'
@@ -1468,9 +1470,33 @@ export default function PostProcessModal({
   const layerRef = useRef<HTMLDivElement>(null)
   /* 收起起手就交出遮罩，让底下还开着的页面框立刻拿回自己的幕 */
   const [scrimActive, setScrimActive] = useState(true)
+  /*
+   * **收起过程中要给"马上才挂上来"的页面框让幕**（2026-12-26，长按结果四格 → 预设的修改参数）：
+   * 那种页面框是切页之后才挂载的，`hasPageModalOpen()` 在收起起手那一刻还量不到它。
+   * 如果起手就让出遮罩：这 540ms 里后处理这屏没人画幕（它的 morph 幕又几帧就淡没了），
+   * 底下先亮/发白半秒，等 morph 落位页面框才拿到幕「啪」地变深（作者录屏）。
+   * 现在改成：起手先留住后处理的幕（满档 `--scrim`，不让 morph 淡掉），并订阅
+   * modalSession —— 页面框一注册进来（下一两帧的事）立刻 `setScrimActive(false)` 交幕。
+   * 两边幕同色同档，交接不闪；页面框迟迟不出现（这份预设找不到）就保持原收起渐出。
+   */
+  const handOverForPageModalRef = useRef(false)
+  const modalSessionVersion = useSyncExternalStore(
+    subscribeModalSession,
+    getModalSessionVersion,
+    getModalSessionVersion,
+  )
+  const pageModalOpen = hasPageModalOpen()
+  useEffect(() => {
+    if (!handOverForPageModalRef.current || !pageModalOpen) return
+    handOverForPageModalRef.current = false
+    setScrimActive(false)
+  }, [pageModalOpen, modalSessionVersion])
   useEffect(() => {
     /* 收起交出去之后，下一次真展开要把幕拿回来；settle 后这一屏已卸载，state 自然归真 */
-    if (!collapsingRef.current && run !== null && !view.dismissed) setScrimActive(true)
+    if (!collapsingRef.current && run !== null && !view.dismissed) {
+      handOverForPageModalRef.current = false
+      setScrimActive(true)
+    }
   }, [run, view.dismissed])
   /*
    * 「关闭」= 真的收场（2026-11-04）：模态框与右上角那枚停驻胶囊一起撤。
@@ -1479,13 +1505,20 @@ export default function PostProcessModal({
   /**
    * 收起过场：把已经挂在 body 的那套 frame/box 交给通用控制器。
    * 量不到胶囊 / 节点不在了就直落 —— 动画永远不许挡住关闭。
+   *
+   * `forPageModal`（2026-12-26）：这一收完马上要开一扇**页面框**（长按结果四格 → 预设的
+   * 修改参数）。它此刻还没挂载 ⇒ `hasPageModalOpen()` 量不到它，所以起手先不让幕，
+   * 等订阅看到它注册进 modalSession 再交（见上面 `handOverForPageModalRef`）。
    */
-  const closeWithMorph = (target: CollapseTarget, fallback: () => void) => {
+  const closeWithMorph = (target: CollapseTarget, fallback: () => void, forPageModal = false) => {
     /* 页签切换会和设置页折叠同一帧打到这儿；同一趟只允许起手一次 */
     if (collapsingRef.current) return
     collapsingRef.current = true
     /* 底下有页面框才让幕；单独收起仍由 morph 渐出，保持原来的自然感 */
     const pageBehind = hasPageModalOpen()
+    /* 起手先留住幕、等页面框挂上来再交（页面框已在后面时直接交） */
+    const holdForPageModal = forPageModal && !pageBehind
+    handOverForPageModalRef.current = holdForPageModal
     if (pageBehind) setScrimActive(false)
     onCollapseStart?.()
     /*
@@ -1506,6 +1539,7 @@ export default function PostProcessModal({
     const box = frame?.querySelector<HTMLElement>('[data-testid="postprocess-dialog"]') ?? null
     if (chip === null || frame === null || box === null) {
       collapsingRef.current = false
+      handOverForPageModalRef.current = false
       forgetChip()
       if (view.settleCollapse !== undefined) view.settleCollapse()
       else fallback()
@@ -1515,10 +1549,14 @@ export default function PostProcessModal({
     const settleNow = () => {
       if (!collapsingRef.current) return
       collapsingRef.current = false
+      handOverForPageModalRef.current = false
       forgetChip()
       if (view.settleCollapse !== undefined) view.settleCollapse()
       else fallback()
     }
+    /* 底下已有页面框 / 马上要挂页面框：morph 期间幕保持 --scrim 满档，避免 0.42→0.6 的浓度跳变
+       （也避免收起的 morph 把幕淡掉、底下先亮） */
+    const keepScrim = pageBehind || holdForPageModal
     runMorph({
       frame,
       box,
@@ -1530,10 +1568,11 @@ export default function PostProcessModal({
       to: chip,
       dir: 'close',
       /* 底下有页面框时，让位前这一屏的幕也保持 --scrim 满档，避免 0.42→0.6 的浓度跳变 */
-      scrimFloor: pageBehind ? 1 : 0,
-      scrimColor: pageBehind ? 'var(--scrim)' : undefined,
+      scrimFloor: keepScrim ? 1 : 0,
+      scrimColor: keepScrim ? 'var(--scrim)' : undefined,
       onDone: () => {
         collapsingRef.current = false
+        handOverForPageModalRef.current = false
         forgetChip()
         if (view.settleCollapse !== undefined) view.settleCollapse()
         else fallback()
@@ -1558,6 +1597,19 @@ export default function PostProcessModal({
     const target: CollapseTarget = run !== null && run.finished !== null ? 'parked' : 'background'
     const fallback = run !== null && run.finished !== null ? (view.park ?? dismiss) : dismiss
     closeWithMorph(target, fallback)
+  }
+  /**
+   * 收起并把这一屏让给**马上才挂上来的页面框**（2026-12-26：长按结果四格 → 预设的修改参数）。
+   * 与 `backgroundRun` 的唯一差别：`forPageModal` —— 起手先留住满档的幕，等页面框注册进
+   * modalSession 再交（避免 morph 把幕淡掉、底下先发白半秒，参数框的幕才突然变深）。
+   * 返回是否真的起手了收起（收起起手被挡 / 不能收时，调用方别再去开页面框）。
+   */
+  const collapseForPageModal = (): boolean => {
+    if (!canCollapsePostProcess(run)) return false
+    const target: CollapseTarget = run !== null && run.finished !== null ? 'parked' : 'background'
+    const fallback = run !== null && run.finished !== null ? (view.park ?? dismiss) : dismiss
+    closeWithMorph(target, fallback, true)
+    return true
   }
   /*
    * 统一收起入口：点空白 / Esc / 顶栏页签 / 设置页自动折叠都叫这一支。
@@ -2536,7 +2588,8 @@ export default function PostProcessModal({
               facts.presetPath === ''
                 ? undefined
                 : () => {
-                    backgroundRun()
+                    /* 停驻成胶囊 + 打开参数框；收起起手先留住幕、等参数框挂上来再交（不和它抢幕） */
+                    if (!collapseForPageModal()) return
                     onOpenPresetParams({
                       path: facts.presetPath ?? null,
                       fileName: run.presetName,

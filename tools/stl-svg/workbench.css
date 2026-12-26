@@ -43,6 +43,9 @@
   --calib-mark-fill: #c7c7cc;
   --calib-mark-stroke: transparent;
   --calib-mark-width: 0;
+  --calib-bar-fill: #b9b1a9;
+  --calib-bar-stroke: transparent;
+  --calib-bar-width: 0;
   --calib-glyph-fill: #3a3a3c;
   --calib-glyph-stroke: transparent;
   --calib-glyph-width: 0;
@@ -539,6 +542,12 @@ body[data-dark='true'] .segBtn[aria-pressed='true'] {
   fill: var(--calib-mark-fill);
   stroke: var(--calib-mark-stroke);
   stroke-width: var(--calib-mark-width);
+}
+
+.canvas .bar {
+  fill: var(--calib-bar-fill);
+  stroke: var(--calib-bar-stroke);
+  stroke-width: var(--calib-bar-width);
 }
 
 .canvas .glyph {

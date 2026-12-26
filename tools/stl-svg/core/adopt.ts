@@ -12,7 +12,7 @@ import { shoelace } from './outline.ts'
 import { DEFAULTS } from './types.ts'
 import type { Config, Doc, Pt, Role, Shape, TextRun, ThemeOptions } from './types.ts'
 
-const PATH_ROLES = new Set<Role>(['plate', 'pad', 'mark', 'glyph'])
+const PATH_ROLES = new Set<Role>(['plate', 'pad', 'mark', 'bar', 'glyph'])
 const round = (v: number, d = 3) => Number(v.toFixed(d))
 
 export interface ArtifactPath {

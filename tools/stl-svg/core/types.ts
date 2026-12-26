@@ -1,13 +1,14 @@
 /** 工作台与 CLI 共用的类型与默认参数 —— 这里是唯一真相，别处不许再抄一份数值 */
 
-export type Role = 'plate' | 'pad' | 'mark' | 'glyph' | 'text' | 'ignore'
+export type Role = 'plate' | 'pad' | 'mark' | 'bar' | 'glyph' | 'text' | 'ignore'
 
-export const ROLES: Role[] = ['plate', 'pad', 'mark', 'glyph', 'text', 'ignore']
+export const ROLES: Role[] = ['plate', 'pad', 'mark', 'bar', 'glyph', 'text', 'ignore']
 
 export const ROLE_CN: Record<Role, string> = {
   plate: '底板',
   pad: '刻度块',
   mark: '细线',
+  bar: '连接条',
   glyph: '刻字',
   text: '真字',
   ignore: '丢弃',
@@ -78,6 +79,9 @@ export interface ThemeOptions {
   markFill: string
   markStroke: string
   markWidth: number
+  barFill: string
+  barStroke: string
+  barWidth: number
   glyphFill: string
   glyphStroke: string
   glyphWidth: number
@@ -286,6 +290,9 @@ export const DEFAULT_THEME: ThemeOptions = {
   markFill: '#8e8e93',
   markStroke: '#00000000',
   markWidth: 0,
+  barFill: '#b9b1a9',
+  barStroke: '#00000000',
+  barWidth: 0,
   glyphFill: '#1c1c1e',
   glyphStroke: '#00000000',
   glyphWidth: 0,
