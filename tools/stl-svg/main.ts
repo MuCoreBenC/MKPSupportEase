@@ -146,8 +146,8 @@ const keepKnown = (pal: Palettes): Palettes => {
   return out
 }
 
-/** 旧版软件套（混着 Z/XY 抄 + 带红 hover）的本地差异缓存作废：换 rev 清一次 */
-const PAL_REV = '2'
+/** 软件套定稿配色已改（XY 对齐 Z、补细线描边），旧本地差异缓存作废：换 rev 清一次 */
+const PAL_REV = '3'
 
 /**
  * 参数分两层存：
@@ -1289,8 +1289,8 @@ const COLOR_HINT: Record<string, string> = {
   plateStroke: '底板描边 = 板子外轮廓的边线（描边宽为 0 时不显示）',
   padFill: '刻度块填充 = Z 板上一个个可点小格 / 格子的颜色',
   padStroke: '刻度块描边 = 小格子的边线',
-  markFill: '细线填充 = XY 板上一条条校准线的颜色',
-  markStroke: '细线描边 = 校准线的边线',
+  markFill: '细线填充 = XY 板上一条条可点校准线的颜色（要比底板浅）',
+  markStroke: '细线描边 = 可点校准线的边线（描边宽为 0 时不显示）',
   barFill: '连接条填充 = 中间横杠 / 底部横梁（不可点，与底板不同色的那块）',
   barStroke: '连接条描边 = 横杠的边线',
   glyphFill: '刻字填充 = 板上数字与说明文字的颜色',
@@ -1303,6 +1303,7 @@ const COLOR_HINT: Record<string, string> = {
 const colorKeysOf = (role: Role): string[] => {
   if (role === 'pad') return ['padFill', 'padStroke', 'selFill', 'selStroke']
   if (role === 'mark') return ['markFill', 'markStroke', 'selFill', 'selStroke']
+  if (role === 'bar') return ['barFill']
   if (role === 'bar') return ['barFill', 'barStroke']
   if (role === 'glyph') return ['glyphFill', 'glyphStroke']
   return ['plateFill', 'plateStroke', 'selFill', 'selStroke']
@@ -1731,16 +1732,19 @@ function buildPanel() {
     ['刻度块填充', 'padFill'],
     ['刻度块描边', 'padStroke'],
     ['细线填充', 'markFill'],
+    ['细线描边', 'markStroke'],
     ['连接条填充', 'barFill'],
     ['刻字填充', 'glyphFill'],
     ['选中填充', 'selFill'],
     ['选中描边', 'selStroke'],
   ]
   // 描边宽度为 0 就是不画描边，那一行描边颜色同样无效 → 置灰
-  const noStroke = (k: 'plateWidth' | 'padWidth' | 'selWidth') => () => st.cfg.theme[k] <= 0
+  const noStroke = (k: 'plateWidth' | 'padWidth' | 'markWidth' | 'selWidth') => () =>
+    st.cfg.theme[k] <= 0
   const DEAD: Record<string, () => boolean> = {
     plateStroke: noStroke('plateWidth'),
     padStroke: noStroke('padWidth'),
+    markStroke: noStroke('markWidth'),
     selStroke: noStroke('selWidth'),
   }
   for (const [label, key] of COLORS) {
