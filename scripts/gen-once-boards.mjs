@@ -292,23 +292,27 @@ for (const j of jobs) {
 
   let hotspots = []
   if (j.cellMode === 'teeth') {
-    // 从 s111 的真实梳齿轮廓裁出 20 个 pad：原 s111/s112 保持 mark，作为不可点的连线/底板
-    const comb = doc.shapes.find((s) => s.id === 's111')
-    const cells = teethFromComb(comb, spec)
+    // 按几何找凸起的梳齿（新 STL 里 id 从 s111 变成 s191，不能认死 id）
+    const comb = doc.shapes.find(
+      (s) => s.z > 0.1 && s.w > 80 && s.w < 130 && s.h > 15 && s.h < 25,
+    )
+    if (!comb) throw new Error(`${j.name}: 找不到梳齿底板`)
+    const { cells, bar } = splitComb(comb, spec)
     cells.sort((a, b) => a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0])
     cells.forEach((c, i) => { c.index = i })
     hotspots = cells
-    // 插在刻字之前，pad 盖在 s111 齿上、又被数字盖住
-    const firstGlyph = doc.shapes.findIndex((s) => s.role === 'glyph')
-    doc.shapes.splice(firstGlyph < 0 ? doc.shapes.length : firstGlyph, 0, ...cells)
+    // 去掉原来的整块梳齿，换成 20 个 pad + 1 条中横杠，避免悬停整块描边
+    const at = doc.shapes.indexOf(comb)
+    const added = bar ? [bar, ...cells] : [...cells]
+    doc.shapes.splice(at < 0 ? doc.shapes.length : at, 1, ...added)
   } else {
-    // 从 s36 / s37 真实梳齿轮廓裁出 20 条可点线，竖梁/底梁与底板保持不可点
-    const cells = linesFromXYComb(doc, spec, minX, maxY)
+    const { cells, bar } = linesFromXYComb(doc, spec, minX, maxY)
     cells.sort((a, b) => a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0])
     cells.forEach((c, i) => { c.index = i })
     hotspots = cells
+    const added = bar ? [...cells, bar] : [...cells]
     const firstGlyph = doc.shapes.findIndex((s) => s.role === 'glyph')
-    doc.shapes.splice(firstGlyph < 0 ? doc.shapes.length : firstGlyph, 0, ...cells)
+    doc.shapes.splice(firstGlyph < 0 ? doc.shapes.length : firstGlyph, 0, ...added)
   }
 
   const themes = {
