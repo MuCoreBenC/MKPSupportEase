@@ -603,6 +603,18 @@ body[data-dark='true'] .segBtn[aria-pressed='true'] {
   fill: var(--calib-sel-stroke);
 }
 
+/* 左侧列表悬停定位：只在工作台辅助高亮对应图形，不改板子数据、不影响导出 */
+.canvas path[data-rowhover='true'] {
+  stroke: var(--accent-text);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.canvas text[data-rowhover='true'] {
+  fill: var(--accent-text);
+}
+
 .canvas [data-off='true'] {
   display: none;
 }

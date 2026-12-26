@@ -27,6 +27,7 @@ const el = {
   writeBack: $('writeBack'),
   stat: $('stat'),
   warn: $('warn'),
+  listPane: $('listPane'),
   rows: $('rows'),
   listStat: $('listStat'),
   renumber: $('renumber'),
@@ -273,6 +274,8 @@ const st = {
    */
   source: 'model' as 'model' | 'artifact',
   sel: new Set<string>(),
+  /** 鼠标悬在左侧列表某一行时对应的图形 id：只在工作台上辅助定位，不改板子/导出 */
+  hover: null as string | null,
   zoom: 1,
   pan: { x: 0, y: 0 },
   /** 套预设 / 恢复默认前的整份配置与各套改动，只留一档 —— 够回退「刚才那一下」 */
@@ -565,6 +568,7 @@ function defaultPick(shapes: Shape[]): string[] {
 function restoreSelection(doc: Doc) {
   const existing = new Set(doc.shapes.map((s) => s.id))
   const kept = [...st.sel].filter((id) => existing.has(id))
+  st.hover = null
   st.sel.clear()
   if (kept.length > 0) for (const id of kept) st.sel.add(id)
   else for (const id of defaultPick(doc.shapes)) st.sel.add(id)
@@ -592,6 +596,7 @@ function paintSvg() {
     node.dataset.id = s.id
     node.dataset.hit = String(hit)
     if (st.sel.has(s.id)) node.dataset.on = 'true'
+    if (st.hover === s.id) node.dataset.rowhover = 'true'
     if (s.value !== undefined) node.dataset.value = String(s.value)
     svg.append(node)
 
@@ -645,10 +650,20 @@ function paintSvg() {
     node.dataset.id = run.id
     node.dataset.hit = String(run.hit)
     if (st.sel.has(run.id)) node.dataset.on = 'true'
+    if (st.hover === run.id) node.dataset.rowhover = 'true'
     svg.append(node)
   }
 
   el.canvas.append(svg)
+}
+
+/** 左侧列表悬停 → 右侧画布对应图形加描边（只改 data-rowhover 属性，不重画） */
+function syncRowHover() {
+  const id = st.hover
+  for (const node of el.canvas.querySelectorAll<SVGElement>('[data-id]')) {
+    if (id && node.dataset.id === id) node.dataset.rowhover = 'true'
+    else delete node.dataset.rowhover
+  }
 }
 
 function paintRows() {
@@ -1024,6 +1039,24 @@ el.rows.addEventListener('click', (e) => {
   const row = (e.target as HTMLElement).closest<HTMLElement>('.row')
   if (row?.dataset.id) toggle(row.dataset.id)
 })
+
+/* 悬停左侧列表某一行：右侧画布上对应图形描边高亮，方便确认是哪一件 */
+el.rows.addEventListener('pointermove', (e) => {
+  const row = (e.target as HTMLElement).closest<HTMLElement>('.row')
+  const id = row?.dataset.id ?? null
+  if (id === st.hover) return
+  st.hover = id
+  syncRowHover()
+})
+
+const clearRowHover = () => {
+  if (st.hover === null) return
+  st.hover = null
+  syncRowHover()
+}
+el.rows.addEventListener('pointerleave', clearRowHover)
+el.listPane.addEventListener('pointerleave', clearRowHover)
+el.listPane.addEventListener('scroll', clearRowHover, { passive: true })
 
 el.clearSel.addEventListener('click', () => {
   st.sel.clear()
