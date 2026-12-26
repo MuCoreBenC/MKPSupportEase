@@ -262,7 +262,7 @@ fn run_edge_lift_fixture(same_layer_model: bool) -> Vec<String> {
 }
 
 #[test]
-fn support_face_over_model_uses_inter_model_lift_for_edge() {
+fn support_face_over_model_uses_middle_while_plain_edge_uses_edge_z() {
     let zs_of = |on: &[String]| -> Vec<f64> {
         let blocks = paint_blocks(on);
         assert_eq!(blocks.len(), 1, "夹具应只发一个涂胶块: {on:?}");
@@ -274,18 +274,53 @@ fn support_face_over_model_uses_inter_model_lift_for_edge() {
             })
             .collect()
     };
-    /* 三档：land=0.4 / middle=0.4+2=2.4（边缘带与压模型共用中间档） */
+    /* 三档：land=0.4 / edge=0.4+0.5=0.9（边缘抬笔高度）/ middle=0.4+2=2.4（压模型） */
     let zs = zs_of(&run_edge_lift_fixture(true));
-    assert!(zs.contains(&2.4), "下方/同层有模型时应抬到中间档: {zs:?}");
-    assert!(!zs.contains(&0.9), "不应再用 0.5mm 的独立边缘抬升: {zs:?}");
+    assert!(zs.contains(&2.4), "下方/同层有模型处抬到中间档: {zs:?}");
+    assert!(
+        zs.contains(&0.9),
+        "只贴边、未压模型的段用边缘抬笔高度 0.9: {zs:?}"
+    );
 
-    /* 下方无模型：边缘带启用时也抬到中间档；小面则保持低位 */
     let zs_plain = zs_of(&run_edge_lift_fixture(false));
+    assert!(
+        zs_plain.contains(&0.9),
+        "无模型时贴边段走 Edge 档高度 0.9: {zs_plain:?}"
+    );
+    assert!(
+        !zs_plain.contains(&2.4),
+        "无模型不应出现中间档 2.4: {zs_plain:?}"
+    );
     assert!(
         zs_plain
             .iter()
-            .all(|z| (*z - 0.4).abs() < 1e-6 || (*z - 2.4).abs() < 1e-6 || (*z - 6.5).abs() < 1e-6),
-        "下方无模型时不应出现旧的 0.9 边缘档: {zs_plain:?}"
+            .all(|z| (*z - 0.4).abs() < 1e-6 || (*z - 0.9).abs() < 1e-6 || (*z - 6.5).abs() < 1e-6),
+        "无模型只应有 Land/Edge/安全高度: {zs_plain:?}"
+    );
+}
+
+/// 边缘抬笔有效高度为 0（开关关闭 / 高度 0）= 整组不抬：贴边段也回 Land。
+#[test]
+fn zero_edge_lift_height_means_no_edge_raise() {
+    let mut ir = base_ir();
+    ir.glue.edge_lines = 1;
+    ir.glue.edge_lift = 0.0;
+    let content = fixture_edge_lift(false);
+    let out = run(&content, &mut ir);
+    let blocks = paint_blocks(&out);
+    assert_eq!(blocks.len(), 1, "夹具应只发一个涂胶块: {out:?}");
+    let zs: Vec<f64> = blocks[0]
+        .iter()
+        .filter_map(|l| {
+            l.trim()
+                .strip_prefix("G1 Z")
+                .and_then(|v| v.parse::<f64>().ok())
+        })
+        .collect();
+    assert!(
+        zs.iter()
+            .all(|z| (*z - 0.4).abs() < 1e-6 || (*z - 6.5).abs() < 1e-6),
+        "边缘抬笔关闭时只应有 Land 与安全高度: {zs:?}"
     );
 }
 

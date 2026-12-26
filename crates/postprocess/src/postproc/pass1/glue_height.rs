@@ -1,10 +1,11 @@
-//! **涂胶三档高度与显式状态机**（2026-12-20）。
+//! **涂胶高度档与显式状态机**。
 //!
-//! 高度只有三档：
+//! 涂胶落笔档三档 + 换笔安全高度：
 //! 1. 涂胶高度 `Land`：层顶 + 工具头 Z 偏移（不再叠加额外“涂胶 Z 微调”下压）；
-//! 2. 中间抬升 `Middle`：涂胶高度 + `InterModelLiftHeight`（2~3mm），
-//!    供压模型、边缘带、段间/跨模型空驶共用；
-//! 3. 安全平飞 `Travel`：收笔/换笔/装笔使用的计算高度，状态机里只作为 `Travel/Hop` 之外的
+//! 2. 边缘抬笔 `Edge`：涂胶高度 + 边缘抬笔高度（`glue_edge_lift`），只用于边缘带里该抬的段；
+//! 3. 中间抬升 `Middle`：涂胶高度 + `glue_inter_model_lift_height`，
+//!    供压模型涂胶、段间/跨模型空驶共用；
+//! 4. 安全平飞 `Travel`：收笔/换笔/装笔使用的计算高度，状态机里只作为 `Travel/Hop` 之外的
 //!    换笔安全高度，不参与涂胶目标选择。
 //!
 //! 分层：
@@ -12,14 +13,14 @@
 //! 2. [`PenController`]：显式状态机。只负责「从当前状态到目标状态要不要发一次 Z」。
 //!
 //! 优先级：真实压模型（非熨烫来源）> 边缘带（未被支撑免抬抵消）> 正常落笔。
-//! 边缘带启用时也用 `Middle`，不再有独立的边缘抬高高度档。
 
 use super::path_source::PathSource;
 
-/// 涂胶目标档：只有低位与中间抬升两档（安全高度属于笔的 Travel 状态）。
+/// 涂胶目标档：低位、边缘抬笔、中间抬升（安全高度属于笔的 Travel 状态）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum GlueTarget {
     Land,
+    Edge,
     Middle,
 }
 
@@ -28,6 +29,7 @@ impl GlueTarget {
     pub(crate) fn label(self) -> &'static str {
         match self {
             GlueTarget::Land => "Land",
+            GlueTarget::Edge => "Edge",
             GlueTarget::Middle => "Middle",
         }
     }
@@ -36,7 +38,7 @@ impl GlueTarget {
 /// 决定目标档所需参数（与 IR 解耦，测试可直接构造）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HeightParams {
-    /// 边缘带是否启用：`edge_lines > 0`（高度统一为 Middle）。
+    /// 边缘带是否启用：`edge_lines > 0` 且有效高度 `edge_lift > 0`。
     pub edge_band_enabled: bool,
     /// 是否存在接触索引（仅接触区涂胶开启时为真）；关闭时没有压模型事实。
     pub model_lift_enabled: bool,
@@ -69,7 +71,7 @@ pub(crate) fn decide_target(facts: &MoveFacts, params: &HeightParams) -> GlueTar
         return GlueTarget::Middle;
     }
     if params.edge_band_enabled && facts.on_edge && !facts.under_support_ok {
-        return GlueTarget::Middle;
+        return GlueTarget::Edge;
     }
     GlueTarget::Land
 }
@@ -79,6 +81,8 @@ pub(crate) fn decide_target(facts: &MoveFacts, params: &HeightParams) -> GlueTar
 pub(crate) struct GlueHeights {
     /// 涂胶高度 = 支撑面层顶 + 工具头 Z 偏移。
     pub land_z: f64,
+    /// 边缘抬笔 = 涂胶高度 + 边缘抬笔高度（`edge_lift`）。
+    pub edge_z: f64,
     /// 中间抬升 = 涂胶高度 + `inter_model_lift_height`（与 Hop 数值相同，状态独立）。
     pub middle_z: f64,
     /// 换笔/装笔/收笔安全高度（现有计算，不参与涂胶目标选择）。
@@ -89,6 +93,7 @@ impl GlueHeights {
     pub(crate) fn target_z(&self, target: GlueTarget) -> f64 {
         match target {
             GlueTarget::Land => self.land_z,
+            GlueTarget::Edge => self.edge_z,
             GlueTarget::Middle => self.middle_z,
         }
     }
@@ -216,6 +221,7 @@ mod tests {
     fn heights() -> GlueHeights {
         GlueHeights {
             land_z: 5.55,
+            edge_z: 6.55,
             middle_z: 7.55,
             travel_z: 11.55,
         }
@@ -227,7 +233,7 @@ mod tests {
         let cases = [
             (false, false, false, GlueTarget::Land),
             (false, false, true, GlueTarget::Middle),
-            (true, false, false, GlueTarget::Middle),
+            (true, false, false, GlueTarget::Edge),
             (true, false, true, GlueTarget::Middle),
             (true, true, false, GlueTarget::Land),
             (true, true, true, GlueTarget::Middle),
@@ -241,6 +247,23 @@ mod tests {
                 "edge={edge} under_ok={under_ok} over_model={model}"
             );
         }
+    }
+
+    #[test]
+    fn edge_target_uses_independent_edge_z() {
+        let h = heights();
+        assert_eq!(h.target_z(GlueTarget::Land), h.land_z);
+        assert_eq!(h.target_z(GlueTarget::Edge), h.edge_z);
+        assert_eq!(h.target_z(GlueTarget::Middle), h.middle_z);
+        let mut pen = PenController::new(PenState::Landed(GlueTarget::Land), h.land_z, h);
+        let up = pen.reach(GlueTarget::Edge);
+        assert_eq!(up.z, Some(h.edge_z), "边缘档抬到独立高度");
+        assert_eq!(pen.state(), PenState::Landed(GlueTarget::Edge));
+        assert_eq!(
+            pen.lift_for_travel(),
+            Some(h.middle_z),
+            "离开边缘档进 Hop 仍回中间抬升高度"
+        );
     }
 
     #[test]
@@ -273,8 +296,8 @@ mod tests {
         ironing_edge.source = PathSource::SupportIroning;
         assert_eq!(
             decide_target(&ironing_edge, &p),
-            GlueTarget::Middle,
-            "熨烫贴边仍按边缘带到 Middle"
+            GlueTarget::Edge,
+            "熨烫贴边仍按边缘带到 Edge"
         );
 
         let mut ironing_edge_skipped = facts(true, true, true);
@@ -329,7 +352,8 @@ mod tests {
         );
         assert_eq!(
             decide_target(&facts(true, false, false), &p),
-            GlueTarget::Middle
+            GlueTarget::Edge,
+            "边缘带 target 为独立 Edge 档"
         );
     }
 

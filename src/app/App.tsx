@@ -488,6 +488,11 @@ export default function App() {
     nonce: number
     /** 要定位的那一份本地文件名（首页版本胶囊跳转）；不填 = 旧的「切片器 → 云端」意图 */
     locate?: string
+    /**
+     * 后处理结果四格「长按满格」跳过来（2026-12-26）：打开这一份本地预设的「修改参数」。
+     * `path` 是钩子报的 `--Toml` 落点（相对用户根 `presets-local/…`，或绝对路径），`fileName` 兜底。
+     */
+    openParams?: { path: string | null; fileName: string }
   } | null>(null)
 
   const openPresetsForSlicer = useCallback(() => {
@@ -499,6 +504,22 @@ export default function App() {
   const openPresetAt = useCallback(
     (fileName: string) => {
       setPendingPresets((prev) => ({ nonce: (prev?.nonce ?? 0) + 1, locate: fileName }))
+      switchTab('preset')
+    },
+    [switchTab],
+  )
+
+  /**
+   * 后处理结果四格「长按满格」→ 预设页打开**这一趟所用预设**的「修改参数」模态框（2026-12-26）。
+   * 与 `openPresetAt` 同一形状：出口由外壳给，带 `openParams` 意图交给 `PagePresets` 认
+   * （清筛选 → 等那一行本地预设出现 → 走 `openParams` 开框；找不到就不猜、不开）。
+   */
+  const openPresetParamsFromPostProcess = useCallback(
+    (req: { path: string | null; fileName: string }) => {
+      setPendingPresets((prev) => ({
+        nonce: (prev?.nonce ?? 0) + 1,
+        openParams: req,
+      }))
       switchTab('preset')
     },
     [switchTab],
@@ -790,6 +811,7 @@ export default function App() {
               onOpenReport={openReport}
               onOpenSettings={openSettings}
               onOpenCalib={() => switchTab('calib')}
+              onOpenPresetParams={openPresetParamsFromPostProcess}
               onRegisterCollapse={registerPostProcessCollapse}
               onCollapseStart={cancelTabSwitchCollapse}
             />

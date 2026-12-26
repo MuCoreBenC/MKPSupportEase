@@ -1948,6 +1948,7 @@ export const ja: Record<StringKey, string> = {
   'postproc.glue.watch': '開始時の塗布をよく見て、異常があれば印刷を停止してください。',
   'postproc.dbl.toResult': 'ダブルクリック：結果に戻る',
   'postproc.dbl.toProgress': 'ダブルクリック：直前の進捗に戻る',
+  'postproc.longpress.edit': '長押し：このプリセットを編集',
   'postproc.settling': '仕上げ処理中…',
   'postproc.calibOld.title': '処理は成功しましたが、この校正プレートは古い可能性があります',
   'postproc.calibOld.body': 'これはローカルに保存された古いキャッシュファイルで、最新の校正ファイルではないかもしれません。スライサーを閉じ、クラウドから最新のものを再取得してから測定してください。',

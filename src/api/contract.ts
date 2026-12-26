@@ -4188,6 +4188,12 @@ export interface PostProcessFacts {
    * 与跑完的 `result.debug` 同一份结构，只是这一份在开场就送到了。
    */
   debug?: DebugPlan | null
+  /**
+   * 这一趟 `--Toml` 指的预设落点（2026-12-26）：结果屏长按四格 hero 满格后打开它的
+   * 「修改参数」模态框时靠它认这一份预设。落在用户根下是相对路径（`presets-local/…`，
+   * 与预设表同键），否则是绝对路径；旧钩子 / 预览没有这一格。
+   */
+  presetPath?: string
 }
 
 /** 一条进度。**全局百分比不在这里** —— 阶段名与权重是界面的事（见 `app/postprocess/steps.ts`） */

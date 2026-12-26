@@ -332,9 +332,6 @@ pub fn build(
     } else {
         0
     };
-    /* 边缘带高度统一走 Middle；退役字段不再生效 */
-    ir.glue.edge_lift = 0.0;
-    ir.glue.edge_skip_enabled = cfg.wiping.glue_edge_skip_enabled;
     ir.glue.edge_skip_margin = cfg.wiping.glue_edge_skip_margin;
     ir.glue.contact_region_only = cfg.wiping.glue_contact_region_only;
     ir.glue.sparse_ratio = cfg.wiping.glue_sparse_ratio;
@@ -420,6 +417,33 @@ pub fn build(
     ir.glue.inter_model_lift_height = cfg.wiping.glue_inter_model_lift_height;
     if ir.glue.inter_model_lift_height == 0.0 {
         ir.glue.inter_model_lift_height = reg_float(&defaults, "GlueInterModelLiftHeight", 2.0);
+    }
+    /*
+     * 边缘抬笔有效值：
+     * - 新预设写了 `glue_edge_enabled` 时它是唯一判据：关 ⇒ 不抬（edge_lift = 0）；
+     *   开 ⇒ 高度取 `glue_edge_lift_height`（缺键取注册表默认 2.0），且支撑免抬随组一起生效。
+     * - 旧预设没有这一格时保持原语义：有圈数就抬到中间抬升高度，免抬开关沿用旧字段。
+     */
+    match cfg.wiping.glue_edge_enabled {
+        Some(enabled) => {
+            ir.glue.edge_skip_enabled = Some(enabled);
+            ir.glue.edge_lift = if enabled {
+                cfg.wiping
+                    .glue_edge_lift_height
+                    .unwrap_or_else(|| reg_float(&defaults, "GlueEdgeLiftHeight", 2.0))
+                    .max(0.0)
+            } else {
+                0.0
+            };
+        }
+        None => {
+            ir.glue.edge_skip_enabled = cfg.wiping.glue_edge_skip_enabled;
+            ir.glue.edge_lift = if ir.glue.edge_lines > 0 {
+                ir.glue.inter_model_lift_height
+            } else {
+                0.0
+            };
+        }
     }
     ir.glue.z_lift_speed = cfg.wiping.glue_z_lift_speed;
     if ir.glue.z_lift_speed <= 0.0 {
@@ -847,10 +871,10 @@ fn validate_ranges(ir: &Ir, registry: Option<&Registry>) -> Result<(), PostprocE
             hard_max: 20.0,
         },
         FloatCheck {
-            name: "GlueEdgeLift",
+            name: "GlueEdgeLiftHeight",
             val: ir.glue.edge_lift,
-            config_key: "GlueEdgeLift",
-            hard_min: 0.0,
+            config_key: "GlueEdgeLiftHeight",
+            hard_min: 0.1,
             hard_max: 20.0,
         },
         FloatCheck {
@@ -1324,11 +1348,42 @@ mod tests {
         let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
         assert_eq!(ir.glue.edge_lines, 3);
         assert!(
-            ir.glue.edge_lift.abs() < f64::EPSILON,
-            "边缘带高度统一走中间档，旧的 edge_lift 不再生效"
+            (ir.glue.edge_lift - 2.0).abs() < f64::EPSILON,
+            "旧预设没有新开关：有圈数就抬到中间抬升高度（默认 2.0），旧的 glue_edge_lift 不生效"
         );
         assert_eq!(ir.glue.edge_skip_enabled, Some(true));
         assert!((ir.glue.edge_skip_margin - 0.75).abs() < f64::EPSILON);
+    }
+
+    /// 新参数组：开关是唯一判据（关 = 不抬），高度可独立调整（缺键取 2.0），免抬随组开关生效。
+    #[test]
+    fn glue_edge_group_switch_and_height_drive_edge_lift() {
+        let cfg: TomlConfig = toml::from_str(
+            "[wiping]\nglue_edge_enabled = true\nglue_edge_lift_height = 1.5\nglue_edge_lines = 2\nglue_edge_skip_margin = 0.5\n",
+        )
+        .unwrap();
+        let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
+        assert_eq!(ir.glue.edge_lines, 2);
+        assert!((ir.glue.edge_lift - 1.5).abs() < f64::EPSILON);
+        assert_eq!(ir.glue.edge_skip_enabled, Some(true));
+        assert!((ir.glue.edge_skip_margin - 0.5).abs() < f64::EPSILON);
+
+        let default_height: TomlConfig =
+            toml::from_str("[wiping]\nglue_edge_enabled = true\nglue_edge_lines = 2\n").unwrap();
+        let ir = build(&default_height, None, CalibrationExecMode::Fallback).unwrap();
+        assert!(
+            (ir.glue.edge_lift - 2.0).abs() < f64::EPSILON,
+            "高度缺键取注册表默认 2.0"
+        );
+
+        let off: TomlConfig = toml::from_str(
+            "[wiping]\nglue_edge_enabled = false\nglue_edge_lift_height = 1.5\nglue_edge_lines = 2\n",
+        )
+        .unwrap();
+        let ir = build(&off, None, CalibrationExecMode::Fallback).unwrap();
+        assert_eq!(ir.glue.edge_lines, 2, "关开关不改写圈数配置值");
+        assert!(ir.glue.edge_lift.abs() < f64::EPSILON, "关闭后不抬边缘");
+        assert_eq!(ir.glue.edge_skip_enabled, Some(false));
     }
 
     /// 老预设没写开关 ⇒ `None`，由 pass1 用旧设置推导；显式 false 不能被当成缺字段。
@@ -1396,7 +1451,10 @@ mod tests {
             toml::from_str("[wiping]\nglue_edge_percent = 10\nglue_edge_lift = 0.5\n").unwrap();
         let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
         assert_eq!(ir.glue.edge_lines, DEFAULT_EDGE_LINES);
-        assert!(ir.glue.edge_lift.abs() < f64::EPSILON);
+        assert!(
+            (ir.glue.edge_lift - 2.0).abs() < f64::EPSILON,
+            "旧预设有圈数就抬到中间抬升高度（旧的 glue_edge_lift 不再生效）"
+        );
     }
 
     /// 两个都是 0（出厂那 9 份预设就是这样）：关。

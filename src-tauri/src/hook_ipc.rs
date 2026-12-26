@@ -304,6 +304,11 @@ pub struct FactsPayload {
     /// 从前这份只在跑完的 [`ResultFacts::debug`] 里，开跑前只能看问句那一行概要。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debug: Option<postprocess::ir::types::DebugIr>,
+    /// 这一趟 `--Toml` 指的预设落点（给界面「长按结果 hero 满格 → 打开这一份预设的修改参数」）：
+    /// 落在用户根下时是相对用户根的路径（`presets-local/…`，与本地预设表同一个键）；
+    /// 否则是绝对路径。旧钩子 / 开发台预览没有这一格。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset_path: Option<String>,
 }
 
 /// 那一趟的结论（成功 / 失败 / 取消都走这一条）。

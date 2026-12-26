@@ -365,6 +365,8 @@ pub fn drive(sink: &dyn Sink, opts: &Options, cancel: &CancelToken) -> bool {
             slicer_print_time_seconds: Some(12_175.0), // 3h 22m 55s
             /* 这一套演示是普通后处理，不是点位测试 */
             debug: None,
+            /* 预览没有真预设落点（界面不再给它接「打开修改参数」） */
+            preset_path: None,
         })),
     });
 

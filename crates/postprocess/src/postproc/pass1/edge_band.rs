@@ -35,6 +35,14 @@
 //!
 //! `edge_lift <= 0` 或 `edge_lines <= 0` ⇒ **原样返回**（关闭时输出一个字节都不变）。
 //!
+//! # 边缘带里哪些段真的抬（最小余量）
+//!
+//! `under = Some((UnderGrid, 余量 mm))` 时，边缘段还要看「离下方上一层支撑边界 ≥ 余量」：
+//! 满足的段标 `under_support_ok = true`（免去抬笔），不足的段照抬。
+//! 因此余量 `0` 时 `0 >= 0` 对任何点都成立 ⇒ 全部边缘段免抬（整层不抬）；
+//! 余量越大，越少段能「深入支撑够远」，被抬的范围从外沿往内扩（最多到圈数圈定的边缘带）。
+//! `lift` 参数是有效抬笔高度（mm），只作 `> 0` 的启用门槛，具体 Z 由决策层按 Edge 档算。
+//!
 //! # 输出（2026-12-19 起）
 //!
 //! 不再往路径里插 `;EDGE_RAISE` / `;EDGE_NORMAL` 文本标记：返回结构化的
@@ -570,6 +578,9 @@ impl UnderGrid {
 
     /// 这一小段（一条移动的 `t0..t1`）是不是整段都离支撑边界 ≥ `mm`。
     /// 端点 + 中间各取一次；任一点不够就算不够（宁可多抬）。
+    ///
+    /// `mm = 0` 时任何点都「≥ 0」⇒ 整段覆盖（全部边缘段免抬 / 不抬），与「余量越大
+    /// 被抬范围从外沿往内扩」是同一判据的两端。
     fn covers(&self, m: &Move, t0: f64, t1: f64, mm: f64) -> bool {
         let steps = 4usize;
         for k in 0..=steps {
@@ -1757,5 +1768,23 @@ mod tests {
         let out = apply(&input, 2, 1.5, Some((&grid, 0.5)));
         assert!(has_effective_edge(&out));
         assert!(out.edge.iter().any(|f| f.on_edge && !f.under_support_ok));
+    }
+
+    /// 余量 0：任何点都「离支撑边界 ≥ 0」⇒ 所有边缘段都免抬（整块不抬）；余量加大才有段照抬。
+    #[test]
+    fn zero_margin_exempts_every_edge_piece() {
+        let input = rect(60.0, 60.0, 40.0, 40.0);
+        let segs = hatch(200.0, 200.0, 210.0, 210.0);
+        let grid = UnderGrid::build(&segs, &segs).expect("铺得出网格");
+        let zero = apply(&input, 2, 1.5, Some((&grid, 0.0)));
+        assert!(
+            !has_effective_edge(&zero),
+            "余量 0 时所有边缘段都标 under_support_ok（整层不抬）"
+        );
+        let positive = apply(&input, 2, 1.5, Some((&grid, 0.5)));
+        assert!(
+            has_effective_edge(&positive),
+            "余量 > 0 时没有支撑托着的边缘段照抬"
+        );
     }
 }

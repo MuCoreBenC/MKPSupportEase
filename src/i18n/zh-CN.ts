@@ -2010,6 +2010,7 @@ export const zhCN = {
   'postproc.glue.watch': '盯住开头涂胶那一段，发现不对就停止打印。',
   'postproc.dbl.toResult': '双击：回到结果',
   'postproc.dbl.toProgress': '双击：回到刚才的进度',
+  'postproc.longpress.edit': '长按：修改此预设参数',
   'postproc.settling': '正在收尾…',
   'postproc.calibOld.title': '本次已处理成功，但这份校准件可能较旧',
   'postproc.calibOld.body': '这可能是本机缓存的旧文件，不是最新的校准文件。建议关闭切片软件，重新从云端获取后再测。',

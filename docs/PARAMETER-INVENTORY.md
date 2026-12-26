@@ -5,6 +5,8 @@
 本清单只记录**现状事实**，不做归属或语义的最终判定（判定见 `PARAMETER-OWNERSHIP-AUDIT.md`、`PARAMETER-SEMANTICS-SPEC.md`）。所有行号来自当前工作树；历史提交 `ba88d147`/`14135a91` 的改动均未应用。
 
 > **2026-12-14 后续变更（本清单为盘点当日的快照，下面的数字是当时口径）**：M1.1 落地后 wire 增加 `customBedGlueSpeedEnabled` / `customBedGluePreheatTempEnabled`；M1.2 落地后注册表新增 `wiping.glue_edge_skip_margin`（上一笔）与 `wiping.glue_edge_skip_enabled`（本笔），注册表 `[[params]]` 现为 **122**（`toolhead.*` 23 + `wiping.*` 99），设置页 wire 相应增加。`client-defaults.toml` 增加两个自定义开关默认值；注册表现有 `glue_edge_skip_margin` 与 `glue_edge_skip_enabled`。当前判据以 `PARAMETER-SEMANTICS-SPEC.md` §7 与代码为准。
+>
+> **2026-12-26 边缘抬笔参数组重组**：注册表 `[[params]]` 现为 **142**（本次净 +1：移除 `wiping.glue_edge_skip_enabled`，新增 `wiping.glue_edge_enabled` 与 `wiping.glue_edge_lift_height`）。`wiping.glue_edge_enabled`（边缘抬笔：启用，父开关，默认 true）下挂三个子参数：`wiping.glue_edge_lines`（圈数）、`wiping.glue_edge_skip_margin`（最小余量，默认 1.0；0 = 整层不抬）、`wiping.glue_edge_lift_height`（高度，默认 2.0，范围 0.1~20）；旧 `glue_edge_lift` 保持退役字段只读兼容。界面文案不再使用「免抬」叫法；现行分组与语义以 `GLUE-HEIGHT-STATE-MACHINE.md` §4/§5/§8 与代码为准。
 
 ## 0. 盘点口径与计数
 

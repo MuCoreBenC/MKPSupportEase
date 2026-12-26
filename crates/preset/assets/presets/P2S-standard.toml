@@ -2,7 +2,7 @@
 # variant: standard
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-23T14:13:18+08:00
+# generated_at: 2026-12-26T14:14:51+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -59,9 +59,10 @@ disk_stagger_swing_mode = "spiral" # 圆盘摆动模式(spiral/oscillate)
 fan_speed = 255 # 风扇速度 范围:0~255
 fast_tower_mode = "fast" # 擦料塔模式
 glue_contact_region_only = false # 仅在模型接触区域涂胶
-glue_edge_lines = 1 # 边缘带条数 范围:0~6
-glue_edge_skip_enabled = false # 启用边缘带支撑免抬
-glue_edge_skip_margin = 0 # 边缘带支撑免抬(mm) 范围:0~2
+glue_edge_enabled = true # 启用边缘抬笔
+glue_edge_lift_height = 2 # 边缘抬笔：高度(mm) 范围:0.1~20
+glue_edge_lines = 1 # 边缘抬笔：圈数 范围:0~6
+glue_edge_skip_margin = 1 # 边缘抬笔：最小余量(mm) 范围:0~2
 glue_group_gap = 1 # 分组间隙(mm) 范围:0.5~10
 glue_group_mode = "global" # 涂胶分组(global/kernel)
 glue_group_speed_linear_end = 200 # 满速长度(mm) 范围:5~3000

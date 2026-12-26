@@ -152,10 +152,20 @@ pub struct WipingConfig {
     pub ironing_keepout: f64,
     #[serde(default, alias = "ironing_suppress_expand_mode")]
     pub ironing_keepout_mode: String,
-    /// **边缘带**：这张涂胶面里最靠外的几条涂胶线。`0` = 关。
+    /// 边缘抬笔：启用（`None` = 旧预设没有这一格，由旧键推导，见 `build`）。
     ///
-    /// 带宽 = 条数 × 这一层实测的线距，最多半张面 —— 见 `postproc::pass1::edge_band`。
-    /// 换喷嘴 / 稀疏比就是换预设，各自给条数。
+    /// 新预设由它统一门控边缘抬笔与支撑免抬；关闭时不抬边缘。
+    #[serde(default)]
+    pub glue_edge_enabled: Option<bool>,
+    /// 边缘抬笔：高度（mm，比涂胶高度高多少），仅在边缘抬笔启用时生效。
+    ///
+    /// `None` = 缺键取注册表默认（2.0）；旧预设没有这一格时沿用中间抬升高度。
+    #[serde(default)]
+    pub glue_edge_lift_height: Option<f64>,
+    /// **边缘带**：这张涂胶面里最靠外的几圈涂胶线。`0` = 不抬。
+    ///
+    /// 带宽 = 圈数 × 这一层实测的线距，最多半张面 —— 见 `postproc::pass1::edge_band`。
+    /// 换喷嘴 / 稀疏比就是换预设，各自给圈数。
     #[serde(default)]
     pub glue_edge_lines: i64,
     /// **已退役**：旧口径「占涂胶面短边的百分比」。
@@ -165,13 +175,13 @@ pub struct WipingConfig {
     #[serde(default)]
     pub glue_edge_percent: f64,
     /// **已退役**：旧边缘抬高高度（mm）。保留只为老预设能读入，不再参与高度计算或写出；
-    /// 边缘带启用时统一使用中间抬升高度。
+    /// 现行高度用 `glue_edge_lift_height`（旧预设缺该键时沿用中间抬升高度）。
     #[serde(default)]
     pub glue_edge_lift: f64,
-    /// 边缘带支撑免抬开关。缺字段（`None`）表示老预设，由旧设置推导，见 `apply_to_ir`。
+    /// 旧版边缘带支撑免抬开关：新预设不再写出这一格，只在读旧预设时参与兼容推导。
     #[serde(default)]
     pub glue_edge_skip_enabled: Option<bool>,
-    /// 边缘带支撑免抬阈值（mm），仅在 `glue_edge_skip_enabled` 为真时生效；`0` 是合法阈值。
+    /// 边缘抬笔：最小余量（mm）。边缘抬笔启用时生效；`0` = 全部不抬，是合法值。
     #[serde(default)]
     pub glue_edge_skip_margin: f64,
     /// 仅在模型接触区域涂胶。开启后以支撑面层向上第一个有材料的层逐点判定：模型→涂，支撑叠支撑或无材料→不涂。

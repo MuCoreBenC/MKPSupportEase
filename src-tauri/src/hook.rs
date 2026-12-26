@@ -883,7 +883,24 @@ fn facts_from(
         /* 点位测试那一趟：动作参数一开场就带给界面（开跑前的「说明」页要摆全）。
          * 正常那一趟 IR 里没有这一格 ⇒ `None`，界面照旧只摆机型与切片两栏 */
         debug: ir.debug.clone(),
+        /* 落点在 `run()` 里按 `--Toml` 补（`facts_from` 手里没有 job） */
+        preset_path: None,
     }
+}
+
+/// 这一趟 `--Toml` 指的预设落点（界面长按结果 hero → 打开该预设「修改参数」时要认这份）：
+/// 落在用户根下给相对路径（`presets-local/…`，与本地预设表同键），否则给绝对路径。
+///
+/// ★ 用只读探测（`internal_root_existing`）而不是 `user_root_headless()`：后者会顺手建目录，
+///   钩子这一侧不该为了报一个路径去动盘；tests 里没配数据根时也不碰真实用户目录。
+fn preset_display_path(toml: &std::path::Path) -> String {
+    if let Some(internal) = crate::fsx::paths::internal_root_existing() {
+        let user = internal.join(crate::fsx::paths::USER_ROOT_DIR);
+        if let Ok(rel) = toml.strip_prefix(&user) {
+            return rel.to_string_lossy().replace('\\', "/");
+        }
+    }
+    toml.display().to_string()
 }
 
 /// 结果读数（界面「结果 · 成功」那几格）—— **从内核的产物里搬，不新算**：
@@ -1125,7 +1142,9 @@ pub fn run(
      * ★ 位置就在**机型核对之前**：这一刻两个机型都在手上，而下面那一问正是拿它俩比 ——
      *   用户看着表上那两行答"要不要继续"才答得明白（原口径那屏也是这么摆的）。
      */
-    let opening = facts_from(&ir, &raw, raw.len() as u64);
+    let mut opening = facts_from(&ir, &raw, raw.len() as u64);
+    /* 这一趟用的预设落点：结果屏长按 hero 满格后打开它的「修改参数」靠这一格认 */
+    opening.preset_path = Some(preset_display_path(&job.toml));
     /*
      * 归档那两笔（成功 / 失败）也要这几格，且必须与这张表**同一个值** ——
      * 回放屏摆的就是"当时那一屏显示过的数"，两处各取各的迟早对不上：

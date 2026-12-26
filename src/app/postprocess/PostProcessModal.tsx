@@ -133,6 +133,13 @@ export interface PostProcessModalProps {
    * 同样由外壳给 —— 这一屏不伸手改页签；不给就不摆那颗钮（只剩句子）。
    */
   onOpenCalib?: () => void
+  /**
+   * **长按结果四格 hero 满格**（2026-12-26）：把这一屏停驻成胶囊、跳到预设页并打开
+   * **这一趟所用预设**的「修改参数」模态框。`path` 是 `facts.presetPath`（钩子报的
+   * 那一份 `--Toml` 落点，通常相对用户根 `presets-local/…`），`fileName` 兜底认。
+   * 外壳不给 ⇒ 不长按（也不播那条动效）；预览 / 回放 / 老钩子没带落点时同样不接。
+   */
+  onOpenPresetParams?: (req: { path: string | null; fileName: string }) => void
 }
 
 /* ---- 小工具 ---- */
@@ -144,6 +151,21 @@ export interface PostProcessModalProps {
  */
 const DOUBLE_TAP_MS = 600
 const DOUBLE_TAP_SLOP = 24
+
+/**
+ * **长按结果四格 hero**（2026-12-26，原型 04「压深 + 底边进度线」）：
+ *   · `LONG_PRESS_MS`  按住满这么久才算长按 —— 之前只有原本的按压回弹（`--lp` 恒为 0）；
+ *   · `LONG_PRESS_FILL_MS` 到阈值后内窗压深 + 底边绿线从左填到右，填满才算成；
+ *   · `LONG_PRESS_SLOP` 按住期间位移超过这个距离算拖开，取消（不打开）；
+ *   · 填满后定格 `LONG_PRESS_CONFIRM_MS`（让满格看得见）再打开预设的「修改参数」。
+ * 提前松手 = 普通单击/双击，一点长按动效都不出现。
+ */
+const LONG_PRESS_MS = 420
+const LONG_PRESS_FILL_MS = 580
+const LONG_PRESS_CONFIRM_MS = 140
+const LONG_PRESS_SLOP = 10
+/** 长按没满格就松手 / 拖开时，进度退回 0 的时长（ms） */
+const LONG_PRESS_RELEASE_MS = 220
 
 /**
  * "弹上来"那套关键帧（先陷下去 → 弹过头一点 → 落位）—— 作者 2026-10-15：
@@ -159,6 +181,20 @@ const POP_KEYS: Keyframe[] = [
 const FADE_KEYS: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }]
 
 /**
+ * 可选的长按配置（`usePressFlash` 的第二参；只有结果四格 hero 挂）：
+ * 按住满 `thresholdMs` 才算长按、才开始播「压深 + 底边进度线」（进度直写元素上的
+ * `--lp` 0→1），再按 `fillMs` 从 0 填到 1；填满后定格 `confirmMs` 再回调 `onComplete`。
+ * 提前松手 / 位移超过 `slopPx` 都取消这次长按 —— 一点长按动效都不会出现。
+ */
+interface PressLongPress {
+  thresholdMs: number
+  fillMs: number
+  confirmMs?: number
+  slopPx?: number
+  onComplete: () => void
+}
+
+/**
  * 按一下的交互（作者三轮说到位：「点击或者连击也有按压效果」+「按下不松手不抬起的都需要」
  * +「连击……会吞掉双击的」）。
  *
@@ -172,23 +208,143 @@ const FADE_KEYS: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }]
  * 哪怕系统开关看着是关的，WKWebView 自己读到的未必一样）。
  * 换 `element.animate()`：它是 JS 调用，**不过 CSS 级联**，那条降级规则管不到它。
  *
- * 两件事：
+ * 三件事：
  *   ① **按住 → 松手回弹**：`pointerdown` 起一个 130ms 的 WAAPI 动画压到 scale 0.972
  *      + 暗 0.97（`fill: 'forwards'` 保持住）；松手（`pointerup` / `cancel` / 离开）
  *      从当前这一档起一段 110ms 回弹。**一次点击只播这一条** —— 不再在 `click` 上
  *      另加一段，否则单击看着像连点两三次。
  *   ② **双击**：自己数（`DOUBLE_TAP_MS` / `DOUBLE_TAP_SLOP`），`pointerup` 里判。
+ *   ③ **长按**（可选，2026-12-26）：按下不立刻动手 —— 记候选、进度恒 0；满阈值才进
+ *      长按（`--lp` 从 0 填到 1，由 CSS 画压深 + 底边进度线；WAAPI 不碰这一层，所以和
+ *      ① 的 transform 不打架）；填满才回调。长按触发过的这一下松手不计入双击
+ *      （长按 + 紧接一下点击 ≠ 双击），并清掉双击落点。
  *
- * 纯观感：不碰任何状态、不拦点击。
+ * 纯观感：不碰业务状态、不拦点击。
  */
-function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void) {
+function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void, longPress?: PressLongPress) {
   const ref = useRef<T>(null)
   /* 回调用 ref 承接：事件处理器本身随渲染更新，但"上一次落点"要跨渲染留着 */
   const doubleTapRef = useRef(onDoubleTap)
   doubleTapRef.current = onDoubleTap
+  const longPressRef = useRef(longPress)
+  longPressRef.current = longPress
   const lastUpRef = useRef({ at: 0, x: 0, y: 0 })
   /** 进行中的"按住"动画（松手时要把它 cancel 掉，否则 forwards 会一直压着） */
   const holdRef = useRef<Animation | null>(null)
+  /**
+   * 长按这一层：进度只直写元素上的 `--lp`（CSS 变量驱动描述在 `PostProcessModal.module.css`
+   * 的 `.stripShade` / `.stripLine`）；不建 WAAPI 动画，免得和按压那条抢 transform。
+   */
+  const lpRef = useRef({
+    pointerId: -1,
+    phase: 'idle' as 'idle' | 'pressed' | 'hold' | 'release' | 'done',
+    progress: 0,
+    from: 0,
+    at: 0,
+    downAt: 0,
+    downX: 0,
+    downY: 0,
+    raf: 0,
+    confirm: 0,
+    /** 这一次手势已进入长按（或拖开）—— 松手不再计入双击 */
+    fired: false,
+  })
+
+  const writeLp = (v: number) => {
+    const el = ref.current
+    if (el !== null) el.style.setProperty('--lp', v.toFixed(4))
+  }
+
+  const clearLpTimers = () => {
+    const st = lpRef.current
+    if (st.raf !== 0) {
+      cancelAnimationFrame(st.raf)
+      st.raf = 0
+    }
+    if (st.confirm !== 0) {
+      window.clearTimeout(st.confirm)
+      st.confirm = 0
+    }
+  }
+
+  const lpLoop = (ts: number) => {
+    const st = lpRef.current
+    st.raf = 0
+    const opt = longPressRef.current
+    if (
+      opt === undefined ||
+      (st.phase !== 'pressed' && st.phase !== 'hold' && st.phase !== 'release')
+    ) {
+      return
+    }
+    if (st.phase === 'pressed') {
+      if (ts - st.downAt < opt.thresholdMs) {
+        st.raf = requestAnimationFrame(lpLoop)
+        return
+      }
+      /* 到阈值：此前 `--lp` 一直是 0（画面上只有原有按压），此刻才进入长按动效 */
+      st.phase = 'hold'
+      st.from = 0
+      st.at = ts
+      st.fired = true
+      /* 已进入长按 → 这一次松手不再参与双击配对（长按 + 紧接着点击 ≠ 双击） */
+      lastUpRef.current = { at: 0, x: 0, y: 0 }
+    }
+    if (st.phase !== 'hold' && st.phase !== 'release') return
+    const dur = st.phase === 'hold' ? opt.fillMs : LONG_PRESS_RELEASE_MS
+    const t = Math.min(1, Math.max(0, (ts - st.at) / dur))
+    const ease = 1 - (1 - t) * (1 - t)
+    st.progress = st.phase === 'hold' ? st.from + (1 - st.from) * ease : st.from * (1 - ease)
+    writeLp(st.progress)
+    if (t < 1) {
+      st.raf = requestAnimationFrame(lpLoop)
+      return
+    }
+    if (st.phase === 'hold') {
+      st.progress = 1
+      writeLp(1)
+      st.phase = 'done'
+      /* 满格：先让满格底边/压深定格一下（看得见），再回调（停驻本屏 + 打开预设修改参数） */
+      st.confirm = window.setTimeout(() => {
+        st.confirm = 0
+        if (st.phase !== 'done') return
+        st.phase = 'idle'
+        st.progress = 0
+        st.pointerId = -1
+        writeLp(0)
+        /* 指针可能还按着：把按压也收掉，免得返回这一屏时还停在按下的缩放上 */
+        endPress()
+        opt.onComplete()
+      }, opt.confirmMs ?? LONG_PRESS_CONFIRM_MS)
+      return
+    }
+    st.progress = 0
+    writeLp(0)
+    st.phase = 'idle'
+  }
+
+  const kickLp = () => {
+    const st = lpRef.current
+    if (st.raf === 0) st.raf = requestAnimationFrame(lpLoop)
+  }
+
+  /** 进度退回 0（pressed 直接清、hold 用一段衰减；done 不在这里撤，交给 confirm 回调） */
+  const decayLp = () => {
+    const st = lpRef.current
+    if (st.phase === 'pressed') {
+      clearLpTimers()
+      st.phase = 'idle'
+      st.progress = 0
+      writeLp(0)
+      return
+    }
+    if (st.phase !== 'hold') return
+    clearLpTimers()
+    st.phase = 'release'
+    st.from = st.progress
+    st.at = performance.now()
+    kickLp()
+  }
 
   const animate = (keyframes: Keyframe[], options: KeyframeAnimationOptions): Animation | null => {
     const el = ref.current
@@ -199,7 +355,7 @@ function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void) {
     return el.animate(keyframes, options)
   }
 
-  const onPointerDown = () => {
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     holdRef.current?.cancel()
     holdRef.current = animate(
       [
@@ -208,6 +364,32 @@ function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void) {
       ],
       { duration: 130, easing: 'ease-out', fill: 'forwards' },
     )
+    if (longPressRef.current === undefined) return
+    const st = lpRef.current
+    clearLpTimers()
+    st.pointerId = e.pointerId
+    st.phase = 'pressed'
+    st.progress = 0
+    st.from = 0
+    st.downAt = performance.now()
+    st.at = st.downAt
+    st.downX = e.clientX
+    st.downY = e.clientY
+    st.fired = false
+    writeLp(0)
+    kickLp()
+  }
+  /** 按住期间拖开超过 slop：取消这次长按候选 / 让已冒头的进度退回（不打开） */
+  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const opt = longPressRef.current
+    const st = lpRef.current
+    if (opt === undefined || st.pointerId !== e.pointerId) return
+    if (st.phase !== 'pressed' && st.phase !== 'hold') return
+    if (Math.hypot(e.clientX - st.downX, e.clientY - st.downY) <= (opt.slopPx ?? LONG_PRESS_SLOP)) {
+      return
+    }
+    if (st.phase === 'hold') st.fired = true
+    decayLp()
   }
   /** 结束"按住中"（松手 / 取消 / 指针跑出去）—— 三个事件共用 */
   const endPress = () => {
@@ -224,6 +406,22 @@ function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void) {
   }
   const onPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
     endPress()
+    const opt = longPressRef.current
+    const st = lpRef.current
+    if (opt !== undefined) {
+      const fired = st.fired
+      st.fired = false
+      if (st.pointerId === e.pointerId) {
+        st.pointerId = -1
+        /* pressed（没到阈值）/ hold（没填满）松手 ⇒ 退回；done 已满格 ⇒ 等 confirm 回调 */
+        decayLp()
+      }
+      if (fired) {
+        /* 长按已触发过（或拖开）→ 这一下松手不计入双击 */
+        lastUpRef.current = { at: 0, x: 0, y: 0 }
+        return
+      }
+    }
     if (doubleTapRef.current === undefined) return
     const now = performance.now()
     const last = lastUpRef.current
@@ -236,8 +434,30 @@ function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void) {
     }
     lastUpRef.current = { at: now, x: e.clientX, y: e.clientY }
   }
-  const onPointerCancel = endPress
-  const onPointerLeave = endPress
+  /** 取消 / 离开：长按未满格就退回；done 只在 cancel 里撤（touch 松手后的 leave 不能撤掉要打开的那一下） */
+  const abortLp = (alsoDone: boolean) => {
+    const st = lpRef.current
+    if (st.phase === 'idle' && st.pointerId === -1) return
+    if (st.phase === 'hold' || st.phase === 'done') st.fired = true
+    st.pointerId = -1
+    if (st.phase === 'done') {
+      if (!alsoDone) return
+      clearLpTimers()
+      st.phase = 'idle'
+      st.progress = 0
+      writeLp(0)
+      return
+    }
+    decayLp()
+  }
+  const onPointerCancel = () => {
+    endPress()
+    abortLp(true)
+  }
+  const onPointerLeave = () => {
+    endPress()
+    abortLp(false)
+  }
   /**
    * 收尾只走「按住 → 松手回弹」这一条路（见 `endPress`）。
    *
@@ -247,7 +467,26 @@ function usePressFlash<T extends HTMLElement>(onDoubleTap?: () => void) {
   const onClick = () => {
     if (holdRef.current !== null) endPress()
   }
-  return { ref, onPointerDown, onPointerUp, onPointerCancel, onPointerLeave, onClick }
+  /* 组件卸载（翻面 / 关掉这一屏）时收掉长按的 rAF 与定格计时，别让回调落在已经没了的那一屏上 */
+  useEffect(
+    () => () => {
+      const st = lpRef.current
+      if (st.raf !== 0) cancelAnimationFrame(st.raf)
+      if (st.confirm !== 0) window.clearTimeout(st.confirm)
+      st.raf = 0
+      st.confirm = 0
+    },
+    [],
+  )
+  return {
+    ref,
+    onPointerDown,
+    onPointerUp,
+    onPointerCancel,
+    onPointerLeave,
+    onPointerMove,
+    onClick,
+  }
 }
 
 /** 文件大小：MB 两位小数（与报告页那份口径一致） */
@@ -675,12 +914,18 @@ function MetricsStrip({
   res,
   debug,
   onDoubleTap,
+  onLongPress,
 }: {
   res: Required<Pick<PostProcessResult, 'penX' | 'penY' | 'penZ' | 'glueSpeed'>>
   /** 调试那一趟**不涂胶**：涂胶速度那格是预设值，摆出来等于编 ⇒ 「—」 */
   debug?: boolean
   /** 双击这一条：翻回 100% 那个 hero（"看一眼刚才走过去的那根条"） */
   onDoubleTap: () => void
+  /**
+   * 长按满格（2026-12-26）：按住满阈值后播「压深 + 底边进度线」，填满并定格一下再回调。
+   * 不给就不接长按（也不挂那层动效）—— 预览 / 回放 / 老钩子没有预设落点时不接。
+   */
+  onLongPress?: () => void
 }) {
   const cells: Array<[string, string, boolean?]> = [
     [t('report.glue.offsetX'), mm2(res.penX)],
@@ -688,13 +933,31 @@ function MetricsStrip({
     [t('report.glue.offsetZ'), mm2(res.penZ)],
     [t('report.glue.speed'), debug === true ? '—' : speedText(res.glueSpeed), true],
   ]
-  /* 按一下弹一下（等结果时也能解压）+ 双击翻回 hero —— 见 `usePressFlash` */
-  const press = usePressFlash<HTMLDivElement>(onDoubleTap)
+  /* 按一下弹一下（等结果时也能解压）+ 双击翻回 hero + 长按打开预设参数 —— 见 `usePressFlash` */
+  const press = usePressFlash<HTMLDivElement>(
+    onDoubleTap,
+    onLongPress === undefined
+      ? undefined
+      : {
+          thresholdMs: LONG_PRESS_MS,
+          fillMs: LONG_PRESS_FILL_MS,
+          confirmMs: LONG_PRESS_CONFIRM_MS,
+          slopPx: LONG_PRESS_SLOP,
+          onComplete: onLongPress,
+        },
+  )
+  const tip =
+    onLongPress === undefined
+      ? t('postproc.dbl.toProgress')
+      : `${t('postproc.dbl.toProgress')} · ${t('postproc.longpress.edit')}`
   return (
     /*
      * ⚠️ 这里**只有按压这一个 animation**：淡入（`.leadIn`）/弹上来（`.popIn`）由调用处外面包的那一层负责 ——
      * 同一个元素上挂两个 `animation` 会互相覆盖（`animation` 是同一个属性），
      * 四格当初就是这么"点了没效果"的（见 CSS 里 `.press` 那条说明）。
+     *
+     * 长按那层（`.stripShade` / `.stripLine`）不是 CSS animation —— 它读元素上的 `--lp`
+     * 变量（JS 逐帧直写），所以跟按压的 WAAPI 不抢同一个属性。
      */
     <div
       ref={press.ref}
@@ -704,9 +967,12 @@ function MetricsStrip({
       onPointerUp={press.onPointerUp}
       onPointerCancel={press.onPointerCancel}
       onPointerLeave={press.onPointerLeave}
+      onPointerMove={press.onPointerMove}
       onClick={press.onClick}
-      data-tip={t('postproc.dbl.toProgress')}
+      data-tip={tip}
     >
+      <span className={s.stripShade} aria-hidden="true" />
+      <span className={s.stripLine} aria-hidden="true" />
       {cells.map(([label, value, hot]) => (
         <span className={s.stripCell} key={label}>
           <span className={s.stripLabel}>{label}</span>
@@ -1191,6 +1457,7 @@ export default function PostProcessModal({
   onOpenReport,
   onOpenSettings,
   onOpenCalib,
+  onOpenPresetParams,
   onRegisterCollapse,
   onCollapseStart,
 }: PostProcessModalProps) {
@@ -2257,6 +2524,25 @@ export default function PostProcessModal({
             res={finished.result}
             debug={isDebugResult}
             onDoubleTap={() => startFlip('hero')}
+            /*
+             * 长按满格 → 停驻本屏成胶囊 + 打开**这一趟所用预设**的「修改参数」（外壳出口）。
+             * 预览 / 回放 / 老钩子（没有 `presetPath`）不接：猜一份预设去改比不给更糟。
+             */
+            onLongPress={
+              onOpenPresetParams === undefined ||
+              preview ||
+              replay ||
+              facts?.presetPath === undefined ||
+              facts.presetPath === ''
+                ? undefined
+                : () => {
+                    backgroundRun()
+                    onOpenPresetParams({
+                      path: facts.presetPath ?? null,
+                      fileName: run.presetName,
+                    })
+                  }
+            }
           />
           {/*
             校准件那一趟：**两种跑法都是成功**，同一屏，只有这一句按选择分开说

@@ -6,52 +6,52 @@
       "fingerprint": "82cdf4a620674012d2687bf7508ba959cac33168da566970fcced9826eb7d410"
     },
     "A1/FAST260326": {
-      "stamp": "2026-12-23T06:13:20Z",
-      "fingerprint": "34e3febd291d1346465681cad76aed5992f9e68734743b81a89f319fe6c92191"
+      "stamp": "2026-12-26T06:14:59Z",
+      "fingerprint": "1eb6bc43bb44ebe8edbd17b4136279485eaab850c6f8b322ee8d1e468e80c68c"
     },
     "A1/FAST261111": {
-      "stamp": "2026-12-23T06:13:20Z",
-      "fingerprint": "828414c97577e53565a7a8fe76d2761c1057af72df1c0cef13058fea3bd49c65"
+      "stamp": "2026-12-26T06:14:59Z",
+      "fingerprint": "83cb70829481055fb21928fceb33450330ed3dade73c14bc152a8e06382bacab"
     },
     "A1/FASTV3.3": {
       "stamp": "2026-11-10T17:10:39Z",
       "fingerprint": "fc2b49246447efe583801555532ef712ffec24a76b3508d272ec4c4faa9a054c"
     },
     "A1/STANDARD": {
-      "stamp": "2026-12-23T06:13:20Z",
-      "fingerprint": "3f0ebefdcc5853f87dd69a531466a943990c50fe6deaadd21e8bee291e4f7c7c"
+      "stamp": "2026-12-26T06:14:59Z",
+      "fingerprint": "5fd1cf4a22d7c4674f1df045215453aefa0a72216ca61f6ce10ab34dc11828f4"
     },
     "A1_MINI/FAST": {
       "stamp": "2026-11-10T17:10:39Z",
       "fingerprint": "f231183b112aaebc20e4724784df56640f994656fab672d5010223ad2479fb6a"
     },
     "A1_MINI/FAST260326": {
-      "stamp": "2026-12-23T06:13:20Z",
-      "fingerprint": "06839b2422f7f5befaa6c5c17d8c41cd0364cce5dec01947eb15c27eb06f6ad0"
+      "stamp": "2026-12-26T06:14:59Z",
+      "fingerprint": "f63b34c1451f29c46c925789cec4356c9e77ca767dbf2eda616620afc0855049"
     },
     "A1_MINI/FAST261111": {
-      "stamp": "2026-12-23T06:13:20Z",
-      "fingerprint": "c4f1ddd76b1f0260edaee41ce992da7a7157ec95614a2abda9552bfc1ab8ff50"
+      "stamp": "2026-12-26T06:14:59Z",
+      "fingerprint": "5f0052a07553dda3799630ea453c190b69b2514c3f0c9bb30081ae79446c4b9f"
     },
     "A1_MINI/FASTV3.3": {
       "stamp": "2026-11-10T17:10:39Z",
       "fingerprint": "a6aa65b52dae01d91a98ce7279c23606625064a406c3306eace6be046907b226"
     },
     "A1_MINI/STANDARD": {
-      "stamp": "2026-12-23T06:13:20Z",
-      "fingerprint": "092dd400176d86eacdd35232b702094cb8a2ac4d245a499388b3e3603a84c50b"
+      "stamp": "2026-12-26T06:14:59Z",
+      "fingerprint": "885c9fca696a68525242e4745207e88ace32917b023290660fc5d3069a6413e9"
     },
     "P1S/LITE": {
-      "stamp": "2026-12-23T06:13:20Z",
-      "fingerprint": "f00d08fe8d09393fc2e8217683521e049325a05c36c8cdd6b76f8c0e5eeb26e8"
+      "stamp": "2026-12-26T06:14:59Z",
+      "fingerprint": "86385aa4bd6ff3d4ddaa253ae1af0e3044cbb536489959f58075c912106c2412"
     },
     "P2S/STANDARD": {
-      "stamp": "2026-12-23T06:13:20Z",
-      "fingerprint": "abae2844ccb59eb93ec5d4f0f0fc265a0b1b202c4a5f7c754c4b249bb4c3b804"
+      "stamp": "2026-12-26T06:14:59Z",
+      "fingerprint": "af5af78f9db29b0b0102e650d8d3c1ecfbcec2dcbe73fa59676d290a3b978cb9"
     },
     "X1C/LITE": {
-      "stamp": "2026-12-23T06:13:20Z",
-      "fingerprint": "32121664f39c4b2e3f849156b297f127d5e26d3ca0b7a6569ce9cf88b902e417"
+      "stamp": "2026-12-26T06:14:59Z",
+      "fingerprint": "5bc89aa17d5f006cb507ea5606d65526565ba98ec196d26dd6fb177293369600"
     }
   }
 }

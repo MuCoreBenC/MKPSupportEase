@@ -114,8 +114,10 @@
 | `toolhead.MKP_extrude` | **`Auto`** | `registry:363-379` `zeroMeansAuto` + `autoValue` | 保留；前端显示「自动 x.xx」 |
 | `wiping.glue_sparse_ratio` | `LiteralZero`（0 不稀） | `registry:2025` | 保留 |
 | `wiping.ironing_keepout` | **`Disabled`**（0 关闭） | `registry:2792` | 保留；判据与文案一致 |
-| `wiping.glue_edge_lines` | **`Disabled`**（0 关闭） | `registry:2850`；`edge_band.rs:36` | 保留；双层拦截范式 |
-| `wiping.glue_edge_lift` | **`Disabled`**（0 关闭） | `registry:2896`；`types.rs:342-347` | 保留 |
+| `wiping.glue_edge_enabled` | `N/A`（父开关；关 = 边缘抬笔有效高度 0） | `registry`；`build.rs` | 保留；门控圈数/最小余量/高度与下方支撑采集 |
+| `wiping.glue_edge_lines` | **`Disabled`**（0 = 不抬） | `registry`；`edge_band.rs` | 保留；只定边缘带范围，实际抬哪些还看最小余量 |
+| `wiping.glue_edge_skip_margin` | **`LiteralZero`**（0 = 全部免抬 / 整层不抬；越大被抬范围从外沿往内扩） | `registry`；`edge_band.rs` | 保留；仅在边缘抬笔启用时生效 |
+| `wiping.glue_edge_lift_height` | **`Invalid`**（下限 0.1；显式 0 按不抬处理） | `registry`；`build.rs`；`glue_block.rs` | 保留；缺键默认 2.0mm，只作用于 Edge 档 |
 | `wiping.rib_extra_length` | `NoEffect`（0 不延伸） | `registry:3174` | 保留 |
 | `wiping.bed_glue_wait_seconds` | `NoEffect`（0 不等，不输出 `G4`） | `registry:2572`；`bed_glue.rs:532-538` | 保留 |
 | `wiping.bed_glue_preheat_temp` | `Unset` 兜底（代码 `<=0` → 50，UI min=30） | `registry:2546-2556`；`bed_glue.rs:158-164` | 权威迁设置为候选；收紧下限需行为对照与批准 |
@@ -128,7 +130,7 @@
 
 以下参数在注册表中有定义，但本轮未从代码确认 0 的语义，**禁止**按「0=关闭」一刀切；一律保留现状并按 `待确认` 处理：
 
-- **距离 / 偏移 / 高度 / 补偿类**（倾向 `LiteralZero` 或 `NoEffect`，不得默认关闭）：`toolhead.offset.x/y/z`、`glue_z_offset`、`glue_z_lift_height`、`glue_z_lift_height_first_layers`、`glue_inter_model_lift_height`、`swap_hop_height`、`tower_safe_z_offset`、`glue_z_compensation_bed_bl/br/fl/fr`、`glue_z_compensation_patch_bl/br/fl/fr`、`glue_edge_skip_margin`（历史提案 0=`Disabled`，须单独确认）、`tower_custom_layer_height`、`user_dry_time`、`wiper_x/y`。
+- **距离 / 偏移 / 高度 / 补偿类**（倾向 `LiteralZero` 或 `NoEffect`，不得默认关闭）：`toolhead.offset.x/y/z`、`glue_z_offset`、`glue_z_lift_height`、`glue_z_lift_height_first_layers`、`glue_inter_model_lift_height`、`swap_hop_height`、`tower_safe_z_offset`、`glue_z_compensation_bed_bl/br/fl/fr`、`glue_z_compensation_patch_bl/br/fl/fr`、`tower_custom_layer_height`、`user_dry_time`、`wiper_x/y`。
 - **速度 / 倍率 / 流量类**（0 可能为 `Invalid` 或 `Unset`，不得当关闭）：`MKP_retract_speed`、`MKP_extrude_speed`、`speed_limit`、`fan_speed`、`glue_group_speed_*`、`tower_*_speed`、`wipetower_speed`、`swap_spiral_*`、`tower_travel_accel_floor`、`support_extrusion_multiplier`、`small_feature_factor`。
 - **数量 / 次数 / 周期类**（0 可能为 `Disabled` 或 `LiteralZero`，需看链路）：`glue_pass_count`、`prime_every_layer`、`prime_trigger_layers`、`disk_stagger_*`、`glue_group_wait_*`、`tower_first_layer_flow`、`ironing_*`、`rib_*`、`sheath_*`（含 deprecated 项，全部保留）。
 - **模式 / 枚举 / 开关类**：`N/A`；`0` 不适用，须核对是否存在用数字 0 冒充枚举值的旧数据，不擅自清理。
@@ -165,7 +167,7 @@
 | --- | --- | --- |
 | `bedGlueSpeedMmS` | `> 0` 覆盖预设，`0` 跟随（`bed_glue.rs:85`；`BedGlueSection.tsx:113`） | 新增 `customBedGlueSpeedEnabled` 开关；开关开才用数值 |
 | `bedGluePreheatTempC` | 设置 `>0` → 覆盖，预设 `>0` → 跟随，否则 50（`bed_glue.rs:169`） | 新增 `customBedGluePreheatTempEnabled` 开关；开关开才用数值 |
-| `glue_edge_skip_margin` | `>0` 覆盖旧设置，`0` 跟随（`pass1/mod.rs:1343`） | 新增 `glue_edge_skip_enabled`；`0` 为真实阈值；旧设置只读兼容 |
+| `glue_edge_skip_margin` | `0` = 全部免抬（整层不抬，合法阈值）；越大被抬范围从外沿往内扩 | 由父开关 `glue_edge_enabled` 统一门控；旧预设无新开关时仍沿用旧 `glue_edge_skip_enabled` 与旧设置推导 |
 
 ### 7.2 仅登记候选（本轮不改行为）
 
@@ -174,7 +176,7 @@
 | `wiping.bed_glue_speed` / `glue_travel_speed`（custom 档） | `custom > 0` 才生效，`0` 回落到涂胶速度 | `bed_glue.rs:70` | 候选：与 `*_mode` 枚举共用一处判据，待批准 |
 | `wiping.glue_z_lift_height_first_layers` / `glue_z_lift_height` | 两级 `>0` 兜底，`0` 跟下一档 / 6mm | `bed_glue.rs:107` | 候选：明确 `Unset` 语义并登记推导来源 |
 | `wiping.glue_inter_model_lift_height` | `>0` 取值，`0` 回退 2mm | `bed_glue.rs:130` | 候选：收紧下限为候选，需行为对照 |
-| `wiping.glue_edge_lines` / `glue_edge_lift` | `<=0` 关闭边缘带 | `edge_band.rs:518`；`types.rs:342` | 候选：加显式启用开关，保留旧 0 读法 |
+| `wiping.glue_edge_lines` / `glue_edge_lift_height` / `glue_edge_enabled` | 启用开关显式门控整组；圈数 `<=0` 或有效高度 `<=0` 关闭边缘带 | `registry`；`build.rs`；`edge_band.rs`；`glue_block.rs` | 已落地：旧 `glue_edge_lift` 退役只读；旧预设无新开关时沿用中间抬升高度 |
 | `wiping.ironing_coverage_threshold` | `0` 为「重叠即覆盖」独立分支，choices 写「关闭」=0 | `model_iface.rs:263`；`mod.rs:1150,1217` | 候选：拆枚举档位 |
 | `wiping.wipe_retract_amount` | `==0` 自动取 0.38 | `types.rs:249`；`build.rs:181` | 候选：登记 `Auto` 推导来源 |
 | `toolhead.MKP_extrude` | `0` = 自动（登记 `Auto`，一致但违反新原则） | `build.rs:507`；`valueText.ts:121` | 候选：保留现状，显示「自动」 |
@@ -187,4 +189,4 @@
 
 ### 7.3 zeroSemantics 登记与实际判据不一致（仅登记）
 
-`glue_edge_skip_margin`（`Unset` 实为覆盖）、`ironing_coverage_threshold`（`Unknown` 实为独立分支）、`glue_inter_model_lift_height`（`Unknown` 实为回退）、`glue_z_lift_height*` / `bed_glue_speed*` / `bed_glue_preheat_temp`（`Unknown`/`Unset` 实为兜底）、`wipe_retract_amount`（`Unknown` 实为自动）、`glue_edge_lines` / `glue_edge_lift` / `ironing_keepout`（`Disabled` 与代码一致但数字承载关闭）。这些只作登记，待各自的行为对照与批准后再按 §0.05 拆分。
+`glue_edge_skip_margin` 已登记为 `LiteralZero`（0 = 全部免抬/整层不抬）；`ironing_coverage_threshold`（`Unknown` 实为独立分支）、`glue_inter_model_lift_height`（`Unknown` 实为回退）、`glue_z_lift_height*` / `bed_glue_speed*` / `bed_glue_preheat_temp`（`Unknown`/`Unset` 实为兜底）、`wipe_retract_amount`（`Unknown` 实为自动）、`glue_edge_lines` / `ironing_keepout`（`Disabled` 与代码一致但数字承载关闭）仍待各自的行为对照与批准后再按 §0.05 拆分。`glue_edge_lift` 已退役（只读兼容旧预设，不再写出）。

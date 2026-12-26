@@ -359,6 +359,11 @@ interface Props {
     nonce: number
     /** 要定位的那一份本地文件名（首页版本胶囊跳转）；不填 = 切片器 → 云端 */
     locate?: string
+    /**
+     * 后处理长按满格跳过来：直接打开**这一份本地预设**的「修改参数」模态框。
+     * `path` 优先（相对用户根 `presets-local/…`，或绝对路径取尾段）；`fileName` 只在没有 path 时兜底。
+     */
+    openParams?: { path: string | null; fileName: string }
   } | null
 }
 
@@ -594,6 +599,30 @@ function offsetOfLine(text: string, lines: number): number {
   return at
 }
 
+/**
+ * **后处理长按满格**跳过来要开「修改参数」的那一份本地行（2026-12-26）：
+ *   · `path` 给了就只按路径认（`presets-local/…` 全等；绝对路径按尾段 `/presets-local/…` 对）；
+ *     对不上就返回 `undefined` —— 不拿同名文件去猜（这一趟可能用的是交付目录那份，没得改）。
+ *   · `path` 为空（老钩子没带落点）才按文件名认，且只在唯一命中时算数。
+ */
+function findLocalRowForOpen(
+  rows: PresetTableRow[],
+  req: { path: string | null; fileName: string },
+): PresetTableRow | undefined {
+  const norm = (p: string): string => p.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+  const want = req.path === null ? '' : norm(req.path)
+  if (want !== '') {
+    return rows.find((r) => {
+      if (r.scope !== 'local') return false
+      const have = norm(r.path)
+      return have === want || want.endsWith('/' + have) || have.endsWith('/' + want)
+    })
+  }
+  if (req.fileName === '') return undefined
+  const byName = rows.filter((r) => r.scope === 'local' && r.fileName === req.fileName)
+  return byName.length === 1 ? byName[0] : undefined
+}
+
 export default function PagePresets({ density, onOpenBbs, onOpenSettings, pending }: Props) {
   const tr = useT()
   /* 存在 state 里的那些话（提示条 / 草稿出错 / 改名出错）在这里摊开：语言一换就重翻 */
@@ -651,6 +680,16 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
    */
   useEffect(() => {
     if (presetsIntent === null) return
+    if (pending?.openParams !== undefined) {
+      /* 后处理长按满格跳过来：落到「MKP → 本地」并清掉筛选（不然目标行可能被筛没）；
+         等数据到位、找到那一行的那一拍由下面 `pendingOpenParams` 那条 effect 开框 */
+      page.setKind('mkp')
+      page.setScope('local')
+      page.setQuery('')
+      data.pickMachine('')
+      page.setSourceFilter('all')
+      return
+    }
     if (pending?.locate !== undefined) {
       /* 首页版本胶囊跳过来：落到本地 MKP 表并清掉筛选（不然目标行可能被筛没）；
          等本地数据到位的那一拍由下面 `pendingLocate` 那条 effect 滚过去闪一下 */
@@ -1774,6 +1813,28 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       if (row !== null) flashRow(row)
     }, 60)
   }, [pendingLocateNonce, pendingLocate, data.local, flashRow])
+
+  /*
+   * **后处理长按满格跳过来开「修改参数」**（2026-12-26，`pending.openParams`）：
+   * 等这条本地预设出现在当前本地表里（数据懒加载 / 刚清完筛选）再开框；一次跳转只开一次
+   * （按 nonce 记账）。找不到那份本地文件（这一趟用的是交付目录里的预设 / 文件已删）
+   * 就什么都不开，停在本地表上 —— 不拿文件名去猜一份去改。
+   */
+  const pendingOpenParams = pending?.openParams ?? null
+  const pendingOpenParamsNonce = pending?.nonce ?? null
+  const pendingOpenParamsSeen = useRef<number | null>(null)
+  const openParamsRef = useRef<((row: PresetTableRow) => void) | null>(null)
+  useEffect(() => {
+    if (pendingOpenParamsNonce === null || pendingOpenParams === null) {
+      pendingOpenParamsSeen.current = null
+      return
+    }
+    if (pendingOpenParamsSeen.current === pendingOpenParamsNonce) return
+    const hit = findLocalRowForOpen(page.local.rows, pendingOpenParams)
+    if (hit === undefined || openParamsRef.current === null) return
+    pendingOpenParamsSeen.current = pendingOpenParamsNonce
+    openParamsRef.current(hit)
+  }, [pendingOpenParamsNonce, pendingOpenParams, page.local.rows])
 
   /*
    * **来源定位**（「复制自 X」那一格点过来）：切到来源所在的表（local / cloud、
@@ -3966,6 +4027,8 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
       locateUnsaved,
     })
   }
+  /* 给上面 `pending.openParams` 那条 effect 用：找到行之后走同一条 `openParams`（不另起一套开框） */
+  openParamsRef.current = (row) => openParams(row, false)
 
   /** 打开统一参数对比台：先带齐生效中的本地预设、回收站与删除记录候选。 */
   const openCompareWith = (preselect: string[]) => {

@@ -1948,6 +1948,7 @@ export const en: Record<StringKey, string> = {
   'postproc.glue.watch': 'Watch the pre-glue pass at the start; stop the print if anything looks off.',
   'postproc.dbl.toResult': 'Double-click: back to result',
   'postproc.dbl.toProgress': 'Double-click: back to the progress',
+  'postproc.longpress.edit': 'Hold: edit this preset',
   'postproc.settling': 'Wrapping up…',
   'postproc.calibOld.title': 'Processed successfully, but this calibration plate may be outdated',
   'postproc.calibOld.body': 'This may be an old cached file, not the latest calibration file. Close the slicer and fetch the latest version from the cloud before testing.',

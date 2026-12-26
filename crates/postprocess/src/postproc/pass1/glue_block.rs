@@ -861,10 +861,10 @@ fn write_glue_lines(
                             } else {
                                 r.reason
                             }
+                        } else if target == GlueTarget::Edge {
+                            "edge_band"
                         } else if target == GlueTarget::Middle {
-                            if params.edge_band_enabled && fact.on_edge && !fact.under_support_ok {
-                                "edge_band"
-                            } else if fact.glue_over_model {
+                            if fact.glue_over_model {
                                 "model_unknown_conservative"
                             } else {
                                 "height_lift"
@@ -1309,8 +1309,9 @@ pub(crate) fn emit_glue_block(
     sink.push_str(&stage_comment_line(MkpStage::GlueStart, ""));
     sink.push_str(&marks::paint_begin(ev, current_layer_height));
 
-    /* 三档高度：Land（层顶+ZOffset）/ Middle（Land+InterModelLiftHeight）/ Travel（安全平飞） */
+    /* 落笔档：Land（层顶+ZOffset）/ Edge（Land+边缘抬笔高度）/ Middle（Land+InterModelLiftHeight）/ Travel（安全平飞） */
     let land_z = glue_nozzle_z(ir_data, last_layer_height, PenZ::Landed);
+    let edge_z = land_z + ir_data.glue.edge_lift.max(0.0);
     let middle_z = land_z + ir_data.glue.inter_model_lift_height.max(0.0);
     let travel_z = extended_travel_z(ir_data, current_layer_height);
     let block_id = glue_trace::begin_block(
@@ -1480,11 +1481,12 @@ pub(crate) fn emit_glue_block(
 
     let heights = GlueHeights {
         land_z,
+        edge_z,
         middle_z,
         travel_z,
     };
     let params = HeightParams {
-        edge_band_enabled: ir_data.glue.edge_lines > 0,
+        edge_band_enabled: ir_data.glue.edge_lines > 0 && ir_data.glue.edge_lift > 0.0,
         model_lift_enabled: contact_index.is_some(),
     };
     let mut pen = PenController::new(PenState::Travel, travel_z, heights);
@@ -1989,9 +1991,11 @@ mod continuity_tests {
 
     fn test_heights(ir: &Ir) -> GlueHeights {
         let land = glue_nozzle_z(ir, LAST_LAYER_Z, PenZ::Landed);
+        let edge = land + ir.glue.edge_lift;
         let middle = land + ir.glue.inter_model_lift_height;
         GlueHeights {
             land_z: land,
+            edge_z: edge,
             middle_z: middle,
             travel_z: extended_travel_z(ir, LAYER_Z),
         }
@@ -1999,7 +2003,7 @@ mod continuity_tests {
 
     fn test_params(ir: &Ir) -> HeightParams {
         HeightParams {
-            edge_band_enabled: ir.glue.edge_lines > 0,
+            edge_band_enabled: ir.glue.edge_lines > 0 && ir.glue.edge_lift > 0.0,
             model_lift_enabled: false,
         }
     }
@@ -2588,8 +2592,8 @@ mod continuity_tests {
         };
         assert_eq!(
             first_glue_target(&facts, &params),
-            GlueTarget::Middle,
-            "前导空走之后的边缘涂胶行必须用中间档作为首落档"
+            GlueTarget::Edge,
+            "前导空走之后的边缘涂胶行必须用边缘抬笔档作为首落档"
         );
         /* 支撑免抬只抵消边缘档 */
         block.edge[1].under_support_ok = true;

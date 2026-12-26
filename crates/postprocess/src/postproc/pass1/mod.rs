@@ -217,7 +217,8 @@ fn step_pen(
 }
 
 /// 边缘带支撑免抬的有效判据：`Some` 由新开关 + 新阈值决定（`0` 是真实值）；
-/// `None` 是老预设缺开关，按旧设置推导。
+/// `None` 是老预设缺开关，按旧设置推导。余量 `0` 时所有边缘段都满足「离支撑边界 ≥ 0」⇒
+/// 全部免抬（整层不抬），余量越大被抬范围从外沿往内扩。
 fn edge_skip_params(
     switch: Option<bool>,
     new_margin: f64,
@@ -317,6 +318,9 @@ pub fn first_pass(
         ir_data.prefs.under_support_enabled,
         ir_data.prefs.under_support_mm,
     );
+    /* 边缘抬笔有效高度（mm）：圈数与有效高度都 > 0 才启用边缘带与下方支撑采集。 */
+    let edge_lift = ir_data.glue.edge_lift;
+    let edge_active = ir_data.glue.edge_lines > 0 && edge_lift > 0.0;
     /*
      * 攒每一层支撑材料的挤出移动。
      * 涂胶块写在层的开头，笔落下去时托着它的是**上一层** —— Z_HEIGHT 切换时
@@ -595,10 +599,14 @@ pub fn first_pass(
         /* ---- 下方支撑：按层攒「支撑 + 零件本体」的挤出移动（实验判据的数据源） ----
          * 开关关着就一行不攒：产物与旧版逐字节一致，也不付这份内存。
          * 支撑铺覆盖区；零件本体只用于判「孔里有没有料」（填内孔的条件）。 */
-        if edge_skip_enabled && class == LineClass::Feature {
+        if edge_active && edge_skip_enabled && class == LineClass::Feature {
             in_support = crate::gcode::is_support_material_feature(trimmed);
         }
-        if edge_skip_enabled && class == LineClass::Motion && !trimmed.contains("G1 F") {
+        if edge_active
+            && edge_skip_enabled
+            && class == LineClass::Motion
+            && !trimmed.contains("G1 F")
+        {
             /*
              * 笔位每一条 G1/G2/G3 平面移动都推进（含空走）；只有挤出（E>0）才铺覆盖。
              * 圆弧按真实弧线等弧长采样成若干小段写进覆盖（不再拿起终点当直线），
@@ -1456,7 +1464,7 @@ pub fn first_pass(
              * 开关与阈值由 `edge_skip_params` 一处定案，`0` 是真实阈值。
              */
             let glue_prepare_started = std::time::Instant::now();
-            let under_cfg = if edge_skip_enabled && !prev_moves.is_empty() {
+            let under_cfg = if edge_active && edge_skip_enabled && !prev_moves.is_empty() {
                 let support: Vec<(f64, f64, f64, f64)> = prev_moves
                     .iter()
                     .filter(|m| m.4)
@@ -1477,7 +1485,7 @@ pub fn first_pass(
                     &iface,
                     &iface_source,
                     ir_data.glue.edge_lines,
-                    1.0,
+                    edge_lift,
                     under_ref,
                 ))
             };
@@ -1512,7 +1520,7 @@ pub fn first_pass(
                         &clipped,
                         &clipped_source,
                         ir_data.glue.edge_lines,
-                        1.0,
+                        edge_lift,
                         under_ref,
                     )
                 })

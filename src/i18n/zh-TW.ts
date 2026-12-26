@@ -1974,6 +1974,7 @@ export const zhTW: Record<StringKey, string> = {
   'postproc.glue.watch': '盯住開頭塗膠那一段，發現不對就停止列印。',
   'postproc.dbl.toResult': '雙击：回到結果',
   'postproc.dbl.toProgress': '雙击：回到剛才的進度',
+  'postproc.longpress.edit': '長按：修改此預設參數',
   'postproc.settling': '正在收尾…',
   'postproc.calibOld.title': '本次已處理成功，但這份校準件可能較舊',
   'postproc.calibOld.body': '這可能是本機快取的舊檔案，不是最新的校準檔案。建議關閉切片軟體，重新從雲端取得後再測。',

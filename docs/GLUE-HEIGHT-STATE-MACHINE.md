@@ -89,16 +89,16 @@ stateDiagram-v2
 | --- | --- | --- |
 | 普通支撑（内部） | 关闭 | Land |
 | 普通支撑（内部） | 开启 | Land |
-| 支撑边缘 | 关闭 | Edge Lift |
+| 支撑边缘 | 关闭 | Edge（边缘抬笔档） |
 | 支撑边缘 | 开启且离下方支撑边界 ≥ 余量 | Land |
-| 压着模型（Support interface / fallback / other 来源） | 关闭 | Model Lift |
-| 压着模型（Support interface / fallback / other 来源） | 开启 | Model Lift |
-| 压着模型（Support ironing 来源） | 任意 | 不进入 Model Lift；仍按边缘带给出 Edge Lift 或 Land |
-| 压着模型且属于边缘（非熨烫来源） | 任意 | Model Lift（模型优先） |
-| 段间空驶 | 任意 | Hop |
+| 压着模型（Support interface / fallback / other 来源） | 关闭 | Middle（中间抬升档） |
+| 压着模型（Support interface / fallback / other 来源） | 开启 | Middle（中间抬升档） |
+| 压着模型（Support ironing 来源） | 任意 | 不进入 Middle；仍按边缘带给出 Edge 或 Land |
+| 压着模型且属于边缘（非熨烫来源） | 任意 | Middle（模型优先） |
+| 段间空驶 | 任意 | Hop（数值同 Middle） |
 | 空驶结束进入涂胶 | 任意 | 恢复该段决策目标档 |
-| 边缘带关闭（条数 ≤ 0 或抬起高度 ≤ 0）且未压模型 | 任意 | Land |
-| 接触区关闭（无接触索引，无压模型事实） | 任意 | 仅 Land / Edge Lift |
+| 边缘带关闭（启用开关关 / 圈数 ≤ 0 / 有效高度 ≤ 0）且未压模型 | 任意 | Land |
+| 接触区关闭（无接触索引，无压模型事实） | 任意 | 仅 Land / Edge |
 
 对应代码：`glue_height.rs` 的 `decide_target` 与 `tests::decision_table_is_mechanical` 等单测逐格断言。
 **来源豁免边界**：只有 `PathSource::SupportIroning` 通过 `exempt_from_model_lift()` 免除 `over_model`；`SupportInterface`、`Fallback`、`Other` 都继续执行模型保护。来源是**逐行**属性，不按层、不按模型组、不按整个 iface 统一豁免。
@@ -107,22 +107,23 @@ stateDiagram-v2
 
 | 参数 | 影响的事实 | 会改变的结果 | 不允许影响的结果 |
 | --- | --- | --- | --- |
-| `wiping.glue_edge_lines` | 边缘带宽 = 条数 × 实测线距（封顶短边/2）与边缘带启用 | 仅 `on_edge` 与 Edge Lift | Model Lift、Hop |
-| `wiping.glue_edge_lift` | Edge Lift 高度；≤ 0 时关闭边缘档 | 仅 Edge Lift 高度/启用 | Model Lift、Hop |
-| `wiping.glue_edge_skip_enabled` | 下方支撑免抬是否生效 | 支撑边缘由 Edge Lift 变 Land | Model Lift、Hop |
-| `wiping.glue_edge_skip_margin` | 免抬余量阈值（离上一层支撑边界距离） | 支撑边缘由 Edge Lift 变 Land | Model Lift、Hop |
-| `wiping.glue_contact_region_only` | 是否裁剪路径、是否建立接触索引 | 哪些路径发射、是否存在压模型事实 | 已存在 Model Lift 的优先级 |
-| `wiping.glue_inter_model_lift_height` | Model Lift 与 Hop 共用的净空 | 两档的数值高度 | Land / Edge Lift 基准 |
+| `wiping.glue_edge_enabled` | 边缘抬笔总开关；关 ⇒ 有效高度 0，整组子参数隐藏且不抬 | 仅 Edge 档启用与下方支撑采集 | Middle 档、Hop |
+| `wiping.glue_edge_lines` | 边缘带宽 = 圈数 × 实测线距（封顶短边/2） | 仅 `on_edge` 与 Edge 档 | Middle 档、Hop |
+| `wiping.glue_edge_lift_height` | Edge 档高度（比涂胶高度高多少，mm）；缺键 2.0，≤ 0 不抬 | 仅 Edge 档高度/启用 | Middle 档、Hop |
+| `wiping.glue_edge_skip_margin` | 边缘带里离下方支撑边界 ≥ 余量的段免抬；`0` ⇒ 全部免抬（整层不抬），越大被抬范围从外沿往内扩 | 仅边缘段 Edge → Land | Middle 档、Hop |
+| `wiping.glue_contact_region_only` | 是否裁剪路径、是否建立接触索引 | 哪些路径发射、是否存在压模型事实 | 已存在 Middle 的优先级 |
+| `wiping.glue_inter_model_lift_height` | Middle 与 Hop 共用的净空 | 两档的数值高度 | Land / Edge 基准 |
 
 固定数值关系（`glue_block.rs` 的 `GlueHeights`）：
 - `land_z` = 上一层顶 + `glue_z_offset` + 笔偏移；
-- `edge_z` = `land_z` + `glue_edge_lift`；
-- `model_z` = `hop_z` = 当前层顶 + `glue_inter_model_lift_height` + 笔偏移（数值共用，状态分离）；
+- `edge_z` = `land_z` + 有效边缘抬笔高度（`glue_edge_lift_height`；旧预设无新开关时沿用中间抬升高度）；
+- `middle_z`（`model_z` / `hop_z` 同值）= `land_z` + `glue_inter_model_lift_height`（数值共用，状态分离）；
 - `travel_z` = 当前层顶 + `glue_z_lift_height`（首层用 `glue_z_lift_height_first_layers`）+ 笔偏移。
 
 已固化边界：
-- 支撑免抬只让 `under_support_ok` 为真，从而取消 Edge Lift；`over_model` 独立判定并优先。
-- `glue_edge_lines ≤ 0` 或 `glue_edge_lift ≤ 0` 只关闭 `edge_band_enabled`，不关闭压模型判定。
+- 支撑免抬只让 `under_support_ok` 为真，从而取消 Edge 档；`over_model` 独立判定并优先。
+- `glue_edge_enabled = false` 或 `glue_edge_lines ≤ 0` 或有效高度 ≤ 0 只关闭 `edge_band_enabled`，不关闭压模型判定。
+- 旧预设没有 `glue_edge_enabled` 时：有圈数（或旧百分比）就抬到中间抬升高度，免抬开关沿用旧 `glue_edge_skip_enabled`；新预设里该旧字段不再写出。
 - `glue_contact_region_only = false` 时没有 `contact_index` → `over_model` 恒为假（矩阵中的旧口径边界）。
 
 ## 6. 模型与算法细节
@@ -194,10 +195,10 @@ stateDiagram-v2
 
 - 参数页「涂胶」tab 下新增分组 `glue_height`（涂胶高度与避让），顺序：
   1. `wiping.glue_contact_region_only`（仅在模型接触区域涂胶；同时启用压模型抬升）
-  2. `wiping.glue_edge_lines`（边缘带条数）
-  3. `wiping.glue_edge_lift`（边缘抬起高度）
-  4. `wiping.glue_edge_skip_enabled`（启用边缘带支撑免抬）
-  5. `wiping.glue_edge_skip_margin`（边缘带支撑免抬余量；`showWhen` 依赖上一格开启）
+  2. `wiping.glue_edge_enabled`（边缘抬笔：启用；父开关，关闭整组隐藏且不抬）
+  3. `wiping.glue_edge_lines`（边缘抬笔：圈数；子参数，`parentKey` / `showWhen` 依赖上一格开启）
+  4. `wiping.glue_edge_skip_margin`（边缘抬笔：最小余量；子参数，`0` = 全部不抬）
+  5. `wiping.glue_edge_lift_height`（边缘抬笔：高度；子参数，默认 2.0mm，范围 0.1~20）
   6. `wiping.glue_inter_model_lift_height`（模型间与空驶抬升高度）
 - 组说明直接给出核心承诺：支撑免抬只取消边缘档，不取消压模型抬升；空驶高度不代表涂胶高度，进入涂胶会恢复目标档。
 - 注册表/布局为源，生成物由 `npm run presets -- generate --all` 刷新；mock 演示快照不参与构建。

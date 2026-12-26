@@ -61,6 +61,7 @@ pub struct DiagTotals {
     pub blocks: u64,
     pub moves: u64,
     pub split_moves: u64,
+    /// 只统计 `target == "Middle"`（压模型/中间抬升档）；边缘抬笔档 `target == "Edge"` 不计入这里。
     pub middle_moves: u64,
 }
 

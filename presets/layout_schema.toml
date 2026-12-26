@@ -31,16 +31,20 @@ id = "item_wiping_glue_contact_region_only"
 paramKey = "wiping.glue_contact_region_only"
 
 [[tabs.sections.items]]
+id = "item_wiping_glue_edge_enabled"
+paramKey = "wiping.glue_edge_enabled"
+
+[[tabs.sections.items]]
 id = "item_wiping_glue_edge_lines"
 paramKey = "wiping.glue_edge_lines"
 
 [[tabs.sections.items]]
-id = "item_wiping_glue_edge_skip_enabled"
-paramKey = "wiping.glue_edge_skip_enabled"
-
-[[tabs.sections.items]]
 id = "item_wiping_glue_edge_skip_margin"
 paramKey = "wiping.glue_edge_skip_margin"
+
+[[tabs.sections.items]]
+id = "item_wiping_glue_edge_lift_height"
+paramKey = "wiping.glue_edge_lift_height"
 
 [[tabs.sections.items]]
 id = "item_wiping_glue_inter_model_lift_height"

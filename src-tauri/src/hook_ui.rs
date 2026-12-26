@@ -1540,6 +1540,7 @@ mod tests {
                     slicer: None,
                     slicer_print_time_seconds: None,
                     debug: None,
+                    preset_path: None,
                 }),
                 progress: Some(ProgressPayload {
                     step: "pass1".to_owned(),
