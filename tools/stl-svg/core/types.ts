@@ -79,6 +79,14 @@ export interface ThemeOptions {
   markFill: string
   markStroke: string
   markWidth: number
+  /** X 轴（竖线）独立的填充 / 描边 / 选中色，缺省跟随 mark / sel */
+  xFill: string
+  xStroke: string
+  xSel: string
+  /** Y 轴（横线）独立的填充 / 描边 / 选中色，缺省跟随 mark / sel */
+  yFill: string
+  yStroke: string
+  ySel: string
   barFill: string
   barStroke: string
   barWidth: number
@@ -290,6 +298,12 @@ export const DEFAULT_THEME: ThemeOptions = {
   markFill: '#8e8e93',
   markStroke: '#00000000',
   markWidth: 0,
+  xFill: '#8e8e93',
+  xStroke: '#00000000',
+  xSel: '#ff3b3026',
+  yFill: '#8e8e93',
+  yStroke: '#00000000',
+  ySel: '#ff3b3026',
   barFill: '#b9b1a9',
   barStroke: '#00000000',
   barWidth: 0,

@@ -10,7 +10,18 @@ import type { ThemeOptions } from './core/types.ts'
 
 export type AppFamily = 'zoffset' | 'precise'
 
-const Z_LIGHT: ThemeOptions = {
+/** X/Y 轴分色缺省跟随细线填充/描边与选中填充：不改时外观与原来完全一致 */
+const withAxes = (t: Omit<ThemeOptions, 'xFill' | 'xStroke' | 'xSel' | 'yFill' | 'yStroke' | 'ySel'>): ThemeOptions => ({
+  ...t,
+  xFill: t.markFill,
+  xStroke: t.markStroke,
+  xSel: t.selFill,
+  yFill: t.markFill,
+  yStroke: t.markStroke,
+  ySel: t.selFill,
+})
+
+const Z_LIGHT = withAxes({
   bg: '#fbfcfd',
   plateFill: '#e6e6e6',
   plateStroke: '#c6c6c8',
@@ -30,9 +41,9 @@ const Z_LIGHT: ThemeOptions = {
   selFill: '#3a3a3a',
   selStroke: '#3a3a3a',
   selWidth: 0.18,
-}
+})
 
-const Z_DARK: ThemeOptions = {
+const Z_DARK = withAxes({
   bg: '#1c1c1e',
   plateFill: '#3b3b3b',
   plateStroke: '#48484a',
@@ -52,11 +63,12 @@ const Z_DARK: ThemeOptions = {
   selFill: '#5e5e5e',
   selStroke: '#9c9c9c',
   selWidth: 0.18,
-}
+})
 
 /* 一次性 XY 板对齐已认可的 Z 板（ease2-zoffset）色值：
- * 底板 = Z 大板面、可点校准条 = Z 可点格、连接条 = Z 横杠，选中/刻字同套。 */
-const XY_LIGHT: ThemeOptions = {
+ * 底板 = Z 大板面、可点校准条 = Z 可点格、连接条 = Z 横杠，选中/刻字同套。
+ * 连接条带一圈与刻度块同色的细描边。 */
+const XY_LIGHT = withAxes({
   bg: '#fbfcfd',
   plateFill: '#e6e6e6',
   plateStroke: '#c6c6c8',
@@ -68,17 +80,17 @@ const XY_LIGHT: ThemeOptions = {
   markStroke: '#c6c6c6',
   markWidth: 0.18,
   barFill: '#f0f0f0',
-  barStroke: '#00000000',
-  barWidth: 0,
+  barStroke: '#c6c6c6',
+  barWidth: 0.18,
   glyphFill: '#1c1c1e',
   glyphStroke: '#00000000',
   glyphWidth: 0,
   selFill: '#3a3a3a',
   selStroke: '#3a3a3a',
   selWidth: 0,
-}
+})
 
-const XY_DARK: ThemeOptions = {
+const XY_DARK = withAxes({
   bg: '#1c1c1e',
   plateFill: '#262626',
   plateStroke: '#48484a',
@@ -90,15 +102,15 @@ const XY_DARK: ThemeOptions = {
   markStroke: '#4c4c4c',
   markWidth: 0.18,
   barFill: '#3b3b3b',
-  barStroke: '#00000000',
-  barWidth: 0,
+  barStroke: '#4c4c4c',
+  barWidth: 0.18,
   glyphFill: '#c7c7cc',
   glyphStroke: '#00000000',
   glyphWidth: 0,
   selFill: '#5e5e5e',
   selStroke: '#878787',
   selWidth: 0,
-}
+})
 
 /** 一次性 Z 板（ease2-zoffset）定稿配色：在工作台按用户这次调好的参数固化 */
 const EASE2_Z_LIGHT: ThemeOptions = {

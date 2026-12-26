@@ -8,6 +8,8 @@ export interface CalibPath {
   rule?: 'nonzero'
   /** 默认不显示的图形（如外框），工作台可再切显隐 */
   hidden?: boolean
+  /** XY 板可点校准线的归属轴：x = 竖线、y = 横线 */
+  axis?: 'x' | 'y'
   hit: boolean
   d: string
 }
@@ -270,6 +272,12 @@ export const THEMES: Record<string, Record<string, string>> = {
     '--calib-mark-fill': '#e6e6e6',
     '--calib-mark-stroke': '#00000000',
     '--calib-mark-width': '0',
+    '--calib-x-fill': '#8e8e93',
+    '--calib-x-stroke': '#00000000',
+    '--calib-x-sel': '#3a3a3a',
+    '--calib-y-fill': '#8e8e93',
+    '--calib-y-stroke': '#00000000',
+    '--calib-y-sel': '#3a3a3a',
     '--calib-bar-fill': '#f0f0f0',
     '--calib-bar-stroke': '#00000000',
     '--calib-bar-width': '0',
@@ -291,6 +299,12 @@ export const THEMES: Record<string, Record<string, string>> = {
     '--calib-mark-fill': '#262626',
     '--calib-mark-stroke': '#00000000',
     '--calib-mark-width': '0',
+    '--calib-x-fill': '#98989d',
+    '--calib-x-stroke': '#00000000',
+    '--calib-x-sel': '#5e5e5e',
+    '--calib-y-fill': '#98989d',
+    '--calib-y-stroke': '#00000000',
+    '--calib-y-sel': '#5e5e5e',
     '--calib-bar-fill': '#3b3b3b',
     '--calib-bar-stroke': '#00000000',
     '--calib-bar-width': '0',
@@ -317,6 +331,12 @@ export const THEME: Record<string, string> = {
   '--calib-mark-fill': '#8e8e93',
   '--calib-mark-stroke': '#00000000',
   '--calib-mark-width': '0',
+  '--calib-x-fill': '#8e8e93',
+  '--calib-x-stroke': '#00000000',
+  '--calib-x-sel': '#ff3b3026',
+  '--calib-y-fill': '#8e8e93',
+  '--calib-y-stroke': '#00000000',
+  '--calib-y-sel': '#ff3b3026',
   '--calib-bar-fill': '#b9b1a9',
   '--calib-bar-stroke': '#00000000',
   '--calib-bar-width': '0',

@@ -146,8 +146,8 @@ const keepKnown = (pal: Palettes): Palettes => {
   return out
 }
 
-/** 软件套定稿配色已改（XY 对齐 Z、补细线描边），旧本地差异缓存作废：换 rev 清一次 */
-const PAL_REV = '3'
+/** 软件套新增 X/Y 分色与连接条描边，旧本地差异缓存作废：换 rev 清一次 */
+const PAL_REV = '4'
 
 /**
  * 参数分两层存：
@@ -549,6 +549,12 @@ function applyTheme() {
   set('--calib-mark-fill', t.markFill)
   set('--calib-mark-stroke', t.markStroke)
   set('--calib-mark-width', t.markWidth)
+  set('--calib-x-fill', t.xFill)
+  set('--calib-x-stroke', t.xStroke)
+  set('--calib-x-sel', t.xSel)
+  set('--calib-y-fill', t.yFill)
+  set('--calib-y-stroke', t.yStroke)
+  set('--calib-y-sel', t.ySel)
   set('--calib-bar-fill', t.barFill)
   set('--calib-bar-stroke', t.barStroke)
   set('--calib-bar-width', t.barWidth)
@@ -633,7 +639,8 @@ function paintSvg() {
   for (const s of visible(doc)) {
     const hit = st.cfg.hit.clickableRoles.includes(s.role)
     const node = document.createElementNS(SVG_NS, 'path')
-    node.setAttribute('class', `${s.open ? 'open' : s.role}${s.tri ? ' tri' : ''}`)
+    const axisCls = s.role === 'mark' && (s.axis === 'x' || s.axis === 'y') ? ` axis-${s.axis}` : ''
+    node.setAttribute('class', `${s.open ? 'open' : s.role}${axisCls}${s.tri ? ' tri' : ''}`)
     node.setAttribute('fill-rule', s.tri ? 'nonzero' : 'evenodd')
     node.setAttribute('d', pathOf(s))
     node.dataset.id = s.id
@@ -1289,23 +1296,32 @@ const COLOR_HINT: Record<string, string> = {
   plateStroke: '底板描边 = 板子外轮廓的边线（描边宽为 0 时不显示）',
   padFill: '刻度块填充 = Z 板上一个个可点小格 / 格子的颜色',
   padStroke: '刻度块描边 = 小格子的边线',
-  markFill: '细线填充 = XY 板上一条条可点校准线的颜色（要比底板浅）',
-  markStroke: '细线描边 = 可点校准线的边线（描边宽为 0 时不显示）',
+  markFill: '细线填充 = XY 板校准线的通用颜色（可用下面 X/Y 分开调）',
+  markStroke: '细线描边 = 校准线的通用边线（可用下面 X/Y 分开调）',
+  xFill: 'X 轴填充 = XY 板竖着的可点校准线（X 标注那一组）的颜色',
+  xStroke: 'X 轴描边 = X 轴竖线的边线',
+  xSel: 'X 轴选中 = 点中 X 轴竖线后它变成的颜色（可与 Y 轴不同）',
+  yFill: 'Y 轴填充 = XY 板横着的可点校准线（Y 标注那一组）的颜色',
+  yStroke: 'Y 轴描边 = Y 轴横线的边线',
+  ySel: 'Y 轴选中 = 点中 Y 轴横线后它变成的颜色（可与 X 轴不同）',
   barFill: '连接条填充 = 中间横杠 / 底部横梁（不可点，与底板不同色的那块）',
-  barStroke: '连接条描边 = 横杠的边线',
+  barStroke: '连接条描边 = 横杠 / 横梁的边线',
   glyphFill: '刻字填充 = 板上数字与说明文字的颜色',
   glyphStroke: '刻字描边 = 文字的边线',
   selFill: '选中填充 = 点中某个小格/线之后它变成的颜色',
   selStroke: '选中描边 = 选中项的边线',
 }
 
-/** 按角色挑出这个图形受哪些色槽影响 */
-const colorKeysOf = (role: Role): string[] => {
-  if (role === 'pad') return ['padFill', 'padStroke', 'selFill', 'selStroke']
-  if (role === 'mark') return ['markFill', 'markStroke', 'selFill', 'selStroke']
-  if (role === 'bar') return ['barFill']
-  if (role === 'bar') return ['barFill', 'barStroke']
-  if (role === 'glyph') return ['glyphFill', 'glyphStroke']
+/** 按角色 + 轴向挑出这个图形受哪些色槽影响 */
+const colorKeysOf = (s: Shape): string[] => {
+  if (s.role === 'pad') return ['padFill', 'padStroke', 'selFill', 'selStroke']
+  if (s.role === 'mark') {
+    if (s.axis === 'x') return ['xFill', 'xStroke', 'xSel']
+    if (s.axis === 'y') return ['yFill', 'yStroke', 'ySel']
+    return ['markFill', 'markStroke', 'selFill', 'selStroke']
+  }
+  if (s.role === 'bar') return ['barFill', 'barStroke']
+  if (s.role === 'glyph') return ['glyphFill', 'glyphStroke']
   return ['plateFill', 'plateStroke', 'selFill', 'selStroke']
 }
 
@@ -1314,7 +1330,7 @@ function syncColorContext() {
   const selected = [...st.sel].map((id) => shapeOf(id)).filter(Boolean) as Shape[]
   const roles = new Set(selected.map((s) => s.role))
   const keys = new Set<string>()
-  for (const r of roles) for (const k of colorKeysOf(r)) keys.add(k)
+  for (const s of selected) for (const k of colorKeysOf(s)) keys.add(k)
   for (const row of el.panel.querySelectorAll<HTMLElement>('.field.color')) {
     row.dataset.context = keys.has(row.dataset.colorKey ?? '') ? 'on' : ''
   }
@@ -1334,7 +1350,19 @@ function syncColorContext() {
  * 必须自己拼 alpha：<input type=color> 规范上只吃 #RRGGBB，之前直接把第 8、9 位截掉，
  * 所以任何半透明色一碰取色器就变回不透明。
  */
-function colorField(parent: HTMLElement, label: string, key: string, off?: () => boolean) {
+/** 描边颜色行 → 对应的描边宽度键；改颜色时若宽度为 0 自动补一个可见宽度 */
+const STROKE_WIDTH: Record<string, string> = {
+  plateStroke: 'plateWidth',
+  padStroke: 'padWidth',
+  markStroke: 'markWidth',
+  xStroke: 'markWidth',
+  yStroke: 'markWidth',
+  barStroke: 'barWidth',
+  glyphStroke: 'glyphWidth',
+  selStroke: 'selWidth',
+}
+
+function colorField(parent: HTMLElement, label: string, key: string) {
   const wrap = document.createElement('label')
   wrap.className = 'field color'
   wrap.dataset.colorKey = key
@@ -1343,8 +1371,6 @@ function colorField(parent: HTMLElement, label: string, key: string, off?: () =>
   const theme = st.cfg.theme as unknown as Record<string, string | number>
   const raw = String(theme[key])
   const parts = splitHex(raw)
-  // 被上级开关关掉的行整行置灰：值还在配置里，开关一开就恢复可调
-  const dead = off?.() ?? false
 
   const color = document.createElement('input')
   color.type = 'color'
@@ -1364,18 +1390,11 @@ function colorField(parent: HTMLElement, label: string, key: string, off?: () =>
   alpha.value = String(Math.round((parts?.a ?? 1) * 100))
   syncRange(alpha)
   alpha.title = '透明度 %（0 = 完全透明，等于不画）'
-  alpha.disabled = dead || parts === null
+  alpha.disabled = parts === null
 
   const text = document.createElement('input')
   text.type = 'text'
   text.value = raw
-
-  if (dead) {
-    color.disabled = true
-    text.disabled = true
-    wrap.title = '此刻不起作用：被上面的开关关掉了，改它没有效果'
-  }
-
 
   const push = (v: string) => {
     theme[key] = v
@@ -1388,7 +1407,19 @@ function colorField(parent: HTMLElement, label: string, key: string, off?: () =>
       syncRange(alpha)
     }
     // 手写的 rgba()/transparent 不去猜它的 alpha，滑杆停用比给个假读数好
-    alpha.disabled = dead || p === null
+    alpha.disabled = p === null
+    // 描边颜色可调，但宽度为 0 时看不出效果 → 自动补一个可见宽度并同步宽度行
+    const wk = STROKE_WIDTH[key]
+    if (wk && theme[wk] <= 0) {
+      theme[wk] = 0.18
+      for (const row of el.panel.querySelectorAll<HTMLElement>('[data-width-key]')) {
+        if (row.dataset.widthKey !== wk) continue
+        for (const inp of row.querySelectorAll<HTMLInputElement>('input')) {
+          inp.value = String(0.18)
+          if (inp.type === 'range') syncRange(inp)
+        }
+      }
+    }
     writeThrough()
     save(`color:${st.cfg.palette ?? DEF_PAL}.${key}`)
     applyTheme()
@@ -1733,34 +1764,35 @@ function buildPanel() {
     ['刻度块描边', 'padStroke'],
     ['细线填充', 'markFill'],
     ['细线描边', 'markStroke'],
+    ['X 轴填充', 'xFill'],
+    ['X 轴描边', 'xStroke'],
+    ['X 轴选中', 'xSel'],
+    ['Y 轴填充', 'yFill'],
+    ['Y 轴描边', 'yStroke'],
+    ['Y 轴选中', 'ySel'],
     ['连接条填充', 'barFill'],
+    ['连接条描边', 'barStroke'],
     ['刻字填充', 'glyphFill'],
+    ['刻字描边', 'glyphStroke'],
     ['选中填充', 'selFill'],
     ['选中描边', 'selStroke'],
   ]
-  // 描边宽度为 0 就是不画描边，那一行描边颜色同样无效 → 置灰
-  const noStroke = (k: 'plateWidth' | 'padWidth' | 'markWidth' | 'selWidth') => () =>
-    st.cfg.theme[k] <= 0
-  const DEAD: Record<string, () => boolean> = {
-    plateStroke: noStroke('plateWidth'),
-    padStroke: noStroke('padWidth'),
-    markStroke: noStroke('markWidth'),
-    selStroke: noStroke('selWidth'),
-  }
   for (const [label, key] of COLORS) {
-    colorField(theme, label, key, DEAD[key])
+    colorField(theme, label, key)
   }
 
   const widths = section('描边宽度')
   for (const [label, key] of [
     ['底板', 'plateWidth'],
     ['刻度块', 'padWidth'],
-    ['细线', 'markWidth'],
+    ['细线 / X / Y', 'markWidth'],
+    ['连接条', 'barWidth'],
     ['刻字', 'glyphWidth'],
     ['选中', 'selWidth'],
   ] as [string, string][]) {
     const wrap = document.createElement('label')
     wrap.className = 'field'
+    wrap.dataset.widthKey = key
     wrap.innerHTML = `<span>${label}</span>`
     const t = st.cfg.theme as unknown as Record<string, number>
     const r = document.createElement('input')
@@ -1775,17 +1807,13 @@ function buildPanel() {
     n.step = '0.02'
     n.value = String(t[key])
     const push = (v: number) => {
-      const was = t[key] > 0
       t[key] = clamp(v, LIMITS.width[0], LIMITS.width[1])
       r.value = String(t[key])
       syncRange(r)
       n.value = String(t[key])
       writeThrough()
-      save()
+      save(`width:${st.cfg.palette ?? DEF_PAL}.${key}`)
       applyTheme()
-      // 只在「0 ↔ 非 0」翻转时重建：那一刻对应的描边颜色行要跟着灰 / 亮。
-      // 连续拖动时不重建，否则滑杆会被从鼠标底下换掉，拖拽中断
-      if (was !== t[key] > 0) buildPanel()
     }
     r.addEventListener('input', () => push(Number(r.value)))
     n.addEventListener('change', () => push(Number(n.value)))

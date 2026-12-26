@@ -43,6 +43,12 @@
   --calib-mark-fill: #c7c7cc;
   --calib-mark-stroke: transparent;
   --calib-mark-width: 0;
+  --calib-x-fill: #c7c7cc;
+  --calib-x-stroke: transparent;
+  --calib-x-sel: #1c1c1e;
+  --calib-y-fill: #c7c7cc;
+  --calib-y-stroke: transparent;
+  --calib-y-sel: #1c1c1e;
   --calib-bar-fill: #b9b1a9;
   --calib-bar-stroke: transparent;
   --calib-bar-width: 0;
@@ -544,6 +550,19 @@ body[data-dark='true'] .segBtn[aria-pressed='true'] {
   stroke-width: var(--calib-mark-width);
 }
 
+/* X 轴竖线 / Y 轴横线可各自独立配色 */
+.canvas .axis-x {
+  fill: var(--calib-x-fill);
+  stroke: var(--calib-x-stroke);
+  stroke-width: var(--calib-mark-width);
+}
+
+.canvas .axis-y {
+  fill: var(--calib-y-fill);
+  stroke: var(--calib-y-stroke);
+  stroke-width: var(--calib-mark-width);
+}
+
 .canvas .bar {
   fill: var(--calib-bar-fill);
   stroke: var(--calib-bar-stroke);
@@ -606,6 +625,15 @@ body[data-dark='true'] .segBtn[aria-pressed='true'] {
   fill: var(--calib-sel-fill);
   stroke: var(--calib-sel-stroke);
   stroke-width: var(--calib-sel-width);
+}
+
+/* X/Y 轴各自的选中色（特异性高于通用选中规则） */
+.canvas path.axis-x[data-on='true'] {
+  fill: var(--calib-x-sel);
+}
+
+.canvas path.axis-y[data-on='true'] {
+  fill: var(--calib-y-sel);
 }
 
 .canvas text[data-on='true'] {

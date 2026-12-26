@@ -37,6 +37,18 @@
   stroke-width: var(--calib-bar-width);
 }
 
+.axisX {
+  fill: var(--calib-x-fill);
+  stroke: var(--calib-x-stroke);
+  stroke-width: var(--calib-mark-width);
+}
+
+.axisY {
+  fill: var(--calib-y-fill);
+  stroke: var(--calib-y-stroke);
+  stroke-width: var(--calib-mark-width);
+}
+
 .glyph {
   fill: var(--calib-glyph-fill);
   stroke: var(--calib-glyph-stroke);
@@ -120,6 +132,15 @@
   fill: var(--calib-sel-fill);
   stroke: var(--calib-sel-stroke);
   stroke-width: var(--calib-sel-width);
+}
+
+/* X/Y 轴各自的选中色（特异性高于通用选中规则） */
+.plateSvg path.axisX[data-on='true'] {
+  fill: var(--calib-x-sel);
+}
+
+.plateSvg path.axisY[data-on='true'] {
+  fill: var(--calib-y-sel);
 }
 
 /* ---------- 已删掉的两段（2026-10-13，都别再捡回来） ----------

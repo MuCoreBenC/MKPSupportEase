@@ -24,6 +24,8 @@ export interface ArtifactPath {
   rule?: 'nonzero'
   /** 默认不显示的图形 */
   hidden?: boolean
+  /** XY 板校准线的归属轴 */
+  axis?: 'x' | 'y'
   hit: boolean
   d: string
 }
@@ -95,7 +97,7 @@ export function loopsOf(d: string, id: string): Pt[][] {
 }
 
 const PATH_LINE =
-  /^\s*\{ role: '([a-z]+)', id: '([^']+)'(?:, value: (-?[\d.]+))?(?:, label: '([^']*)')?(?:, rule: '(nonzero)')?(?:, hidden: (true))?, hit: (true|false), d: '([^']*)' \},?$/
+  /^\s*\{ role: '([a-z]+)', id: '([^']+)'(?:, value: (-?[\d.]+))?(?:, label: '([^']*)')?(?:, rule: '(nonzero)')?(?:, hidden: (true))?(?:, axis: '(x|y)')?, hit: (true|false), d: '([^']*)' \},?$/
 
 const TEXT_LINE =
   /^\s*\{ id: '([^']+)', text: ("(?:[^"\\]|\\.)*"), x: (-?[\d.]+), y: (-?[\d.]+), fontSize: (-?[\d.]+), anchor: '(start|middle|end)'(?:, rotate: (-?[\d.]+))?(?:, textLength: (-?[\d.]+))?, hit: (true|false) \},?$/
@@ -142,8 +144,9 @@ export function parseGenerated(src: string): Artifact {
       ...(m[4] === undefined ? {} : { label: m[4] }),
       ...(m[5] === undefined ? {} : { rule: 'nonzero' as const }),
       ...(m[6] === undefined ? {} : { hidden: true }),
-      hit: m[7] === 'true',
-      d: m[8],
+      ...(m[7] === undefined ? {} : { axis: m[7] as 'x' | 'y' }),
+      hit: m[8] === 'true',
+      d: m[9],
     })
   }
 
@@ -212,6 +215,7 @@ function shapeOf(p: ArtifactPath, index: number | undefined): Shape {
     ...(p.value === undefined ? {} : { value: p.value }),
     ...(p.label === undefined ? {} : { label: p.label }),
     ...(p.hidden ? { hidden: true } : {}),
+    ...(p.axis === undefined ? {} : { axis: p.axis }),
     ...(index === undefined ? {} : { index }),
   }
 }

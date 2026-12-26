@@ -15,6 +15,12 @@ export const VAR_MAP: [keyof ThemeOptions, string][] = [
   ['markFill', '--calib-mark-fill'],
   ['markStroke', '--calib-mark-stroke'],
   ['markWidth', '--calib-mark-width'],
+  ['xFill', '--calib-x-fill'],
+  ['xStroke', '--calib-x-stroke'],
+  ['xSel', '--calib-x-sel'],
+  ['yFill', '--calib-y-fill'],
+  ['yStroke', '--calib-y-stroke'],
+  ['ySel', '--calib-y-sel'],
   ['barFill', '--calib-bar-fill'],
   ['barStroke', '--calib-bar-stroke'],
   ['barWidth', '--calib-bar-width'],
@@ -33,6 +39,11 @@ export function themeVars(theme: ThemeOptions, indent = '    '): string {
 const ROLE_STYLE = `  .plate { fill: var(--calib-plate-fill); stroke: var(--calib-plate-stroke); stroke-width: var(--calib-plate-width) }
   .pad   { fill: var(--calib-pad-fill);   stroke: var(--calib-pad-stroke);   stroke-width: var(--calib-pad-width) }
   .mark  { fill: var(--calib-mark-fill);  stroke: var(--calib-mark-stroke);  stroke-width: var(--calib-mark-width) }
+  .bar   { fill: var(--calib-bar-fill);   stroke: var(--calib-bar-stroke);   stroke-width: var(--calib-bar-width) }
+  .axis-x { fill: var(--calib-x-fill); stroke: var(--calib-x-stroke); stroke-width: var(--calib-mark-width) }
+  .axis-y { fill: var(--calib-y-fill); stroke: var(--calib-y-stroke); stroke-width: var(--calib-mark-width) }
+  .axis-x[data-on="true"] { fill: var(--calib-x-sel) }
+  .axis-y[data-on="true"] { fill: var(--calib-y-sel) }
   .glyph { fill: var(--calib-glyph-fill); stroke: var(--calib-glyph-stroke); stroke-width: var(--calib-glyph-width) }
   .open  { fill: none; stroke: #d9714a; stroke-width: .25 }
   .tri   { stroke: none }
@@ -79,9 +90,12 @@ export function textNode(run: TextRun, cfg: Config, indent = '  ') {
   )
 }
 
+const axisClass = (s: Shape) =>
+  s.role === 'mark' && (s.axis === 'x' || s.axis === 'y') ? ` axis-${s.axis}` : ''
+
 const attrs = (s: Shape, cfg: Config) => {
   const hit = cfg.hit.clickableRoles.includes(s.role)
-  const cls = `${s.open ? 'open' : s.role}${s.tri ? ' tri' : ''}`
+  const cls = `${s.open ? 'open' : s.role}${axisClass(s)}${s.tri ? ' tri' : ''}`
   const bits = [`class="${cls}"`, `data-id="${s.id}"`, `data-hit="${hit}"`]
   if (s.value !== undefined) bits.push(`data-value="${s.value}"`)
   if (s.label) bits.push(`data-label="${s.label}"`)
@@ -100,7 +114,7 @@ export function emitSvg(doc: Doc, cfg: Config, all?: Record<string, ThemeOptions
     .map((s) => {
       const path = `  <path ${attrs(s, cfg)} fill-rule="${fillRule(s)}" d="${pathOf(s)}"/>`
       if (cfg.hit.hitShape !== 'rect' || !cfg.hit.clickableRoles.includes(s.role)) return path
-      const plain = `  <path class="${s.open ? 'open' : s.role}${s.tri ? ' tri' : ''}" data-hit="false" fill-rule="${fillRule(s)}" d="${pathOf(s)}"/>`
+      const plain = `  <path class="${s.open ? 'open' : s.role}${axisClass(s)}${s.tri ? ' tri' : ''}" data-hit="false" fill-rule="${fillRule(s)}" d="${pathOf(s)}"/>`
       return `${plain}\n  ${hitRect(s, cfg.hit.hitGrow)} ${attrs(s, cfg)}/>`
     })
     .join('\n')
@@ -206,6 +220,8 @@ export function emitTs(doc: Doc, cfg: Config, all?: Record<string, ThemeOptions>
       // 三角面并集（重叠图形）必须走 nonzero；普通单环/带孔轮廓走 evenodd
       if (s.tri) bits.push(`rule: 'nonzero'`)
       if (s.hidden) bits.push(`hidden: true`)
+      if (s.role === 'mark' && (s.axis === 'x' || s.axis === 'y'))
+        bits.push(`axis: '${s.axis}'`)
       bits.push(`hit: ${cfg.hit.clickableRoles.includes(s.role)}`)
       bits.push(`d: '${pathOf(s)}'`)
       return `  { ${bits.join(', ')} },`
@@ -251,6 +267,8 @@ export interface CalibPath {
   rule?: 'nonzero'
   /** 默认不显示的图形（如外框），工作台可再切显隐 */
   hidden?: boolean
+  /** XY 板可点校准线的归属轴：x = 竖线、y = 横线 */
+  axis?: 'x' | 'y'
   hit: boolean
   d: string
 }

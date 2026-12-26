@@ -317,10 +317,15 @@ export default function CalibPlate({
           if ((path as { hidden?: boolean }).hidden) return null
           // 用命中层时可见层一律不吃指针；退回老路时才让 path 自己可点
           const clickable = Boolean(onPick) && path.hit && !useRects
+          const pAxis = (path as { axis?: string }).axis
+          const axisCls =
+            path.role === 'mark' && (pAxis === 'x' || pAxis === 'y')
+              ? ` ${pAxis === 'x' ? s.axisX : s.axisY}`
+              : ''
           return (
             <path
               key={path.id}
-              className={s[path.role]}
+              className={`${s[path.role]}${axisCls}`}
               d={path.d}
               fillRule={(path as { rule?: string }).rule === 'nonzero' ? 'nonzero' : 'evenodd'}
               data-id={path.id}
