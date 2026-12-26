@@ -144,6 +144,12 @@ pub fn mode_to_calibration_string(m: Mode) -> &'static str {
 
 const CALIBRATION_RETRACT_MM: f64 = 2.0;
 
+/// 预估涂胶时长 ≤ 这个秒数就不降温：图形面特别小（笔只走 1~3 秒）时一降一升只会
+/// 反复折腾喷嘴，不值当。
+pub(crate) const CALIBRATION_COOLING_MIN_SECONDS: f64 = 10.0;
+/// 降温后提前回温的提前量：预估剩余 ≈ 这个秒数时发一句不阻断的 `M104 S{打印温度}`。
+pub(crate) const CALIBRATION_REHEAT_LEAD_SECONDS: f64 = 10.0;
+
 /// A1 启动段里 `G28` 之后、第一次平移之前插入的抬 Z。
 ///
 /// 真机口径：归零结束时 Z 就在 0（喷嘴贴着板），而下一条 `G1 X108 Y-0.5 F30000`
@@ -252,6 +258,7 @@ pub fn insert_calibration_gcode_with_receipt(
         z_dwell_sec,
         xy_dwell_sec,
         receipt,
+        None,
     )
     .map(OutLines::into_lines)
 }
@@ -271,6 +278,7 @@ pub(crate) fn insert_calibration_gcode_with_receipt_tracked(
     z_dwell_sec: i64,
     xy_dwell_sec: i64,
     receipt: Option<&mut CalibrationReceipt>,
+    tower_bbox: Option<crate::postproc::tower::TowerBBox>,
 ) -> Result<OutLines, PostprocError> {
     crate::ir::fill_defaults(ir_data);
     let machine_type_str = ir_data.machine.machine_type.clone();
@@ -349,19 +357,101 @@ pub(crate) fn insert_calibration_gcode_with_receipt_tracked(
         {
             mid_lines.pop();
         }
-        mid_lines.extend(midprint_resume_lines(
-            ir_data,
-            anchor.prev_z,
-            anchor.last_xy,
-        ));
+
+        /* 带塔的一次性校准：整趟照普通模型换笔那一套走（切笔回抽按 `MKP_*` 设置、
+         * 收笔后上塔擦嘴 + 补料、续打不回上一层最后点）；无塔时仍走原来的固定 ±2mm 口径。 */
+        let with_tower = ir_data.safety.calibration_tower;
+
+        /* 降温/回温：总闸是 `wiping.nozzle_cooling`（预设「涂胶期间是否降温」）；开着也只在
+         * 预估涂胶时长超过阈值时才降；降了就在预估剩余 ≈ 回温提前量处发一句不阻断的
+         * `M104 S{打印温度}`，续打处 `M109 S{打印温度}` 阻断兜底。 */
+        let mut do_cool = false;
+        let mut preheat: Option<(usize, String)> = None;
+        if is_new_mode && ir_data.wiping.nozzle_cooling {
+            let initial_feed =
+                ir_data.machine.travel_speed * crate::postproc::offset::MM_PER_MINUTE;
+            let cum = calibration_line_times(&mid_lines, initial_feed);
+            let est_secs = cum.last().copied().unwrap_or(0.0);
+            if est_secs > CALIBRATION_COOLING_MIN_SECONDS {
+                do_cool = true;
+                let temp = ir_data.toolhead.nozzle_switch_temperature;
+                if temp > 0.0 {
+                    let lead = CALIBRATION_REHEAT_LEAD_SECONDS.min(est_secs * 0.5);
+                    let at = preheat_insert_index(&cum, est_secs - lead, mid_lines.len());
+                    preheat = Some((at, format!("M104 S{temp:.0}")));
+                }
+            }
+        }
+        if let Some((at, line)) = preheat {
+            mid_lines.insert(at, line);
+        }
+
+        /* 切笔回抽：带塔才按 `MKP_retract` / `MKP_retract_speed` / `MKP_retract_at` 走；
+         * `wait` / `after_dock` 档落在挂载块里（与普通模型 `mount_toolhead` 同一落点）。 */
+        let (head_retract, mount_retract) = if with_tower {
+            tower_retract_plan(ir_data, &mid_lines)
+        } else {
+            (None, None)
+        };
+        if let Some((at, line)) = mount_retract {
+            let at = at.min(mid_lines.len());
+            mid_lines.insert(at, line);
+        }
+
+        if with_tower {
+            let Some(bbox) = tower_bbox else {
+                return Err(PostprocError::Calibration {
+                    message: format!(
+                        "mode={mode_str}：带塔校准块要用的塔框没有传进来（tower_bbox）"
+                    ),
+                });
+            };
+            /* 收笔（音乐之后）照普通模型上塔擦嘴：回位 → `;Prepare for next tower` →
+             * 阻断回温（降过温时到点已基本到温）→ 擦嘴移动 + 补料。 */
+            mid_lines.push("; Calibration Runtime: resume printing".to_string());
+            mid_lines.push(crate::postproc::tower::wipe::tower_entry_line(
+                ir_data,
+                &bbox,
+                anchor.prev_z + 3.0,
+            )?);
+            mid_lines.push(";Prepare for next tower".to_string());
+            mid_lines.push(format!(
+                "M109 S{:.0}",
+                ir_data.toolhead.nozzle_switch_temperature
+            ));
+            let wipe = crate::postproc::tower::wipe::TowerWipe::build(
+                ir_data,
+                &bbox,
+                anchor.prev_z,
+                /* 收笔之后：换笔补料照普通模型发 */
+                true,
+            )?;
+            mid_lines.extend(wipe.into_lines());
+        } else {
+            mid_lines.extend(midprint_resume_lines(
+                ir_data,
+                anchor.prev_z,
+                anchor.last_xy,
+            ));
+        }
 
         let mut new_lines: Vec<String> = Vec::new();
         if is_new_mode {
             new_lines.push("; Calibration Runtime: retract and cool down".to_string());
-            new_lines.push("G92 E0".to_string());
-            new_lines.push(format!("G1 E-{CALIBRATION_RETRACT_MM:.1} F1800"));
-            new_lines.push("G92 E0".to_string());
-            new_lines.push("M104 S30".to_string());
+            if with_tower {
+                if let Some(line) = head_retract {
+                    new_lines.push("G92 E0".to_string());
+                    new_lines.push(line);
+                    new_lines.push("G92 E0".to_string());
+                }
+            } else {
+                new_lines.push("G92 E0".to_string());
+                new_lines.push(format!("G1 E-{CALIBRATION_RETRACT_MM:.1} F1800"));
+                new_lines.push("G92 E0".to_string());
+            }
+            if do_cool {
+                new_lines.push("M104 S30".to_string());
+            }
         }
         new_lines.extend(mid_lines);
         /* 全部标 `Generated`；没有 `TailRaise`（收尾抬高行已换成续打行），
@@ -566,6 +656,127 @@ fn find_midprint_anchor(lines: &[String], limit: f64) -> Option<MidprintAnchor> 
     None
 }
 
+/// 估算校准块每一行执行完时累计花了多少秒（只看走位与 `G4 P<毫秒>` 停留）：
+/// 音乐（`M1006`）、回抽 / 补料等纯 E 行、温控 / 注释都不计 —— 判「值不值得降温」
+/// 看的是笔真正在走的时间，不是整块墙钟。
+fn calibration_line_times(lines: &[String], initial_feed_mm_per_min: f64) -> Vec<f64> {
+    let mut out: Vec<f64> = Vec::with_capacity(lines.len());
+    let mut total = 0.0_f64;
+    let mut f = initial_feed_mm_per_min;
+    let mut x: Option<f64> = None;
+    let mut y: Option<f64> = None;
+    let mut z: Option<f64> = None;
+    for line in lines {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with(';') {
+            let code = trimmed.split(';').next().unwrap_or("").trim();
+            let mut tokens = code.split_whitespace();
+            if let Some(cmd) = tokens.next() {
+                let cmd = cmd.to_ascii_uppercase();
+                if cmd == "G4" {
+                    for t in tokens {
+                        let v = t.strip_prefix('P').or_else(|| t.strip_prefix('p'));
+                        if let Some(ms) = v.and_then(|v| v.parse::<f64>().ok()) {
+                            total += ms / 1000.0;
+                        }
+                    }
+                } else if cmd == "G0" || cmd == "G1" {
+                    let (mut nx, mut ny, mut nz) = (x, y, z);
+                    for t in tokens {
+                        let mut chars = t.chars();
+                        let Some(axis) = chars.next().map(|c| c.to_ascii_uppercase()) else {
+                            continue;
+                        };
+                        let Ok(val) = chars.as_str().parse::<f64>() else {
+                            continue;
+                        };
+                        match axis {
+                            'X' => nx = Some(val),
+                            'Y' => ny = Some(val),
+                            'Z' => nz = Some(val),
+                            'F' if val > 0.0 => f = val,
+                            _ => {}
+                        }
+                    }
+                    let d_xy = match (x, y, nx, ny) {
+                        (Some(x0), Some(y0), Some(x1), Some(y1)) => {
+                            ((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt()
+                        }
+                        _ => 0.0,
+                    };
+                    let d_z = match (z, nz) {
+                        (Some(z0), Some(z1)) => (z1 - z0).abs(),
+                        _ => 0.0,
+                    };
+                    let dist = (d_xy * d_xy + d_z * d_z).sqrt();
+                    if f > 0.0 {
+                        total += dist / (f / 60.0);
+                    }
+                    x = nx;
+                    y = ny;
+                    z = nz;
+                }
+            }
+        }
+        out.push(total);
+    }
+    out
+}
+
+/// 提前回温的插行下标：累计时长第一次达到 `target_secs` 的那一行之后。
+fn preheat_insert_index(cum: &[f64], target_secs: f64, line_count: usize) -> usize {
+    match cum.iter().position(|&t| t >= target_secs) {
+        Some(i) => (i + 1).min(line_count),
+        None => line_count,
+    }
+}
+
+/// 校准块里 `;Mounting Toolhead` … `;Toolhead Mounted` 两行标记的下标。
+fn mount_section(lines: &[String]) -> Option<(usize, usize)> {
+    let start = lines
+        .iter()
+        .position(|l| l.trim() == ";Mounting Toolhead")?;
+    let rel = lines[start + 1..]
+        .iter()
+        .position(|l| l.trim() == ";Toolhead Mounted")?;
+    Some((start, start + 1 + rel))
+}
+
+/// 挂载块里的「带 X 的 G1 移动」行：`wait` 档回抽插在它后面（同 `mount_toolhead` 的口径）。
+fn is_x_move_line(line: &str) -> bool {
+    let code = line.split(';').next().unwrap_or("").trim();
+    code.starts_with("G1") && code.contains('X')
+}
+
+/// 带塔校准件（`safety.calibration_tower`）的切笔回抽：数值 / 速度 / 位置全照普通模型
+/// 那套设置（`MKP_retract` / `MKP_retract_speed` / `MKP_retract_at`）。
+/// 返回 `(块头那笔, mid_lines 里插的行)`；`MKP_retract == 0` 或挂载模板自带回抽时不发。
+fn tower_retract_plan(
+    ir_data: &Ir,
+    mid_lines: &[String],
+) -> (Option<String>, Option<(usize, String)>) {
+    use crate::postproc::pass1::{RetractAt, retract_at, swap_retract};
+    let Some(r) = swap_retract(ir_data) else {
+        return (None, None);
+    };
+    let line = r.line();
+    match retract_at(ir_data) {
+        RetractAt::Model => (Some(line), None),
+        RetractAt::Wait => {
+            let at = mount_section(mid_lines)
+                .and_then(|(start, end)| (start + 1..end).find(|&i| is_x_move_line(&mid_lines[i])));
+            match at {
+                Some(i) => (None, Some((i + 1, line))),
+                None => (Some(line), None),
+            }
+        }
+        RetractAt::AfterDock => match mount_section(mid_lines) {
+            Some((_, end)) => (None, Some((end, line))),
+            None => (Some(line), None),
+        },
+    }
+}
+
 /// 打印中途插完校准、收笔之后的续打恢复行：
 /// 回插入点前的 X/Y（仍在安全 Z 上）→ 复温等喷嘴回到打印温度 → 补回进给（块头回抽过 2mm）
 /// → 降到上一个已完成层的 Z；随后原层的 `; CHANGE_LAYER` 起照原样继续。
@@ -619,6 +830,7 @@ pub fn insert_calibration_blocks(
         ir_data,
         z_dwell_sec,
         xy_dwell_sec,
+        None,
     )
     .map(|(out, receipts)| (out.into_lines(), receipts))
 }
@@ -631,6 +843,7 @@ pub(crate) fn insert_calibration_blocks_tracked(
     ir_data: &mut Ir,
     z_dwell_sec: i64,
     xy_dwell_sec: i64,
+    tower_bbox: Option<crate::postproc::tower::TowerBBox>,
 ) -> Result<(OutLines, Vec<CalibrationReceipt>), PostprocError> {
     if targets.is_empty() {
         return Ok((input, Vec::new()));
@@ -646,9 +859,12 @@ pub(crate) fn insert_calibration_blocks_tracked(
             z_dwell_sec,
             xy_dwell_sec,
             Some(&mut receipt),
+            tower_bbox,
         )?;
         return Ok((out, vec![receipt]));
     }
+    /* 多块盘只有文件尾插（中途插入的 EASE 盘都是单块）；塔框参数只给单块中途插用。 */
+    let _ = tower_bbox;
 
     crate::ir::fill_defaults(ir_data);
     let machine_type_str = ir_data.machine.machine_type.clone();
@@ -1782,6 +1998,42 @@ fn split_g_code(code_part: &str, upper: &str, digit: u8) -> (String, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 预估时长：按 G0/G1 位移 ÷ 模态 F，加 G4 P<毫秒>；音乐/温控/纯 E 行不计。
+    /// 起点坐标未知：第一笔定 XY / 定 Z 的移动不计（块首那点位移忽略不计）。
+    #[test]
+    fn calibration_line_times_estimates_moves_and_dwell() {
+        let lines = [
+            "; XY Offset Calibration",
+            "G1 Z10 F1200",     // 起点 Z 未知：不计
+            "G1 X100 Y0 F6000", // 起点 X/Y 未知：不计
+            "G4 P2000",         // +2.0s
+            "M104 S30",
+            "G1 E0.4",           // 纯 E：0
+            "G1 X100 Y10 F600",  // 10mm / 10mm/s = 1.0s
+            "G1 X50 Y10 F12000", // 50mm / 200mm/s = 0.25s
+        ]
+        .map(|s| s.to_string());
+        let cum = calibration_line_times(&lines, 6000.0);
+        assert_eq!(cum.len(), lines.len());
+        assert!((cum[0] - 0.0).abs() < 1e-9, "{cum:?}");
+        assert!((cum[1] - 0.0).abs() < 1e-9, "{cum:?}");
+        assert!((cum[2] - 0.0).abs() < 1e-9, "{cum:?}");
+        assert!((cum[3] - 2.0).abs() < 1e-9, "{cum:?}");
+        assert!((cum[4] - 2.0).abs() < 1e-9, "{cum:?}");
+        assert!((cum[5] - 2.0).abs() < 1e-9, "{cum:?}");
+        assert!((cum[6] - 3.0).abs() < 1e-9, "{cum:?}");
+        assert!((cum[7] - 3.25).abs() < 1e-9, "{cum:?}");
+    }
+
+    /// 提前回温插行：落在累计时长第一次达到目标的那一行之后。
+    #[test]
+    fn preheat_insert_index_picks_the_line_after_target_elapsed() {
+        let cum = [0.0, 0.5, 1.5, 2.5, 3.0];
+        assert_eq!(preheat_insert_index(&cum, 1.0, 5), 3);
+        assert_eq!(preheat_insert_index(&cum, 3.0, 5), 5);
+        assert_eq!(preheat_insert_index(&cum, 9.0, 5), 5);
+    }
 
     /// A1 的 `;===== extrude cali test` 段里 M109 带 4 个空格缩进。
     /// 最小化必须把它改成**不阻塞**的 `M104 S30`；只改 S 不改命令会留下

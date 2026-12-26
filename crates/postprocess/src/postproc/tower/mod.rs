@@ -15,6 +15,7 @@ pub mod plan;
 pub mod rib;
 pub mod sheath;
 pub mod spiral;
+pub(crate) mod wipe;
 
 mod template;
 

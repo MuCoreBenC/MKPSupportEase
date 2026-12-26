@@ -923,6 +923,17 @@ fn run(
         compact_schedule.as_ref(),
     )?;
     let tower_height = p2.tower_height;
+    /* 带塔校准件（EASE 一次性）收笔后的塔上擦嘴段与塔片同一套定位偏移：塔框按 pass2
+     * 同一口径算（无稀疏层时按压缩塔顶；校准模式不走压缩，等价最终件高）。 */
+    let tower_bbox = crate::postproc::tower::calculate_tower_bbox(
+        &ir.wiping.outer_structure,
+        ir.sheath.base_expand,
+        ir.rib.extra_length,
+        ir.rib.width,
+        effective_tower_height,
+        ir.machine.nozzle_diameter,
+        ir.machine.first_layer_height,
+    );
     let mut out_lines = OutLines::from_slicer(p2.lines);
 
     /* 塔片比喷嘴允许的层高还厚：塔片按本层 Z 增量打，正常切片不会出现
@@ -978,7 +989,12 @@ fn run(
             ir.prefs.xy_calibration_dwell_sec,
         );
         let (lines, receipts) = crate::postproc::calibration::insert_calibration_blocks_tracked(
-            out_lines, &targets, &mut ir, z_dwell, xy_dwell,
+            out_lines,
+            &targets,
+            &mut ir,
+            z_dwell,
+            xy_dwell,
+            Some(tower_bbox),
         )?;
         out_lines = lines;
         /* 第 7 步没跑（静态校准）时这里才拿得到回执；两边都有就以后者为准（同一次认档）。 */
@@ -1783,6 +1799,7 @@ mod tests {
             2,
             3,
             None,
+            None,
         )
         .expect("校准插入失败");
         assert!(
@@ -1842,6 +1859,7 @@ mod tests {
             centroid,
             2,
             3,
+            None,
             None,
         )
         .expect("校准插入失败");
