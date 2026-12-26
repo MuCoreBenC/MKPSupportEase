@@ -194,13 +194,15 @@ export function emitHotspots(doc: Doc, cfg: Config): string {
 
 /** 应用直接 import：真实 path 数组 + 热区 + 全部配色，运行时零解析 */
 export function emitTs(doc: Doc, cfg: Config, all?: Record<string, ThemeOptions>): string {
-  const paths = visible(doc)
+  const paths = doc.shapes
+    .filter((s) => s.role !== 'ignore' && s.role !== 'text')
     .map((s) => {
       const bits = [`role: '${s.role}'`, `id: '${s.id}'`]
       if (s.value !== undefined) bits.push(`value: ${s.value}`)
       if (s.label) bits.push(`label: '${s.label}'`)
       // 三角面并集（重叠图形）必须走 nonzero；普通单环/带孔轮廓走 evenodd
       if (s.tri) bits.push(`rule: 'nonzero'`)
+      if (s.hidden) bits.push(`hidden: true`)
       bits.push(`hit: ${cfg.hit.clickableRoles.includes(s.role)}`)
       bits.push(`d: '${pathOf(s)}'`)
       return `  { ${bits.join(', ')} },`
@@ -244,6 +246,8 @@ export interface CalibPath {
   label?: string
   /** 只有三角面并集（重叠图形）才带；缺省按 evenodd 填 */
   rule?: 'nonzero'
+  /** 默认不显示的图形（如外框），工作台可再切显隐 */
+  hidden?: boolean
   hit: boolean
   d: string
 }

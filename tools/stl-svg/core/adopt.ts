@@ -22,6 +22,8 @@ export interface ArtifactPath {
   label?: string
   /** 只有三角面并集（重叠图形）才带 */
   rule?: 'nonzero'
+  /** 默认不显示的图形 */
+  hidden?: boolean
   hit: boolean
   d: string
 }
@@ -93,7 +95,7 @@ export function loopsOf(d: string, id: string): Pt[][] {
 }
 
 const PATH_LINE =
-  /^\s*\{ role: '([a-z]+)', id: '([^']+)'(?:, value: (-?[\d.]+))?(?:, label: '([^']*)')?(?:, rule: '(nonzero)')?, hit: (true|false), d: '([^']*)' \},?$/
+  /^\s*\{ role: '([a-z]+)', id: '([^']+)'(?:, value: (-?[\d.]+))?(?:, label: '([^']*)')?(?:, rule: '(nonzero)')?(?:, hidden: (true))?, hit: (true|false), d: '([^']*)' \},?$/
 
 const TEXT_LINE =
   /^\s*\{ id: '([^']+)', text: ("(?:[^"\\]|\\.)*"), x: (-?[\d.]+), y: (-?[\d.]+), fontSize: (-?[\d.]+), anchor: '(start|middle|end)'(?:, rotate: (-?[\d.]+))?(?:, textLength: (-?[\d.]+))?, hit: (true|false) \},?$/
@@ -139,8 +141,9 @@ export function parseGenerated(src: string): Artifact {
       ...(m[3] === undefined ? {} : { value: Number(m[3]) }),
       ...(m[4] === undefined ? {} : { label: m[4] }),
       ...(m[5] === undefined ? {} : { rule: 'nonzero' as const }),
-      hit: m[6] === 'true',
-      d: m[7],
+      ...(m[6] === undefined ? {} : { hidden: true }),
+      hit: m[7] === 'true',
+      d: m[8],
     })
   }
 
@@ -208,6 +211,7 @@ function shapeOf(p: ArtifactPath, index: number | undefined): Shape {
     points: flat.length,
     ...(p.value === undefined ? {} : { value: p.value }),
     ...(p.label === undefined ? {} : { label: p.label }),
+    ...(p.hidden ? { hidden: true } : {}),
     ...(index === undefined ? {} : { index }),
   }
 }

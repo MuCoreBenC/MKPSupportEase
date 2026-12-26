@@ -98,6 +98,19 @@ const XY_DARK: ThemeOptions = {
   selWidth: 0,
 }
 
+/** 一次性 Z 板（ease2-zoffset）定稿配色：在工作台按用户这次调好的参数固化 */
+const EASE2_Z_LIGHT: ThemeOptions = {
+  ...Z_LIGHT,
+  markFill: '#e6e6e6',
+  barFill: '#f0f0f0',
+}
+const EASE2_Z_DARK: ThemeOptions = {
+  ...Z_DARK,
+  markFill: '#262626',
+  barFill: '#3b3b3b',
+  selStroke: '#878787',
+}
+
 /** 板名（STL 名 / 产物名）→ 主软件里它属于哪一族配色 */
 export function appFamilyOf(model: string): AppFamily {
   const m = model.toLowerCase()
@@ -106,6 +119,9 @@ export function appFamilyOf(model: string): AppFamily {
 }
 
 export function appPaletteOf(model: string, dark: boolean): ThemeOptions {
+  if (model.toLowerCase().includes('ease2')) {
+    return { ...(dark ? EASE2_Z_DARK : EASE2_Z_LIGHT) }
+  }
   const fam = appFamilyOf(model)
   if (fam === 'precise') return { ...(dark ? XY_DARK : XY_LIGHT) }
   return { ...(dark ? Z_DARK : Z_LIGHT) }

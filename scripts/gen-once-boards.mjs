@@ -168,8 +168,8 @@ function splitComb(comb, spec) {
 }
 
 /**
- * 从 XY 板 s36 / s37 的真实 E 形梳齿轮廓切出 11 横 + 9 竖共 20 条可点线：
- * 竖梁 / 底梁（连接线）与 s38 底板仍为不可点的 plate，只把齿裁成 mark。
+ * 从 XY 板 s36 / s37 的真实 E 形梳齿轮廓切出 11 横 + 9 竖共 20 条可点线
+ * 以及两条不可点的连接条（s36 左侧竖梁 bar_left、s37 底部横梁 bar_bottom）：
  * 每条齿的 delta 按中心坐标匹配 spec 的 lines 标定值。
  */
 function linesFromXYComb(doc, spec, minX, maxY) {
@@ -177,7 +177,7 @@ function linesFromXYComb(doc, spec, minX, maxY) {
   const s37 = doc.shapes.find((s) => s.id === 's37')
   const specs = (spec.hotspotGroups ?? []).filter((g) => g.kind === 'lines')
   const out = []
-  let bar = null
+  const bars = []
   const fmt = (v) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1))
 
   const matchSpec = (g, center, axis) => {
@@ -225,6 +225,9 @@ function linesFromXYComb(doc, spec, minX, maxY) {
         })
       })
     }
+    // 左侧竖梁：x=7.54..10.54 的纯竖梁，role 'bar'（不可点、与底板不同色）
+    const spinePts = clipRect(loop, s36.bbox[0] - 0.5, s36.bbox[1] - 0.5, barRight, s36.bbox[3] + 0.5)
+    if (spinePts.length >= 3) bars.push(shapeOfPts('bar_left', 'bar', spinePts, s36.z))
   }
 
   // s37：底梁上沿 y=48，竖齿从各自顶端伸到 48；在 y=44 扫出 9 条齿的 x 区间
@@ -259,9 +262,9 @@ function linesFromXYComb(doc, spec, minX, maxY) {
     }
     // 底梁：y=48..51 的纯横梁，role 'bar'（不可点、与底板不同色）
     const beamPts = clipRect(loop, s37.bbox[0] - 0.5, barTop, s37.bbox[2] + 0.5, s37.bbox[3] + 0.5)
-    if (beamPts.length >= 3) bar = shapeOfPts('bar_bottom', 'bar', beamPts, s37.z)
+    if (beamPts.length >= 3) bars.push(shapeOfPts('bar_bottom', 'bar', beamPts, s37.z))
   }
-  return { cells: out, bar }
+  return { cells: out, bars }
 }
 
 for (const j of jobs) {
@@ -305,12 +308,15 @@ for (const j of jobs) {
     const at = doc.shapes.indexOf(comb)
     const added = bar ? [bar, ...cells] : [...cells]
     doc.shapes.splice(at < 0 ? doc.shapes.length : at, 1, ...added)
+    // 外框 s0 默认隐藏（保留在列表里可再切显隐）
+    const frame = doc.shapes.find((s) => s.id === 's0')
+    if (frame) frame.hidden = true
   } else {
-    const { cells, bar } = linesFromXYComb(doc, spec, minX, maxY)
+    const { cells, bars } = linesFromXYComb(doc, spec, minX, maxY)
     cells.sort((a, b) => a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0])
     cells.forEach((c, i) => { c.index = i })
     hotspots = cells
-    const added = bar ? [...cells, bar] : [...cells]
+    const added = [...cells, ...bars]
     const firstGlyph = doc.shapes.findIndex((s) => s.role === 'glyph')
     doc.shapes.splice(firstGlyph < 0 ? doc.shapes.length : firstGlyph, 0, ...added)
   }
