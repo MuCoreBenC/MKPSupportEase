@@ -194,8 +194,11 @@ export function emitHotspots(doc: Doc, cfg: Config): string {
 
 /** 应用直接 import：真实 path 数组 + 热区 + 全部配色，运行时零解析 */
 export function emitTs(doc: Doc, cfg: Config, all?: Record<string, ThemeOptions>): string {
+  // 和 emitSvg 同样的绘制层序（底板 → 细线 → 连接条 → 刻字 → 刻度块），
+  // 但不滤掉 hidden，以便产物保留 s0 这类默认隐藏的图形供工作台切换显隐
   const paths = doc.shapes
     .filter((s) => s.role !== 'ignore' && s.role !== 'text')
+    .sort((a, b) => ORDER[a.role] - ORDER[b.role] || b.area - a.area)
     .map((s) => {
       const bits = [`role: '${s.role}'`, `id: '${s.id}'`]
       if (s.value !== undefined) bits.push(`value: ${s.value}`)
