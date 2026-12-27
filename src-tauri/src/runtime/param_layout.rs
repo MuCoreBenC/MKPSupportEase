@@ -1,8 +1,9 @@
 //! **个人参数排序**：只保存用户主动调整过的相对顺序，不改默认布局与参数值。
 //!
-//! `<appDataDir>/run/param-layout-personal.json`（schema 1）：
+//! `<appDataDir>/run/param-layout-personal.json`（schema 2）：
 //! - 稀疏覆盖：页签 / 分组 / 参数 key 的已移动顺序与跨组映射；
 //! - 未出现的页签、分组、参数永远跟随当前版本的默认顺序；
+//! - 默认分组结构升级时提升 schema，旧覆盖按空处理，避免旧顺序遮住新默认；
 //! - 文件损坏按空布局处理（下次保存重写），不让弹窗打不开。
 
 use std::collections::BTreeMap;
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::AppError;
 use crate::fsx::atomic::atomic_write_json;
 
-pub const PERSONAL_LAYOUT_SCHEMA: u32 = 1;
+pub const PERSONAL_LAYOUT_SCHEMA: u32 = 2;
 const LAYOUT_FILE: &str = "run/param-layout-personal.json";
 
 /// 个人布局覆盖（全部字段可选/可空，只记录动过的项）。
@@ -80,7 +81,15 @@ pub fn load(root: &Path) -> PersonalParamLayout {
         return PersonalParamLayout::default();
     };
     match serde_json::from_slice::<PersonalParamLayout>(&bytes) {
-        Ok(layout) => layout.sanitize(),
+        Ok(layout) if layout.schema == PERSONAL_LAYOUT_SCHEMA => layout.sanitize(),
+        Ok(layout) => {
+            tracing::info!(
+                found = layout.schema,
+                expected = PERSONAL_LAYOUT_SCHEMA,
+                "个人参数排序为旧版默认结构，本次按新默认顺序显示"
+            );
+            PersonalParamLayout::default()
+        }
         Err(err) => {
             tracing::warn!(error = %err, "个人参数排序文件损坏，本次按默认顺序处理");
             PersonalParamLayout::default()
@@ -154,6 +163,18 @@ mod tests {
         reset(d.path()).unwrap();
         assert_eq!(load(d.path()), PersonalParamLayout::default());
         reset(d.path()).unwrap();
+    }
+
+    #[test]
+    fn old_schema_is_discarded_after_default_layout_upgrade() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("run")).unwrap();
+        std::fs::write(
+            path_of(d.path()),
+            br#"{"schema":1,"tabOrder":["wiping","offset"],"sectionOrder":{},"itemOrder":{},"movedItems":{}}"#,
+        )
+        .unwrap();
+        assert_eq!(load(d.path()), PersonalParamLayout::default());
     }
 
     #[test]

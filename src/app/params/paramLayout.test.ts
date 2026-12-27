@@ -166,7 +166,7 @@ describe('按使用频率预览排序', () => {
     const layout = emptyPersonalLayout()
     layout.tabOrder = ['glue']
     const parsed = JSON.parse(exportLayoutJson(layout)) as Record<string, unknown>
-    expect(parsed.schema).toBe(1)
+    expect(parsed.schema).toBe(2)
     expect(parsed.tabOrder).toEqual(['glue'])
     expect(isDeveloperContext('internal', '')).toBe(true)
     expect(isDeveloperContext('offset', '/DEV')).toBe(true)

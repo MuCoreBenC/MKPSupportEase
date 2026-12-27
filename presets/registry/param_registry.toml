@@ -6,10 +6,10 @@ label = "偏移与高度"
 labelEn = "Offsets & heights"
 labelJa = "オフセットと高さ"
 labelTw = "偏移與高度"
-description = "笔尖偏移、涂胶高度与避让、方向补偿与 Z 轴抬升。"
-descriptionEn = "Pen offsets, glue heights/avoidance, Z-direction compensation and Z lift."
-descriptionJa = "ペンオフセット、塗布高さと回避、Z 補正、Z リフト。"
-descriptionTw = "筆尖偏移、塗膠高度與避讓、方向補償與 Z 軸抬升。"
+description = "笔尖偏移、涂胶速度系数与 Z 轴抬升；涂胶高度/避让已归入涂胶页，方向补偿移入更多页。"
+descriptionEn = "Pen offsets, glue speed factor and Z lift; glue heights/avoidance moved to Glue, Z compensation to More."
+descriptionJa = "ペンオフセット、塗布速度係数、Z リフト。塗布高さ・回避は塗布タブ、Z 補正はその他タブへ移動。"
+descriptionTw = "筆尖偏移、塗膠速度係數與 Z 軸抬升；塗膠高度／避讓已歸入塗膠頁，方向補償移入更多頁。"
 order = 10.0
 icon = "wrench"
 
@@ -26,18 +26,6 @@ descriptionTw = "工具頭筆尖偏移、塗膠移動速度與塗膠速度係數
 order = 0.0
 
 [[tabs.sections]]
-id = "glue_height"
-label = "涂胶高度与避让"
-labelEn = "Glue height and avoidance"
-labelJa = "塗布高さと回避"
-labelTw = "塗膠高度與避讓"
-description = "涂胶高度、边缘避让、小面积停留与段间抬升。"
-descriptionEn = "Glue heights, edge avoidance, small-area dwell and segment lift."
-descriptionJa = "塗布高さ、エッジ回避、小面積の停止、区間リフト。"
-descriptionTw = "塗膠高度、邊緣避讓、小面積停留與段間抬升。"
-order = 1.0
-
-[[tabs.sections]]
 id = "z_lift"
 label = "Z轴抬升"
 labelEn = "Z lift"
@@ -47,19 +35,7 @@ description = "Z 轴抬升高度参数"
 descriptionEn = "Z lift height parameters"
 descriptionJa = "Z 軸リフト高さのパラメータ"
 descriptionTw = "Z 軸抬升高度參數"
-order = 2.0
-
-[[tabs.sections]]
-id = "glue_z_compensation"
-label = "涂胶方向补偿（预留）"
-labelEn = "Glue Z compensation (reserved)"
-labelJa = "塗布 Z 補正（予約）"
-labelTw = "塗膠方向補償（預留）"
-description = "涂胶 Z 方向补偿参数；低频/预留，默认保持即可。"
-descriptionEn = "Glue Z directional compensation (reserved / low-frequency; keep defaults)."
-descriptionJa = "塗布の Z 方向補正（予約・低頻度。既定値のまま推奨）。"
-descriptionTw = "塗膠 Z 方向補償參數；低頻率/預留，預設保持即可。"
-order = 3.0
+order = 1.0
 
 [[tabs]]
 id = "wiping"
@@ -95,36 +71,28 @@ descriptionTw = "擦拭塔位置與列印參數"
 order = 1.0
 
 [[tabs.sections]]
-id = "custom_1"
-label = "支撑"
-labelEn = "Support"
-labelJa = "サポート"
-labelTw = "支撐"
+id = "tower_speed_flow"
+label = "擦料塔速度与流量"
+labelEn = "Tower speed and flow"
+labelJa = "ワイプタワーの速度と流量"
+labelTw = "擦拭塔速度與流量"
+description = "擦料塔流量、速度与斜肋/护套速度来源等高频参数。"
+descriptionEn = "Tower flow, speed, and rib/sheath speed sources (common tuning)."
+descriptionJa = "ワイプタワーの流量・速度・リブ/シース速度設定。"
+descriptionTw = "擦拭塔流量、速度與斜肋／護套速度來源等高頻參數。"
 order = 2.0
 
 [[tabs.sections]]
-id = "safety_advanced"
-label = "安全与高级参数"
-labelEn = "Safety and advanced"
-labelJa = "安全と詳細設定"
-labelTw = "安全與進階參數"
-description = "安全与高级擦料塔参数"
-descriptionEn = "Safety and advanced wipe tower parameters"
-descriptionJa = "ワイプタワーの安全・詳細パラメータ"
-descriptionTw = "擦拭塔安全與進階參數"
+id = "tower_behavior"
+label = "擦料塔层高与离塔"
+labelEn = "Tower layer height and leaving"
+labelJa = "ワイプタワーの層高と離脱"
+labelTw = "擦拭塔層高與離塔"
+description = "擦料塔层高、擦嘴方式、安全抬升高度与离塔回抽。"
+descriptionEn = "Tower layer height, wipe mode, safe Z lift and leaving retract."
+descriptionJa = "ワイプタワーの層高・ワイプ方式・安全高さ・離脱リトラクト。"
+descriptionTw = "擦拭塔層高、擦嘴方式、安全抬升高度與離塔回抽。"
 order = 3.0
-
-[[tabs.sections]]
-id = "disk_action"
-label = "圆盘动作控制"
-labelEn = "Disc control"
-labelJa = "ディスク動作制御"
-labelTw = "圓盤動作控制"
-description = "圆盘擦拭动作控制参数"
-descriptionEn = "Disc wiping motion control parameters"
-descriptionJa = "ディスクワイプの動作制御パラメータ"
-descriptionTw = "圓盤擦拭動作控制參數"
-order = 4.0
 
 [[tabs.sections]]
 id = "tower_structure"
@@ -136,7 +104,31 @@ description = "擦料塔结构加强参数"
 descriptionEn = "Wipe tower structural reinforcement parameters"
 descriptionJa = "ワイプタワーの構造補強パラメータ"
 descriptionTw = "擦拭塔結構加強參數"
+order = 4.0
+
+[[tabs.sections]]
+id = "tower_no_sparse"
+label = "无稀疏层与离塔擦料"
+labelEn = "No-sparse layers and leaving wipe"
+labelJa = "間引きなし層と離塔ワイプ"
+labelTw = "無稀疏層與離塔擦料"
+description = "无稀疏层、小面积跳过塔片、离塔落点、小阳台与离塔擦料线等低频参数。"
+descriptionEn = "Low-frequency no-sparse layers, skip-tower, leaving point, balcony and wipe-line parameters."
+descriptionJa = "間引きなし層・塔スキップ・離脱点・バルコニー・離脱ワイプ線の低頻度パラメータ。"
+descriptionTw = "無稀疏層、小面積跳過塔片、離塔落點、小陽台與離塔擦料線等低頻參數。"
 order = 5.0
+
+[[tabs.sections]]
+id = "disk_action"
+label = "圆盘动作控制"
+labelEn = "Disc control"
+labelJa = "ディスク動作制御"
+labelTw = "圓盤動作控制"
+description = "圆盘擦拭动作控制参数"
+descriptionEn = "Disc wiping motion control parameters"
+descriptionJa = "ディスクワイプの動作制御パラメータ"
+descriptionTw = "圓盤擦拭動作控制參數"
+order = 6.0
 
 [[tabs.sections]]
 id = "tower_pen_wipe"
@@ -148,7 +140,7 @@ description = "在擦料塔上清洁笔头的预留参数，当前版本不产�
 descriptionEn = "Reserved pen-tip cleaning on the wipe tower; no action in this version."
 descriptionJa = "ワイプタワーでペン先を拭う予約パラメータ。現バージョンでは動作しません。"
 descriptionTw = "在擦拭塔上清潔筆頭的預留參數，目前版本不產生動作。"
-order = 6.0
+order = 7.0
 
 [[tabs]]
 id = "glue"
@@ -160,52 +152,16 @@ order = 30.0
 icon = "paintbrush"
 
 [[tabs.sections]]
-id = "glue_ironing"
-label = "支撑面熨烫"
-labelEn = "Support ironing"
-labelJa = "サポート面アイロニング"
-labelTw = "支撐面熨燙"
-description = "支撑面熨烫与稀疏涂胶参数"
-descriptionEn = "Support surface ironing and sparse glue parameters"
-descriptionJa = "サポート面のアイロニングと間引き塗布のパラメータ"
-descriptionTw = "支撐面熨燙與稀疏塗膠參數"
-order = 0.0
-
-[[tabs.sections]]
-id = "fan_control"
-label = "温控与风扇"
-labelEn = "Temperature and fan"
-labelJa = "温度制御とファン"
-labelTw = "溫控與風扇"
-description = "涂胶时开风扇与风扇强度。"
-descriptionEn = "Fan while gluing and its PWM strength."
-descriptionJa = "塗布中のファンと PWM 強さ。"
-descriptionTw = "塗膠時開風扇與風扇強度。"
-order = 0.5
-
-[[tabs.sections]]
-id = "pen_revitalization"
-label = "润笔"
-labelEn = "Priming"
-labelJa = "プライミング"
-labelTw = "潤筆"
-description = "润笔参数"
-descriptionEn = "Priming and first-pen activation parameters"
-descriptionJa = "プライミングと初回筆の活性化パラメータ"
-descriptionTw = "潤筆與潤筆參數"
-order = 1.0
-
-[[tabs.sections]]
 id = "glue_grouping"
-label = "涂胶分组"
-labelEn = "Glue grouping"
-labelJa = "塗布グループ"
-labelTw = "塗膠分組"
+label = "涂胶分组与变速"
+labelEn = "Glue grouping and speed"
+labelJa = "塗布グループと速度"
+labelTw = "塗膠分組與變速"
 description = "涂胶段如何并组，以及分组变速。"
 descriptionEn = "How glue segments are grouped, and per-group speed."
 descriptionJa = "塗布セグメントのグループ化とグループ別速度。"
 descriptionTw = "塗膠段如何併組，以及分組變速。"
-order = 2.0
+order = 0.0
 
 [[tabs.sections]]
 id = "glue_wait"
@@ -217,7 +173,67 @@ description = "每组涂完抬笔后停多久等胶粘住；可固定秒数，�
 descriptionEn = "Pause after each glue group so the glue can set; fixed seconds, optionally scaled by group length."
 descriptionJa = "各グループを塗り終えてから待つ秒数。固定またはグループ長で調整できます。"
 descriptionTw = "每組塗完抬筆後停多久讓膠貼住；可固定秒數，也可按組長範圍延長。"
+order = 1.0
+
+[[tabs.sections]]
+id = "glue_height"
+label = "涂胶高度与避让"
+labelEn = "Glue height and avoidance"
+labelJa = "塗布高さと回避"
+labelTw = "塗膠高度與避讓"
+description = "涂胶高度、边缘避让、小面积停留与段间抬升。"
+descriptionEn = "Glue heights, edge avoidance, small-area dwell and segment lift."
+descriptionJa = "塗布高さ、エッジ回避、小面積の停止、区間リフト。"
+descriptionTw = "塗膠高度、邊緣避讓、小面積停留與段間抬升。"
+order = 2.0
+
+[[tabs.sections]]
+id = "glue_ironing"
+label = "支撑面熨烫"
+labelEn = "Support ironing"
+labelJa = "サポート面アイロニング"
+labelTw = "支撐面熨燙"
+description = "支撑面熨烫参数。"
+descriptionEn = "Support surface ironing parameters."
+descriptionJa = "サポート面アイロニングのパラメータ。"
+descriptionTw = "支撐面熨燙參數。"
 order = 3.0
+
+[[tabs.sections]]
+id = "glue_support"
+label = "支撑"
+labelEn = "Support"
+labelJa = "サポート"
+labelTw = "支撐"
+description = "支撑体出料倍率与过滤过小的支撑涂胶面。"
+descriptionEn = "Support extrusion multiplier and filtering tiny support glue areas."
+descriptionJa = "サポート体の押し出し倍率と小さすぎるサポート塗布面の除外。"
+descriptionTw = "支撐體出料倍率與過濾過小的支撐塗膠面。"
+order = 4.0
+
+[[tabs.sections]]
+id = "pen_revitalization"
+label = "润笔"
+labelEn = "Priming"
+labelJa = "プライミング"
+labelTw = "潤筆"
+description = "润笔参数"
+descriptionEn = "Priming and first-pen activation parameters"
+descriptionJa = "プライミングと初回筆の活性化パラメータ"
+descriptionTw = "潤筆與潤筆參數"
+order = 5.0
+
+[[tabs.sections]]
+id = "fan_control"
+label = "温控与风扇"
+labelEn = "Temperature and fan"
+labelJa = "温度制御とファン"
+labelTw = "溫控與風扇"
+description = "涂胶时开风扇与风扇强度。"
+descriptionEn = "Fan while gluing and its PWM strength."
+descriptionJa = "塗布中のファンと PWM 強さ。"
+descriptionTw = "塗膠時開風扇與風扇強度。"
+order = 6.0
 
 [[tabs.sections]]
 id = "glue_params"
@@ -225,11 +241,11 @@ label = "涂胶基础"
 labelEn = "Glue basics"
 labelJa = "塗布の基本"
 labelTw = "塗膠基礎"
-description = "小特征速度系数、涂胶遍数等基础参数。"
-descriptionEn = "Basic glue settings such as the small-feature speed factor and pass count."
-descriptionJa = "小特徴の速度係数や塗布回数などの基本パラメータ。"
-descriptionTw = "小特徵速度係數、塗膠遍數等基礎參數。"
-order = 4.0
+description = "涂胶遍数与小喷嘴涂胶保留比例等低频基础参数。"
+descriptionEn = "Low-frequency glue basics such as pass count and small-nozzle sparse ratio."
+descriptionJa = "塗布回数や小口径ノズルの間引き率など、低頻度の基本パラメータ。"
+descriptionTw = "塗膠遍數與小噴嘴塗膠保留比例等低頻基礎參數。"
+order = 7.0
 
 [[tabs]]
 id = "gcode"
@@ -241,16 +257,28 @@ order = 40.0
 icon = "terminal"
 
 [[tabs.sections]]
-id = "custom_gcode"
-label = "自定义G-code"
-labelEn = "Custom G-code"
-labelJa = "カスタム G-code"
-labelTw = "自訂 G-code"
-description = "自定义 G-code 指令"
-descriptionEn = "Custom G-code commands"
-descriptionJa = "カスタム G-code 命令"
-descriptionTw = "自訂 G-code 指令"
+id = "pen_mount"
+label = "落笔"
+labelEn = "Pen mount"
+labelJa = "ペン装着"
+labelTw = "落筆"
+description = "落笔自定义指令、判定位、准备位与到位速度。"
+descriptionEn = "Pen mount G-code, detection point, prepare position and approach speed."
+descriptionJa = "ペン装着 G-code、検出位置、準備位置、装着速度。"
+descriptionTw = "落筆自訂指令、判定位、準備位與到位速度。"
 order = 0.0
+
+[[tabs.sections]]
+id = "pen_unmount"
+label = "收笔与回抽补料"
+labelEn = "Pen unmount, retract and prime"
+labelJa = "ペン離脱・リトラクト・補給"
+labelTw = "收筆與回抽補料"
+description = "收笔回抽、补料及收笔自定义指令与位置。"
+descriptionEn = "Pen unmount retract, prime and unmount G-code positions."
+descriptionJa = "ペン離脱時のリトラクト、補給、G-code と位置。"
+descriptionTw = "收筆回抽、補料及收筆自訂指令與位置。"
+order = 1.0
 
 [[tabs]]
 id = "advanced"
@@ -285,6 +313,18 @@ descriptionJa = "機種専用パラメータ"
 descriptionTw = "機型專屬參數"
 order = 1.0
 
+[[tabs.sections]]
+id = "glue_z_compensation"
+label = "涂胶方向补偿（预留）"
+labelEn = "Glue Z compensation (reserved)"
+labelJa = "塗布 Z 補正（予約）"
+labelTw = "塗膠方向補償（預留）"
+description = "涂胶 Z 方向补偿参数；低频/预留，默认保持即可。"
+descriptionEn = "Glue Z directional compensation (reserved / low-frequency; keep defaults)."
+descriptionJa = "塗布の Z 方向補正（予約・低頻度。既定値のまま推奨）。"
+descriptionTw = "塗膠 Z 方向補償參數；低頻率/預留，預設保持即可。"
+order = 2.0
+
 [[tabs]]
 id = "internal"
 label = "内部参数"
@@ -306,7 +346,6 @@ descriptionJa = "タワー離脱と螺旋の低レベル動作パラメータ"
 descriptionTw = "離塔與螺旋的底層動作參數"
 order = 0.0
 
-
 [[params]]
 key = "toolhead.MKP_retract"
 configKey = "MKPRetract"
@@ -326,7 +365,7 @@ uiComponent = "number"
 defaultValue = -5.0
 scope = "universal"
 section = "toolhead"
-layout = { order = 0.8, sectionId = "custom_gcode" }
+layout = { order = 1.0, sectionId = "pen_unmount" }
 min = -50.0
 max = 0.0
 step = 0.1
@@ -373,7 +412,7 @@ uiComponent = "number"
 defaultValue = 25.0
 scope = "universal"
 section = "toolhead"
-layout = { order = 0.9, sectionId = "custom_gcode" }
+layout = { order = 2.0, sectionId = "pen_unmount" }
 min = 1.0
 max = 100.0
 step = 1.0
@@ -404,7 +443,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "toolhead"
-layout = { order = 2.4, sectionId = "custom_gcode" }
+layout = { order = 3.0, sectionId = "pen_unmount" }
 min = -50.0
 max = 50.0
 step = 0.1
@@ -437,7 +476,7 @@ uiComponent = "number"
 defaultValue = 25.0
 scope = "universal"
 section = "toolhead"
-layout = { order = 3.4, sectionId = "custom_gcode" }
+layout = { order = 4.0, sectionId = "pen_unmount" }
 min = 1.0
 max = 100.0
 step = 1.0
@@ -468,7 +507,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "toolhead"
-layout = { order = 4.4, sectionId = "custom_gcode" }
+layout = { order = 5.0, sectionId = "pen_unmount" }
 choices = []
 deprecated = false
 machineMinVariants = {  }
@@ -495,7 +534,7 @@ uiComponent = "select"
 defaultValue = "model"
 scope = "universal"
 section = "toolhead"
-layout = { "order" = 0.45, "sectionId" = "custom_gcode" }
+layout = { order = 0.0, sectionId = "pen_unmount" }
 choices = [ { "label" = "起飞前", "labelEn" = "Before the flight", "labelJa" = "移動前", "labelTw" = "起飛前", "value" = "model", "deprecated" = false }, { "label" = "到达等待位", "labelEn" = "At the wait position", "labelJa" = "待機位置", "labelTw" = "到達等待位", "value" = "wait", "deprecated" = false }, { "label" = "换笔之后", "labelEn" = "After the swap", "labelJa" = "換筆後", "labelTw" = "換筆之後", "value" = "after_dock", "deprecated" = false } ]
 deprecated = false
 machineMinVariants = {  }
@@ -522,7 +561,7 @@ uiComponent = "gcode"
 defaultValue = ""
 scope = "machine_specific"
 section = "toolhead"
-layout = { "order" = 0.5, "sectionId" = "custom_gcode" }
+layout = { order = 0.0, sectionId = "pen_mount" }
 choices = []
 variantMode = "per_variant"
 machineFilter = "A1,A1_MINI,P1S,P2S,X1C"
@@ -575,7 +614,7 @@ uiComponent = "gcode"
 defaultValue = ''
 scope = "machine_specific"
 section = "toolhead"
-layout = { order = 1.2, "sectionId" = "custom_gcode" }
+layout = { order = 6.0, sectionId = "pen_unmount" }
 variantMode = "per_variant"
 machineFilter = "A1,A1_MINI,P1S,P2S,X1C"
 machineMinVariants = {  }
@@ -626,7 +665,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { order = 1.0, "sectionId" = "custom_gcode" }
+layout = { order = 2.0, sectionId = "pen_mount" }
 min = -20.0
 max = 320.0
 step = 0.1
@@ -686,7 +725,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { order = 1.1, "sectionId" = "custom_gcode" }
+layout = { order = 3.0, sectionId = "pen_mount" }
 min = -20.0
 max = 320.0
 step = 0.1
@@ -739,7 +778,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { order = 0.6, "sectionId" = "custom_gcode" }
+layout = { order = 1.0, sectionId = "pen_mount" }
 min = -20.0
 max = 320.0
 step = 0.1
@@ -799,7 +838,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { order = 0.7, "sectionId" = "custom_gcode" }
+layout = { order = 4.0, sectionId = "pen_mount" }
 min = 0.0
 max = 100000.0
 step = 100.0
@@ -859,7 +898,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { order = 5.4, "sectionId" = "custom_gcode" }
+layout = { order = 8.0, sectionId = "pen_unmount" }
 min = -20.0
 max = 320.0
 step = 0.1
@@ -919,7 +958,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { order = 6.4, "sectionId" = "custom_gcode" }
+layout = { order = 9.0, sectionId = "pen_unmount" }
 min = -20.0
 max = 320.0
 step = 0.1
@@ -972,7 +1011,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { "order" = 1.3, "sectionId" = "custom_gcode" }
+layout = { order = 7.0, sectionId = "pen_unmount" }
 min = -20.0
 max = 320.0
 step = 0.1
@@ -1032,7 +1071,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { "order" = 1.4, "sectionId" = "custom_gcode" }
+layout = { order = 10.0, sectionId = "pen_unmount" }
 min = 0.0
 max = 100000.0
 step = 100.0
@@ -1092,7 +1131,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "toolhead"
-layout = { "order" = 0.0, "sectionId" = "pen_revitalization" }
+layout = { order = 0.0, sectionId = "pen_revitalization" }
 choices = [{ "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }]
 deprecated = false
 machineMinVariants = {  }
@@ -1119,7 +1158,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { "order" = 149.0, "sectionId" = "space_offset" }
+layout = { order = 0.0, sectionId = "space_offset" }
 min = -50.0
 max = 50.0
 step = 0.05
@@ -1179,7 +1218,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { "order" = 150.0, "sectionId" = "space_offset" }
+layout = { order = 1.0, sectionId = "space_offset" }
 min = -50.0
 max = 50.0
 step = 0.05
@@ -1238,7 +1277,7 @@ uiComponent = "number"
 defaultValue = 4.0
 scope = "machine_specific"
 section = "toolhead"
-layout = { "order" = 200.0, "sectionId" = "space_offset" }
+layout = { order = 2.0, sectionId = "space_offset" }
 min = 0.5
 max = 20.0
 step = 0.05
@@ -1295,7 +1334,7 @@ uiComponent = "number"
 defaultValue = 50.0
 scope = "universal"
 section = "toolhead"
-layout = { "order" = 2.0, "sectionId" = "pen_revitalization" }
+layout = { order = 2.0, sectionId = "pen_revitalization" }
 min = 0.0
 max = 500.0
 step = 10.0
@@ -1333,7 +1372,7 @@ uiComponent = "number"
 defaultValue = 50.0
 scope = "universal"
 section = "toolhead"
-layout = { "order" = 250.0, "sectionId" = "space_offset" }
+layout = { order = 3.0, sectionId = "space_offset" }
 min = 10.0
 max = 500.0
 step = 5.0
@@ -1370,7 +1409,7 @@ uiComponent = "switch"
 defaultValue = true
 scope = "machine_specific"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "machine_specific" }
+layout = { order = 1.0, sectionId = "machine_specific" }
 choices = []
 variantMode = "shared"
 machineFilter = "A1,A1_MINI"
@@ -1399,7 +1438,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "machine_specific"
 section = "wiping"
-layout = { "order" = 0.0, "sectionId" = "machine_specific" }
+layout = { order = 0.0, sectionId = "machine_specific" }
 choices = []
 variantMode = "shared"
 machineFilter = "P1S,P2S,X1C"
@@ -1428,7 +1467,7 @@ uiComponent = "switch"
 defaultValue = true
 scope = "machine_specific"
 section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "machine_specific" }
+layout = { order = 2.0, sectionId = "machine_specific" }
 choices = []
 variantMode = "shared"
 machineFilter = "A1,A1_MINI"
@@ -1457,7 +1496,7 @@ uiComponent = "number"
 defaultValue = 5.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 41.0, "sectionId" = "disk_action" }
+layout = { order = 1.0, sectionId = "disk_action" }
 min = 0.0
 max = 30.0
 step = 1.0
@@ -1490,7 +1529,7 @@ uiComponent = "number"
 defaultValue = 45.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 42.0, "sectionId" = "disk_action" }
+layout = { order = 2.0, sectionId = "disk_action" }
 min = 10.0
 max = 90.0
 step = 1.0
@@ -1523,7 +1562,7 @@ uiComponent = "segmented"
 defaultValue = "off"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 40.0, "sectionId" = "disk_action" }
+layout = { order = 0.0, sectionId = "disk_action" }
 parentKey = "wiping.have_wiping_components"
 showWhen = { "key" = "wiping.have_wiping_components", "op" = "eq", "value" = "disk" }
 choices = [{ "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }, { "label" = "自动", "labelEn" = "Auto", "labelJa" = "自動", "labelTw" = "自動", "value" = "auto", "deprecated" = false }]
@@ -1552,7 +1591,7 @@ uiComponent = "select"
 defaultValue = "spiral"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 43.0, "sectionId" = "disk_action" }
+layout = { order = 3.0, sectionId = "disk_action" }
 parentKey = "wiping.disk_stagger_mode"
 showWhen = { "key" = "wiping.disk_stagger_mode", "op" = "neq", "value" = "off" }
 choices = [{ "label" = "旋转楼梯", "labelEn" = "Spiral stairs", "labelJa" = "スパイラル", "labelTw" = "旋轉樓梯", "value" = "spiral", "deprecated" = false }, { "label" = "锯齿摆动", "labelEn" = "Sawtooth swing", "labelJa" = "のこぎりスイング", "labelTw" = "鋸齒擺動", "value" = "oscillate", "deprecated" = false }]
@@ -1581,7 +1620,7 @@ uiComponent = "number"
 defaultValue = 255.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "fan_control" }
+layout = { order = 1.0, sectionId = "fan_control" }
 min = 0.0
 max = 255.0
 step = 1.0
@@ -1612,7 +1651,7 @@ uiComponent = "segmented"
 defaultValue = "fast"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 31.0, "sectionId" = "safety_advanced" }
+layout = { order = 0.0, sectionId = "tower_behavior" }
 parentKey = "wiping.have_wiping_components"
 showWhen = { "key" = "wiping.have_wiping_components", "op" = "eq", "value" = "tower" }
 choices = [{ "label" = "快速", "labelEn" = "Fast", "labelJa" = "高速", "labelTw" = "快速", "value" = "fast", "deprecated" = false }, { "label" = "跟随模型", "labelEn" = "Follow model", "labelJa" = "モデルに追従", "labelTw" = "跟隨模型", "value" = "follow", "deprecated" = false }, { "label" = "自定义", "labelEn" = "Custom", "labelJa" = "カスタム", "labelTw" = "自訂", "value" = "custom", "deprecated" = false }]
@@ -1641,7 +1680,7 @@ uiComponent = "number"
 defaultValue = 2.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 6.0, "sectionId" = "glue_height" }
+layout = { order = 5.0, sectionId = "glue_height" }
 min = 2.0
 max = 5.0
 step = 0.5
@@ -1672,7 +1711,7 @@ uiComponent = "number"
 defaultValue = 70
 scope = "universal"
 section = "wiping"
-layout = { "order" = 3.0, "sectionId" = "z_lift" }
+layout = { order = 3.0, sectionId = "z_lift" }
 min = 5
 max = 500
 step = 5
@@ -1703,7 +1742,7 @@ uiComponent = "number"
 defaultValue = 50
 scope = "universal"
 section = "wiping"
-layout = { "order" = 4.0, "sectionId" = "z_lift" }
+layout = { order = 4.0, sectionId = "z_lift" }
 min = 0
 max = 500
 step = 5
@@ -1734,7 +1773,7 @@ uiComponent = "number"
 defaultValue = 1
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "glue_params" }
+layout = { order = 0.0, sectionId = "glue_params" }
 min = 1.0
 max = 10.0
 step = 1.0
@@ -1765,7 +1804,7 @@ uiComponent = "select"
 defaultValue = "global"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 0.0, "sectionId" = "glue_grouping" }
+layout = { order = 0.0, sectionId = "glue_grouping" }
 choices = [ { "label" = "全局聚类", "labelEn" = "Global", "labelJa" = "グローバル", "labelTw" = "全域", "value" = "global", "deprecated" = false }, { "label" = "顺序合并", "labelEn" = "Sequential", "labelJa" = "順次", "labelTw" = "順序", "value" = "kernel", "deprecated" = false } ]
 deprecated = false
 machineMinVariants = {  }
@@ -1792,7 +1831,7 @@ uiComponent = "number"
 defaultValue = 1.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "glue_grouping" }
+layout = { order = 1.0, sectionId = "glue_grouping" }
 min = 0.5
 max = 10.0
 step = 0.5
@@ -1825,7 +1864,7 @@ uiComponent = "select"
 defaultValue = "off"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "glue_grouping" }
+layout = { order = 2.0, sectionId = "glue_grouping" }
 choices = [ { "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "两档", "labelEn" = "Two steps", "labelJa" = "2段階", "labelTw" = "兩檔", "value" = "threshold", "deprecated" = false }, { "label" = "线性", "labelEn" = "Linear", "labelJa" = "リニア", "labelTw" = "線性", "value" = "linear", "deprecated" = false } ]
 deprecated = false
 machineMinVariants = {  }
@@ -1852,7 +1891,7 @@ uiComponent = "number"
 defaultValue = 50
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.1, "sectionId" = "glue_grouping" }
+layout = { order = 3.0, sectionId = "glue_grouping" }
 min = 5
 max = 2000
 step = 5
@@ -1885,7 +1924,7 @@ uiComponent = "number"
 defaultValue = 200
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.2, "sectionId" = "glue_grouping" }
+layout = { order = 4.0, sectionId = "glue_grouping" }
 min = 5
 max = 3000
 step = 10
@@ -1918,7 +1957,7 @@ uiComponent = "number"
 defaultValue = 90
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.3, "sectionId" = "glue_grouping" }
+layout = { order = 5.0, sectionId = "glue_grouping" }
 min = 10
 max = 300
 step = 5
@@ -1951,7 +1990,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 0.0, "sectionId" = "glue_wait" }
+layout = { order = 0.0, sectionId = "glue_wait" }
 choices = []
 deprecated = false
 machineMinVariants = {  }
@@ -1978,7 +2017,7 @@ uiComponent = "number"
 defaultValue = 2
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "glue_wait" }
+layout = { order = 1.0, sectionId = "glue_wait" }
 min = 0
 max = 300
 step = 0.5
@@ -2011,7 +2050,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "glue_wait" }
+layout = { order = 2.0, sectionId = "glue_wait" }
 choices = []
 parentKey = "wiping.glue_group_wait_enabled"
 showWhen = { "key" = "wiping.glue_group_wait_enabled", "op" = "eq", "value" = true }
@@ -2040,7 +2079,7 @@ uiComponent = "select"
 defaultValue = "threshold"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 3.0, "sectionId" = "glue_wait" }
+layout = { order = 3.0, sectionId = "glue_wait" }
 choices = [ { "label" = "两档", "labelEn" = "Two steps", "labelJa" = "2段階", "labelTw" = "兩檔", "value" = "threshold", "deprecated" = false }, { "label" = "线性", "labelEn" = "Linear", "labelJa" = "リニア", "labelTw" = "線性", "value" = "linear", "deprecated" = false } ]
 parentKey = "wiping.glue_group_wait_by_length_enabled"
 showWhen = { "key" = "wiping.glue_group_wait_by_length_enabled", "op" = "eq", "value" = true }
@@ -2069,7 +2108,7 @@ uiComponent = "number"
 defaultValue = 100
 scope = "universal"
 section = "wiping"
-layout = { "order" = 4.0, "sectionId" = "glue_wait" }
+layout = { order = 4.0, sectionId = "glue_wait" }
 min = 5
 max = 2000
 step = 5
@@ -2102,7 +2141,7 @@ uiComponent = "number"
 defaultValue = 250
 scope = "universal"
 section = "wiping"
-layout = { "order" = 5.0, "sectionId" = "glue_wait" }
+layout = { order = 5.0, sectionId = "glue_wait" }
 min = 5
 max = 3000
 step = 10
@@ -2135,7 +2174,7 @@ uiComponent = "number"
 defaultValue = 5
 scope = "universal"
 section = "wiping"
-layout = { "order" = 6.0, "sectionId" = "glue_wait" }
+layout = { order = 6.0, sectionId = "glue_wait" }
 min = 0
 max = 300
 step = 0.5
@@ -2168,7 +2207,7 @@ uiComponent = "number"
 defaultValue = 0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 7.0, "sectionId" = "glue_height" }
+layout = { order = 6.0, sectionId = "glue_height" }
 min = 0
 max = 10
 step = 0.1
@@ -2201,7 +2240,7 @@ uiComponent = "number"
 defaultValue = 2
 scope = "universal"
 section = "wiping"
-layout = { "order" = 8.0, "sectionId" = "glue_height" }
+layout = { order = 7.0, sectionId = "glue_height" }
 min = 0
 max = 50
 step = 0.5
@@ -2234,7 +2273,7 @@ uiComponent = "number"
 defaultValue = 50.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "glue_params" }
+layout = { order = 1.0, sectionId = "glue_params" }
 min = 0.0
 max = 100.0
 step = 1.0
@@ -2264,7 +2303,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 4.0, "sectionId" = "glue_z_compensation" }
+layout = { order = 4.0, sectionId = "glue_z_compensation" }
 min = -0.2
 max = 0.2
 step = 0.01
@@ -2297,7 +2336,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 5.0, "sectionId" = "glue_z_compensation" }
+layout = { order = 5.0, sectionId = "glue_z_compensation" }
 min = -0.2
 max = 0.2
 step = 0.01
@@ -2330,7 +2369,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "glue_z_compensation" }
+layout = { order = 2.0, sectionId = "glue_z_compensation" }
 min = -0.2
 max = 0.2
 step = 0.01
@@ -2363,7 +2402,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 3.0, "sectionId" = "glue_z_compensation" }
+layout = { order = 3.0, sectionId = "glue_z_compensation" }
 min = -0.2
 max = 0.2
 step = 0.01
@@ -2396,7 +2435,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 0.0, "sectionId" = "glue_z_compensation" }
+layout = { order = 0.0, sectionId = "glue_z_compensation" }
 choices = []
 deprecated = true
 machineMinVariants = {  }
@@ -2423,7 +2462,7 @@ uiComponent = "segmented"
 defaultValue = "bed"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "glue_z_compensation" }
+layout = { order = 1.0, sectionId = "glue_z_compensation" }
 parentKey = "wiping.glue_z_compensation_enabled"
 showWhen = { "key" = "wiping.glue_z_compensation_enabled", "op" = "eq", "value" = true }
 choices = [{ "label" = "热床范围", "labelEn" = "Bed range", "labelJa" = "ベッド範囲", "labelTw" = "熱床範圍", "value" = "bed", "deprecated" = false }, { "label" = "涂胶面范围", "labelEn" = "Glue-area range", "labelJa" = "塗布面範囲", "labelTw" = "塗膠面範圍", "value" = "patch", "deprecated" = false }]
@@ -2452,7 +2491,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 8.0, "sectionId" = "glue_z_compensation" }
+layout = { order = 8.0, sectionId = "glue_z_compensation" }
 min = -0.1
 max = 0.1
 step = 0.01
@@ -2485,7 +2524,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 9.0, "sectionId" = "glue_z_compensation" }
+layout = { order = 9.0, sectionId = "glue_z_compensation" }
 min = -0.1
 max = 0.1
 step = 0.01
@@ -2518,7 +2557,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 6.0, "sectionId" = "glue_z_compensation" }
+layout = { order = 6.0, sectionId = "glue_z_compensation" }
 min = -0.1
 max = 0.1
 step = 0.01
@@ -2551,7 +2590,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 7.0, "sectionId" = "glue_z_compensation" }
+layout = { order = 7.0, sectionId = "glue_z_compensation" }
 min = -0.1
 max = 0.1
 step = 0.01
@@ -2584,7 +2623,7 @@ uiComponent = "number"
 defaultValue = 5.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 0.0, "sectionId" = "z_lift" }
+layout = { order = 0.0, sectionId = "z_lift" }
 min = 5.0
 max = 10.0
 step = 0.5
@@ -2615,7 +2654,7 @@ uiComponent = "number"
 defaultValue = 6.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "z_lift" }
+layout = { order = 1.0, sectionId = "z_lift" }
 min = 6.0
 max = 10.0
 step = 0.5
@@ -2648,7 +2687,7 @@ uiComponent = "select"
 defaultValue = 'off'
 scope = "universal"
 section = "wiping"
-layout = { "order" = 0.0, "sectionId" = "tower_pen_wipe" }
+layout = { order = 0.0, sectionId = "tower_pen_wipe" }
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
@@ -2694,7 +2733,7 @@ uiComponent = "number"
 defaultValue = 5
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "tower_pen_wipe" }
+layout = { order = 1.0, sectionId = "tower_pen_wipe" }
 min = 1
 max = 50
 step = 1
@@ -2727,7 +2766,7 @@ uiComponent = "segmented"
 defaultValue = "tower"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 10.0, "sectionId" = "wiping_method" }
+layout = { order = 0.0, sectionId = "wiping_method" }
 choices = [{ "label" = "擦料塔", "labelEn" = "Wipe tower", "labelJa" = "ワイプタワー", "labelTw" = "擦拭塔", "value" = "tower", "deprecated" = false }, { "label" = "圆盘擦拭", "labelEn" = "Disc wipe", "labelJa" = "ディスクワイプ", "labelTw" = "圓盤擦拭", "value" = "disk", "deprecated" = true }]
 deprecated = false
 machineMinVariants = {  }
@@ -2754,7 +2793,7 @@ uiComponent = "number"
 defaultValue = 10.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 3.0, "sectionId" = "glue_ironing" }
+layout = { order = 3.0, sectionId = "glue_ironing" }
 min = 0.0
 max = 100.0
 step = 1.0
@@ -2785,7 +2824,7 @@ uiComponent = "number"
 defaultValue = 7.9
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "glue_ironing" }
+layout = { order = 1.0, sectionId = "glue_ironing" }
 min = 0.0
 max = 100.0
 step = 0.1
@@ -2818,7 +2857,7 @@ uiComponent = "segmented"
 defaultValue = 'auto'
 scope = "universal"
 section = "wiping"
-layout = { "order" = 0.0, "sectionId" = "glue_ironing" }
+layout = { order = 0.0, sectionId = "glue_ironing" }
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
@@ -2874,7 +2913,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 4.0, "sectionId" = "glue_ironing" }
+layout = { order = 4.0, sectionId = "glue_ironing" }
 min = 0.0
 max = 20.0
 step = 0.5
@@ -2905,7 +2944,7 @@ uiComponent = "select"
 defaultValue = "bbox"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 5.0, "sectionId" = "glue_ironing" }
+layout = { order = 5.0, sectionId = "glue_ironing" }
 parentKey = "wiping.ironing_keepout"
 showWhen = { "key" = "wiping.ironing_keepout", "op" = "gt", "value" = "0" }
 choices = [{ "label" = "整块外扩", "labelEn" = "Bounding box", "labelJa" = "バウンディングボックス", "labelTw" = "整塊外擴", "value" = "bbox", "deprecated" = false }, { "label" = "按中心取框", "labelEn" = "Centroid box", "labelJa" = "重心の箱", "labelTw" = "按中心取框", "value" = "centroid", "deprecated" = false }]
@@ -2934,7 +2973,7 @@ uiComponent = "switch"
 defaultValue = true
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "glue_height" }
+layout = { order = 1.0, sectionId = "glue_height" }
 choices = []
 deprecated = false
 machineMinVariants = {  }
@@ -2961,7 +3000,7 @@ uiComponent = "number"
 defaultValue = 0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 3.0, "sectionId" = "glue_height" }
+layout = { order = 2.0, sectionId = "glue_height" }
 min = 0.0
 max = 6.0
 step = 1.0
@@ -3010,7 +3049,7 @@ uiComponent = "number"
 defaultValue = 1.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 4.0, "sectionId" = "glue_height" }
+layout = { order = 3.0, sectionId = "glue_height" }
 min = 0.0
 max = 2.0
 step = 0.05
@@ -3043,7 +3082,7 @@ uiComponent = "number"
 defaultValue = 2.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 5.0, "sectionId" = "glue_height" }
+layout = { order = 4.0, sectionId = "glue_height" }
 min = 0.1
 max = 20.0
 step = 0.1
@@ -3076,7 +3115,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "glue_height" }
+layout = { order = 0.0, sectionId = "glue_height" }
 choices = []
 deprecated = false
 machineMinVariants = {  }
@@ -3103,7 +3142,7 @@ uiComponent = "switch"
 defaultValue = true
 scope = "universal"
 section = "wiping"
-layout = { "order" = 8.0, "sectionId" = "glue_ironing" }
+layout = { order = 1.0, sectionId = "glue_support" }
 choices = [{ "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }]
 deprecated = false
 machineMinVariants = {  }
@@ -3130,7 +3169,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 0.0, "sectionId" = "fan_control" }
+layout = { order = 0.0, sectionId = "fan_control" }
 choices = []
 deprecated = false
 machineMinVariants = {  }
@@ -3157,7 +3196,7 @@ uiComponent = "segmented"
 defaultValue = "rib"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 50.0, "sectionId" = "tower_structure" }
+layout = { order = 0.0, sectionId = "tower_structure" }
 parentKey = "wiping.have_wiping_components"
 showWhen = { "key" = "wiping.have_wiping_components", "op" = "eq", "value" = "tower" }
 choices = [{ "label" = "brim", "labelEn" = "Brim", "labelJa" = "ブリム", "labelTw" = "brim", "value" = "brim", "deprecated" = false }, { "label" = "斜肋外墙", "labelEn" = "Ribbed wall", "labelJa" = "リブ外壁", "labelTw" = "斜肋外牆", "value" = "rib", "deprecated" = false }, { "label" = "护套", "labelEn" = "Sheath", "labelJa" = "シース", "labelTw" = "護套", "value" = "sheath", "deprecated" = true }]
@@ -3186,7 +3225,7 @@ uiComponent = "switch"
 defaultValue = true
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "pen_revitalization" }
+layout = { order = 1.0, sectionId = "pen_revitalization" }
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
@@ -3217,7 +3256,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 6.0, "sectionId" = "pen_revitalization" }
+layout = { order = 6.0, sectionId = "pen_revitalization" }
 parentKey = "wiping.prime_enabled"
 showWhen = { "key" = "wiping.prime_enabled", "op" = "eq", "value" = true }
 choices = [{ "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }]
@@ -3246,7 +3285,7 @@ uiComponent = "number"
 defaultValue = 5.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 3.0, "sectionId" = "pen_revitalization" }
+layout = { order = 3.0, sectionId = "pen_revitalization" }
 min = 0.0
 max = 100.0
 step = 1.0
@@ -3279,7 +3318,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 5.0, "sectionId" = "pen_revitalization" }
+layout = { order = 5.0, sectionId = "pen_revitalization" }
 parentKey = "wiping.prime_enabled"
 showWhen = { "key" = "wiping.prime_enabled", "op" = "eq", "value" = true }
 choices = [{ "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }]
@@ -3308,7 +3347,7 @@ uiComponent = "number"
 defaultValue = 30
 scope = "universal"
 section = "wiping"
-layout = { "order" = 4.0, "sectionId" = "pen_revitalization" }
+layout = { order = 4.0, sectionId = "pen_revitalization" }
 min = 0.0
 max = 999.0
 step = 1.0
@@ -3341,7 +3380,7 @@ uiComponent = "number"
 defaultValue = 0.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 53.0, "sectionId" = "tower_structure" }
+layout = { order = 1.0, sectionId = "tower_structure" }
 min = 0.0
 max = 300.0
 step = 1.0
@@ -3374,7 +3413,7 @@ uiComponent = "switch"
 defaultValue = true
 scope = "universal"
 section = "wiping"
-layout = { "order" = 55.0, "sectionId" = "tower_structure" }
+layout = { order = 3.0, sectionId = "tower_structure" }
 parentKey = "wiping.outer_structure"
 showWhen = { "key" = "wiping.outer_structure", "op" = "eq", "value" = "rib" }
 choices = []
@@ -3403,7 +3442,7 @@ uiComponent = "number"
 defaultValue = 8.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 54.0, "sectionId" = "tower_structure" }
+layout = { order = 2.0, sectionId = "tower_structure" }
 min = 0.0
 max = 300.0
 step = 1.0
@@ -3436,7 +3475,7 @@ uiComponent = "number"
 defaultValue = 5.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 58.0, "sectionId" = "tower_structure" }
+layout = { order = 5.0, sectionId = "tower_structure" }
 min = 0.0
 max = 20.0
 step = 0.5
@@ -3469,7 +3508,7 @@ uiComponent = "number"
 defaultValue = 50
 scope = "universal"
 section = "wiping"
-layout = { "order" = 60.0, "sectionId" = "tower_structure" }
+layout = { order = 7.0, sectionId = "tower_structure" }
 min = 1.0
 max = 200.0
 step = 1.0
@@ -3502,7 +3541,7 @@ uiComponent = "number"
 defaultValue = 70.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 57.0, "sectionId" = "tower_structure" }
+layout = { order = 4.0, sectionId = "tower_structure" }
 min = 0.0
 max = 300.0
 step = 5.0
@@ -3535,7 +3574,7 @@ uiComponent = "number"
 defaultValue = 0.8
 scope = "universal"
 section = "wiping"
-layout = { "order" = 59.0, "sectionId" = "tower_structure" }
+layout = { order = 6.0, sectionId = "tower_structure" }
 min = 0.2
 max = 3.0
 step = 0.1
@@ -3568,7 +3607,7 @@ uiComponent = "number"
 defaultValue = 1.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 300.0, "sectionId" = "space_offset" }
+layout = { order = 4.0, sectionId = "space_offset" }
 min = 0.1
 max = 2.0
 step = 0.05
@@ -3598,7 +3637,7 @@ uiComponent = "number"
 defaultValue = 0.7
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "custom_1" }
+layout = { order = 0.0, sectionId = "glue_support" }
 min = 0.1
 max = 3.0
 step = 0.05
@@ -3638,7 +3677,7 @@ uiComponent = "number"
 defaultValue = 1.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "z_lift" }
+layout = { order = 2.0, sectionId = "z_lift" }
 min = 0.2
 max = 3.0
 step = 0.1
@@ -3669,7 +3708,7 @@ uiComponent = "segmented"
 defaultValue = "auto"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.0, "sectionId" = "safety_advanced" }
+layout = { order = 1.0, sectionId = "tower_behavior" }
 parentKey = "wiping.fast_tower_mode"
 showWhen = { "key" = "wiping.fast_tower_mode", "op" = "eq", "value" = "custom" }
 choices = [{ "label" = "最小层高", "labelEn" = "Min layer height", "labelJa" = "最小レイヤー高さ", "labelTw" = "最小層高", "value" = "min", "deprecated" = false }, { "label" = "最大层高", "labelEn" = "Max layer height", "labelJa" = "最大レイヤー高さ", "labelTw" = "最大層高", "value" = "max", "deprecated" = false }, { "label" = "自适应", "labelEn" = "Adaptive", "labelJa" = "自動調整", "labelTw" = "自適應", "value" = "auto", "deprecated" = false }]
@@ -3698,7 +3737,7 @@ uiComponent = "switch"
 defaultValue = true
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.5, "sectionId" = "safety_advanced" }
+layout = { order = 2.0, sectionId = "tower_behavior" }
 parentKey = "wiping.fast_tower_mode"
 showWhen = { "key" = "wiping.fast_tower_mode", "op" = "neq", "value" = "follow" }
 choices = []
@@ -3727,7 +3766,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.6, "sectionId" = "safety_advanced" }
+layout = { order = 0.0, sectionId = "tower_no_sparse" }
 parentKey = "wiping.have_wiping_components"
 showWhen = { "key" = "wiping.have_wiping_components", "op" = "eq", "value" = "tower" }
 choices = []
@@ -3756,7 +3795,7 @@ uiComponent = "number"
 defaultValue = 5.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.65, "sectionId" = "safety_advanced" }
+layout = { order = 1.0, sectionId = "tower_no_sparse" }
 min = 5.0
 max = 50.0
 step = 0.5
@@ -3789,7 +3828,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.7, "sectionId" = "safety_advanced" }
+layout = { order = 2.0, sectionId = "tower_no_sparse" }
 parentKey = "wiping.tower_no_sparse_layers"
 showWhen = { "key" = "wiping.tower_no_sparse_layers", "op" = "eq", "value" = true }
 choices = []
@@ -3818,7 +3857,7 @@ uiComponent = "switch"
 defaultValue = true
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.71, "sectionId" = "safety_advanced" }
+layout = { order = 9.0, sectionId = "tower_no_sparse" }
 parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = []
@@ -3847,7 +3886,7 @@ uiComponent = "number"
 defaultValue = 30.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.711, "sectionId" = "safety_advanced" }
+layout = { order = 10.0, sectionId = "tower_no_sparse" }
 min = 5.0
 max = 300.0
 step = 1.0
@@ -3880,7 +3919,7 @@ uiComponent = "number"
 defaultValue = 5
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.72, "sectionId" = "safety_advanced" }
+layout = { order = 11.0, sectionId = "tower_no_sparse" }
 min = 2.0
 max = 5.0
 step = 1.0
@@ -3913,7 +3952,7 @@ uiComponent = "number"
 defaultValue = 2.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.73, "sectionId" = "safety_advanced" }
+layout = { order = 12.0, sectionId = "tower_no_sparse" }
 min = 0.0
 max = 10.0
 step = 0.1
@@ -3946,7 +3985,7 @@ uiComponent = "number"
 defaultValue = 0.3
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.74, "sectionId" = "safety_advanced" }
+layout = { order = 13.0, sectionId = "tower_no_sparse" }
 min = 0.0
 max = 3.0
 step = 0.05
@@ -3979,7 +4018,7 @@ uiComponent = "number"
 defaultValue = 2.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.75, "sectionId" = "safety_advanced" }
+layout = { order = 14.0, sectionId = "tower_no_sparse" }
 min = 0.0
 max = 10.0
 step = 0.1
@@ -4012,7 +4051,7 @@ uiComponent = "number"
 defaultValue = 0.3
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.76, "sectionId" = "safety_advanced" }
+layout = { order = 18.0, sectionId = "tower_no_sparse" }
 min = 0.0
 max = 3.0
 step = 0.05
@@ -4045,7 +4084,7 @@ uiComponent = "number"
 defaultValue = 30.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.751, "sectionId" = "safety_advanced" }
+layout = { order = 15.0, sectionId = "tower_no_sparse" }
 min = 5.0
 max = 300.0
 step = 1.0
@@ -4078,7 +4117,7 @@ uiComponent = "segmented"
 defaultValue = "i"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.752, "sectionId" = "safety_advanced" }
+layout = { order = 16.0, sectionId = "tower_no_sparse" }
 parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = [{ "label" = "I 型单线", "labelEn" = "I single line", "labelJa" = "I 型 1 本", "labelTw" = "I 型單線", "value" = "i", "deprecated" = false }, { "label" = "U 型蛇形折返", "labelEn" = "U serpentine", "labelJa" = "U 型蛇行", "labelTw" = "U 型蛇形折返", "value" = "u", "deprecated" = false }]
@@ -4107,7 +4146,7 @@ uiComponent = "number"
 defaultValue = 1.6
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.753, "sectionId" = "safety_advanced" }
+layout = { order = 17.0, sectionId = "tower_no_sparse" }
 min = 0.4
 max = 10.0
 step = 0.1
@@ -4140,7 +4179,7 @@ uiComponent = "number"
 defaultValue = 0.38
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.754, "sectionId" = "safety_advanced" }
+layout = { order = 19.0, sectionId = "tower_no_sparse" }
 min = 0.1
 max = 2.0
 step = 0.01
@@ -4173,7 +4212,7 @@ uiComponent = "number"
 defaultValue = 1.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.755, "sectionId" = "safety_advanced" }
+layout = { order = 20.0, sectionId = "tower_no_sparse" }
 min = 0.2
 max = 5.0
 step = 0.05
@@ -4205,7 +4244,7 @@ uiComponent = "number"
 defaultValue = 20.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.77, "sectionId" = "safety_advanced" }
+layout = { order = 3.0, sectionId = "tower_no_sparse" }
 min = 0.0
 max = 100.0
 step = 0.5
@@ -4238,7 +4277,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.771, "sectionId" = "safety_advanced" }
+layout = { order = 4.0, sectionId = "tower_no_sparse" }
 parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = []
@@ -4267,7 +4306,7 @@ uiComponent = "number"
 defaultValue = 5.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.772, "sectionId" = "safety_advanced" }
+layout = { order = 5.0, sectionId = "tower_no_sparse" }
 min = 0.0
 max = 120.0
 step = 0.5
@@ -4300,7 +4339,7 @@ uiComponent = "segmented"
 defaultValue = "follow"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.773, "sectionId" = "safety_advanced" }
+layout = { order = 6.0, sectionId = "tower_no_sparse" }
 parentKey = "wiping.tower_no_sparse_support_skip_tower"
 showWhen = { "key" = "wiping.tower_no_sparse_support_skip_tower", "op" = "eq", "value" = true }
 choices = [{ "label" = "跟随", "labelEn" = "Follow", "labelJa" = "追従", "labelTw" = "跟隨", "value" = "follow", "deprecated" = false }, { "label" = "自定义", "labelEn" = "Custom", "labelJa" = "カスタム", "labelTw" = "自訂", "value" = "custom", "deprecated" = false }]
@@ -4329,7 +4368,7 @@ uiComponent = "number"
 defaultValue = -0.5
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.774, "sectionId" = "safety_advanced" }
+layout = { order = 7.0, sectionId = "tower_no_sparse" }
 min = -5.0
 max = 0.0
 step = 0.05
@@ -4362,7 +4401,7 @@ uiComponent = "number"
 defaultValue = 1.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.775, "sectionId" = "safety_advanced" }
+layout = { order = 8.0, sectionId = "tower_no_sparse" }
 min = 0.0
 max = 10.0
 step = 0.1
@@ -4395,7 +4434,7 @@ uiComponent = "select"
 defaultValue = "near_large"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 34.8, "sectionId" = "safety_advanced" }
+layout = { order = 21.0, sectionId = "tower_no_sparse" }
 parentKey = "wiping.tower_no_sparse_support_purge"
 showWhen = { "key" = "wiping.tower_no_sparse_support_purge", "op" = "eq", "value" = true }
 choices = [{ "label" = "离塔近且块面大", "labelEn" = "Near + large island", "labelJa" = "近くて大きい面", "labelTw" = "離塔近且塊面大", "value" = "near_large", "deprecated" = false }, { "label" = "最大块的最外角", "labelEn" = "Largest island outer corner", "labelJa" = "最大島の最外角", "labelTw" = "最大塊的最外角", "value" = "largest_outer", "deprecated" = false }, { "label" = "最近可用角", "labelEn" = "Nearest free corner", "labelJa" = "最も近い角", "labelTw" = "最近可用角", "value" = "nearest", "deprecated" = false }]
@@ -4424,7 +4463,7 @@ uiComponent = "number"
 defaultValue = 1.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 22.0, "sectionId" = "tower_position" }
+layout = { order = 2.0, sectionId = "tower_position" }
 min = 0.1
 max = 3.0
 step = 0.05
@@ -4472,7 +4511,7 @@ uiComponent = "number"
 defaultValue = 1.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 30.0, "sectionId" = "safety_advanced" }
+layout = { order = 0.0, sectionId = "tower_speed_flow" }
 min = 0.5
 max = 2.0
 step = 0.1
@@ -4520,7 +4559,7 @@ uiComponent = "number"
 defaultValue = 35.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 33.0, "sectionId" = "safety_advanced" }
+layout = { order = 2.0, sectionId = "tower_speed_flow" }
 min = 5.0
 max = 200.0
 step = 5.0
@@ -4553,7 +4592,7 @@ uiComponent = "segmented"
 defaultValue = "follow"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 51.0, "sectionId" = "tower_structure" }
+layout = { order = 4.0, sectionId = "tower_speed_flow" }
 parentKey = "wiping.outer_structure"
 showWhen = { "key" = "wiping.outer_structure", "op" = "eq", "value" = "rib" }
 choices = [{ "label" = "跟随塔", "labelEn" = "Follow tower", "labelJa" = "タワーに追従", "labelTw" = "跟隨塔", "value" = "follow", "deprecated" = false }, { "label" = "自定义", "labelEn" = "Custom", "labelJa" = "カスタム", "labelTw" = "自訂", "value" = "custom", "deprecated" = false }]
@@ -4582,7 +4621,7 @@ uiComponent = "number"
 defaultValue = 40.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 52.0, "sectionId" = "tower_structure" }
+layout = { order = 5.0, sectionId = "tower_speed_flow" }
 min = 5.0
 max = 200.0
 step = 5.0
@@ -4615,7 +4654,7 @@ uiComponent = "number"
 defaultValue = 0.7
 scope = "universal"
 section = "wiping"
-layout = { "order" = 36.0, "sectionId" = "safety_advanced" }
+layout = { order = 4.0, sectionId = "tower_behavior" }
 min = 0.3
 max = 5.0
 step = 0.1
@@ -4648,7 +4687,7 @@ uiComponent = "number"
 defaultValue = 40.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 56.0, "sectionId" = "tower_structure" }
+layout = { order = 3.0, sectionId = "tower_speed_flow" }
 min = 5.0
 max = 200.0
 step = 5.0
@@ -4681,7 +4720,7 @@ uiComponent = "number"
 defaultValue = 80.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 37.0, "sectionId" = "safety_advanced" }
+layout = { order = 5.0, sectionId = "tower_behavior" }
 min = 5.0
 max = 200.0
 step = 5.0
@@ -4714,7 +4753,7 @@ uiComponent = "number"
 defaultValue = 200.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 23.0, "sectionId" = "tower_position" }
+layout = { order = 3.0, sectionId = "tower_position" }
 min = 50.0
 max = 500.0
 step = 10.0
@@ -4747,7 +4786,7 @@ uiComponent = "segmented"
 defaultValue = "auto"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 35.0, "sectionId" = "safety_advanced" }
+layout = { order = 3.0, sectionId = "tower_behavior" }
 parentKey = "wiping.fast_tower_mode"
 showWhen = { "key" = "wiping.fast_tower_mode", "op" = "eq", "value" = "custom" }
 choices = [{ "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }, { "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "自动", "labelEn" = "Auto", "labelJa" = "自動", "labelTw" = "自動", "value" = "auto", "deprecated" = false }]
@@ -4776,7 +4815,7 @@ uiComponent = "switch"
 defaultValue = true
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "glue_ironing" }
+layout = { order = 2.0, sectionId = "glue_ironing" }
 choices = [{ "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }]
 deprecated = false
 machineMinVariants = {  }
@@ -4803,7 +4842,7 @@ uiComponent = "number"
 defaultValue = 20.0
 scope = "machine_specific"
 section = "wiping"
-layout = { "order" = 20.0, "sectionId" = "tower_position" }
+layout = { order = 0.0, sectionId = "tower_position" }
 min = 10.0
 max = 226.0
 step = 1.0
@@ -4838,7 +4877,7 @@ uiComponent = "number"
 defaultValue = 20.0
 scope = "machine_specific"
 section = "wiping"
-layout = { "order" = 21.0, "sectionId" = "tower_position" }
+layout = { order = 1.0, sectionId = "tower_position" }
 min = 10.0
 max = 226.0
 step = 1.0
@@ -4873,7 +4912,7 @@ uiComponent = "number"
 defaultValue = 200.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 32.0, "sectionId" = "safety_advanced" }
+layout = { order = 1.0, sectionId = "tower_speed_flow" }
 min = 10.0
 max = 500.0
 step = 10.0
@@ -4906,7 +4945,7 @@ uiComponent = "segmented"
 defaultValue = "new"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 1.0, "sectionId" = "calibration" }
+layout = { order = 0.0, sectionId = "calibration" }
 choices = [{ "label" = "新版", "labelEn" = "New", "labelJa" = "新版", "labelTw" = "新版", "value" = "new", "deprecated" = false }, { "label" = "原版", "labelEn" = "Original", "labelJa" = "オリジナル", "labelTw" = "原版", "value" = "original", "deprecated" = true }]
 deprecated = false
 machineMinVariants = {  }
@@ -4933,7 +4972,7 @@ uiComponent = "segmented"
 defaultValue = 'new'
 scope = "universal"
 section = "wiping"
-layout = { "order" = 2.0, "sectionId" = "calibration" }
+layout = { order = 1.0, sectionId = "calibration" }
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
@@ -4973,7 +5012,7 @@ uiComponent = "number"
 defaultValue = 90.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 90.0, "sectionId" = "leave_tower_dev" }
+layout = { order = 0.0, sectionId = "leave_tower_dev" }
 min = 10.0
 max = 700.0
 step = 10.0
@@ -5004,7 +5043,7 @@ uiComponent = "number"
 defaultValue = 700.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 97.0, "sectionId" = "leave_tower_dev" }
+layout = { order = 2.0, sectionId = "leave_tower_dev" }
 min = 0.0
 max = 2000.0
 step = 10.0
@@ -5035,7 +5074,7 @@ uiComponent = "number"
 defaultValue = 10000.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 91.0, "sectionId" = "leave_tower_dev" }
+layout = { order = 1.0, sectionId = "leave_tower_dev" }
 min = 500.0
 max = 30000.0
 step = 500.0
@@ -5066,7 +5105,7 @@ uiComponent = "number"
 defaultValue = 10000.0
 scope = "universal"
 section = "wiping"
-layout = { "order" = 92.0, "sectionId" = "leave_tower_dev" }
+layout = { order = 3.0, sectionId = "leave_tower_dev" }
 min = 500.0
 max = 30000.0
 step = 500.0
@@ -5097,7 +5136,7 @@ uiComponent = "number"
 defaultValue = 0.706
 scope = "universal"
 section = "wiping"
-layout = { "order" = 93.0, "sectionId" = "leave_tower_dev" }
+layout = { order = 4.0, sectionId = "leave_tower_dev" }
 min = 0.0
 max = 3.0
 step = 0.001
@@ -5128,7 +5167,7 @@ uiComponent = "number"
 defaultValue = 0.991
 scope = "universal"
 section = "wiping"
-layout = { "order" = 94.0, "sectionId" = "leave_tower_dev" }
+layout = { order = 5.0, sectionId = "leave_tower_dev" }
 min = 0.0
 max = 3.0
 step = 0.001
@@ -5159,7 +5198,7 @@ uiComponent = "segmented"
 defaultValue = "slicer2"
 scope = "universal"
 section = "wiping"
-layout = { "order" = 95.0, "sectionId" = "leave_tower_dev" }
+layout = { order = 6.0, sectionId = "leave_tower_dev" }
 min = 0.0
 max = 0.0
 step = 0.0
@@ -5190,7 +5229,7 @@ uiComponent = "number"
 defaultValue = 0.38
 scope = "universal"
 section = "wiping"
-layout = { "order" = 96.0, "sectionId" = "leave_tower_dev" }
+layout = { order = 7.0, sectionId = "leave_tower_dev" }
 min = 0.0
 max = 3.0
 step = 0.01

@@ -7,27 +7,25 @@ import type {
   PersonalParamLayout,
 } from '../../api'
 import type { ParamDef } from './useParams'
+import type { TowerSlot } from './ParamCard'
 import {
+  PERSONAL_LAYOUT_SCHEMA,
   buildLayoutView,
   emptyPersonalLayout,
   exportLayoutJson,
   previewOrderByUsage,
   usageMapOf,
 } from './paramLayout'
+import ParamMoveMenu from './ParamMoveMenu'
 import s from './ParamLayoutEditor.module.css'
 
 interface Props {
   baseTabs: ParamTab[]
   defs: ParamDef[]
   layout: PersonalParamLayout
+  tower?: TowerSlot
   onSave: (next: PersonalParamLayout) => void
   onClose: () => void
-}
-
-interface DragState {
-  kind: 'tab' | 'section' | 'item'
-  id: string
-  sectionId?: string
 }
 
 const WINDOWS: Array<[number, string]> = [
@@ -38,7 +36,7 @@ const WINDOWS: Array<[number, string]> = [
 
 function cloneLayout(layout: PersonalParamLayout): PersonalParamLayout {
   return {
-    schema: 1,
+    schema: PERSONAL_LAYOUT_SCHEMA,
     tabOrder: [...layout.tabOrder],
     sectionOrder: Object.fromEntries(
       Object.entries(layout.sectionOrder).map(([k, v]) => [k, [...v]]),
@@ -56,13 +54,19 @@ function formatDay(unix: number): string {
   return `${d.getMonth() + 1}-${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-export default function ParamLayoutEditor({ baseTabs, defs, layout, onSave, onClose }: Props) {
+export default function ParamLayoutEditor({
+  baseTabs,
+  defs,
+  layout,
+  tower,
+  onSave,
+  onClose,
+}: Props) {
   const initial = useMemo(() => cloneLayout(layout), [layout])
   const [draft, setDraft] = useState<PersonalParamLayout>(initial)
   const [windowDays, setWindowDays] = useState(30)
   const [stats, setStats] = useState<ParamUsageStats | null>(null)
   const [activeTab, setActiveTab] = useState(() => baseTabs[0]?.id ?? '')
-  const [drag, setDrag] = useState<DragState | null>(null)
   const [saving, setSaving] = useState(false)
   const [note, setNote] = useState('')
 
@@ -117,7 +121,7 @@ export default function ParamLayoutEditor({ baseTabs, defs, layout, onSave, onCl
     setDraft((prev) => ({ ...prev, tabOrder: ids }))
   }
 
-  const moveItem = (key: string, targetSectionId: string, beforeKey?: string) => {
+  const moveItem = (key: string, targetSectionId: string) => {
     const from = view.tabs.flatMap((t) => t.sections).find((sec) =>
       sec.fields.some((d) => d.key === key),
     )
@@ -126,17 +130,8 @@ export default function ParamLayoutEditor({ baseTabs, defs, layout, onSave, onCl
     if (target === undefined) return
     const fromKeys = from.fields.map((d) => d.key).filter((k) => k !== key)
     const targetKeys = target.fields.map((d) => d.key).filter((k) => k !== key)
-    if (from.id === target.id) {
-      const at = beforeKey !== undefined ? targetKeys.indexOf(beforeKey) : targetKeys.length
-      targetKeys.splice(at < 0 ? targetKeys.length : at, 0, key)
-      setDraft((prev) => ({
-        ...prev,
-        itemOrder: { ...prev.itemOrder, [target.id]: targetKeys },
-      }))
-      return
-    }
-    const at = beforeKey !== undefined ? targetKeys.indexOf(beforeKey) : targetKeys.length
-    targetKeys.splice(at < 0 ? targetKeys.length : at, 0, key)
+    if (from.id === target.id) return
+    targetKeys.push(key)
     const original = defs.find((d) => d.key === key)?.sectionId
     const moved = { ...draft.movedItems }
     if (original === target.id) delete moved[key]
@@ -161,28 +156,6 @@ export default function ParamLayoutEditor({ baseTabs, defs, layout, onSave, onCl
     if (i < 0 || j < 0 || j >= keys.length) return
     ;[keys[i], keys[j]] = [keys[j], keys[i]]
     setDraft((prev) => ({ ...prev, itemOrder: { ...prev.itemOrder, [sectionId]: keys } }))
-  }
-
-  const onDropTab = (targetId: string) => {
-    if (drag?.kind !== 'tab') return
-    const ids = view.tabs.map((t) => t.id)
-    const from = ids.indexOf(drag.id)
-    const to = ids.indexOf(targetId)
-    if (from < 0 || to < 0 || from === to) return
-    const [id] = ids.splice(from, 1)
-    ids.splice(to, 0, id)
-    setDraft((prev) => ({ ...prev, tabOrder: ids }))
-  }
-
-  const onDropSection = (targetId: string) => {
-    if (active === undefined || drag?.kind !== 'section') return
-    const ids = active.sections.map((sec) => sec.id)
-    const from = ids.indexOf(drag.id)
-    const to = ids.indexOf(targetId)
-    if (from < 0 || to < 0 || from === to) return
-    const [id] = ids.splice(from, 1)
-    ids.splice(to, 0, id)
-    setSectionOrder(active.id, ids)
   }
 
   const save = () => {
@@ -238,13 +211,15 @@ export default function ParamLayoutEditor({ baseTabs, defs, layout, onSave, onCl
     }
   }
 
+  const tabIndex = active === undefined ? -1 : view.tabs.findIndex((t) => t.id === active.id)
+
   return createPortal(
-    <div className={s.layer} role="dialog" aria-modal="true" aria-label="排序与常用度">
+    <div className={s.layer} role="dialog" aria-modal="true" aria-label="排序">
       <div className={s.panel}>
         <header className={s.head}>
           <div>
-            <h2 className={s.title}>排序与常用度</h2>
-            <p className={s.sub}>只调整本机显示顺序，不修改参数值；默认顺序在软件更新后仍会合并保留。</p>
+            <h2 className={s.title}>排序</h2>
+            <p className={s.sub}>调整本机显示顺序，不修改参数值；未保存退出会提示。</p>
           </div>
           <button type="button" className={s.close} onClick={close} aria-label="关闭排序面板">✕</button>
         </header>
@@ -282,7 +257,7 @@ export default function ParamLayoutEditor({ baseTabs, defs, layout, onSave, onCl
           </button>
         </div>
         <p className={s.hint}>
-          使用频率来自本机修改历史按保存批次去重，仅供个人参考（做新功能试用会拉高次数）；它不会自动改全局默认。
+          使用频率来自本机修改历史按保存批次去重，仅供个人参考；它不会自动改全局默认。
         </p>
 
         <div className={s.tabBar}>
@@ -290,13 +265,6 @@ export default function ParamLayoutEditor({ baseTabs, defs, layout, onSave, onCl
             <button
               key={tab.id}
               type="button"
-              draggable
-              onDragStart={() => setDrag({ kind: 'tab', id: tab.id })}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={() => {
-                onDropTab(tab.id)
-                setDrag(null)
-              }}
               className={tab.id === active?.id ? s.tabOn : s.tabBtn}
               aria-pressed={tab.id === active?.id}
               onClick={() => setActiveTab(tab.id)}
@@ -311,103 +279,131 @@ export default function ParamLayoutEditor({ baseTabs, defs, layout, onSave, onCl
           <div className={s.body}>
             <div className={s.tabRow}>
               <strong>{active.label}</strong>
-              <button type="button" className={s.mini} onClick={() => moveTab(active.id, -1)}>页签上移</button>
-              <button type="button" className={s.mini} onClick={() => moveTab(active.id, 1)}>页签下移</button>
+              <span className={s.tabArrows}>
+                <button
+                  type="button"
+                  className={s.ghostBtn}
+                  disabled={tabIndex <= 0}
+                  title="页签上移"
+                  aria-label="页签上移"
+                  onClick={() => moveTab(active.id, -1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className={s.ghostBtn}
+                  disabled={tabIndex < 0 || tabIndex >= view.tabs.length - 1}
+                  title="页签下移"
+                  aria-label="页签下移"
+                  onClick={() => moveTab(active.id, 1)}
+                >
+                  ↓
+                </button>
+              </span>
               {active.id === 'internal' && (
                 <span className={s.dangerTag}>开发者参数 · 不建议修改（默认已是最适合）</span>
               )}
             </div>
 
-            {active.sections.map((sec) => (
-              <section
-                key={sec.id}
-                className={active.id === 'internal' ? `${s.section} ${s.sectionDanger}` : s.section}
-                onDragOver={(e) => {
-                  if (drag?.kind === 'item' && drag.sectionId !== sec.id) e.preventDefault()
-                }}
-                onDrop={(e) => {
-                  if (drag?.kind === 'section') {
-                    e.stopPropagation()
-                    onDropSection(sec.id)
-                    setDrag(null)
-                  } else if (drag?.kind === 'item') {
-                    e.preventDefault()
-                    moveItem(drag.id, sec.id)
-                    setDrag(null)
-                  }
-                }}
-              >
-                <div
-                  className={s.secHead}
-                  draggable
-                  onDragStart={() => setDrag({ kind: 'section', id: sec.id })}
-                  onDragOver={(e) => {
-                    if (drag?.kind === 'section') e.preventDefault()
-                  }}
-                  onDrop={(e) => {
-                    if (drag?.kind === 'section') {
-                      e.stopPropagation()
-                      onDropSection(sec.id)
-                      setDrag(null)
-                    }
-                  }}
+            {active.sections.map((sec, secIndex) => {
+              const isTower = sec.id === 'tower_position' && tower !== undefined
+              const towerX = isTower ? sec.fields.find((d) => d.key === tower.xKey) : undefined
+              const towerY = isTower ? sec.fields.find((d) => d.key === tower.yKey) : undefined
+              const danger = active.id === 'internal'
+              return (
+                <section
+                  key={sec.id}
+                  className={danger ? `${s.section} ${s.sectionDanger}` : s.section}
                 >
-                  <span className={s.handle} title="拖动分组调整顺序">⋮⋮</span>
-                  <h3 className={s.secTitle}>{sec.label}</h3>
-                  <span className={s.secCount}>{sec.count} 项</span>
-                  <button type="button" className={s.mini} onClick={() => moveSection(active.id, sec.id, -1)}>上移</button>
-                  <button type="button" className={s.mini} onClick={() => moveSection(active.id, sec.id, 1)}>下移</button>
-                </div>
-                <div className={s.rows}>
-                  {sec.fields.map((def, i) => {
-                    const badge = badgeText(def.key)
-                    const danger = active.id === 'internal'
-                    return (
-                      <div
-                        key={def.key}
-                        className={danger ? `${s.row} ${s.rowDanger}` : s.row}
-                        draggable
-                        onDragStart={(e) => {
-                          e.stopPropagation()
-                          setDrag({ kind: 'item', id: def.key, sectionId: sec.id })
-                        }}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={(e) => {
-                          if (drag?.kind === 'item' && drag.id !== def.key) {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            moveItem(drag.id, sec.id, def.key)
-                            setDrag(null)
-                          }
-                        }}
+                  <div className={s.secHead}>
+                    <h3 className={s.secTitle}>{sec.label}</h3>
+                    <span className={s.secCount}>{sec.count} 项</span>
+                    <span className={s.secArrows}>
+                      <button
+                        type="button"
+                        className={s.ghostBtn}
+                        disabled={secIndex === 0}
+                        title="分组上移"
+                        aria-label={`分组上移 ${sec.label}`}
+                        onClick={() => moveSection(active.id, sec.id, -1)}
                       >
-                        <span className={s.handle} title="拖动参数调整顺序">⋮⋮</span>
-                        <span className={s.rowLabel}>{def.label}</span>
-                        <span className={s.key}>{def.key}</span>
-                        <span className={s.badge} title={badge.title}>{badge.text}</span>
-                        <button type="button" className={s.mini} disabled={i === 0} onClick={() => moveItemStep(def.key, sec.id, -1)} aria-label={`上移 ${def.label}`}>↑</button>
-                        <button type="button" className={s.mini} disabled={i === sec.fields.length - 1} onClick={() => moveItemStep(def.key, sec.id, 1)} aria-label={`下移 ${def.label}`}>↓</button>
-                        <select
-                          className={s.moveSelect}
-                          aria-label={`移动 ${def.label} 到分组`}
-                          value={sec.id}
-                          onChange={(e) => moveItem(def.key, e.target.value)}
-                        >
-                          {active.sections.map((opt) => (
-                            <option key={opt.id} value={opt.id}>{opt.label}</option>
-                          ))}
-                        </select>
-                      </div>
-                    )
-                  })}
-                </div>
-              </section>
-            ))}
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className={s.ghostBtn}
+                        disabled={secIndex === active.sections.length - 1}
+                        title="分组下移"
+                        aria-label={`分组下移 ${sec.label}`}
+                        onClick={() => moveSection(active.id, sec.id, 1)}
+                      >
+                        ↓
+                      </button>
+                    </span>
+                  </div>
+
+                  {tower !== undefined && towerX !== undefined && towerY !== undefined && (
+                    <div className={s.towerPreview}>
+                      {tower.render(
+                        towerX,
+                        towerY,
+                        <div className={s.towerPreviewSide}>
+                          <strong>擦料塔画布</strong>
+                          <span>只读预览 · 排序不改塔位置</span>
+                        </div>,
+                      )}
+                    </div>
+                  )}
+
+                  <div className={s.rows}>
+                    {sec.fields.map((def, i) => {
+                      const badge = badgeText(def.key)
+                      return (
+                        <div key={def.key} className={danger ? `${s.row} ${s.rowDanger}` : s.row}>
+                          <span className={s.rowLabel} title={def.key}>{def.label}</span>
+                          <span className={s.key} title={def.key}>{def.key}</span>
+                          <span className={s.badge} title={badge.title}>{badge.text}</span>
+                          <span className={s.rowArrows}>
+                            <button
+                              type="button"
+                              className={s.ghostBtn}
+                              disabled={i === 0}
+                              title="上移"
+                              aria-label={`上移 ${def.label}`}
+                              onClick={() => moveItemStep(def.key, sec.id, -1)}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              className={s.ghostBtn}
+                              disabled={i === sec.fields.length - 1}
+                              title="下移"
+                              aria-label={`下移 ${def.label}`}
+                              onClick={() => moveItemStep(def.key, sec.id, 1)}
+                            >
+                              ↓
+                            </button>
+                          </span>
+                          <ParamMoveMenu
+                            rowLabel={def.label}
+                            current={sec.id}
+                            options={active.sections.map((x) => ({ id: x.id, label: x.label }))}
+                            onMove={(target) => moveItem(def.key, target)}
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </section>
+              )
+            })}
           </div>
         )}
 
         <footer className={s.foot}>
-          <span>搜索栏可定位要调整的参数；拖动或用 ↑↓ / 移动到分组。未保存退出会提示。</span>
+          <span>用 ↑↓ 或「移动到分组」调整顺序；未保存退出会提示。</span>
           <button type="button" className={s.actionBtn} onClick={close}>完成</button>
         </footer>
       </div>

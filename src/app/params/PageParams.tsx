@@ -1116,6 +1116,7 @@ export default function PageParams({
 
   /** 擦料塔地图的供数（见 towerSlotOf）：坐标字段不在 / 没配尺寸时是 undefined，坐标行照旧 */
   const tower = towerSlotOf(u, ro, tr('params.moveTower'), onTowerDrag)
+  const towerPreview = towerSlotOf(u, true, '', undefined)
   /**
    * 拖动期间那一卡里 X/Y 两行该显示什么：**临时值优先**。
    *
@@ -1469,10 +1470,10 @@ export default function PageParams({
     <button
       type="button"
       className={s.historyBtn}
-      data-tip="按使用频率查看并调整本机参数顺序（不改参数值）"
+      data-tip="调整参数显示顺序（不改参数值）"
       onClick={() => setLayoutEditorOpen(true)}
     >
-      排序与常用度
+      排序
     </button>
   )
 
@@ -1581,6 +1582,7 @@ export default function PageParams({
           baseTabs={u.tabs}
           defs={u.defs}
           layout={personalLayout}
+          tower={towerPreview}
           onSave={(next) => setPersonalLayout(next)}
           onClose={() => setLayoutEditorOpen(false)}
         />

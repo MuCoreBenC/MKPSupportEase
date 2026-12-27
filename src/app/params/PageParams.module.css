@@ -1078,7 +1078,7 @@
   overflow-wrap: anywhere;
 }
 
-/* 头部动作簇：排序与常用度 + 修改历史 */
+/* 头部动作簇：排序 + 修改历史 */
 .headBtns {
   display: inline-flex;
   align-items: center;

@@ -24,8 +24,11 @@ export interface LayoutView {
   defsOfSection: Map<string, ParamDef[]>
 }
 
+/** 默认分组结构升级时递增；旧版个人覆盖会被后端忽略，避免旧顺序遮住新默认。 */
+export const PERSONAL_LAYOUT_SCHEMA = 2
+
 const EMPTY: PersonalParamLayout = {
-  schema: 1,
+  schema: PERSONAL_LAYOUT_SCHEMA,
   tabOrder: [],
   sectionOrder: {},
   itemOrder: {},
@@ -182,7 +185,7 @@ export function previewOrderByUsage(
 export function exportLayoutJson(layout: PersonalParamLayout): string {
   return JSON.stringify(
     {
-      schema: 1,
+      schema: PERSONAL_LAYOUT_SCHEMA,
       tabOrder: layout.tabOrder,
       sectionOrder: layout.sectionOrder,
       itemOrder: layout.itemOrder,
