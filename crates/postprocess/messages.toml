@@ -6124,3 +6124,90 @@ text_en = "Moved the wipe tower from X{fromX} Y{fromY} to X{toX} Y{toY} ({moved}
 text_zh_tw = "無稀疏層碰撞後已把擦料塔從 X{fromX} Y{fromY} 移到 X{toX} Y{toY}（{moved} mm），但複檢仍不安全：已停止（詳見報告頁圖示）"
 text_ja = "スパース層なしの衝突後、パージタワーを X{fromX} Y{fromY} から X{toX} Y{toY} へ移動しました（{moved} mm）が、再検査も安全ではありません：停止しました（レポートの図を参照）"
 params = ["fromX", "fromY", "toX", "toY", "moved"]
+
+
+["hook.x_calib_precision_question"]
+code = "Q_X_CALIB_PRECISION_001"
+text = "识别到 X 校准件。请选择本次校准精度：中间 0 点保持对齐，左右逐格按所选步距偏移。"
+text_en = "X calibration part detected. Choose the calibration precision: the middle cell stays aligned at zero and left/right cells step outward by the selected precision."
+text_zh_tw = "識別到 X 校準件。請選擇本次校準精度：中間 0 點保持對齊，左右逐格按所選步距偏移。"
+text_ja = "X キャリブレーション造形を検出しました。今回の精度を選択してください：中央は 0 点で固定し、左右は選んだ精度ずつずれます。"
+params = []
+note = "第 7 盘 X 校准（xoffset-rect）开跑前的精度问句；四个选项见下方 choice_x_precision_*"
+
+["hook.x_calib_precision_stopped"]
+code = "W_X_CALIB_PRECISION_001"
+text = "已停下（X 校准件没有选择精度）—— 原文件没有被改动"
+text_en = "Stopped (X calibration part, no precision chosen) — the original file was not changed"
+text_zh_tw = "已停下（X 校準件沒有選擇精度）—— 原檔案沒有被改動"
+text_ja = "停止しました（X キャリブレーション造形、精度が未選択）— 元ファイルは変更されていません"
+slicer = "X 校准件没有选择精度，按你的选择停下：原文件没有被改动"
+params = []
+
+["hook.choice_x_precision_02"]
+code = "Q_X_CALIB_PRECISION_002"
+text = "0.2 mm"
+text_en = "0.2 mm"
+text_zh_tw = "0.2 mm"
+text_ja = "0.2 mm"
+params = []
+note = "X 校准精度：0.2mm（最细；9 槽位，最右 1 格预留）"
+
+["hook.choice_x_precision_02_hint"]
+code = "Q_X_CALIB_PRECISION_003"
+text = "9 格 · 左右 ±0.2/±0.4/±0.6/±0.8 mm"
+text_en = "9 cells · ±0.2/±0.4/±0.6/±0.8 mm"
+text_zh_tw = "9 格 · 左右 ±0.2/±0.4/±0.6/±0.8 mm"
+text_ja = "9 マス · 左右 ±0.2/±0.4/±0.6/±0.8 mm"
+params = []
+
+["hook.choice_x_precision_05"]
+code = "Q_X_CALIB_PRECISION_004"
+text = "0.5 mm"
+text_en = "0.5 mm"
+text_zh_tw = "0.5 mm"
+text_ja = "0.5 mm"
+params = []
+note = "X 校准精度：0.5mm（9 槽位）"
+
+["hook.choice_x_precision_05_hint"]
+code = "Q_X_CALIB_PRECISION_005"
+text = "9 格 · 左右 ±0.5/±1/±1.5/±2 mm"
+text_en = "9 cells · ±0.5/±1/±1.5/±2 mm"
+text_zh_tw = "9 格 · 左右 ±0.5/±1/±1.5/±2 mm"
+text_ja = "9 マス · 左右 ±0.5/±1/±1.5/±2 mm"
+params = []
+
+["hook.choice_x_precision_10"]
+code = "Q_X_CALIB_PRECISION_006"
+text = "1.0 mm"
+text_en = "1.0 mm"
+text_zh_tw = "1.0 mm"
+text_ja = "1.0 mm"
+params = []
+note = "X 校准精度：1.0mm（9 槽位）"
+
+["hook.choice_x_precision_10_hint"]
+code = "Q_X_CALIB_PRECISION_007"
+text = "9 槽位 · 最右 1 格预留（实际 8 格）"
+text_en = "9 slots · rightmost reserved (8 glued)"
+text_zh_tw = "9 槽位 · 最右 1 格預留（實際 8 格）"
+text_ja = "9 枠 · 最右 1 枠予約（実際 8 マス）"
+params = []
+
+["hook.choice_x_precision_20"]
+code = "Q_X_CALIB_PRECISION_008"
+text = "2.0 mm"
+text_en = "2.0 mm"
+text_zh_tw = "2.0 mm"
+text_ja = "2.0 mm"
+params = []
+note = "X 校准精度：2.0mm（7 槽位，最外 ±6mm）"
+
+["hook.choice_x_precision_20_hint"]
+code = "Q_X_CALIB_PRECISION_009"
+text = "9 槽位 · 最右 1 格预留（实际 8 格）"
+text_en = "9 slots · rightmost reserved (8 glued)"
+text_zh_tw = "9 槽位 · 最右 1 格預留（實際 8 格）"
+text_ja = "9 枠 · 最右 1 枠予約（実際 8 マス）"
+params = []

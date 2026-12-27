@@ -4363,15 +4363,23 @@ export interface RelocationRecord {
 export interface CalibAdjustNotice {
   /** 目前只有 `"rectGlue"`（第 7 盘矩形涂胶） */
   kind: 'rectGlue' | string
-  count: number
-  /** 每列相对垫块中心的偏移步距（mm） */
-  offsetStep: number
-  /** 相邻矩形中心距（mm）= 基准间距 + offsetStep */
+  /** 本次所选校准精度 / 每列偏移步距（mm：0.2 / 0.5 / 1.0 / 2.0） */
+  precision: number
+  /** 总槽位数（含最右预留格）：2.0→7，0.5/1.0/0.2→9 */
+  slots: number
+  /** 实际生成涂胶路径的格数（0.2 预留最右 1 格 → 8） */
+  activeCount: number
+  /** 最右槽位是否预留 */
+  reservedRight: boolean
+  /** 相邻矩形中心距（mm）= 基准间距 + precision */
   spacing: number
   centerX: number
   centerY: number
-  /** 最外侧矩形相对对应垫块的最大累计偏移（mm） */
-  maxOffset: number
+  /** 实际涂胶最左 / 最右格相对 0 点的偏移（mm） */
+  maxLeftOffset: number
+  maxRightOffset: number
+  /** 预留槽位相对 0 点的偏移（mm）；无预留为 null/缺省 */
+  reservedOffset?: number | null
 }
 
 /** 校准档表命中提示（2026-12-24，`PostProcessFinished.calibTableNotice`） */

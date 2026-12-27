@@ -4,9 +4,11 @@
  * 联动：
  *   · `assetsBus`（工作台内资产被改后 bump）与页面传入的 `tick`（外部改盘 / 窗口回焦后外壳递增）
  *     都会触发重拉清单与当前资产字节（`fetch` 带 `no-store`，拿到盘上新字节）。
- *   · 同一盘名重新解析后只是换了网格对象，由页面决定「保留用户线条」还是「重置默认线」。
+ *   · **同名盘**（多合一第 5 / 7 盘都叫 `校准模型-wPlane.005.stl`）重拉时必须按
+ *     `plateId / objectId` 保持选中，不能按盘名找第一个 —— 否则窗口一回焦就把盘 7 跳回盘 5。
+ *   · 重拉后字节完全相同（拖动窗口 / 回焦触发，文件没变）时不刷新盘列表、不闪“读取网格”。
  */
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { assetUrl, wb, type AssetView } from '../../api'
 import { assetsBus } from '../../assetsBus'
 import { matchBoardKey } from './modelSpec'
@@ -32,6 +34,14 @@ export interface CalibModelState {
   info: CalibModelInfo | null
 }
 
+/** 重拉后用来保持选中盘的稳定身份（盘名可能重复，plateId/objectId 才唯一）。 */
+export interface PlateIdentity {
+  assetId: string
+  plateId: number | null
+  objectId: string
+  name: string
+}
+
 const assetKeyOf = (a: AssetView | undefined | null): string =>
   a ? `${a.id} ${a.path}` : ''
 
@@ -42,17 +52,47 @@ function pickDefaultAsset(list: AssetView[], current: string): string {
   return combined?.id ?? list[0]?.id ?? ''
 }
 
-/** 默认盘：优先 EASE1，其次第一盘 */
-function pickPreferredPlate(plates: PlateModel[], asset: AssetView | undefined, prevName: string | null): number {
+/**
+ * 重拉盘列表后选哪一盘：
+ * 1) 同一资产且知道上一盘身份 ⇒ 先按 plateId（+盘名）找，再按 objectId 找；
+ *    同名盘只有唯一一份时才退回按名字匹配；绝不把同名盘 7 误认成盘 5。
+ * 2) 首开 / 换资产 ⇒ 优先 EASE1，其次第一盘。
+ */
+export function pickPreferredPlate(
+  plates: PlateModel[],
+  asset: AssetView | undefined,
+  prev: PlateIdentity | null,
+  assetId?: string,
+): number {
   const key = assetKeyOf(asset)
-  if (prevName) {
-    const same = plates.findIndex((p) => p.name === prevName)
-    if (same >= 0) return same
+  if (prev) {
+    const prevAsset = prev.assetId
+    const sameAsset = assetId === undefined ? true : prevAsset === assetId
+    if (sameAsset) {
+      if (prev.plateId != null) {
+        const byPlate = plates.findIndex((p) => p.plateId === prev.plateId && p.name === prev.name)
+        if (byPlate >= 0) return byPlate
+      }
+      const byObject = plates.findIndex((p) => p.objectId === prev.objectId && p.name === prev.name)
+      if (byObject >= 0) return byObject
+      const byName = plates
+        .map((p, i) => (p.name === prev.name ? i : -1))
+        .filter((i) => i >= 0)
+      if (byName.length === 1) return byName[0]
+    }
   }
   const ease = plates.findIndex(
     (p) => matchBoardKey(p.name, { W: p.W, H: p.H, zMax: p.zMax, assetKey: key }) === 'ease1',
   )
   return ease >= 0 ? ease : 0
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
 }
 
 export function useCalibModelAsset(tick?: number): CalibModelState {
@@ -65,7 +105,18 @@ export function useCalibModelAsset(tick?: number): CalibModelState {
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<CalibModelInfo | null>(null)
   const [nonce, setNonce] = useState(0)
-  const [prevPlateName, setPrevPlateName] = useState<string | null>(null)
+
+  /* 供重拉 effect 读取最新选中盘身份 / 当前资产（不把选择放进 effect 依赖，避免每次换盘都重下载） */
+  const platesRef = useRef<PlateModel[]>([])
+  platesRef.current = plates
+  const plateIndexRef = useRef(0)
+  plateIndexRef.current = plateIndex
+  const assetIdRef = useRef('')
+  assetIdRef.current = assetId
+  const assetsRef = useRef<AssetView[]>([])
+  assetsRef.current = assets
+  /* 上一次成功下载的资产字节：窗口回焦 / 拖动触发 tick 时字节没变就完全不动状态 */
+  const lastFetchRef = useRef<{ key: string; bytes: Uint8Array } | null>(null)
 
   const reload = useCallback(() => setNonce((n) => n + 1), [])
   const selectAsset = useCallback((id: string) => {
@@ -102,8 +153,24 @@ export function useCalibModelAsset(tick?: number): CalibModelState {
   useEffect(() => {
     if (!assetId || !assetPath || !assetFetchUrl) return
     let cancelled = false
-    setLoading(true)
-    setError(null)
+    const key = `${assetId}|${assetFetchUrl}`
+    const prevPlate = platesRef.current[plateIndexRef.current] ?? null
+    const prevIdentity: PlateIdentity | null = prevPlate
+      ? {
+          assetId: assetIdRef.current,
+          plateId: prevPlate.plateId,
+          objectId: prevPlate.objectId,
+          name: prevPlate.name,
+        }
+      : null
+    const alreadyLoaded = platesRef.current.length > 0
+    const last = lastFetchRef.current
+    /* 已有内容且是同一份资产 ⇒ 后台静默校验，不闪「正在读取网格…」 */
+    const silent = alreadyLoaded && last !== null && last.key === key
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
     void (async () => {
       try {
         const url = assetUrl(assetFetchUrl)
@@ -112,11 +179,21 @@ export function useCalibModelAsset(tick?: number): CalibModelState {
         const buf = await res.arrayBuffer()
         if (cancelled) return
         const bytes = new Uint8Array(buf)
+        const prev = lastFetchRef.current
+        if (prev !== null && prev.key === key && bytesEqual(prev.bytes, bytes)) {
+          /* 文件没变：什么都不 set，选中盘 / 正在编辑的内容原样保留 */
+          if (!cancelled) setLoading(false)
+          return
+        }
         const next = parse3mfPlates(bytes)
         if (cancelled) return
+        lastFetchRef.current = { key, bytes }
         setPlates(next)
-        setPlateIndex(pickPreferredPlate(next, assets.find((a) => a.id === assetId), prevPlateName))
+        setPlateIndex(
+          pickPreferredPlate(next, assetsRef.current.find((a) => a.id === assetId), prevIdentity, assetId),
+        )
         setInfo({ assetId, path: assetPath, bytes: bytes.byteLength, at: Date.now() })
+        setError(null)
       } catch (e) {
         if (cancelled) return
         setError(e instanceof Error ? e.message : String(e))
@@ -127,16 +204,8 @@ export function useCalibModelAsset(tick?: number): CalibModelState {
     return () => {
       cancelled = true
     }
-    // prevPlateName / assets 故意不进依赖：只在重拉时读「上一次选中的盘名」与当前资产名，
-    // 避免「选择盘」或「清单对象换了引用」触发多余的下载
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // 选中盘 / 资产对象故意不进依赖：只在重拉时读最新身份，避免换盘触发额外下载
   }, [assetId, assetPath, assetFetchUrl, busRev, tick, nonce])
-
-  /* 3) 记住当前选中盘名，供重拉后保持同一盘 */
-  const currentPlateName = plates[plateIndex]?.name ?? null
-  useEffect(() => {
-    if (currentPlateName) setPrevPlateName(currentPlateName)
-  }, [currentPlateName])
 
   return {
     assets,

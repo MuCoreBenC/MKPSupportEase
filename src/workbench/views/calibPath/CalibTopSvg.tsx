@@ -230,10 +230,11 @@ export default function CalibTopSvg({
                     y={H - (ry + rh)}
                     width={rw}
                     height={rh}
-                    fill="var(--cp-stl-fill)"
+                    fill={r.reserved ? 'none' : 'var(--cp-stl-fill)'}
                     stroke="var(--cp-stl-disc)"
-                    strokeOpacity={0.45}
+                    strokeOpacity={r.reserved ? 0.55 : 0.45}
                     strokeWidth={0.08}
+                    strokeDasharray={r.reserved ? '0.55 0.4' : undefined}
                   />
                 )}
                 {showStlDiscs && (
@@ -245,7 +246,7 @@ export default function CalibTopSvg({
                     fill="none"
                     stroke="var(--cp-stl-disc)"
                     strokeWidth={0.14}
-                    strokeDasharray="0.7 0.45"
+                    strokeDasharray={r.reserved ? '0.35 0.3' : '0.7 0.45'}
                     opacity={0.9}
                   />
                 )}
@@ -362,40 +363,42 @@ export default function CalibTopSvg({
       {/* 矩形涂胶完整轨迹：唯一一份模板（内圈 → 外圈 → 45° 之字填充）按各矩形左下角平移复用 */}
       {rectPlan && rectRects.length > 0 && (
         <g pointerEvents="none" fill="none">
-          {rectRects.map((r) => (
-            <g
-              key={`rect-path-${r.index}`}
-              transform={`translate(${r.x0.toFixed(4)} ${(H - r.y0).toFixed(4)}) scale(1 -1)`}
-            >
-              {rectLanes.map((pts, k) => {
-                const d =
-                  pts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt[0].toFixed(3)} ${pt[1].toFixed(3)}`).join('')
-                return (
-                  <path
-                    key={k}
-                    d={d}
-                    stroke="var(--cp-ease)"
-                    strokeWidth={k === 0 ? 0.16 : 0.2}
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    opacity={0.95}
-                  />
-                )
-              })}
-            </g>
-          ))}
+          {rectRects
+            .filter((r) => !r.reserved)
+            .map((r) => (
+              <g
+                key={`rect-path-${r.index}`}
+                transform={`translate(${r.x0.toFixed(4)} ${(H - r.y0).toFixed(4)}) scale(1 -1)`}
+              >
+                {rectLanes.map((pts, k) => {
+                  const d =
+                    pts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt[0].toFixed(3)} ${pt[1].toFixed(3)}`).join('')
+                  return (
+                    <path
+                      key={k}
+                      d={d}
+                      stroke="var(--cp-ease)"
+                      strokeWidth={k === 0 ? 0.16 : 0.2}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      opacity={0.95}
+                    />
+                  )
+                })}
+              </g>
+            ))}
           {rectRects.length <= 40 &&
             rectRects.map((r) => (
               <text
                 key={`rect-label-${r.index}`}
                 x={r.cx}
                 y={H - r.y1 - 0.75}
-                fill="var(--cp-sel)"
+                fill={r.reserved ? 'var(--cp-stl-disc)' : 'var(--cp-sel)'}
                 fontSize={1.6}
                 fontWeight={600}
                 textAnchor="middle"
               >
-                {r.index + 1}
+                {r.reserved ? `${r.index + 1}预` : r.index + 1}
               </text>
             ))}
         </g>

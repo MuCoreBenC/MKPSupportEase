@@ -102,6 +102,9 @@ pub struct RectGlueDoc {
     pub pitch: f64,
     /// 每列相对垫块中心的偏移步距（mm）：相邻矩形中心距 = pitch + offsetStep。
     pub offset_step: f64,
+    /// 最右槽位先预留（占位但不生成涂胶路径；0.2 精度为 true）。
+    #[serde(default)]
+    pub reserve_right: bool,
     /// 内圈相对外圈的单边内缩。
     pub loop_inset: f64,
     /// 45° 之字填充区域相对外圈的单边内缩。
@@ -624,11 +627,12 @@ mod tests {
         let rg = RectGlueDoc {
             rect_w: 10.679,
             rect_h: 21.674,
-            count: 7,
+            count: 9,
             center_x: 71.75,
             center_y: 13.5306,
             pitch: 15.0,
             offset_step: 0.2,
+            reserve_right: false,
             loop_inset: 0.457,
             fill_inset: 0.846,
             fill_step: 0.656,

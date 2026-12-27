@@ -1322,6 +1322,8 @@ pub(crate) struct PlannedRect {
     pub y1: f64,
     pub cx: f64,
     pub cy: f64,
+    /// 最右预留在槽位里占位但不生成涂胶路径（0.2 精度的最右格）。
+    pub reserved: bool,
 }
 
 /// 矩形涂胶规划结果：唯一一份模板 + 各矩形摆放。
@@ -1394,8 +1396,10 @@ pub(crate) fn build_rect_glue_template(rg: &RectGlue) -> RectGlueTemplate {
 }
 
 /// 按档里的 `rectGlue` 规划全部矩形：模板只生成一次，各矩形仅记录摆放位置。
-/// 中间那颗固定在 `centerX/centerY`；左右按 `(i − 中心下标) × (pitch + offsetStep)`
-/// 对称展开（`pitch` 是垫块中心距，`offsetStep` 是每列相对垫块的偏移步距）。
+/// `centerX` 是**中位锚点 / 中间矩形的左缘**（对齐中间垫块中心，按参照 STL：
+/// 矩形左缘落在中位上）；`centerY` 是矩形中心 Y。左右按
+/// `(i − 中心下标) × (pitch + offsetStep)` 展开左缘（`pitch` 是垫块中心距，
+/// `offsetStep` 是每列相对垫块的偏移步距）。
 pub(crate) fn plan_rect_glue(
     rg: &RectGlue,
     model_bbox: &BBox,
@@ -1410,20 +1414,20 @@ pub(crate) fn plan_rect_glue(
     let spacing = rg.pitch + rg.offset_step;
     let mut rects = Vec::with_capacity(count);
     for i in 0..count {
-        let cx_local = round4(rg.center_x + (i as f64 - center_idx) * spacing);
+        let x0_local = round4(rg.center_x + (i as f64 - center_idx) * spacing);
+        let x1_local = round4(x0_local + template.w);
         let cy_local = round4(rg.center_y);
-        let x0 = round4(cx_local - template.w / 2.0);
-        let y0 = round4(cy_local - template.h / 2.0);
-        let x1 = round4(x0 + template.w);
-        let y1 = round4(y0 + template.h);
+        let y0_local = round4(cy_local - template.h / 2.0);
+        let y1_local = round4(y0_local + template.h);
         rects.push(PlannedRect {
             index: i,
-            x0: x0 + origin_x,
-            y0: y0 + origin_y,
-            x1: x1 + origin_x,
-            y1: y1 + origin_y,
-            cx: round4((x0 + x1) / 2.0) + origin_x,
-            cy: round4((y0 + y1) / 2.0) + origin_y,
+            x0: x0_local + origin_x,
+            y0: y0_local + origin_y,
+            x1: x1_local + origin_x,
+            y1: y1_local + origin_y,
+            cx: round4((x0_local + x1_local) / 2.0) + origin_x,
+            cy: round4((y0_local + y1_local) / 2.0) + origin_y,
+            reserved: rg.reserve_right && i + 1 == count,
         });
     }
     RectGluePlan { template, rects }
@@ -1497,6 +1501,9 @@ fn emit_rect_glue(
         &plan.template.fill,
     ];
     for rect in &plan.rects {
+        if rect.reserved {
+            continue;
+        }
         let at = |(lx, ly): (f64, f64)| -> (f64, f64) { (rect.x0 + lx, rect.y0 + ly) };
         for local in lanes {
             if local.len() < 2 {
@@ -1616,9 +1623,11 @@ fn generate_xy_calibration_new(
     if let Some(rgl) = &pattern.rect_glue {
         /* 2026-12-27：第 7 盘独立 X 校准（xoffset-rect）：路径外框 = 给定矩形尺寸本身
          * （不按线宽放大/内缩），每矩形 内圈 → 外圈 → 45° 之字填充，子路径间抬笔空驶；
+         * 后处理前用户选的精度（0.2/0.5/1.0/2.0）覆盖档里的槽位数与最右预留；
          * 胶面 Z = insertBeforeZ + toolhead.z_offset − 0.1，抬笔 Z = insertBeforeZ +
          * toolhead.z_offset + liftZ；不写 E，noDwell 不写 G4。 */
-        let plan = plan_rect_glue(rgl, model_bbox, pattern.datum_x, pattern.datum_y);
+        let effective = rgl.effective_for_precision(ir_data.safety.x_calibration_precision);
+        let plan = plan_rect_glue(&effective, model_bbox, pattern.datum_x, pattern.datum_y);
         emit_rect_glue(&mut output, ir_data, profile, pattern, &plan, xy_dwell_ms)?;
     } else if let Some(rg) = &pattern.ring_grid {
         /* ★ 2026-12-26：圆环阵列（xy-ring，9×9 圆环一次性 XY 校准）：
@@ -3879,7 +3888,9 @@ mod tests {
     }
 
     /// 第 7 盘独立 X 校准（xoffset-rect）：路径外框就是给定 10.679×21.674（不额外放大），
-    /// 中间矩形固定在模型中心（床中心 90/90）；左右按 pitch 15 + offsetStep 0.2 对称展开；
+    /// 按四份参照 STL 四档统一 9 槽位（左4+中+右4），centerX=71.75 是中间矩形左缘
+    /// （对齐中间垫块中心），矩形中心 = centerX + 半宽 = 77.0895；
+    /// 0.2 / 0.5 九格全画，1.0 / 2.0 最右格预留（实际 8 格）。
     /// 双圈 + 45° 之字；胶面 Z 0.3、抬笔 3.4、无 E、noDwell 无 G4；insertBeforeZ = 0.4。
     #[test]
     fn xoffset_rect_plan_and_glue_gcode() {
@@ -3892,10 +3903,14 @@ mod tests {
         let rg = pat.rect_glue.as_ref().expect("xoffset-rect 应有 rectGlue");
         assert_eq!(rg.pitch, 15.0);
         assert_eq!(rg.offset_step, 0.2);
+        assert_eq!(rg.count, 9);
+        assert_eq!(rg.center_x, 71.75);
+        assert!(!rg.reserve_right);
         let plan = plan_rect_glue(rg, &b, pat.datum_x, pat.datum_y);
         let rects = &plan.rects;
         let tpl = &plan.template;
-        assert_eq!(rects.len(), 7);
+        assert_eq!(rects.len(), 9);
+        assert!(rects.iter().all(|r| !r.reserved));
         // 模板只生成一份（局部坐标 0,0 起，10.679×21.674），各矩形只平移复用
         assert!((tpl.w - 10.679).abs() < 1e-9);
         assert!((tpl.h - 21.674).abs() < 1e-9);
@@ -3926,14 +3941,21 @@ mod tests {
         }
         let origin_x = b.x_min + pat.datum_x;
         let origin_y = b.y_min + pat.datum_y;
-        // 中间那颗（index 3）中心固定在床中心 (90, 90) 附近（Y 取 STL 的 13.5306）
-        assert!((rects[3].cx - 90.0).abs() < 1e-9, "中间矩形中心 X");
-        assert!((rects[3].cy - 90.0).abs() < 1e-3, "中间矩形中心 Y");
-        assert!((rects[0].x0 - (origin_x + 20.8105)).abs() < 1e-9);
+        // 中间槽位（index 4）：左缘 = 中位锚点 origin + 71.75，中心 = 左缘 + 半宽 5.3395
+        assert!(
+            (rects[4].x0 - (origin_x + 71.75)).abs() < 1e-9,
+            "中位左缘 X"
+        );
+        assert!(
+            (rects[4].cx - (origin_x + 77.0895)).abs() < 1e-9,
+            "中位矩形中心 X"
+        );
+        assert!((rects[4].cy - 90.0).abs() < 1e-3, "中位矩形中心 Y");
+        assert!((rects[0].x0 - (origin_x + 10.95)).abs() < 1e-9);
         assert!((rects[0].y0 - (origin_y + 2.6936)).abs() < 1e-9);
-        assert!((rects[0].x1 - (origin_x + 20.8105 + 10.679)).abs() < 1e-9);
-        assert!((rects[0].y1 - (origin_y + 2.6936 + 21.674)).abs() < 1e-9);
-        assert!((rects[6].x1 - (origin_x + 122.6895)).abs() < 1e-9);
+        assert!((rects[0].x1 - (origin_x + 21.629)).abs() < 1e-9);
+        assert!((rects[0].y1 - (origin_y + 24.3676)).abs() < 1e-9);
+        assert!((rects[8].x1 - (origin_x + 143.229)).abs() < 1e-9);
         for pair in rects.windows(2) {
             assert!(
                 (pair[1].x0 - pair[0].x0 - 15.2).abs() < 1e-9,
@@ -3944,29 +3966,44 @@ mod tests {
         }
         // 外圈右上角 = 摆放位置 + 模板外圈右上角
         assert!(
-            ((rects[0].x0 + tpl.outer[0].0) - (origin_x + 31.4895)).abs() < 1e-9,
+            ((rects[0].x0 + tpl.outer[0].0) - (origin_x + 21.629)).abs() < 1e-9,
             "第 1 个矩形外圈右上"
         );
         assert!(
             ((rects[0].y0 + tpl.outer[0].1) - (origin_y + 24.3676)).abs() < 1e-9,
             "第 1 个矩形外圈右上"
         );
-        // 步距改 2mm：中间不动、左右对称张开到中心距 17（参考 G-code 的旧位置）
-        let mut alt = rg.clone();
-        alt.offset_step = 2.0;
-        let plan2 = plan_rect_glue(&alt, &b, pat.datum_x, pat.datum_y);
+        // 精度 2.0：9 槽位、最右格预留（实际 8 格），中心距 17
+        let p2 = rg.effective_for_precision(Some(2.0));
+        let plan2 = plan_rect_glue(&p2, &b, pat.datum_x, pat.datum_y);
+        assert_eq!(plan2.rects.len(), 9);
+        assert_eq!(plan2.rects.iter().filter(|r| !r.reserved).count(), 8);
+        assert!(plan2.rects[8].reserved);
         assert!(
-            (plan2.rects[3].cx - rects[3].cx).abs() < 1e-9,
-            "中间矩形不动"
+            (plan2.rects[4].cx - rects[4].cx).abs() < 1e-9,
+            "2.0 档中位锚点不动"
         );
         assert!(
             (plan2.rects[1].cx - plan2.rects[0].cx - 17.0).abs() < 1e-9,
-            "步距 2mm ⇒ 中心距 17"
+            "精度 2.0 ⇒ 中心距 15+2=17"
         );
         assert!(
-            (plan2.rects[6].cx - 141.0).abs() < 1e-9,
-            "步距 2mm 时最右矩形中心 = 床 141"
+            (plan2.rects[0].cx - (origin_x + 9.0895)).abs() < 1e-9,
+            "精度 2.0 最左格中心"
         );
+        // 精度 1.0 / 0.5：1.0 最右预留，0.5 全画
+        let eff1 = rg.effective_for_precision(Some(1.0));
+        let plan1 = plan_rect_glue(&eff1, &b, pat.datum_x, pat.datum_y);
+        assert_eq!(plan1.rects.len(), 9);
+        assert_eq!(plan1.rects.iter().filter(|r| !r.reserved).count(), 8);
+        assert!((plan1.rects[4].cx - rects[4].cx).abs() < 1e-9);
+        assert!((plan1.rects[1].cx - plan1.rects[0].cx - 16.0).abs() < 1e-9);
+        let eff05 = rg.effective_for_precision(Some(0.5));
+        let plan05 = plan_rect_glue(&eff05, &b, pat.datum_x, pat.datum_y);
+        assert_eq!(plan05.rects.len(), 9);
+        assert!(plan05.rects.iter().all(|r| !r.reserved));
+        assert!((plan05.rects[4].cx - rects[4].cx).abs() < 1e-9);
+        assert!((plan05.rects[1].cx - plan05.rects[0].cx - 15.5).abs() < 1e-9);
 
         let out = xy_new("XOffset", "P1S", &ir, &b);
         assert_eq!(out[0], "; X Offset Calibration");
@@ -3998,12 +4035,29 @@ mod tests {
             "第 1 个矩形外圈右上角 = 给定外框: {out:?}"
         );
         assert!(
-            out.iter().any(|l| *l == at(&rects[6], tpl.outer[0])),
-            "第 7 个矩形外圈右上角: {out:?}"
+            out.iter().any(|l| *l == at(&rects[8], tpl.outer[0])),
+            "0.2 第 9 格（最右）也生成涂胶路径: {out:?}"
         );
         assert!(
-            out.iter().any(|l| *l == at(&rects[3], tpl.outer[0])),
+            out.iter().any(|l| *l == at(&rects[4], tpl.outer[0])),
             "中间矩形外圈右上角: {out:?}"
+        );
+
+        // 管线通过 IR 的 x_calibration_precision 覆盖档表：选 2.0 → 9 槽位、最右预留（8 格）
+        let mut ir2 = ir.clone();
+        ir2.safety.x_calibration_precision = Some(2.0);
+        let out2 = xy_new("XOffset", "P1S", &ir2, &b);
+        assert!(
+            out2.iter().any(|l| *l == at(&plan2.rects[0], tpl.inner[0])),
+            "精度 2.0 时最左格应出现在 G-code: {out2:?}"
+        );
+        assert!(
+            out2.iter().any(|l| *l == at(&plan2.rects[7], tpl.outer[0])),
+            "精度 2.0 时第 8 格（最右实际）应出现在 G-code: {out2:?}"
+        );
+        assert!(
+            !out2.iter().any(|l| *l == at(&plan2.rects[8], tpl.outer[0])),
+            "精度 2.0 最右预留格不生成涂胶路径: {out2:?}"
         );
     }
 }

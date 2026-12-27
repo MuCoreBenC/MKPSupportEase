@@ -399,36 +399,36 @@ describe('矩形涂胶（第 7 盘 xrect）', () => {
   const spec = DEFAULT_RECT_GLUE
   const plateSize = { W: 143.5, H: 27.062 }
 
-  it('默认 7 个矩形：中间矩形固定对齐，左右每列错开 0.2mm；模板只生成一份', () => {
+  it('默认 0.2 精度：9 槽位全画（按参照 STL），中位锚点 77.09；模板只生成一份', () => {
     const plan = planRectGlue(spec)
     const rects = plan.rects
     const tpl = plan.template
-    expect(rects).toHaveLength(7)
+    expect(rects).toHaveLength(9)
+    expect(rects.every((r) => !r.reserved)).toBe(true)
     // 模板只生成一份（相对左下角 0,0），不随矩形数量翻倍
     expect(tpl.w).toBeCloseTo(10.679, 3)
     expect(tpl.h).toBeCloseTo(21.674, 3)
     expect(Object.keys(tpl)).toEqual(['w', 'h', 'inner', 'outer', 'fill', 'pathLen'])
-    // 中间那颗（index 3）中心 = centerX/centerY（模型中心）
-    expect(rects[3].cx).toBeCloseTo(71.75, 4)
-    expect(rects[3].cy).toBeCloseTo(13.5306, 4)
-    // 中心距 = pitch 15 + offsetStep 0.2 = 15.2
+    // 中间槽位（index 4）左缘 = 中位锚点 centerX/centerY（对齐中间垫块中心）；
+    // 矩形自身中心 = centerX + 半宽 5.3395 = 77.0895
+    expect(rects[4].x0).toBeCloseTo(71.75, 4)
+    expect(rects[4].cx).toBeCloseTo(77.0895, 4)
+    expect(rects[4].cy).toBeCloseTo(13.5306, 4)
+    // 中心距 = pitch 15 + offsetStep 0.2 = 15.2；左 4 / 右 4 全画
+    expect(rects[5].cx - rects[4].cx).toBeCloseTo(15.2, 6)
     expect(rects[4].cx - rects[3].cx).toBeCloseTo(15.2, 6)
-    expect(rects[3].cx - rects[2].cx).toBeCloseTo(15.2, 6)
-    expect(rects[0].cx).toBeCloseTo(26.15, 4)
-    expect(rects[6].cx).toBeCloseTo(117.35, 4)
-    expect(rects[0].x0).toBeCloseTo(20.8105, 4)
+    expect(rects[0].x0).toBeCloseTo(10.95, 4)
+    expect(rects[0].cx).toBeCloseTo(16.2895, 4)
+    expect(rects[8].x0).toBeCloseTo(132.55, 4)
+    expect(rects[8].cx).toBeCloseTo(137.8895, 4)
     expect(rects[0].y0).toBeCloseTo(2.6936, 4)
-    expect(rects[0].x1).toBeCloseTo(31.4895, 4)
+    expect(rects[0].x1).toBeCloseTo(21.629, 4)
     expect(rects[0].y1).toBeCloseTo(24.3676, 4)
-    expect(rects[0].x1 - rects[0].x0).toBeCloseTo(10.679, 3)
-    expect(rects[0].y1 - rects[0].y0).toBeCloseTo(21.674, 3)
-    expect(rects[0].cy).toBeCloseTo(13.5306, 4)
-    expect(rects[6].x0).toBeCloseTo(112.0105, 4)
-    expect(rects[6].x1).toBeCloseTo(122.6895, 4)
+    expect(rects[8].x1).toBeCloseTo(143.229, 4)
     expect(rects.every((r) => r.y0 === rects[0].y0)).toBe(true)
     const b = rectGlueBounds(rects)
-    expect(b.minX).toBeCloseTo(20.8105, 4)
-    expect(b.maxX).toBeCloseTo(122.6895, 4)
+    expect(b.minX).toBeCloseTo(10.95, 4)
+    expect(b.maxX).toBeCloseTo(143.229, 4)
     expect(b.minY).toBeCloseTo(2.6936, 4)
     expect(b.maxY).toBeCloseTo(24.3676, 4)
     // 第 5 盘 55×55 圆环板不受影响
@@ -436,17 +436,28 @@ describe('矩形涂胶（第 7 盘 xrect）', () => {
     expect(matchBoardKey('校准模型-wPlane.005.stl', { W: 143.5, H: 27.062, zMax: 0.996 })).toBe('xrect')
   })
 
-  it('偏移步距可设 2 / 1 / 0.5 / 0.2：中间那颗始终不动，左右对称错开', () => {
-    for (const step of [2, 1, 0.5, 0.2]) {
-      const plan = planRectGlue({ ...spec, offsetStep: step })
+  it('精度档（按参照 STL）：0.2/0.5 九格全画；1.0/2.0 最右 1 格预留；中位锚点不动', () => {
+    const cases = [
+      { step: 2, slots: 9, reserveRight: true, spacing: 17, active: 8 },
+      { step: 1, slots: 9, reserveRight: true, spacing: 16, active: 8 },
+      { step: 0.5, slots: 9, reserveRight: false, spacing: 15.5, active: 9 },
+      { step: 0.2, slots: 9, reserveRight: false, spacing: 15.2, active: 9 },
+    ]
+    for (const c of cases) {
+      const plan = planRectGlue({
+        ...spec,
+        offsetStep: c.step,
+        count: c.slots,
+        reserveRight: c.reserveRight,
+      })
       const centers = plan.rects.map((r) => r.cx)
-      expect(centers[3]).toBeCloseTo(71.75, 4)
-      expect(centers[4] - centers[3]).toBeCloseTo(15 + step, 4)
-      expect(centers[3] - centers[2]).toBeCloseTo(15 + step, 4)
-      expect(centers[5] - centers[3]).toBeCloseTo((15 + step) * 2, 4)
-      expect(centers[1] - centers[3]).toBeCloseTo(-(15 + step) * 2, 4)
-      // 左右对称
-      expect((centers[0] + centers[6]) / 2).toBeCloseTo(71.75, 4)
+      const mid = (c.slots - 1) / 2
+      expect(centers[mid]).toBeCloseTo(77.0895, 4)
+      expect(plan.rects[mid].x0).toBeCloseTo(71.75, 4)
+      expect(centers[mid + 1] - centers[mid]).toBeCloseTo(c.spacing, 4)
+      expect(centers[mid] - centers[mid - 1]).toBeCloseTo(c.spacing, 4)
+      expect(plan.rects.filter((r) => r.reserved)).toHaveLength(c.reserveRight ? 1 : 0)
+      expect(plan.rects.filter((r) => !r.reserved)).toHaveLength(c.active)
     }
   })
 
@@ -456,7 +467,7 @@ describe('矩形涂胶（第 7 盘 xrect）', () => {
     const r0 = plan.rects[0]
     expect(tpl.inner).toHaveLength(5)
     expect(tpl.inner[0]).toEqual([10.222, 21.217])
-    expect(r0.x0 + tpl.inner[0][0]).toBeCloseTo(31.0325, 4)
+    expect(r0.x0 + tpl.inner[0][0]).toBeCloseTo(21.172, 4)
     expect(r0.y0 + tpl.inner[0][1]).toBeCloseTo(23.9106, 4)
     expect(tpl.inner[4]).toEqual(tpl.inner[0])
     expect(tpl.outer).toHaveLength(5)
@@ -487,24 +498,25 @@ describe('矩形涂胶（第 7 盘 xrect）', () => {
     }
     expect(diagonal).toBeGreaterThan(20)
     expect(tpl.pathLen).toBeGreaterThan(100)
-    expect(rectGlueLength(plan)).toBeCloseTo(tpl.pathLen * 7, 6)
+    // 0.2 档 9 格全部实际涂胶
+    expect(rectGlueLength(plan)).toBeCloseTo(tpl.pathLen * 9, 6)
   })
 
-  it('Step / G-code / TOML / JSON：每个矩形按模板平移复用，先内圈后外圈再填充，不输出 E', () => {
+  it('Step / G-code / TOML / JSON：每个实际矩形按模板平移复用；1.0/2.0 最右预留格不生成路径', () => {
     const plan = planRectGlue(spec)
     const rects = plan.rects
+    const active = rects.filter((r) => !r.reserved)
     const steps = expandRectGlueSteps(plan, DEFAULT_OPT, plateSize)
     const travels = steps.filter((s) => s.k === 'travel')
     const downs = steps.filter((s) => s.k === 'down')
-    expect(travels).toHaveLength(rects.length * 3)
-    expect(downs).toHaveLength(rects.length * 3)
+    expect(travels).toHaveLength(active.length * 3)
+    expect(downs).toHaveLength(active.length * 3)
     expect(steps[0].k).toBe('travel')
     expect(steps[1].k).toBe('down')
     expect(steps[2].k).toBe('glue')
     expect(steps.every((s) => s.k !== 'dwell')).toBe(true)
     // 第 2 个矩形的首个子路径起点 = 第 1 个 + 中心距 15.2（模板原样复用平移）
     const travelsAll = steps.filter((s) => s.k === 'travel')
-    // travel 0=第 1 矩形内圈起点，travel 3=第 2 矩形内圈起点
     expect(travelsAll[0].x).toBeCloseTo(rects[0].x0 + 10.222, 6)
     expect(travelsAll[0].y).toBeCloseTo(rects[0].y0 + 21.217, 6)
     expect(travelsAll[3].x - travelsAll[0].x).toBeCloseTo(15.2, 6)
@@ -517,11 +529,9 @@ describe('矩形涂胶（第 7 盘 xrect）', () => {
     }
     const g = genRectGlueGcode(plan, spec, DEFAULT_OPT, 'xrect', plateSize)
     expect(g).toContain('板=xrect')
-    expect(g).toContain('矩形 7 个')
+    expect(g).toContain('槽位 9 格（预留 0 格）· 实际涂胶 9 个')
+    expect(g).toContain('精度 0.2 mm')
     expect(g).toContain('10.679 × 21.674')
-    expect(g).toContain('每列偏移 0.2')
-    expect(g).toContain('X[20.811, 122.689]')
-    expect(g).toContain('Y[2.694, 24.368]')
     expect(g).not.toMatch(/\bE-?[\d.]+/)
     expect(g).not.toContain('G4')
     expect(g).toContain('G1 Z0.2')
@@ -530,20 +540,31 @@ describe('矩形涂胶（第 7 盘 xrect）', () => {
     expect(t).toContain('[boards.rectGlue]')
     expect(t).toContain('rectW = 10.679')
     expect(t).toContain('rectH = 21.674')
+    expect(t).toContain('count = 9')
     expect(t).toContain('centerX = 71.75')
     expect(t).toContain('centerY = 13.5306')
     expect(t).toContain('pitch = 15')
     expect(t).toContain('offsetStep = 0.2')
+    expect(t).toContain('reserveRight = false')
     expect(t).toContain('fillStep = 0.656')
     const j = JSON.parse(genRectGlueJson(plan, spec, DEFAULT_OPT, 'xrect', plateSize))
-    expect(j.rectGlue.count).toBe(7)
-    expect(j.rects).toHaveLength(7)
-    expect(j.rects[0].x0).toBeCloseTo(20.8105, 4)
-    expect(j.rects[3].cx).toBeCloseTo(71.75, 4)
+    expect(j.rectGlue.count).toBe(9)
+    expect(j.activeCount).toBe(9)
+    expect(j.rects).toHaveLength(9)
+    expect(j.rects[0].x0).toBeCloseTo(10.95, 4)
+    expect(j.rects[4].cx).toBeCloseTo(77.0895, 4)
+    expect(j.rects[8].reserved).toBe(false)
     expect(j.rects[0].fillPoints).toBe(plan.template.fill.length)
+
+    // 2.0 档：9 槽位但最右 1 格预留 → 只生成前 8 格路径
+    const p2 = planRectGlue({ ...spec, offsetStep: 2, count: 9, reserveRight: true })
+    const steps2 = expandRectGlueSteps(p2, DEFAULT_OPT, plateSize)
+    expect(steps2.filter((s) => s.k === 'travel')).toHaveLength(8 * 3)
+    const reservedX = p2.rects[8].x0 + 10.679
+    expect(steps2.some((s) => s.k === 'travel' && Math.abs(s.x - reservedX) < 1e-3)).toBe(false)
   })
 
-  it('参数联动：改数量/基准间距/偏移步距/中心/宽高立即反映到规划与范围', () => {
+  it('参数联动：改槽位/基准间距/精度/中心/宽高立即反映到规划与范围', () => {
     const custom = {
       ...spec,
       count: 3,
@@ -551,19 +572,19 @@ describe('矩形涂胶（第 7 盘 xrect）', () => {
       centerY: 20,
       pitch: 15,
       offsetStep: 1,
+      reserveRight: false,
       rectW: 8,
       rectH: 12,
     }
     const plan = planRectGlue(custom)
     expect(plan.rects).toHaveLength(3)
-    expect(plan.rects[0].cx).toBeCloseTo(34, 6)
-    expect(plan.rects[1].cx).toBeCloseTo(50, 6)
-    expect(plan.rects[2].cx).toBeCloseTo(66, 6)
-    expect(plan.rects[2].x0).toBeCloseTo(62, 6)
-    expect(plan.rects[2].x1).toBeCloseTo(70, 6)
+    expect(plan.rects[0].x0).toBeCloseTo(34, 6)
+    expect(plan.rects[1].x0).toBeCloseTo(50, 6)
+    expect(plan.rects[2].x0).toBeCloseTo(66, 6)
+    expect(plan.rects[2].x1).toBeCloseTo(74, 6)
     expect(plan.template.w).toBeCloseTo(8, 6)
     expect(plan.template.h).toBeCloseTo(12, 6)
     const b = rectGlueBounds(plan.rects)
-    expect(b).toMatchObject({ minX: 30, minY: 14, maxX: 70, maxY: 26 })
+    expect(b).toMatchObject({ minX: 34, minY: 14, maxX: 74, maxY: 26 })
   })
 })

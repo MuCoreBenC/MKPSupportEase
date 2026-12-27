@@ -2987,6 +2987,7 @@ export interface RectGlueDoc {
   centerY: number
   pitch: number
   offsetStep: number
+  reserveRight: boolean
   loopInset: number
   fillInset: number
   fillStep: number

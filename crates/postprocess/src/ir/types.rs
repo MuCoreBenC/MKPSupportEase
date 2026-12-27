@@ -713,6 +713,10 @@ pub struct SafetyIr {
     #[serde(rename = "ZCalibration")]
     pub z_calibration: String,
     pub calibration_execution_mode: String,
+    /// 第 7 盘独立 X 校准的精度选择（mm：0.2 / 0.5 / 1.0 / 2.0）；未选为 None（走档表默认）。
+    /// 由钩子在用户选择后写入，生成器与结果说明都读它。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_calibration_precision: Option<f64>,
     pub is_calibration_mode: bool,
     /// **校准件按普通模型生成擦料塔**（2026-12-25）：这一趟是「中途插入」的一次性校准
     /// （`insertBeforeZ` 非空：`zoffset-ease` / `zoffset-ease2` / `xy-ease` / `xy-ring`）且开关

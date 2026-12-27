@@ -216,7 +216,7 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
               ) : preview.kind === 'rectGlue' ? (
                 <span className={s.badge}>
                   {preview.nextRectGlue
-                    ? `${preview.nextRectGlue.count} 个矩形 · ${preview.nextRectGlue.rectW}×${preview.nextRectGlue.rectH} mm · 每列偏移 ${preview.nextRectGlue.offsetStep} mm`
+                    ? `${preview.nextRectGlue.count} 槽位${preview.nextRectGlue.reserveRight ? '（最右预留）' : ''} · 精度 ${preview.nextRectGlue.offsetStep} mm · ${preview.nextRectGlue.rectW}×${preview.nextRectGlue.rectH} mm`
                     : '矩形涂胶'}
                 </span>
               ) : (

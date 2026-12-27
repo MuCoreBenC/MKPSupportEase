@@ -545,6 +545,7 @@ fn rect_glue_doc_from_model(rg: &RectGlue) -> RectGlueDoc {
         center_y: rg.center_y,
         pitch: rg.pitch,
         offset_step: rg.offset_step,
+        reserve_right: rg.reserve_right,
         loop_inset: rg.loop_inset,
         fill_inset: rg.fill_inset,
         fill_step: rg.fill_step,
@@ -761,6 +762,7 @@ fn build_candidate_text(
             rg_table["centerY"] = toml_value(rgl.center_y);
             rg_table["pitch"] = toml_value(rgl.pitch);
             rg_table["offsetStep"] = toml_value(rgl.offset_step);
+            rg_table["reserveRight"] = toml_value(rgl.reserve_right);
             rg_table["loopInset"] = toml_value(rgl.loop_inset);
             rg_table["fillInset"] = toml_value(rgl.fill_inset);
             rg_table["fillStep"] = toml_value(rgl.fill_step);
@@ -944,7 +946,7 @@ fn ring_grid_changes(
 
 fn rect_glue_summary(rg: &RectGlueDoc) -> String {
     format!(
-        "{}个 rect={}x{} 中间=({}, {}) pitch={} offsetStep={} loopInset={} fillInset={} fillStep={}",
+        "{}个 rect={}x{} 中间=({}, {}) pitch={} offsetStep={} reserveRight={} loopInset={} fillInset={} fillStep={}",
         rg.count,
         fmt_toml_f64(rg.rect_w),
         fmt_toml_f64(rg.rect_h),
@@ -952,6 +954,7 @@ fn rect_glue_summary(rg: &RectGlueDoc) -> String {
         fmt_toml_f64(rg.center_y),
         fmt_toml_f64(rg.pitch),
         fmt_toml_f64(rg.offset_step),
+        rg.reserve_right,
         fmt_toml_f64(rg.loop_inset),
         fmt_toml_f64(rg.fill_inset),
         fmt_toml_f64(rg.fill_step)
@@ -993,6 +996,11 @@ fn rect_glue_changes(
                 "offsetStep",
                 fmt_toml_f64(b.offset_step),
                 fmt_toml_f64(a.offset_step),
+            );
+            push(
+                "reserveRight",
+                b.reserve_right.to_string(),
+                a.reserve_right.to_string(),
             );
             push(
                 "loopInset",
@@ -1995,11 +2003,12 @@ datumY = -0.25
 [models.pattern.rectGlue]
 rectW = 10.679
 rectH = 21.674
-count = 7
+count = 9
 centerX = 71.75
 centerY = 13.5306
 pitch = 15.0
 offsetStep = 0.2
+reserveRight = false
 loopInset = 0.457
 fillInset = 0.846
 fillStep = 0.656
@@ -2320,11 +2329,12 @@ square = false
             rect_glue: Some(RectGlueDoc {
                 rect_w: 11.0,
                 rect_h: 21.674,
-                count: 7,
+                count: 9,
                 center_x: 71.75,
                 center_y: 13.5306,
                 pitch: 15.0,
                 offset_step: 0.2,
+                reserve_right: false,
                 loop_inset: 0.457,
                 fill_inset: 0.846,
                 fill_step: 0.656,

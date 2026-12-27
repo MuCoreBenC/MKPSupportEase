@@ -306,7 +306,9 @@ pub struct RingGrid {
 /// 坐标为**模型网格归零后的局部 mm**。**中间矩形为基准**：`centerX/centerY` 是中间
 /// 那颗矩形的中心（默认 71.75 / 13.5306，对齐模型/垫块中心）；左右按
 /// `(i - 中心下标) × (pitch + offsetStep)` 对称展开，`pitch = 15` 是垫块中心距、
-/// `offsetStep` 是每列相对垫块的偏移步距（默认 0.2，可设 2/1/0.5/0.2）。
+/// `offsetStep` 是每列相对垫块的偏移步距（后处理前由用户选择 0.2/0.5/1.0/2.0）。
+/// `count` 是总槽位数（四档统一 9 格：中间 + 左 4 + 右 4）；`reserveRight` 为真时
+/// 最右槽位先预留（只占位、不生成涂胶路径；按参照 STL：1.0/2.0 为 true）。
 /// `rectW/rectH` 就是路径外框本身（10.679×21.674，不额外放大、不按线宽补偿）。
 /// 内圈、填充区相对外框按 `loopInset` / `fillInset` 内缩，45° 之字填充沿边界步进 `fillStep`。
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -319,9 +321,105 @@ pub struct RectGlue {
     pub center_y: f64,
     pub pitch: f64,
     pub offset_step: f64,
+    /// 最右槽位是否先预留（0.2 精度为 true：9 格布局只实际涂前 8 格）。
+    #[serde(default)]
+    pub reserve_right: bool,
     pub loop_inset: f64,
     pub fill_inset: f64,
     pub fill_step: f64,
+}
+
+/// 第 7 盘 X 校准的可选精度档（后处理问句与工作台共用同一套规则）。
+///
+/// 四档共用 9 槽位布局（中间 + 左 4 + 右 4），中位锚点固定；按四份参照 STL
+/// (`带涂胶{0.5,1.0,2.0}.stl`)：0.2 / 0.5 九格全画；1.0 / 2.0 最右格预留不画。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct XCalibrationLayout {
+    pub precision: f64,
+    /// 总槽位数（中间 + 左 4 + 右 4）：四档统一 9 格。
+    pub slots: usize,
+    /// 最右一格是否预留（1.0 / 2.0 为 true）。
+    pub reserve_right: bool,
+}
+
+impl XCalibrationLayout {
+    pub fn center_index(self) -> usize {
+        self.slots.saturating_sub(1) / 2
+    }
+
+    /// 实际会生成涂胶路径的槽位数（预留的最右一格不计）。
+    pub fn active_count(self) -> usize {
+        self.slots.saturating_sub(usize::from(self.reserve_right))
+    }
+
+    /// 最左实际格相对中位的距离（mm）。
+    pub fn max_left_offset(self) -> f64 {
+        self.center_index() as f64 * self.precision
+    }
+
+    /// 最右实际格相对中位的距离（mm；预留时比左边少一格）。
+    pub fn max_right_offset(self) -> f64 {
+        (self.slots.saturating_sub(1 + self.center_index()) - usize::from(self.reserve_right))
+            as f64
+            * self.precision
+    }
+
+    /// 预留槽位相对中位的距离（mm）；不留时 None。
+    pub fn reserved_offset(self) -> Option<f64> {
+        self.reserve_right
+            .then(|| (self.slots.saturating_sub(1 + self.center_index())) as f64 * self.precision)
+    }
+}
+
+/// 精度档表（选项顺序：0.2 / 0.5 / 1.0 / 2.0）。
+pub const X_CALIBRATION_LAYOUTS: [XCalibrationLayout; 4] = [
+    XCalibrationLayout {
+        precision: 0.2,
+        slots: 9,
+        reserve_right: false,
+    },
+    XCalibrationLayout {
+        precision: 0.5,
+        slots: 9,
+        reserve_right: false,
+    },
+    XCalibrationLayout {
+        precision: 1.0,
+        slots: 9,
+        reserve_right: true,
+    },
+    XCalibrationLayout {
+        precision: 2.0,
+        slots: 9,
+        reserve_right: true,
+    },
+];
+
+/// 按精度值取布局档；不是四档之一则 None。
+pub fn x_calibration_layout(precision: f64) -> Option<XCalibrationLayout> {
+    X_CALIBRATION_LAYOUTS
+        .iter()
+        .copied()
+        .find(|l| (l.precision - precision).abs() < 1e-9)
+}
+
+/// 按用户选择的选项 id（"0.2" / "0.5" / "1.0" / "2.0"）取布局档。
+pub fn x_calibration_layout_from_choice(id: &str) -> Option<XCalibrationLayout> {
+    let p: f64 = id.trim().parse().ok()?;
+    x_calibration_layout(p)
+}
+
+impl RectGlue {
+    /// 把当前矩形参数套上用户所选的 X 校准精度（未选则用档里原值）。
+    pub fn effective_for_precision(&self, precision: Option<f64>) -> Self {
+        let mut out = self.clone();
+        if let Some(layout) = precision.and_then(x_calibration_layout) {
+            out.offset_step = layout.precision;
+            out.count = layout.slots;
+            out.reserve_right = layout.reserve_right;
+        }
+        out
+    }
 }
 
 /// `strokeOffsets` 允许的趟数上限，防止异常输入把 G-code 放大到失控。
@@ -1900,11 +1998,12 @@ datumY = -0.25
 [models.pattern.rectGlue]
 rectW = 10.679
 rectH = 21.674
-count = 7
+count = 9
 centerX = 71.75
 centerY = 13.5306
 pitch = 15.0
 offsetStep = 0.2
+reserveRight = false
 loopInset = 0.457
 fillInset = 0.846
 fillStep = 0.656
@@ -1925,13 +2024,25 @@ square = false
         assert_eq!(rgl.center_y, 13.5306);
         assert_eq!(rgl.pitch, 15.0);
         assert_eq!(rgl.offset_step, 0.2);
-        assert_eq!(rgl.count, 7);
+        assert_eq!(rgl.count, 9);
+        assert!(!rgl.reserve_right);
         assert_eq!(rgl.fill_step, 0.656);
+        assert_eq!(x_calibration_layout(0.2).unwrap().active_count(), 9);
+        let p2 = rgl.effective_for_precision(Some(2.0));
+        assert_eq!((p2.count, p2.reserve_right, p2.offset_step), (9, true, 2.0));
+        assert_eq!(x_calibration_layout(0.5).unwrap().active_count(), 9);
+        assert_eq!(x_calibration_layout(1.0).unwrap().active_count(), 8);
+        assert_eq!(x_calibration_layout(2.0).unwrap().active_count(), 8);
+        assert!(x_calibration_layout(3.0).is_none());
+        assert_eq!(
+            x_calibration_layout_from_choice("0.5").map(|l| l.slots),
+            Some(9)
+        );
 
         for (from, to, key) in [
             ("rectW = 10.679", "rectW = 0", "rectW"),
             ("rectH = 21.674", "rectH = -1", "rectH"),
-            ("count = 7", "count = 0", "count"),
+            ("count = 9", "count = 0", "count"),
             ("pitch = 15.0", "pitch = 0", "pitch"),
             ("offsetStep = 0.2", "offsetStep = -0.1", "offsetStep"),
             ("offsetStep = 0.2", "offsetStep = nan", "offsetStep"),

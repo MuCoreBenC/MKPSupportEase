@@ -107,8 +107,8 @@ function VersionPreview({ version }: { version: CalibHistoryVersion }) {
         rings: [],
         steps: expandRectGlueSteps(plan, opt, { W, H }),
         travel: 0,
-        rectCount: plan.rects.length,
-        rectLegend: `路径 ${spec.rectW}×${spec.rectH} mm · 中间 (${spec.centerX}, ${spec.centerY}) · 每列偏移 ${spec.offsetStep} mm · 中心距 ${Math.round((spec.pitch + spec.offsetStep) * 1000) / 1000} mm`,
+        rectCount: plan.rects.filter((r) => !r.reserved).length,
+        rectLegend: `精度 ${spec.offsetStep} mm · ${plan.rects.length} 槽位${spec.reserveRight ? '（最右 1 格预留）' : ''} · 中间 0 点 (${spec.centerX}, ${spec.centerY}) · 中心距 ${Math.round((spec.pitch + spec.offsetStep) * 1000) / 1000} mm · 路径 ${spec.rectW}×${spec.rectH} mm`,
       }
     }
     const strokes: Stroke[] = version.strokes

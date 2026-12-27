@@ -34,7 +34,8 @@ import {
   defaultRectGlueFor,
   defaultRingGridFor,
   matchBoardKey,
-  RECT_OFFSET_STEPS,
+  RECT_PRECISION_PRESETS,
+  rectPrecisionPreset,
   round1,
   slotsFor,
   type BoardKey,
@@ -207,6 +208,7 @@ const rectGlueDocToSpec = (d: RectGlueDoc): RectGlueSpec => ({
   centerY: d.centerY,
   pitch: d.pitch,
   offsetStep: d.offsetStep,
+  reserveRight: d.reserveRight ?? false,
   loopInset: d.loopInset,
   fillInset: d.fillInset,
   fillStep: d.fillStep,
@@ -611,6 +613,8 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     [rectBoard, rectGlue],
   )
   const rectRects = useMemo(() => rectPlan?.rects ?? [], [rectPlan])
+  const rectActive = useMemo(() => rectRects.filter((r) => !r.reserved), [rectRects])
+  const rectReserved = rectRects.length - rectActive.length
   const rectBounds = useMemo(() => rectGlueBounds(rectRects), [rectRects])
   const rectTotalLen = useMemo(() => (rectPlan ? rectGlueLength(rectPlan) : 0), [rectPlan])
   const rectSteps = useMemo(
@@ -883,7 +887,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     if ((key === 'rectW' || key === 'rectH' || key === 'pitch' || key === 'fillStep') && r <= 0) {
       return false
     }
-    if (key === 'offsetStep' && (r < 0 || r >= 10)) return false
+    if (key === 'offsetStep' && (r <= 0 || r >= 10)) return false
     if ((key === 'loopInset' || key === 'fillInset') && r < 0) return false
     const halfW = cur.rectW / 2
     const halfH = cur.rectH / 2
@@ -891,14 +895,39 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     if (key === 'rectW' && (cur.loopInset >= r / 2 || cur.fillInset >= r / 2)) return false
     if (key === 'rectH' && (cur.loopInset >= r / 2 || cur.fillInset >= r / 2)) return false
     if (Math.abs(cur[key] - r) < 1e-9) return false
+    if (key === 'offsetStep') {
+      const preset = rectPrecisionPreset(r)
+      if (preset) {
+        commitRectGlue({
+          ...cur,
+          offsetStep: r,
+          count: preset.slots,
+          reserveRight: preset.reserveRight,
+        })
+        return true
+      }
+    }
     commitRectGlue({ ...cur, [key]: r })
     return true
   }
 
-  const commitRectOffsetStep = (step: number): void => {
+  const applyRectPrecision = (step: number): void => {
     const cur = rectGlueRef.current
-    if (!cur || Math.abs(cur.offsetStep - step) < 1e-9) return
-    commitRectGlue({ ...cur, offsetStep: step })
+    const preset = rectPrecisionPreset(step)
+    if (!cur || !preset) return
+    if (
+      Math.abs(cur.offsetStep - preset.step) < 1e-9 &&
+      cur.count === preset.slots &&
+      cur.reserveRight === preset.reserveRight
+    ) {
+      return
+    }
+    commitRectGlue({
+      ...cur,
+      offsetStep: preset.step,
+      count: preset.slots,
+      reserveRight: preset.reserveRight,
+    })
   }
 
   const commitField = (id: FieldId, raw: string): boolean => {
@@ -1060,7 +1089,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    const itemCount = rectBoard ? rectRects.length : lines.length
+    const itemCount = rectBoard ? rectActive.length : lines.length
     a.download = `calib-path-${boardKey ?? 'plate'}-${itemCount}.${ext}`
     a.click()
     URL.revokeObjectURL(url)
@@ -1304,7 +1333,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     : box
       ? `框选 ${(box.x1 - box.x0).toFixed(1)} × ${(box.y1 - box.y0).toFixed(1)} mm`
       : rectBoard && rectGlue
-        ? `${asset?.path ?? ''} · 盘 ${plate.plateId ?? '—'} · ${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} mm · 顶层 ${plate.zMax.toFixed(2)} mm · 矩形 ${rectRects.length} 个 · 单框外圈 ${rectGlue.rectW.toFixed(3)}×${rectGlue.rectH.toFixed(3)} mm · 中心线范围 X[${rectBounds.minX.toFixed(2)}, ${rectBounds.maxX.toFixed(2)}] Y[${rectBounds.minY.toFixed(2)}, ${rectBounds.maxY.toFixed(2)}] · 轨迹 ${rectTotalLen.toFixed(1)} mm${loading ? ' · 刷新中…' : ''}`
+        ? `${asset?.path ?? ''} · 盘 ${plate.plateId ?? '—'} · ${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} mm · 顶层 ${plate.zMax.toFixed(2)} mm · 精度 ${rectGlue.offsetStep} mm · 槽位 ${rectRects.length} 格（实际 ${rectRects.filter((r) => !r.reserved).length} 格${rectGlue.reserveRight && rectRects.some((r) => r.reserved) ? '，最右预留' : ''}） · 单框外圈 ${rectGlue.rectW.toFixed(3)}×${rectGlue.rectH.toFixed(3)} mm · 中心线范围 X[${rectBounds.minX.toFixed(2)}, ${rectBounds.maxX.toFixed(2)}] Y[${rectBounds.minY.toFixed(2)}, ${rectBounds.maxY.toFixed(2)}] · 轨迹 ${rectTotalLen.toFixed(1)} mm${loading ? ' · 刷新中…' : ''}`
         : `${asset?.path ?? ''} · 盘 ${plate.plateId ?? '—'} · ${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} mm · 顶层 ${plate.zMax.toFixed(2)} mm${ringBoard && ringGrid ? ` · ${ringGrid.columns}×${ringGrid.rows} 圆环 · 半径 ${ringGrid.radius} mm · 最短空驶 ${ringTravel.toFixed(2)} mm` : ''}${loading ? ' · 刷新中…' : ''}`
   const playStep = playHead
   const statusRight = playStep
@@ -1449,8 +1478,8 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
             </span>
           ) : rectBoard ? (
             <span className={p.chip}>
-              矩形 <b>{rectRects.length}</b> · 单框{' '}
-              {rectGlue ? `${rectGlue.rectW.toFixed(2)}×${rectGlue.rectH.toFixed(2)}` : '—'} mm
+              矩形 <b>{rectActive.length}</b>/{rectRects.length} 格（{rectGlue?.reserveRight ? '最右预留' : '全部'}） · 精度{' '}
+              {rectGlue?.offsetStep ?? '—'} mm
             </span>
           ) : (
             <>
@@ -1593,7 +1622,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
               <div className={p.blockTitle}>
                 <span>矩形涂胶范围</span>
                 <small>
-                  {rectGlue ? `${rectRects.length} 个 · ${rectGlue.rectW.toFixed(2)}×${rectGlue.rectH.toFixed(2)} mm` : '—'}
+                  {rectGlue
+                    ? `精度 ${rectGlue.offsetStep} · ${rectRects.length} 槽位（涂 ${rectActive.length}${rectReserved > 0 ? '，最右预留' : ''}） · ${rectGlue.rectW.toFixed(2)}×${rectGlue.rectH.toFixed(2)} mm`
+                    : '—'}
                 </small>
               </div>
               {rectGlue ? (
@@ -1601,18 +1632,29 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                   <p className={p.muted}>
                     <b>半透明矩形</b>＝涂胶范围（与路径外框完全一致：单个{' '}
                     {rectGlue.rectW.toFixed(3)} × {rectGlue.rectH.toFixed(3)} mm，不额外放大 / 不按线宽内缩）；
+                    {rectReserved > 0 && <b>虚线框＝最右预留槽位（暂不涂胶）</b>}；
                     <b>外圈 / 内圈</b>＝两道矩形框（内圈单边内缩 {rectGlue.loopInset} mm）；
                     <b>斜向蛇形</b>＝45° 之字填充（填充区单边内缩 {rectGlue.fillInset} mm，步距 {rectGlue.fillStep} mm）。
                   </p>
-                  <p className={p.muted}>
-                    <b>中间矩形固定</b>在 ({rectGlue.centerX}, {rectGlue.centerY}) mm；左右按
-                    <b> 每列偏移 {rectGlue.offsetStep} mm</b> 对称展开（基准间距 {rectGlue.pitch} + 偏移{' '}
-                    {rectGlue.offsetStep} = <b>{Math.round((rectGlue.pitch + rectGlue.offsetStep) * 1000) / 1000} mm</b>；
-                    最外 ±{Math.round(((rectRects.length - 1) / 2) * rectGlue.offsetStep * 1000) / 1000} mm）。
+                          <p className={p.muted}>
+                    <b>中位锚点（中间矩形左缘）</b>在 ({rectGlue.centerX}, {rectGlue.centerY}) mm；每列按
+                    <b> {rectGlue.offsetStep} mm</b> 偏移（基准间距 {rectGlue.pitch} + 偏移{' '}
+                    {rectGlue.offsetStep} = <b>{Math.round((rectGlue.pitch + rectGlue.offsetStep) * 1000) / 1000} mm</b>）；
+                    左缘最外左偏{' '}
+                    {Math.round(Math.floor((rectGlue.count - 1) / 2) * rectGlue.offsetStep * 1000) / 1000}{' '}
+                    mm、右偏{' '}
+                    {Math.round(
+                      (rectGlue.count - 1 - Math.floor((rectGlue.count - 1) / 2) - (rectGlue.reserveRight ? 1 : 0)) *
+                        rectGlue.offsetStep *
+                        1000,
+                    ) / 1000}{' '}
+                    mm。
                   </p>
                   <p className={p.muted}>
-                    数量 {rectRects.length} · 路径总范围 X[{rectBounds.minX.toFixed(3)}, {rectBounds.maxX.toFixed(3)}]
-                    {' '}Y[{rectBounds.minY.toFixed(4)}, {rectBounds.maxY.toFixed(4)}] mm · 轨迹总长 {rectTotalLen.toFixed(1)} mm。
+                    槽位 {rectRects.length} 格 · 实际涂胶 {rectActive.length} 格
+                    {rectReserved > 0 ? `（最右 ${rectReserved} 格预留，暂不涂胶）` : ''} · 路径总范围 X[
+                    {rectBounds.minX.toFixed(3)}, {rectBounds.maxX.toFixed(3)}] Y[{rectBounds.minY.toFixed(4)},{' '}
+                    {rectBounds.maxY.toFixed(4)}] mm · 轨迹总长 {rectTotalLen.toFixed(1)} mm。
                   </p>
                   <p className={p.muted}>
                     盘网格 {plate ? `${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} × ${plate.zMax.toFixed(2)}` : '—'} mm；
@@ -2061,38 +2103,46 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                   <div className={p.optList}>
                     {rectFieldInput('rectW', '矩形宽（路径外框）', rectGlue.rectW, 'mm')}
                     {rectFieldInput('rectH', '矩形高（路径外框）', rectGlue.rectH, 'mm')}
-                    {rectFieldInput('count', '数量', rectGlue.count)}
-                    {rectFieldInput('centerX', '中心 X（中间矩形）', rectGlue.centerX, 'mm')}
-                    {rectFieldInput('centerY', '中心 Y（中间矩形）', rectGlue.centerY, 'mm')}
+                    {rectFieldInput('count', '槽位总数（含预留）', rectGlue.count)}
+                    {rectFieldInput('centerX', '中位锚点 X（中间矩形左缘）', rectGlue.centerX, 'mm')}
+                    {rectFieldInput('centerY', '矩形中心 Y', rectGlue.centerY, 'mm')}
                     {rectFieldInput('pitch', '基准间距（垫块中心距）', rectGlue.pitch, 'mm')}
-                    {rectFieldInput('offsetStep', '每列偏移步距', rectGlue.offsetStep, 'mm')}
+                    {rectFieldInput('offsetStep', '每列偏移步距（= 精度）', rectGlue.offsetStep, 'mm')}
                     {rectFieldInput('loopInset', '内圈内缩', rectGlue.loopInset, 'mm')}
                     {rectFieldInput('fillInset', '填充内缩', rectGlue.fillInset, 'mm')}
                     {rectFieldInput('fillStep', '填充步距', rectGlue.fillStep, 'mm')}
                     <div className={p.optRow}>
-                      <span className={p.optLabel}>步距快捷</span>
+                      <span className={p.optLabel}>校准精度</span>
                       <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                        {RECT_OFFSET_STEPS.map((step) => (
-                          <button
-                            key={step}
-                            type="button"
-                            className={`${c.btn} ${c.btnSm} ${Math.abs(rectGlue.offsetStep - step) < 1e-9 ? c.btnOn : ''}`}
-                            onClick={() => commitRectOffsetStep(step)}
-                            title={`每列相对垫块中心偏移 ${step} mm（中间那颗不动）`}
-                          >
-                            {step}
-                          </button>
-                        ))}
+                        {RECT_PRECISION_PRESETS.map((preset) => {
+                          const active =
+                            Math.abs(rectGlue.offsetStep - preset.step) < 1e-9 &&
+                            rectGlue.count === preset.slots &&
+                            rectGlue.reserveRight === preset.reserveRight
+                          return (
+                            <button
+                              key={preset.step}
+                              type="button"
+                              className={`${c.btn} ${c.btnSm} ${active ? c.btnOn : ''}`}
+                              onClick={() => applyRectPrecision(preset.step)}
+                              title={`精度 ${preset.step} mm · ${preset.slots} 格${preset.reserveRight ? '（最右 1 格预留）' : ''}`}
+                            >
+                              {preset.step} mm
+                            </button>
+                          )
+                        })}
                       </span>
                       <span />
                     </div>
                   </div>
                   <p className={p.hint}>
-                    坐标为模型归零后的局部 mm；<b>中间那颗矩形是准的、固定不动</b>（中心 X=
-                    {rectGlue.centerX}、Y={rectGlue.centerY}），左右按「基准间距 {rectGlue.pitch} + 每列偏移{' '}
-                    {rectGlue.offsetStep}」对称展开，改步距不会挪中间那颗。矩形宽高就是给定路径外框
-                    {rectGlue.rectW}×{rectGlue.rectH} mm，<b>不额外放大、不按线宽补偿</b>。可点快捷 2 / 1 / 0.5 / 0.2
-                    或直接输入数值；改完失焦生效，点页头「保存改动」存草稿，再「应用为正式配置」写回正式档表（后处理在 0.4 层后插入、0.6 层前续打，模态框会显示本次调整按几毫米步距）。
+                    坐标为模型归零后的局部 mm；<b>中间槽位是 0 点锚点、固定不动</b>（中心 X=
+                    {rectGlue.centerX}、Y={rectGlue.centerY}），左右分别按所选精度的步距依次错开
+                    {rectGlue.offsetStep} / {Math.round(rectGlue.offsetStep * 2000) / 1000} / … mm。精度档（按四份参照
+                    STL）：0.2→9 格全画、0.5→9 格全画、1.0→9 格（最右 1 格预留，实际 8 格）、2.0→9
+                    格（最右 1 格预留，实际 8 格）；当前
+                    {rectGlue.reserveRight ? '最右格预留、暂不生成涂胶路径。' : '全部格子生成涂胶路径。'}矩形宽高就是给定路径外框
+                    {rectGlue.rectW}×{rectGlue.rectH} mm，<b>不额外放大、不按线宽补偿</b>。后处理前也会弹出精度选择，结果说明页会显示所选精度与左右偏移。
                   </p>
                 </div>
               )}
@@ -2212,14 +2262,14 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                   {ringBoard
                     ? '恢复默认 9×9 圆环'
                     : rectBoard
-                      ? '恢复默认 7 个矩形'
+                      ? '恢复默认 0.2 精度（9 格）'
                       : '恢复默认 11 横 + 11 竖'}
                 </button>
                 <p className={p.hint}>
                   {ringBoard
                     ? '恢复默认会把阵列中心放回板中心（W/2, H/2）、9×9、间距 5 mm、半径 1.5 mm、填充间距 0.4 mm、偏移步距 0.2 mm。'
                     : rectBoard
-                      ? '恢复默认：7 个矩形、路径外框 10.679×21.674、中间中心 (71.75, 13.5306)、基准间距 15、每列偏移 0.2、内圈内缩 0.457、填充内缩 0.846、填充步距 0.656 mm。'
+                      ? '恢复默认：精度 0.2 mm（9 格全画）、路径外框 10.679×21.674、中位锚点（中间矩形左缘）(71.75, 13.5306)、基准间距 15、内圈内缩 0.457、填充内缩 0.846、填充步距 0.656 mm。'
                       : '默认线按当前板测得的刻度基准铺放（L 阶梯每格 (i−5)×0.2 mm）；认不出的板（如 Z 偏移板）不给默认线，可手动加线。'}
                 </p>
               </div>

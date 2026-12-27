@@ -36,6 +36,7 @@ describe('applyDiff 展示逻辑', () => {
     expect(rectLabel('rectW')).toContain('矩形宽')
     expect(rectLabel('centerY')).toContain('中心 Y')
     expect(rectLabel('offsetStep')).toContain('偏移步距')
+    expect(rectLabel('reserveRight')).toContain('预留')
     expect(rectLabel('fillStep')).toContain('填充步距')
     expect(rectLabel('unknownKey')).toBe('unknownKey')
   })

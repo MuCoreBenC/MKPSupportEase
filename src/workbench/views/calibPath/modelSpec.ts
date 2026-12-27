@@ -212,41 +212,71 @@ export function defaultRingGridFor(
 /**
  * 第 7 盘（xrect）矩形涂胶参数：坐标 = 3MF 网格归零后的模型局部 mm。
  *
- * **中间矩形为基准**：`centerX/centerY` 是中间那个矩形的中心（默认模型中心
- * 71.75 / 13.5306，正好压在中间垫块上）；`rectW/rectH` 就是给定路径外框宽高
- * （10.679×21.674，不做线宽补偿）。左右矩形按 `pitch + offsetStep` 的矩形中心距
- * 对称排开：`pitch = 15` 是模型垫块中心距，`offsetStep` 是每列相对垫块的偏移步距
- * （默认 0.2，可设 2 / 1 / 0.5 / 0.2）。中间矩形始终不动，左右依次错开
- * `±0.2 / ±0.4 / ±0.6 mm`。
+ * 按四份参照 STL（`校准模型-带涂胶*.stl`）反推：四档共用 9 槽位布局
+ * （中间 + 左 4 + 右 4）。`centerX=71.75` 是**中位锚点 / 中间矩形左缘**（对齐
+ * 中间垫块中心，参照 STL 的矩形左缘落在中位上）；`centerY=13.5306` 是矩形中心 Y
+ * （矩形自身中心在 `centerX + rectW/2 = 77.0895`）。`rectW/rectH` 就是给定路径
+ * 外框宽高（10.679×21.674，不做线宽补偿）。左右按 `pitch + offsetStep` 的矩形
+ * 中心距展开：`pitch = 15` 是模型垫块中心距，`offsetStep` 是每列相对垫块的偏移步距
+ * （= 精度）。精度档与后处理一致：0.2 / 0.5 九格全画；1.0 / 2.0 最右 1 格
+ * `reserveRight` 预留占位、实际涂 8 格。
  */
 export interface RectGlueSpec {
   rectW: number
   rectH: number
+  /** 总槽位数（含最右预留格）：四档统一 9 格 */
   count: number
+  /** 中位锚点 X / 中间矩形左缘（对齐中间垫块中心） */
   centerX: number
+  /** 矩形中心 Y */
   centerY: number
   /** 基准间距：模型垫块中心距（mm） */
   pitch: number
   /** 每列偏移步距（mm）：相邻矩形中心距 = pitch + offsetStep */
   offsetStep: number
+  /** 最右槽位先预留（占位不涂胶；1.0 / 2.0 档为 true） */
+  reserveRight: boolean
   loopInset: number
   fillInset: number
   fillStep: number
 }
 
-export const RECT_OFFSET_STEPS = [2, 1, 0.5, 0.2] as const
+export interface RectPrecisionPreset {
+  /** 校准精度 / 每列偏移步距（mm） */
+  step: number
+  /** 总槽位数 */
+  slots: number
+  /** 最右一格是否预留 */
+  reserveRight: boolean
+}
+
+/** 精度档（与 Rust `X_CALIBRATION_LAYOUTS` / 后处理问句完全一致；按四份参照 STL） */
+export const RECT_PRECISION_PRESETS = [
+  { step: 0.2, slots: 9, reserveRight: false },
+  { step: 0.5, slots: 9, reserveRight: false },
+  { step: 1, slots: 9, reserveRight: true },
+  { step: 2, slots: 9, reserveRight: true },
+] as const satisfies readonly RectPrecisionPreset[]
+
+export const RECT_OFFSET_STEPS = RECT_PRECISION_PRESETS.map((p) => p.step)
 
 export const DEFAULT_RECT_GLUE: RectGlueSpec = {
   rectW: 10.679,
   rectH: 21.674,
-  count: 7,
+  count: 9,
   centerX: 71.75,
   centerY: 13.5306,
   pitch: 15,
   offsetStep: 0.2,
+  reserveRight: false,
   loopInset: 0.457,
   fillInset: 0.846,
   fillStep: 0.656,
+}
+
+/** 精度步距 → 槽位/预留档；不在四档内返回 null */
+export function rectPrecisionPreset(step: number): RectPrecisionPreset | null {
+  return RECT_PRECISION_PRESETS.find((p) => Math.abs(p.step - step) < 1e-9) ?? null
 }
 
 /** 认得出的矩形涂胶板给默认参数；其它板返回 null。 */

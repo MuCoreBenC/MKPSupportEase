@@ -218,6 +218,8 @@ pub const QKIND_NO_SPARSE_TOWER: &str = "no-sparse-tower";
 pub const QKIND_MATERIAL_NOTICE: &str = "material-notice";
 /// 调试那一问（2026-11-11）：开跑前选「这一趟测哪些动作」。
 pub const QKIND_DEBUG_PLAN: &str = "debug-plan";
+/// 第 7 盘 X 校准：选择本次校准精度（0.2 / 0.5 / 1.0 / 2.0 mm）。
+pub const QKIND_X_CALIBRATION_PRECISION: &str = "x-calibration-precision";
 /// 调试：只测落笔
 pub const CHOICE_DEBUG_MOUNT: &str = "debug-mount";
 /// 调试：只测收笔
@@ -237,6 +239,11 @@ pub const CHOICE_MODEL: &str = "model";
 pub const CHOICE_CALIB_PRINT: &str = "print";
 /// 校准那一问：直接校准（去掉打印件，只留校准路径）
 pub const CHOICE_CALIB_DIRECT: &str = "direct";
+/// X 校准精度选项：0.2 / 0.5 / 1.0 / 2.0 mm
+pub const CHOICE_X_PRECISION_02: &str = "0.2";
+pub const CHOICE_X_PRECISION_05: &str = "0.5";
+pub const CHOICE_X_PRECISION_10: &str = "1.0";
+pub const CHOICE_X_PRECISION_20: &str = "2.0";
 /// 非校准模型那一问：按普通模型继续这一趟（只改本趟，不改偏好）
 pub const CHOICE_FORCE_PRINT: &str = "force-print";
 
@@ -456,17 +463,25 @@ pub struct ResultFacts {
 pub struct CalibAdjustNotice {
     /// 目前只有 `"rectGlue"`（第 7 盘矩形涂胶）。
     pub kind: String,
-    /// 矩形数量。
-    pub count: usize,
-    /// 每列相对垫块中心的偏移步距（mm）。
-    pub offset_step: f64,
-    /// 相邻矩形中心距（mm）= 基准间距 + offsetStep。
+    /// 本次所选校准精度 / 每列偏移步距（mm：0.2 / 0.5 / 1.0 / 2.0）。
+    pub precision: f64,
+    /// 总槽位数（含最右预留格）：2.0→7；0.5/1.0/0.2→9。
+    pub slots: usize,
+    /// 实际会生成涂胶路径的格数（0.2 预留最右 1 格 → 8）。
+    pub active_count: usize,
+    /// 最右槽位是否预留。
+    pub reserved_right: bool,
+    /// 相邻矩形中心距（mm）= 基准间距 pitch + precision。
     pub spacing: f64,
-    /// 中间矩形中心（模型局部 mm）。
+    /// 中间矩形中心（模型局部 mm，0 点）。
     pub center_x: f64,
     pub center_y: f64,
-    /// 最外侧矩形相对对应垫块的最大累计偏移（mm）。
-    pub max_offset: f64,
+    /// 实际涂胶最左 / 最右格相对 0 点的距离（mm；左右对称，0.2 预留时右侧少一格）。
+    pub max_left_offset: f64,
+    pub max_right_offset: f64,
+    /// 预留槽位相对 0 点的距离（mm）；没有预留为 None。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserved_offset: Option<f64>,
 }
 
 /// 钩子 → 界面。

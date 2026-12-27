@@ -792,6 +792,8 @@ export interface PlannedRect {
   y1: number
   cx: number
   cy: number
+  /** 最右预留槽位：占位显示但不生成涂胶路径（0.2 精度的最右一格）。 */
+  reserved: boolean
 }
 
 export interface RectGluePlan {
@@ -884,8 +886,9 @@ export function rectGlueSubpaths(template: RectGlueTemplate): Array<Array<[numbe
 
 /**
  * 按参数生成模板一次 + 各矩形摆放位置（后续绘制/导出都只平移模板）。
- * 中间矩形固定在 `centerX/centerY`；左右按 `(i - centerIdx) × (pitch + offsetStep)` 展开，
- * 因此改变 `offsetStep` 不会挪动中间那颗，左右对称依次错开。
+ * `centerX` 是**中位锚点 / 中间矩形左缘**（对齐中间垫块中心，按参照 STL：
+ * 左缘落在中位上）；`centerY` 是矩形中心 Y。左右按 `(i - centerIdx) × (pitch + offsetStep)`
+ * 展开左缘，因此改变 `offsetStep` 不会挪动中间那颗锚点，左右对称依次错开。
  */
 export function planRectGlue(spec: RectGlueSpec): RectGluePlan {
   const template = buildRectGlueTemplate(spec)
@@ -894,19 +897,32 @@ export function planRectGlue(spec: RectGlueSpec): RectGluePlan {
   const centerIdx = (count - 1) / 2
   const spacing = spec.pitch + spec.offsetStep
   for (let i = 0; i < count; i++) {
-    const cx = round4(spec.centerX + (i - centerIdx) * spacing)
-    const cy = round4(spec.centerY)
-    const x0 = round4(cx - template.w / 2)
-    const y0 = round4(cy - template.h / 2)
+    const x0 = round4(spec.centerX + (i - centerIdx) * spacing)
+    const y0 = round4(spec.centerY - template.h / 2)
     const x1 = round4(x0 + template.w)
     const y1 = round4(y0 + template.h)
-    rects.push({ index: i, x0, y0, x1, y1, cx, cy })
+    const cx = round4(x0 + template.w / 2)
+    const cy = round4(y0 + template.h / 2)
+    rects.push({
+      index: i,
+      x0,
+      y0,
+      x1,
+      y1,
+      cx,
+      cy,
+      reserved: spec.reserveRight && i === count - 1,
+    })
   }
   return { template, rects }
 }
 
+export function rectGlueActiveRects(rects: PlannedRect[]): PlannedRect[] {
+  return rects.filter((r) => !r.reserved)
+}
+
 export function rectGlueLength(plan: RectGluePlan): number {
-  return plan.template.pathLen * plan.rects.length
+  return plan.template.pathLen * rectGlueActiveRects(plan.rects).length
 }
 
 export interface RectGlueBounds {
@@ -939,6 +955,7 @@ export function expandRectGlueSteps(
   const out: Step[] = []
   let prev: { x: number; y: number } | null = null
   for (const rect of plan.rects) {
+    if (rect.reserved) continue
     const dx = rect.x0
     const dy = rect.y0
     for (const localPts of lanes) {
@@ -998,11 +1015,13 @@ export function genRectGlueGcode(
 ): string {
   const fs = opt.strokeSpeed > 0 ? `G1 F${num3(opt.strokeSpeed * 60)}` : 'G1 F300'
   const ft = `G1 F${num3(opt.travelSpeed * 60)}`
-  const b = rectGlueBounds(plan.rects)
+  const active = rectGlueActiveRects(plan.rects)
+  const b = rectGlueBounds(active)
+  const reserved = plan.rects.length - active.length
   const out: string[] = [
     '; 矩形涂胶 · 双周圈 + 45° 之字填充导出',
     `; 板=${board} · 坐标相对 STL 左下角 (mm)`,
-    `; 矩形 ${plan.rects.length} 个 · 路径外框 ${num3(spec.rectW)} × ${num3(spec.rectH)} · 中间对齐 (${num3(spec.centerX)}, ${num3(spec.centerY)}) · 每列偏移 ${num3(spec.offsetStep)} · 中心距 ${num3(spec.pitch + spec.offsetStep)} · 范围 X[${num3(b.minX)}, ${num3(b.maxX)}] Y[${num3(b.minY)}, ${num3(b.maxY)}]`,
+    `; 槽位 ${plan.rects.length} 格（预留 ${reserved} 格）· 实际涂胶 ${active.length} 个 · 精度 ${num3(spec.offsetStep)} mm · 路径外框 ${num3(spec.rectW)} × ${num3(spec.rectH)} · 中间对齐 (${num3(spec.centerX)}, ${num3(spec.centerY)}) · 中心距 ${num3(spec.pitch + spec.offsetStep)} · 范围 X[${num3(b.minX)}, ${num3(b.maxX)}] Y[${num3(b.minY)}, ${num3(b.maxY)}]`,
   ]
   let lastF: string | null = null
   const putF = (want: string): void => {
@@ -1040,6 +1059,7 @@ centerX = ${spec.centerX}
 centerY = ${spec.centerY}
 pitch = ${spec.pitch}
 offsetStep = ${spec.offsetStep}
+reserveRight = ${spec.reserveRight ? 'true' : 'false'}
 loopInset = ${spec.loopInset}
 fillInset = ${spec.fillInset}
 fillStep = ${spec.fillStep}`
@@ -1059,6 +1079,7 @@ export function genRectGlueJson(
       size: [size.W, size.H],
       opt,
       rectGlue: spec,
+      activeCount: rectGlueActiveRects(plan.rects).length,
       rects: plan.rects.map((r) => ({
         index: r.index + 1,
         x0: r.x0,
@@ -1067,6 +1088,7 @@ export function genRectGlueJson(
         y1: r.y1,
         cx: r.cx,
         cy: r.cy,
+        reserved: r.reserved,
         fillPoints: plan.template.fill.length,
       })),
     },

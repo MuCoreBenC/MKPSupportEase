@@ -1994,10 +1994,16 @@ export const zhCN = {
   'postproc.facts.fileSize': '文件大小',
   'postproc.facts.elapsed': '处理耗时 / 大小',
   'postproc.facts.elapsedValue': '{sec} 秒 / {size}',
-  'postproc.facts.calibAdjust': '校准调整',
-  'postproc.facts.calibAdjustRect': '中间对齐 · 每列 {step} mm',
-  'postproc.facts.calibAdjustRectTip':
-    '{count} 个矩形：中间那颗保持对齐，左右每列依次错开 {step} mm（相邻中心距 {spacing} mm，最外 ±{max} mm）',
+  'postproc.calibAdjust.title': 'X 校准精度：{precision} mm · 中间 0 点对齐',
+  'postproc.calibAdjust.align':
+    '中位锚点：({cx}, {cy}) mm；相邻矩形中心距 {spacing} mm（基准间距 + 精度）。',
+  'postproc.calibAdjust.leftLabel': '向左逐格偏移',
+  'postproc.calibAdjust.rightLabel': '向右逐格偏移',
+  'postproc.calibAdjust.layoutLabel': '格子布局',
+  'postproc.calibAdjust.layoutValue':
+    '{slots} 格（左 {left} + 中 1 + 右 {right}）· 实际涂胶 {active} 格',
+  'postproc.calibAdjust.reserved':
+    '最右第 {slot} 格（偏移 +{offset} mm）先预留、暂不涂胶；待底板延长后再启用。',
   'postproc.facts.debugPlan': '调试动作',
   /* 调试那一趟的「测试范围」那组（右栏四行，与左栏动作表等高） */
   'postproc.debug.scopeTitle': '测试范围',
@@ -2033,6 +2039,7 @@ export const zhCN = {
   'postproc.ask.machineTitle': '预设与机型不匹配',
   'postproc.ask.debugTitle': '收落笔点位测试 · 不打印模型',
   'postproc.ask.calibTitle': '校准件：选择运行方式',
+  'postproc.ask.xPrecisionTitle': 'X 校准：选择精度',
   'postproc.ask.calibNotModelTitle': '这一盘不是校准模型',
   'postproc.err.code': '错误码 {code}',
   'postproc.err.exit': '退出码 {code}',
@@ -2086,6 +2093,10 @@ export const zhCN = {
   'postproc.choice.debugKeep': '开始测试',
   'postproc.choice.keep': '强制继续',
   'postproc.choice.stop': '终止',
+  'postproc.choice.confirm': '确认',
+  'postproc.xPrecision.groupLabel': '选择 X 校准精度',
+  'postproc.xPrecision.hint': '方向键选择精度 · Enter 确认 · Tab 切到终止/确认按钮',
+  'postproc.xPrecision.selected': '已选 {label}',
   'postproc.stop': '停止',
   'postproc.background': '后台运行',
   'postproc.openReport': '→ 查看详情',

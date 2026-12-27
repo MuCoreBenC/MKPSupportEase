@@ -894,16 +894,16 @@ fn xoffset_rect_inserts_midprint_before_the_0_6_layer() {
         .expect("找不到 0.4 层");
     assert!(cal > z04, "校准块应在 0.4 层之后: {out:?}");
     assert!(
-        out.iter().any(|l| l == "G1 X49.283 Y100.38"),
-        "矩形路径按中间对齐/每列 0.2 的给定外框起点落点: {out:?}"
+        out.iter().any(|l| l == "G1 X39.422 Y100.38"),
+        "0.2 默认档：中位左缘锚点 71.75（左4+中+右4，9格全画）最左格内圈起点: {out:?}"
     );
     assert!(
-        out.iter().any(|l| l == "G1 X49.74 Y100.837"),
+        out.iter().any(|l| l == "G1 X39.879 Y100.837"),
         "第 1 个矩形外圈右上角: {out:?}"
     );
     assert!(
-        out.iter().any(|l| l == "G1 X140.939 Y100.837"),
-        "第 7 个矩形右沿（间距 15.2）: {out:?}"
+        out.iter().any(|l| l == "G1 X161.479 Y100.837"),
+        "第 9 个（最右）矩形右沿（间距 15.2）: {out:?}"
     );
     assert!(!out.iter().any(|l| l.contains("G4 P")), "noDwell 不写 G4");
     assert!(

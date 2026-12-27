@@ -51,6 +51,8 @@ import type {
   ReportBoundary,
 } from '../../api/contract'
 import CalibOldNote from './CalibOldNote'
+import CalibAdjustNote from './CalibAdjustNote'
+import XPrecisionChooser from './XPrecisionChooser'
 import BoundaryPlate from '../report/BoundaryPlate'
 import { boundaryNumbering, moveDistanceMm } from '../report/boundaryNumbering'
 import { Btn } from '../ui/Controls'
@@ -698,21 +700,8 @@ function doneGroup(tr: Tr, finished: PostProcessFinished, facts: PostProcessFact
    * 调试那一趟的动作明细住在**说明页**（`DebugNote`）：那四项一行一项才读得全，
    * 挤在这一格只会被省略号吃掉。这一页只留"这一趟真的发生过"的读数 ——
    * 「预估打印时间」「涂胶总长」是从原文件算的，这一趟既没有胶也没有模型 ⇒ 「—」。
+   * 校准精度/调整说明同样住在**说明页**（`CalibAdjustNote`），不在这里加行（保持左右各 4 行）。
    */
-  const adjust = res?.calibAdjust
-  if (adjust != null && adjust.kind === 'rectGlue') {
-    const n = (v: number): string => String(Number(v.toFixed(3)))
-    rows.push({
-      label: tr('postproc.facts.calibAdjust'),
-      value: tr('postproc.facts.calibAdjustRect', { step: n(adjust.offsetStep) }),
-      tip: tr('postproc.facts.calibAdjustRectTip', {
-        count: String(adjust.count),
-        step: n(adjust.offsetStep),
-        spacing: n(adjust.spacing),
-        max: n(adjust.maxOffset),
-      }),
-    })
-  }
   const dbg = res?.debug ?? null
   if (dbg !== null) {
     rows.push({ label: tr('postproc.facts.printTime'), value: '—' })
@@ -2055,6 +2044,25 @@ export default function PostProcessModal({
    */
   const [debugFactsOpen, setDebugFactsOpen] = useState(true)
   const questionKind = run?.question?.questionKind
+  const precisionQuestionKey =
+    run?.question?.questionKind === 'x-calibration-precision'
+      ? `${run.question.questionKind}|${run.question.deadlineUnixMs}`
+      : ''
+  const [precisionChoiceId, setPrecisionChoiceId] = useState<string | null>(null)
+  useEffect(() => {
+    if (precisionQuestionKey === '') {
+      setPrecisionChoiceId(null)
+      return
+    }
+    const list = run?.question?.choices ?? []
+    setPrecisionChoiceId((cur) =>
+      cur !== null && list.some((c) => c.id === cur)
+        ? cur
+        : (list.find((c) => c.accent)?.id ?? list[0]?.id ?? null),
+    )
+    // 只随问题本身重置；choices 在同一问内不变
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [precisionQuestionKey])
   useEffect(() => {
     /* 换一问（或这一问结束）就翻回"说明"那页（问句正文住那儿），
        点位测试那两屏同时回到"信息"页 —— 别把上一轮的翻页状态带过来 */
@@ -2084,9 +2092,25 @@ export default function PostProcessModal({
     !finished.calibTableNotice.isLatest
       ? finished.calibTableNotice.matchedSha256
       : ''
+  /* X 校准结果的精度/布局说明住在「说明」页：成功且带 calibAdjust 时默认落到说明页，
+   * 一眼能看到所选精度与左右偏移；信息页保持左右各 4 行不变。 */
+  const calibAdjustNote =
+    finished?.ok === true && finished.result?.calibAdjust?.kind === 'rectGlue'
+      ? finished.result.calibAdjust
+      : null
+  const calibAdjustKey =
+    calibAdjustNote !== null
+      ? `${calibAdjustNote.precision}|${calibAdjustNote.slots}|${calibAdjustNote.reservedRight}`
+      : ''
   useEffect(() => {
-    setPageTab(noticeKey !== '' ? 'warn' : calibOldKey !== '' ? 'calibOld' : 'facts')
-  }, [noticeKey, calibOldKey])
+    setPageTab(
+      noticeKey !== ''
+        ? 'warn'
+        : calibOldKey !== '' || calibAdjustKey !== ''
+          ? 'calibOld'
+          : 'facts',
+    )
+  }, [noticeKey, calibOldKey, calibAdjustKey])
 
   /* 耗材那一问已答完、却因别的原因失败 ⇒ 默认回到失败说明（说明 2） */
   const tabFinished = run?.finished ?? null
@@ -2161,6 +2185,10 @@ export default function PostProcessModal({
 
   /** **无稀疏层 / 统一事务碰撞那一问**：压缩档图示与问句共用同一份记录 */
   const isAskingCompact = showAsk && run.question !== null && txnCompactFacts != null
+
+  /** X 校准精度选择问句：中间摆专门的精度选择页（不是两栏事实），页脚给「终止 / 确认」 */
+  const isAskingPrecision =
+    showAsk && run.question !== null && run.question.questionKind === 'x-calibration-precision'
 
   /** **无稀疏层碰撞失败**：记录里带着碰撞事实（与旧 `E_GCODE_COLLISION_001` 分开） */
   const isCompactFail =
@@ -2273,8 +2301,11 @@ export default function PostProcessModal({
     finished.ok &&
     finished.calibTableNotice != null &&
     !finished.calibTableNotice.isLatest
-  const calibOldPages: PageTab[] = hasCalibOldNotice ? ['calibOld'] : []
-  const pages: PageTab[] = isBoundaryFail
+  const hasCalibAdjustNote = calibAdjustNote !== null
+  const calibOldPages: PageTab[] = hasCalibOldNotice || hasCalibAdjustNote ? ['calibOld'] : []
+  const pages: PageTab[] = isAskingPrecision
+    ? ['note']
+    : isBoundaryFail
     ? [...materialPages, 'note', 'fail', ...warnPages]
     : isCompactFail
       ? [...materialPages, 'note', 'fail', ...warnPages]
@@ -2299,7 +2330,7 @@ export default function PostProcessModal({
    *   那一屏因此**不摆翻页钮**（摆了也翻不动，见页脚那段）。
    *   别的屏一律按 `pageTab`（默认 `facts` = 信息）。
    */
-  const wantTab: PageTab = isAskingRelocate || isAskingCompact
+  const wantTab: PageTab = isAskingPrecision || isAskingRelocate || isAskingCompact
     ? 'note'
     : isDebug
       ? debugFactsOpen ? 'facts' : 'note'
@@ -2474,7 +2505,8 @@ export default function PostProcessModal({
       <NoticeHero
         /* 只有校准那问用中性绿；调试那一趟是真动笔，绿卡会被读成"正常后处理" */
         tone={
-          run.question.questionKind === 'calibration-mode'
+          run.question.questionKind === 'calibration-mode' ||
+          run.question.questionKind === 'x-calibration-precision'
             ? 'ask'
             : run.question.questionKind === 'material-notice'
               ? materialFacts?.notice === 'RaftMismatch' ? 'danger' : 'warn'
@@ -2486,11 +2518,13 @@ export default function PostProcessModal({
             ? 'postproc.ask.debugTitle'
             : run.question.questionKind === 'calibration-not-a-model'
               ? 'postproc.ask.calibNotModelTitle'
-              : run.question.questionKind === 'calibration-mode'
-                ? 'postproc.ask.calibTitle'
-                : run.question.questionKind === 'material-notice'
-                  ? 'postproc.ask.materialTitle'
-                  : 'postproc.ask.machineTitle',
+              : run.question.questionKind === 'x-calibration-precision'
+                ? 'postproc.ask.xPrecisionTitle'
+                : run.question.questionKind === 'calibration-mode'
+                  ? 'postproc.ask.calibTitle'
+                  : run.question.questionKind === 'material-notice'
+                    ? 'postproc.ask.materialTitle'
+                    : 'postproc.ask.machineTitle',
         )}
         lines={run.question.text.split('\n')}
         hint={countdownText(run.question.deadlineUnixMs) ?? undefined}
@@ -2699,7 +2733,17 @@ export default function PostProcessModal({
     )
 
   /* 一页一个正文，页表决定翻页顺序；新增页只在 pageBodies 里加一条 */
-  const failureNote: ReactNode = isAskingCompact && run.question !== null ? (
+  const failureNote: ReactNode = isAskingPrecision && run.question !== null ? (
+    <XPrecisionChooser
+      question={run.question}
+      selectedId={precisionChoiceId}
+      disabled={busy}
+      onSelect={setPrecisionChoiceId}
+      onConfirm={(id) => {
+        if (!busy) answer(id)
+      }}
+    />
+  ) : isAskingCompact && run.question !== null ? (
     <CompactTowerNote
       question={run.question}
       txn={txnRecord}
@@ -2751,11 +2795,16 @@ export default function PostProcessModal({
     note: failureNote,
     materialNote: materialFacts !== null ? <MaterialMismatchNote facts={materialFacts} /> : null,
     calibOld:
-      hasCalibOldNotice && finished?.calibTableNotice != null ? (
-        <CalibOldNote
-          notice={finished.calibTableNotice}
-          onGoCalib={onOpenCalib !== undefined ? goCalib : undefined}
-        />
+      hasCalibOldNotice || hasCalibAdjustNote ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18, minHeight: 0 }}>
+          {hasCalibOldNotice && finished?.calibTableNotice != null && (
+            <CalibOldNote
+              notice={finished.calibTableNotice}
+              onGoCalib={onOpenCalib !== undefined ? goCalib : undefined}
+            />
+          )}
+          {calibAdjustNote !== null && <CalibAdjustNote notice={calibAdjustNote} />}
+        </div>
       ) : null,
   }
   const shownPage: PageTab = activeTab === 'fail' || activeTab === 'warn' ? 'facts' : activeTab
@@ -2837,6 +2886,14 @@ export default function PostProcessModal({
                 }}
               />
             ) : null}
+            {isAskingPrecision && (
+              <span className={s.previewTag}>
+                {tr('postproc.xPrecision.selected', {
+                  label:
+                    run.question?.choices?.find((c) => c.id === precisionChoiceId)?.label ?? '—',
+                })}
+              </span>
+            )}
             {replay && (
               <span className={s.previewTag}>{tr('postproc.replay.tag')}</span>
             )}
@@ -2864,7 +2921,26 @@ export default function PostProcessModal({
              * 顺序与强调位按问句种类分（调试继续优先 / 机型不匹配终止优先，见下面两支）。
              * 按钮皮肤是全站那一套（`.btn` 默认胶囊），这里不加任何 className。
              */
-            run.question.choices !== undefined && run.question.choices.length > 0 ? (
+            isAskingPrecision ? (
+              /*
+               * X 校准精度：选项在中间「说明」页的 radiogroup 卡片里选（方向键/Tab/Enter），
+               * 页脚明确给「终止 + 确认」两颗 —— 不能只有选项按钮，否则键盘用户无处确认/退出。
+               */
+              <>
+                <Btn disabled={busy} onClick={() => answer('stop')}>
+                  {tr('postproc.choice.stop')}
+                </Btn>
+                <Btn
+                  variant="accent"
+                  disabled={busy || precisionChoiceId === null}
+                  onClick={() => {
+                    if (precisionChoiceId !== null) answer(precisionChoiceId)
+                  }}
+                >
+                  {tr('postproc.choice.confirm')}
+                </Btn>
+              </>
+            ) : run.question.choices !== undefined && run.question.choices.length > 0 ? (
               /* `data-choices` = 「问句自带选项」那一档：页脚**允许折行**（见 `.footChoices`）。
                  ★ 原来的样子（作者 2026-10-17 截图）：两颗长按钮都不许收缩（全局
                  `button { white-space: nowrap }`），中号框装不下 ⇒ 第二颗被推出框外看不见。

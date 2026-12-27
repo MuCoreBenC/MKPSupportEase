@@ -513,26 +513,27 @@ export default function Modal({
 
   if (!open) return null
 
-  /** Tab 锁在框内：到最后一个就回到第一个，反之同理 */
+  /** Tab 锁在框内：只在真正可 Tab 到的元素（tabIndex>=0 且可见）间循环 */
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Tab') return
     const box = boxRef.current
     if (box === null) return
     const able = [
       ...box.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]',
       ),
-    ]
+    ].filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0)
     if (able.length === 0) return
     const first = able[0]
     const last = able[able.length - 1]
     if (first === undefined || last === undefined) return
-    if (e.shiftKey && document.activeElement === first) {
+    const active = document.activeElement
+    if (e.shiftKey && (active === first || active === box)) {
       e.preventDefault()
       last.focus()
       return
     }
-    if (!e.shiftKey && document.activeElement === last) {
+    if (!e.shiftKey && active === last) {
       e.preventDefault()
       first.focus()
     }

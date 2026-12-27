@@ -135,6 +135,17 @@ pub(crate) mod keys {
     pub const CHOICE_CALIB_PRINT_HINT: &str = "hook.choice_calib_print_hint";
     pub const CHOICE_CALIB_DIRECT: &str = "hook.choice_calib_direct";
     pub const CHOICE_CALIB_DIRECT_HINT: &str = "hook.choice_calib_direct_hint";
+    /// 第 7 盘 X 校准精度问句与四个选项
+    pub const X_CALIB_PRECISION_QUESTION: &str = "hook.x_calib_precision_question";
+    pub const X_CALIB_PRECISION_STOPPED: &str = "hook.x_calib_precision_stopped";
+    pub const CHOICE_X_PRECISION_02: &str = "hook.choice_x_precision_02";
+    pub const CHOICE_X_PRECISION_02_HINT: &str = "hook.choice_x_precision_02_hint";
+    pub const CHOICE_X_PRECISION_05: &str = "hook.choice_x_precision_05";
+    pub const CHOICE_X_PRECISION_05_HINT: &str = "hook.choice_x_precision_05_hint";
+    pub const CHOICE_X_PRECISION_10: &str = "hook.choice_x_precision_10";
+    pub const CHOICE_X_PRECISION_10_HINT: &str = "hook.choice_x_precision_10_hint";
+    pub const CHOICE_X_PRECISION_20: &str = "hook.choice_x_precision_20";
+    pub const CHOICE_X_PRECISION_20_HINT: &str = "hook.choice_x_precision_20_hint";
     pub const CHOICE_CALIB_FORCE_PRINT: &str = "hook.choice_calib_force_print";
     pub const CHOICE_CALIB_FORCE_PRINT_HINT: &str = "hook.choice_calib_force_print_hint";
     pub const CHOICE_CALIB_NOT_MODEL_STOP: &str = "hook.choice_calib_not_model_stop";
@@ -200,6 +211,16 @@ const ALL_KEYS: &[&str] = &[
     keys::CHOICE_CALIB_FORCE_PRINT,
     keys::CHOICE_CALIB_FORCE_PRINT_HINT,
     keys::CHOICE_CALIB_NOT_MODEL_STOP,
+    keys::X_CALIB_PRECISION_QUESTION,
+    keys::X_CALIB_PRECISION_STOPPED,
+    keys::CHOICE_X_PRECISION_02,
+    keys::CHOICE_X_PRECISION_02_HINT,
+    keys::CHOICE_X_PRECISION_05,
+    keys::CHOICE_X_PRECISION_05_HINT,
+    keys::CHOICE_X_PRECISION_10,
+    keys::CHOICE_X_PRECISION_10_HINT,
+    keys::CHOICE_X_PRECISION_20,
+    keys::CHOICE_X_PRECISION_20_HINT,
     keys::MATERIAL_QUESTION_MIXED,
     keys::MATERIAL_STOPPED,
     keys::CHOICE_MATERIAL_STOP,
@@ -953,24 +974,39 @@ fn calibration_adjust_notice(
         else {
             continue;
         };
-        return Some(rect_glue_adjust_notice(rg));
+        return Some(rect_glue_adjust_notice(
+            rg,
+            done.detail_facts.ir.safety.x_calibration_precision,
+        ));
     }
     None
 }
 
-/// 矩形涂胶档 → 模态框显示的调整摘要（中间对齐 + 每列偏移步距）。
+/// 矩形涂胶档 + 用户所选精度 → 说明页显示的调整摘要（中间 0 点、槽位/预留、左右偏移）。
 fn rect_glue_adjust_notice(
     rg: &postprocess::postproc::calib_models::RectGlue,
+    precision: Option<f64>,
 ) -> crate::hook_ipc::CalibAdjustNotice {
-    let center_idx = rg.count.saturating_sub(1) as f64 / 2.0;
+    let effective = rg.effective_for_precision(precision);
+    let layout = postprocess::postproc::calib_models::x_calibration_layout(effective.offset_step)
+        .filter(|l| l.slots == effective.count && l.reserve_right == effective.reserve_right)
+        .unwrap_or(postprocess::postproc::calib_models::XCalibrationLayout {
+            precision: effective.offset_step,
+            slots: effective.count,
+            reserve_right: effective.reserve_right,
+        });
     crate::hook_ipc::CalibAdjustNotice {
         kind: "rectGlue".to_owned(),
-        count: rg.count,
-        offset_step: rg.offset_step,
-        spacing: rg.pitch + rg.offset_step,
-        center_x: rg.center_x,
-        center_y: rg.center_y,
-        max_offset: center_idx * rg.offset_step,
+        precision: layout.precision,
+        slots: layout.slots,
+        active_count: layout.active_count(),
+        reserved_right: layout.reserve_right,
+        spacing: effective.pitch + layout.precision,
+        center_x: effective.center_x,
+        center_y: effective.center_y,
+        max_left_offset: layout.max_left_offset(),
+        max_right_offset: layout.max_right_offset(),
+        reserved_offset: layout.reserved_offset(),
     }
 }
 
@@ -1661,6 +1697,56 @@ pub fn run(
                 }
             }
         }
+    }
+
+    /* 第 7 盘 X 校准（xoffset-rect）精度选择：有界面时先问 0.2 / 0.5 / 1.0 / 2.0；
+     * 无界面（纯 CLI / 脚本）按档表默认 0.2 继续，不把无人值守路径卡死。
+     * 选择写入 IR：生成器据此覆盖槽位数/最右预留，结果说明页也读它。 */
+    if calib_modes.contains(&postprocess::postproc::calibration::Mode::XOffset) {
+        let chosen = if let Some(client) = ui.client() {
+            let mut asker = ChannelAsker { client };
+            let question = Reason::new(keys::X_CALIB_PRECISION_QUESTION).text();
+            match asker.ask_x_precision(&question) {
+                Some(id) => {
+                    postprocess::postproc::calib_models::x_calibration_layout_from_choice(&id)
+                        .map_or(0.2, |l| l.precision)
+                }
+                None => {
+                    let err = HookError::stopped(Reason::new(keys::X_CALIB_PRECISION_STOPPED));
+                    let ff = FailureFacts::capture(
+                        &ir,
+                        &content,
+                        &raw,
+                        job,
+                        "",
+                        &opening_slicer,
+                        opening_layer_height,
+                        opening_nozzle,
+                    );
+                    archive_failure(
+                        &archived,
+                        job,
+                        &preset_machine,
+                        &err,
+                        true,
+                        raw.len() as u64,
+                        started_at,
+                        started,
+                        Vec::new(),
+                        None,
+                        Some(&ff),
+                        relocation.as_ref(),
+                        model_map_from(&content, Some(&ir)),
+                        &identity_probe,
+                        None,
+                    );
+                    return Err(err);
+                }
+            }
+        } else {
+            0.2
+        };
+        ir.safety.x_calibration_precision = Some(chosen);
     }
 
     /*
@@ -3267,6 +3353,47 @@ impl ChannelAsker<'_> {
         /* 超时 / 停下 ⇒ 当成"没答"，由调用方走停下那一路 */
         (answer != CHOICE_STOP).then_some(answer)
     }
+
+    /// 第 7 盘 X 校准精度问句：四个选项 0.2 / 0.5 / 1.0 / 2.0 mm，超时/停止当没答。
+    fn ask_x_precision(&mut self, question: &str) -> Option<String> {
+        use crate::hook_ipc::{
+            QuestionChoice, CHOICE_STOP, CHOICE_X_PRECISION_02, CHOICE_X_PRECISION_05,
+            CHOICE_X_PRECISION_10, CHOICE_X_PRECISION_20, QKIND_X_CALIBRATION_PRECISION,
+        };
+        let choices = vec![
+            QuestionChoice {
+                id: CHOICE_X_PRECISION_02.to_owned(),
+                label: Reason::new(keys::CHOICE_X_PRECISION_02).text(),
+                hint: Some(Reason::new(keys::CHOICE_X_PRECISION_02_HINT).text()),
+                accent: true,
+            },
+            QuestionChoice {
+                id: CHOICE_X_PRECISION_05.to_owned(),
+                label: Reason::new(keys::CHOICE_X_PRECISION_05).text(),
+                hint: Some(Reason::new(keys::CHOICE_X_PRECISION_05_HINT).text()),
+                accent: false,
+            },
+            QuestionChoice {
+                id: CHOICE_X_PRECISION_10.to_owned(),
+                label: Reason::new(keys::CHOICE_X_PRECISION_10).text(),
+                hint: Some(Reason::new(keys::CHOICE_X_PRECISION_10_HINT).text()),
+                accent: false,
+            },
+            QuestionChoice {
+                id: CHOICE_X_PRECISION_20.to_owned(),
+                label: Reason::new(keys::CHOICE_X_PRECISION_20).text(),
+                hint: Some(Reason::new(keys::CHOICE_X_PRECISION_20_HINT).text()),
+                accent: false,
+            },
+        ];
+        let answer = self.client.ask(
+            QKIND_X_CALIBRATION_PRECISION,
+            question,
+            choices,
+            CHOICE_STOP,
+        )?;
+        (answer != CHOICE_STOP).then_some(answer)
+    }
 }
 impl Asker for ChannelAsker<'_> {
     fn confirm(&mut self, question: &str) -> bool {
@@ -3885,29 +4012,45 @@ mod tests {
     use super::*;
     use postprocess::pipeline::{ProgressEvent, Step};
 
-    /// 第 7 盘矩形涂胶的调整摘要：中间对齐、每列偏移 0.2、中心距 15.2、最外 ±0.6。
+    /// 第 7 盘矩形涂胶的调整摘要（按参照 STL 四档统一 9 槽位）：
+    /// 0.2 → 9 槽位全画、左右最外 ±0.8；1.0/2.0 → 最右 1 格预留（实际 8 格）。
     #[test]
-    fn rect_glue_adjust_notice_reports_step_and_spacing() {
+    fn rect_glue_adjust_notice_reports_precision_and_layout() {
         let rg = postprocess::postproc::calib_models::RectGlue {
             rect_w: 10.679,
             rect_h: 21.674,
-            count: 7,
+            count: 9,
             center_x: 71.75,
             center_y: 13.5306,
             pitch: 15.0,
             offset_step: 0.2,
+            reserve_right: false,
             loop_inset: 0.457,
             fill_inset: 0.846,
             fill_step: 0.656,
         };
-        let n = rect_glue_adjust_notice(&rg);
+        let n = rect_glue_adjust_notice(&rg, None);
         assert_eq!(n.kind, "rectGlue");
-        assert_eq!(n.count, 7);
-        assert_eq!(n.offset_step, 0.2);
+        assert_eq!(n.precision, 0.2);
+        assert_eq!(n.slots, 9);
+        assert_eq!(n.active_count, 9);
+        assert!(!n.reserved_right);
         assert!((n.spacing - 15.2).abs() < 1e-9);
-        assert!((n.max_offset - 0.6).abs() < 1e-9);
+        assert!((n.max_left_offset - 0.8).abs() < 1e-9);
+        assert!((n.max_right_offset - 0.8).abs() < 1e-9);
+        assert!(n.reserved_offset.is_none());
         assert_eq!(n.center_x, 71.75);
         assert_eq!(n.center_y, 13.5306);
+
+        let n2 = rect_glue_adjust_notice(&rg, Some(2.0));
+        assert_eq!(n2.precision, 2.0);
+        assert_eq!(n2.slots, 9);
+        assert_eq!(n2.active_count, 8);
+        assert!(n2.reserved_right);
+        assert!((n2.reserved_offset.unwrap_or(0.0) - 8.0).abs() < 1e-9);
+        assert!((n2.spacing - 17.0).abs() < 1e-9);
+        assert!((n2.max_left_offset - 8.0).abs() < 1e-9);
+        assert!((n2.max_right_offset - 6.0).abs() < 1e-9);
     }
 
     /// **存档里那一格必须说真话**（2026-10-19）。

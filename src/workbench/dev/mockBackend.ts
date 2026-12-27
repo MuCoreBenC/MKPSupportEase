@@ -79,11 +79,12 @@ const MOCK_CALIB_RECT_BOARD = 'calibration-combined::校准模型-wPlane.005.stl
 const MOCK_CALIB_RECT_GLUE: Json = {
   rectW: 10.679,
   rectH: 21.674,
-  count: 7,
+  count: 9,
   centerX: 71.75,
   centerY: 13.5306,
   pitch: 15,
   offsetStep: 0.2,
+  reserveRight: false,
   loopInset: 0.457,
   fillInset: 0.846,
   fillStep: 0.656,
@@ -218,7 +219,7 @@ const mockCalibRingChanges = (before: Json, after: Json | null): Json[] => {
 
 const mockCalibRectChanges = (before: Json, after: Json | null): Json[] => {
   if (!after) return [{ key: 'rectGlue', before: '（有）', after: '（无）' }]
-  const keys = ['rectW', 'rectH', 'count', 'centerX', 'centerY', 'pitch', 'offsetStep', 'loopInset', 'fillInset', 'fillStep']
+  const keys = ['rectW', 'rectH', 'count', 'centerX', 'centerY', 'pitch', 'offsetStep', 'reserveRight', 'loopInset', 'fillInset', 'fillStep']
   return keys
     .filter((k) => before[k] !== after[k])
     .map((k) => ({ key: k, before: String(before[k]), after: String(after[k]) }))
