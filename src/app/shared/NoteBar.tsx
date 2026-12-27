@@ -38,11 +38,12 @@ export default function NoteBar({ note, onClose }: Props) {
   if (note === null) return null
 
   return (
-    <p className={note.bad ? s.noteBad : s.note} role="status">
-      {say(note.text)}
+    <div className={note.bad ? s.noteBad : s.note}>
+      {/* live region 只包文字，关闭按钮不进朗读区；错误态用 alert 让读屏立即播报 */}
+      <span role={note.bad ? 'alert' : 'status'}>{say(note.text)}</span>
       <button type="button" className={s.noteClose} aria-label={tr('common.dismiss')} onClick={onClose}>
         <Icon name="close" size={13} />
       </button>
-    </p>
+    </div>
   )
 }

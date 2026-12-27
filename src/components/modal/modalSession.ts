@@ -74,6 +74,11 @@ export function hasPageModalOpen(): boolean {
   return records.some((record) => record.owner !== null && isModalVisible(record))
 }
 
+/** 此刻有没有任何可见模态框（页面框或全局框）—— 页面级全局键盘据此让位 */
+export function hasVisibleModal(): boolean {
+  return records.some(isModalVisible)
+}
+
 /** 只按可变字段判断一条记录有没有变（没变就不必通知订阅者） */
 export function modalFieldsEqual(
   a: Pick<ModalRecord, 'owner' | 'active' | 'scrimActive' | 'priority'>,

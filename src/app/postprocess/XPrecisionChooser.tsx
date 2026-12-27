@@ -1,12 +1,18 @@
 /*
- * X 校准精度选择页（位于「说明」页正文）：用 radiogroup 卡片列出四个精度，
- * 支持键盘：方向键切换选项并移动焦点、Home/End、Space 选中、Enter 确认；
- * Tab 离开选项组去页脚的「终止 / 确认」按钮。选中项自动聚焦一次，方便单键盘操作。
+ * X 校准精度选择页（位于「说明」页正文）：2×2 可选卡片，标准 WAI-ARIA radiogroup。
+ *
+ * 键盘契约（与 `docs/CALIBRATION-MODEL-SOP.md` §6 一致）：
+ *   · 方向键**线性顺序**推进（Right / Down 下一个、含从第一行末尾跨到第二行开头，
+ *     Left / Up 上一个，到首尾停住不环绕），并同时选中、移动焦点；
+ *   · Home / End 跳首尾，Space 选中，Enter 确认；
+ *   · Tab 不拦：roving tabindex 让选项组只占一个 Tab 位，Tab 直接去页脚「终止 / 确认」；
+ *   · 所有已消费的键都 `stopPropagation()`，绝不穿透到背后的页面（首页翻页）。
  */
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { PostProcessQuestion } from '../../api/contract'
 import { useT } from '../../i18n'
+import { linearNextIndex } from './choiceNav'
 import s from './XPrecisionChooser.module.css'
 
 export default function XPrecisionChooser({
@@ -46,38 +52,40 @@ export default function XPrecisionChooser({
   const pick = (index: number) => {
     if (disabled || choices.length === 0) return
     const wrapped = ((index % choices.length) + choices.length) % choices.length
-    const id = choices[wrapped].id
+    const id = choices[wrapped]?.id
+    if (id === undefined) return
     onSelect(id)
     focusChoice(id)
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number, id: string) => {
     if (disabled) return
+    const next = linearNextIndex(choices.length, index, e.key)
+    if (next !== null) {
+      e.preventDefault()
+      e.stopPropagation()
+      pick(next)
+      return
+    }
     switch (e.key) {
-      case 'ArrowDown':
-      case 'ArrowRight':
-        e.preventDefault()
-        pick(index + 1)
-        break
-      case 'ArrowUp':
-      case 'ArrowLeft':
-        e.preventDefault()
-        pick(index - 1)
-        break
       case 'Home':
         e.preventDefault()
+        e.stopPropagation()
         pick(0)
         break
       case 'End':
         e.preventDefault()
+        e.stopPropagation()
         pick(choices.length - 1)
         break
       case ' ':
         e.preventDefault()
+        e.stopPropagation()
         onSelect(id)
         break
       case 'Enter':
         e.preventDefault()
+        e.stopPropagation()
         onConfirm(selectedId ?? id)
         break
       default:

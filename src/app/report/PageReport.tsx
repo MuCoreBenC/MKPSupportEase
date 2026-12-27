@@ -3012,6 +3012,8 @@ export default function PageReport({
           <Btn
             size="sm"
             disabled={selId === null}
+            aria-pressed={selStarred}
+            aria-label={tr(selStarred ? 'report.row.unstar' : 'report.row.star')}
             title={tr(selStarred ? 'report.row.unstar' : 'report.row.star')}
             onClick={() => {
               if (selId !== null) toggleStar(selId)

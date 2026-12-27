@@ -1988,8 +1988,8 @@ square = true
 [[models]]
 id = 'xoffset-rect'
 mode = ['XOffset']
-footprintW = 143.0
-footprintH = 26.562
+footprintW = 150.85
+footprintH = 26.412
 tolerance = 0.5
 insertBeforeZ = 0.4
 noDwell = true
@@ -1997,8 +1997,8 @@ noDwell = true
 [models.pattern]
 plungeRightAngle = true
 liftZ = 3.0
-datumX = -0.25
-datumY = -0.25
+datumX = 2.675
+datumY = -0.3246
 
 [models.pattern.rectGlue]
 rectW = 10.679

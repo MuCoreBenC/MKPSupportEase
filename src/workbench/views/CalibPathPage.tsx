@@ -11,6 +11,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FocusEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { usePageKeydown } from '../../components/a11y/keyboard'
 import c from '../c14.module.css'
 import p from './CalibPathPage.module.css'
 import { useResolvedDark } from '../theme'
@@ -1271,42 +1272,39 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   })
   actionsRef.current = { undo: doUndo, redo: doRedo, del: delSelected, nudge: nudgeXY, selAll: selectAll }
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      const t = e.target as HTMLElement | null
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
-      const mod = e.ctrlKey || e.metaKey
-      const k = e.key.toLowerCase()
-      const step = e.shiftKey ? 0.5 : 0.1
-      if (mod && k === 'z') {
-        e.preventDefault()
-        if (e.shiftKey) actionsRef.current.redo()
-        else actionsRef.current.undo()
-      } else if (mod && k === 'y') {
-        e.preventDefault()
-        actionsRef.current.redo()
-      } else if (k === 'delete' || k === 'backspace') {
-        actionsRef.current.del()
-      } else if (k === 'arrowleft') {
-        e.preventDefault()
-        actionsRef.current.nudge(-step, 0)
-      } else if (k === 'arrowright') {
-        e.preventDefault()
-        actionsRef.current.nudge(step, 0)
-      } else if (k === 'arrowup') {
-        e.preventDefault()
-        actionsRef.current.nudge(0, step)
-      } else if (k === 'arrowdown') {
-        e.preventDefault()
-        actionsRef.current.nudge(0, -step)
-      } else if (mod && k === 'a') {
-        e.preventDefault()
-        actionsRef.current.selAll()
-      }
+  /* 编辑器快捷键走统一仲裁：有模态框开着 / 页面不在前台 / 事件已被消费时一律让位 */
+  usePageKeydown((e) => {
+    const t = e.target as HTMLElement | null
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
+    const mod = e.ctrlKey || e.metaKey
+    const k = e.key.toLowerCase()
+    const step = e.shiftKey ? 0.5 : 0.1
+    if (mod && k === 'z') {
+      e.preventDefault()
+      if (e.shiftKey) actionsRef.current.redo()
+      else actionsRef.current.undo()
+    } else if (mod && k === 'y') {
+      e.preventDefault()
+      actionsRef.current.redo()
+    } else if (k === 'delete' || k === 'backspace') {
+      actionsRef.current.del()
+    } else if (k === 'arrowleft') {
+      e.preventDefault()
+      actionsRef.current.nudge(-step, 0)
+    } else if (k === 'arrowright') {
+      e.preventDefault()
+      actionsRef.current.nudge(step, 0)
+    } else if (k === 'arrowup') {
+      e.preventDefault()
+      actionsRef.current.nudge(0, step)
+    } else if (k === 'arrowdown') {
+      e.preventDefault()
+      actionsRef.current.nudge(0, -step)
+    } else if (mod && k === 'a') {
+      e.preventDefault()
+      actionsRef.current.selAll()
     }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
+  })
 
   /* ---------- 渲染辅助 ---------- */
   const selOne = (() => {
@@ -1658,7 +1656,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                   </p>
                   <p className={p.muted}>
                     盘网格 {plate ? `${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} × ${plate.zMax.toFixed(2)}` : '—'} mm；
-                    切片实测模型挤出盒约 143.0 × 26.562 mm（已排除支撑）。
+                    新 X 校准模型切片实测挤出盒 150.85 × 26.412 mm（已排除支撑）。
                   </p>
                 </>
               ) : (

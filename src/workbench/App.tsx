@@ -1570,7 +1570,7 @@ export function WorkbenchApp() {
 
       <OverlayHostCtx value={overlayEl}>
         <FieldLayer>
-          <div className={s.shellBody} ref={setOverlayEl}>
+          <div className={s.shellBody} ref={setOverlayEl} data-a11y-stage="">
             <div className={s.body}>
               {/* mini 档的页导航：侧栏整个藏掉之后，六个页面在这里还有入口 */}
               {density === 'mini' && (

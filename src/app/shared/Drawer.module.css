@@ -134,9 +134,12 @@
   color: var(--text-1);
 }
 
-/* 聚焦不再另画一圈（作者：「点了之后不要有一个绿色描边」） */
+/* 聚焦不画绿圈（作者：「点了之后不要有一个绿色描边」），但边框要变一档 ——
+   否则纯图标关闭钮键盘聚焦时没有任何可见反馈 */
 .close:focus-visible {
   outline: none;
+  border-color: var(--accent);
+  color: var(--text-1);
 }
 
 .body {

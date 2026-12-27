@@ -16,7 +16,7 @@
  * 3. **隐私不摆到界面**：脱敏仍在后端逐行做，框里不再列明细。
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api, errorText } from '../../api'
 import type { LogExport, LogPlan } from '../../api/contract'
@@ -112,6 +112,24 @@ export default function LogExportModal({
   /** 三态：同一对 DOM 只切 opacity，不卸载、不新增行 */
   const phase: 'confirm' | 'done' | 'fail' =
     done !== null ? 'done' : fail !== null ? 'fail' : 'confirm'
+  const confirmRef = useRef<HTMLDivElement>(null)
+  const resultRef = useRef<HTMLDivElement>(null)
+  /* 只切 opacity 的叠层也要退出 Tab 与读屏树，否则隐藏层文字留在无障碍树里 */
+  useEffect(() => {
+    for (const [el, hidden] of [
+      [confirmRef.current, phase !== 'confirm'],
+      [resultRef.current, phase === 'confirm'],
+    ] as const) {
+      if (el === null) continue
+      if (hidden) {
+        el.setAttribute('inert', '')
+        el.setAttribute('aria-hidden', 'true')
+      } else {
+        el.removeAttribute('inert')
+        el.removeAttribute('aria-hidden')
+      }
+    }
+  }, [phase])
 
   return (
     <Modal
@@ -148,7 +166,11 @@ export default function LogExportModal({
       <div className={s.body} data-phase={phase}>
         {/* 结果层与清单层叠在同一块：只切 opacity，框高不变 */}
         <div className={s.stage}>
-          <div className={s.confirmLayer} data-show={phase === 'confirm' ? 'true' : undefined}>
+          <div
+            ref={confirmRef}
+            className={s.confirmLayer}
+            data-show={phase === 'confirm' ? 'true' : undefined}
+          >
             <section className={s.block} aria-label={tr('settings.logExport.plan')}>
               <h3 className={s.blockHead}>{tr('settings.logExport.plan')}</h3>
               {/*
@@ -194,7 +216,11 @@ export default function LogExportModal({
             </section>
           </div>
 
-          <div className={s.resultLayer} data-show={phase !== 'confirm' ? 'true' : undefined}>
+          <div
+            ref={resultRef}
+            className={s.resultLayer}
+            data-show={phase !== 'confirm' ? 'true' : undefined}
+          >
             {/* 图标两层叠加：成功绿勾，失败用同尺寸的文字徽记 */}
             <span className={s.resultIcon}>
               <span className={s.iconLayer} data-show={phase === 'done' ? 'true' : undefined} aria-hidden={phase !== 'done'}>

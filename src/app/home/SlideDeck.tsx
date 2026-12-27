@@ -14,6 +14,7 @@
  */
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { usePageKeydown } from '../../components/a11y/keyboard'
 import { useT } from '../../i18n'
 import type {
   CSSProperties,
@@ -327,18 +328,16 @@ const SlideDeck = forwardRef<DeckHandle, SlideDeckProps>(function SlideDeck(
 
   useImperativeHandle(ref, () => ({ jumpTo: (target: number) => jumpTo(target) }), [jumpTo])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === 'ArrowRight') go('next')
-      else if (e.key === 'ArrowLeft') go('prev')
-      else if (e.key === 'Home') jumpTo(0)
-      else if (e.key === 'End') jumpTo(sheets.length - 1)
-      else if (/^[1-9]$/.test(e.key)) jumpTo(Number(e.key) - 1)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [go, jumpTo, sheets.length])
+  /* 翻页键走统一仲裁：首页不在前台 / 有模态框 / 事件已被消费时一律让位，
+     不再出现「在精度弹窗按方向键，背后首页跟着翻页」 */
+  usePageKeydown((e) => {
+    if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.key === 'ArrowRight') go('next')
+    else if (e.key === 'ArrowLeft') go('prev')
+    else if (e.key === 'Home') jumpTo(0)
+    else if (e.key === 'End') jumpTo(sheets.length - 1)
+    else if (/^[1-9]$/.test(e.key)) jumpTo(Number(e.key) - 1)
+  })
 
 
   // 卡片位与退出层都不参与交互和 Tab 序列

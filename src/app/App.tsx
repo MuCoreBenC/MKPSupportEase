@@ -371,9 +371,24 @@ function PageSlot({
   layout?: PageLayout
   children: ReactNode
 }) {
+  const slotRef = useRef<HTMLDivElement>(null)
+  /* 隐藏页常驻挂载（保留滚动与草稿），靠 inert + aria-hidden 让它彻底退出 Tab 序列与读屏树，
+     与 `ModalOwnerContext.active` 同源；全局键盘仲裁也据此判定来源是否在隐藏页 */
+  useEffect(() => {
+    const el = slotRef.current
+    if (el === null) return
+    if (hidden) {
+      el.setAttribute('inert', '')
+      el.setAttribute('aria-hidden', 'true')
+    } else {
+      el.removeAttribute('inert')
+      el.removeAttribute('aria-hidden')
+    }
+  }, [hidden])
+
   return (
     <ModalOwnerContext.Provider value={{ owner, active: !hidden }}>
-      <div className={s.pageSlot} data-hidden={hidden || undefined} data-page={page}>
+      <div ref={slotRef} className={s.pageSlot} data-hidden={hidden || undefined} data-page={page}>
         {/* 懒加载页第一次挂载时会 suspend —— 这一层兜住那一瞬（见 `PageLoading`） */}
         <Suspense fallback={<PageLoading layout={layout} />}>{children}</Suspense>
       </div>
@@ -759,7 +774,7 @@ export default function App() {
            * 内容区单独成一层之后，`inset: 0` 天然等于"标题栏以下" —— 居中不用减任何
            * 高度、也不用问平台（两平台的外壳结构本来就一样，见 `App.module.css` 的 `.stage`）。
            */}
-          <div className={s.stage}>
+          <div className={s.stage} data-a11y-stage="">
             {/*
              * 浮层层住在内容区里（不是整扇窗）：它的 `.layer` 是 `inset: 0`，于是自动等于
              * **标题栏以下** —— 右键菜单 / 下拉的碰撞边距也据此算，菜单不会压到标题栏。

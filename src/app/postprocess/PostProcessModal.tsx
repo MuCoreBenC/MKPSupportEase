@@ -1448,7 +1448,7 @@ function ResultHero({
     )
   }
   return (
-    <div className={`${s.resHero} ${s.resBad} ${s.failWarn}`} role="status">
+    <div className={`${s.resHero} ${s.resBad} ${s.failWarn}`} role="alert">
       <span className={s.resGlyph}>{badge}</span>
       <div className={s.resCopy}>{text}</div>
     </div>

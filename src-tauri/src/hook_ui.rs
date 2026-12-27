@@ -279,14 +279,30 @@ pub(crate) fn complete_archive(
 ///   —— 要的是"开工时它出现在你面前"，不是"永远压在别人上面"；
 /// - 全是 `let _ =`：窗口可能已经被用户关掉（关掉不是错误，别 panic）。
 ///
-/// 代价如实登记：`set_focus` 是**请求**，macOS 给不给焦点取决于当时的前台应用与专注模式
-/// 等系统设置 —— 给不了也不重试、不循环。
+/// 代价如实登记：`set_focus` 是**请求**；Windows 撞前台锁时由 [`crate::focus`] 做一次
+/// 有界补救（不循环、不反复抢焦点），macOS 给不给焦点仍取决于前台应用与专注模式。
 fn raise_main_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    /* 整条抬窗链必须在**主窗口线程**顺序执行（真钩子的消息来自 `listener.serve`
+    的后台 IPC 线程，不是窗口线程）：
+    ① tao 的 `set_focus` 先看 `VISIBLE` 标志，`show()` 异步派到主线程还没落地时
+       它直接跳过 `force_window_active`；
+    ② Windows 前台锁的 `AttachThreadInput` / `SetForegroundWindow` 要拿窗口所属
+       线程，在后台线程取到的 `GetCurrentThreadId` 是错的，绕过锁基本失效。
+    这正对应「窗口置顶跳出来，但焦点还在切片器，按 Tab 还是控制切片器」。 */
+    let _ = win.clone().run_on_main_thread(move || {
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
-    }
+        /* Windows：置顶（always_on_top）不等于前台焦点，补一次前台锁解锁 */
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            let focused = crate::focus::force_foreground(hwnd.0);
+            tracing::debug!(focused, "抬窗后的前台焦点状态");
+        }
+    });
 }
 
 /// 这一条问句是不是**新的一问**（见 [`HookView::apply`] 的 `Question` 那一支）。

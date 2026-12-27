@@ -14,8 +14,11 @@
  * 还点得到 —— 这是特意调过的，别改成整页遮罩。
  */
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
+import { FocusScope } from '@radix-ui/react-focus-scope'
+import { hasVisibleModal } from '../../components/modal/modalSession'
+import { applyBackgroundInert } from '../../components/a11y/focusBoundary'
 import { useT } from '../../i18n'
 import Icon from '../shell/icons'
 import type { DrawerWidth } from './useDrawerWidth'
@@ -67,22 +70,53 @@ export default function Drawer({
   children,
 }: Props) {
   const tr = useT()
+  const panelRef = useRef<HTMLDivElement>(null)
+  const scrimRef = useRef<HTMLDivElement>(null)
+  const returnTo = useRef<HTMLElement | null>(null)
+  /* float 档带遮罩 = 模态：焦点锁在抽屉内、背景 inert、关掉还焦；
+     pinned 档是常驻侧栏，左侧页面还要能操作，不锁焦点也不 inert 背景 */
+  const modal = mode === 'float'
+
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      if (modal && hasVisibleModal()) return
+      onClose()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [open, onClose, modal])
+
+  useEffect(() => {
+    if (!open) {
+      const back = returnTo.current
+      returnTo.current = null
+      if (back !== null && document.body.contains(back)) back.focus()
+      return
+    }
+    if (!modal) return
+    const active = document.activeElement
+    returnTo.current = active instanceof HTMLElement ? active : null
+    panelRef.current?.focus()
+    applyBackgroundInert(scrimRef.current)
+    return () => applyBackgroundInert(null)
+  }, [open, modal])
 
   if (!open) return null
 
   const panel = (
-    <aside
+    <FocusScope
+      ref={panelRef}
       className={mode === 'pinned' ? s.pinned : s.panel}
       role="dialog"
+      aria-modal={modal ? 'true' : undefined}
       aria-label={title}
+      tabIndex={-1}
+      trapped={modal}
+      loop={modal}
+      onMountAutoFocus={(e) => e.preventDefault()}
+      onUnmountAutoFocus={(e) => e.preventDefault()}
       style={mode === 'float' && width != null ? { width: '100%' } : undefined}
     >
       {mode === 'float' && drag !== undefined && (
@@ -104,13 +138,13 @@ export default function Drawer({
       <div className={s.body}>{children}</div>
 
       {footer !== undefined && <footer className={s.foot}>{footer}</footer>}
-    </aside>
+    </FocusScope>
   )
 
   if (mode === 'pinned') return panel
 
   return (
-    <div className={s.scrim} role="presentation" onClick={onClose}>
+    <div ref={scrimRef} className={s.scrim} role="presentation" onClick={onClose}>
       <div
         className={s.hold}
         role="presentation"

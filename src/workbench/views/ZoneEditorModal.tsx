@@ -599,6 +599,7 @@ export default function ZoneEditorModal({ machineId, machine, onClose, onSaved }
                       <button
                         type="button"
                         className={s.coordDel}
+                        aria-label={`删掉第 ${j + 1} 个顶点`}
                         data-tip={`删掉第 ${j + 1} 个顶点`}
                         onClick={() => removePoint(i, j)}
                       >

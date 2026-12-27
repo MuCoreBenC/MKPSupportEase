@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { FocusScope } from '@radix-ui/react-focus-scope'
+import { applyBackgroundInert } from '../../components/a11y/focusBoundary'
 import { api } from '../../api'
 import type {
   ParamTab,
@@ -69,6 +71,32 @@ export default function ParamLayoutEditor({
   const [activeTab, setActiveTab] = useState(() => baseTabs[0]?.id ?? '')
   const [saving, setSaving] = useState(false)
   const [note, setNote] = useState('')
+  const layerRef = useRef<HTMLDivElement>(null)
+  const returnTo = useRef<HTMLElement | null>(null)
+  const closeRef = useRef<() => void>(() => {})
+
+  /* 排序面板虽是自建 portal，也是模态：Esc 关、焦点锁在框内、打开聚焦、关闭还焦、背景 inert */
+  useEffect(() => {
+    const active = document.activeElement
+    returnTo.current = active instanceof HTMLElement ? active : null
+    layerRef.current?.focus()
+    applyBackgroundInert(layerRef.current)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        closeRef.current()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      applyBackgroundInert(null)
+      const back = returnTo.current
+      returnTo.current = null
+      if (back !== null && document.body.contains(back)) back.focus()
+    }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -201,6 +229,7 @@ export default function ParamLayoutEditor({
     if (dirty && !window.confirm('还有未保存的排序改动，确定关闭？')) return
     onClose()
   }
+  closeRef.current = close
 
   const badgeText = (key: string): { text: string; title: string } => {
     const e = usage.get(key)
@@ -214,7 +243,18 @@ export default function ParamLayoutEditor({
   const tabIndex = active === undefined ? -1 : view.tabs.findIndex((t) => t.id === active.id)
 
   return createPortal(
-    <div className={s.layer} role="dialog" aria-modal="true" aria-label="排序">
+    <FocusScope
+      ref={layerRef}
+      className={s.layer}
+      role="dialog"
+      aria-modal="true"
+      aria-label="排序"
+      tabIndex={-1}
+      trapped
+      loop
+      onMountAutoFocus={(e) => e.preventDefault()}
+      onUnmountAutoFocus={(e) => e.preventDefault()}
+    >
       <div className={s.panel}>
         <header className={s.head}>
           <div>
@@ -407,7 +447,7 @@ export default function ParamLayoutEditor({
           <button type="button" className={s.actionBtn} onClick={close}>完成</button>
         </footer>
       </div>
-    </div>,
+    </FocusScope>,
     document.body,
   )
 }

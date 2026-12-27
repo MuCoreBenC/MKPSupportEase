@@ -39,9 +39,10 @@
   background: var(--hover-1);
 }
 
+/* 键盘焦点用贴合卡片圆角的内描边，不外扩、不被裁切；选中态本身已有绿边框与浅绿底 */
 .option:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent-deep);
 }
 
 .optionOn,

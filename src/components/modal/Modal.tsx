@@ -32,9 +32,19 @@
  * 判据是「关掉之后还要不要回来」，不是「内容多不多」。
  */
 
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { FocusScope } from '@radix-ui/react-focus-scope'
+import { applyBackgroundInert } from '../a11y/focusBoundary'
 import Icon from '../Icon'
 import AutoHeight from '../motion/AutoHeight'
 import { useT } from '../../i18n'
@@ -70,6 +80,20 @@ import s from './Modal.module.css'
 const openLayers: symbol[] = []
 /** 每层的可见性（owner 是否在前台）：切页只改这张表，不动 openLayers 的打开顺序 */
 const layerActive = new Map<symbol, boolean>()
+/** 层栈变更通知（切页 / 开关框）：让背景 inert 与焦点归属跟着最上层可见框重算 */
+let layerVersion = 0
+const layerListeners = new Set<() => void>()
+function emitLayers(): void {
+  layerVersion += 1
+  for (const listener of layerListeners) listener()
+}
+function subscribeLayers(listener: () => void): () => void {
+  layerListeners.add(listener)
+  return () => layerListeners.delete(listener)
+}
+function getLayerVersion(): number {
+  return layerVersion
+}
 
 /** 从栈顶往下找第一层可见的；切走的页面框不接 Esc，也不挡当前页 */
 function topVisibleLayer(): symbol | undefined {
@@ -468,8 +492,10 @@ export default function Modal({
   useEffect(() => {
     const id = layerId.current
     layerActive.set(id, open && ownerActive)
+    emitLayers()
     return () => {
       layerActive.delete(id)
+      emitLayers()
     }
   }, [open, ownerActive])
 
@@ -478,6 +504,7 @@ export default function Modal({
     if (!open) return
     const id = layerId.current
     openLayers.push(id)
+    emitLayers()
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return
       /* 让给最上面那一层可见框（它关掉之后自己出栈，下一次才轮到这里） */
@@ -490,6 +517,7 @@ export default function Modal({
       document.removeEventListener('keydown', onKey)
       const at = openLayers.indexOf(id)
       if (at >= 0) openLayers.splice(at, 1)
+      emitLayers()
     }
   }, [open])
 
@@ -511,37 +539,41 @@ export default function Modal({
     boxRef.current?.focus()
   }, [open, ownerActive])
 
+  /* 层栈一变就重算「谁是最上层可见框」：Esc 栈、焦点锁、背景 inert 共用同一份判据 */
+  useSyncExternalStore(subscribeLayers, getLayerVersion, getLayerVersion)
+  const isFocusOwner = open && ownerActive && topVisibleLayer() === layerId.current
+
+  /*
+   * 窗口到前台兜底：抬窗（Rust `run_on_main_thread`）与弹窗渲染是异步的两条线，
+   * 上面那次 `boxRef.focus()` 可能抢在窗口真正成为前台之前落空（焦点留在 body）。
+   * 窗口一收到 focus 事件，若本框是栈顶且焦点不在框里，就补一次 —— 否则
+   * 窗口明明浮在最前、Tab 却仍打到背后的切片器。
+   */
+  useEffect(() => {
+    if (!isFocusOwner) return
+    const onWindowFocus = () => {
+      const box = boxRef.current
+      if (box === null || box.contains(document.activeElement)) return
+      box.focus()
+    }
+    window.addEventListener('focus', onWindowFocus)
+    return () => window.removeEventListener('focus', onWindowFocus)
+  }, [isFocusOwner])
+
+  /* 背景 inert：内容区里除这扇框所在分支外全部退出 Tab 与点击；顶栏页签留着 */
+  useEffect(() => {
+    if (!isFocusOwner) return
+    applyBackgroundInert(scrimRef.current)
+    return () => applyBackgroundInert(null)
+  }, [isFocusOwner])
+
   if (!open) return null
 
-  /** Tab 锁在框内：只在真正可 Tab 到的元素（tabIndex>=0 且可见）间循环 */
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Tab') return
-    const box = boxRef.current
-    if (box === null) return
-    const able = [
-      ...box.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]',
-      ),
-    ].filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0)
-    if (able.length === 0) return
-    const first = able[0]
-    const last = able[able.length - 1]
-    if (first === undefined || last === undefined) return
-    const active = document.activeElement
-    if (e.shiftKey && (active === first || active === box)) {
-      e.preventDefault()
-      last.focus()
-      return
-    }
-    if (!e.shiftKey && active === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
-
-  /* 真实对话框：morph 时挂 body 外壳，平时留在遮罩里 —— 只生成一次，不搬 DOM */
+  /* 真实对话框：morph 时挂 body 外壳，平时留在遮罩里 —— 只生成一次，不搬 DOM。
+     FocusScope 接管焦点锁（focusin 兜底 + Tab 循环），替换手写的冒泡 Tab trap；
+     进出框的自动聚焦 / 还焦仍由上面的 effect 精确控制，避免与嵌套框抢焦点。 */
   const box = (
-    <div
+    <FocusScope
       ref={boxRef}
       className={boxClass === undefined ? s.box : `${s.box} ${boxClass}`}
       data-size={size}
@@ -550,7 +582,10 @@ export default function Modal({
       aria-modal="true"
       aria-label={title}
       tabIndex={-1}
-      onKeyDown={onKeyDown}
+      trapped={isFocusOwner}
+      loop={isFocusOwner}
+      onMountAutoFocus={(e) => e.preventDefault()}
+      onUnmountAutoFocus={(e) => e.preventDefault()}
     >
       {/* `data-solo` = 这一扇标题栏只占一行（没有副标题，或副标题挪到那一行）：
           高度可以矮一档（作者 2026-10-30：「没有副标题的高度都可以低一点」） */}
@@ -615,7 +650,7 @@ export default function Modal({
       {(frozen?.footer ?? footer) !== undefined && (
         <footer className={s.foot}>{frozen?.footer ?? footer}</footer>
       )}
-    </div>
+    </FocusScope>
   )
 
   /*

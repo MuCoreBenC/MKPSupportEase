@@ -22,8 +22,9 @@
  * 实测 control 分布：42 number / 13 choice / 10 switch / 2 text（那 2 个 text 就是 gcode）。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { ModalOwnerContext, hasVisibleModal } from '../../components/modal/modalSession'
 import { api } from '../../api'
 import type { BaselineSnapshot, PersonalParamLayout } from '../../api'
 import { STORAGE } from '../../api/storageKeys'
@@ -1368,9 +1369,13 @@ export default function PageParams({
    * 陈旧判断混进来。
    */
   const { undo, redo, pendingCombo, cancelPending, dirtyCount, syncDirty, save } = u
+  const { active: ownerActive } = useContext(ModalOwnerContext)
   useEffect(() => {
     const sheetOpen = askSave || askRestore || pendingCombo !== null
     const onKey = (e: KeyboardEvent) => {
+      /* 本页不在前台、或有更高层可见模态框（如后处理问句）时一律让位 ——
+         这些自建 sheet 自己没进 modalSession，所以只在无通用模态时接管 Esc */
+      if (!ownerActive || hasVisibleModal()) return
       if (e.key === 'Escape') {
         if (!sheetOpen) return /* 没弹层就让下去：抽屉 / 预设选择器自己会关 */
         e.preventDefault()
@@ -1405,7 +1410,7 @@ export default function PageParams({
     /* 捕获阶段：Esc 要抢在 `document` 上那些抽屉监听之前（见注释） */
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [undo, redo, pendingCombo, cancelPending, dirtyCount, syncDirty, save, askSave, askRestore, ro])
+  }, [undo, redo, pendingCombo, cancelPending, dirtyCount, syncDirty, save, askSave, askRestore, ro, ownerActive])
 
   if (u.loading) {
     return (

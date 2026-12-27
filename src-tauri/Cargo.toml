@@ -296,7 +296,7 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = ["st
 winreg = "0.55"
 # 仅 debug 构建的 dev:noneota 标记自愈用：判断写标记的界面进程是否还活着。
 # 本来就在依赖树里（tauri 带进来的那两档），这里只让它能被 `use` 到，不新增包。
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, KeyboardEvent } from 'react'
 
 import Icon, { type IconName } from '../../components/Icon'
 import { useT } from '../../i18n'
@@ -357,6 +357,21 @@ export default function TopTabs({
     })
   }, [iconOnly, tabs])
 
+  /* 顶栏页签的方向键切换（WAI-ARIA tablist）：左右键在页签间移动并聚焦；
+     Tab 仍逐个经过每个页签（不做 roving tabindex，键盘用户按 Tab 就能走到上面的 tab）。 */
+  const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, id: string) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    const at = tabs.findIndex((t) => t.id === id)
+    if (at < 0) return
+    const step = e.key === 'ArrowRight' ? 1 : -1
+    const next = tabs[(at + step + tabs.length) % tabs.length]
+    if (next === undefined) return
+    e.preventDefault()
+    e.stopPropagation()
+    onChange(next.id)
+    tabEls.current.get(next.id)?.focus()
+  }
+
   const wideStrip = (
     <nav
       ref={navRef}
@@ -365,6 +380,7 @@ export default function TopTabs({
       data-motion={motionReady ? undefined : 'off'}
       /* 过渡时长与 TS 那边同一个数（`tabMotion.ts` 的 `TAB_MORPH_MS`），只此一处 */
       style={{ '--tab-morph-ms': `${TAB_MORPH_MS}ms` } as CSSProperties}
+      role="tablist"
       aria-label={tr('tabs.aria')}
     >
       {tabs.map((t) => {
@@ -377,12 +393,14 @@ export default function TopTabs({
             type="button"
             className={s.tab}
             data-on={on}
-            aria-current={on ? 'page' : undefined}
+            role="tab"
+            aria-selected={on}
             /* 图标档屏幕上没有字：名字只能靠气泡（`data-tip-always` 才弹），兼读屏名 */
             data-tip={iconOnly ? label : undefined}
             data-tip-always={iconOnly ? '' : undefined}
             aria-label={iconOnly ? label : undefined}
             onClick={() => onChange(t.id)}
+            onKeyDown={(e) => onTabKeyDown(e, t.id)}
             ref={(el) => {
               if (el) tabEls.current.set(t.id, el)
               else tabEls.current.delete(t.id)

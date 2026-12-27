@@ -374,12 +374,15 @@ square = false
 
 # ---------------- X 偏移校准（XOffset，独立只测 X） ----------------
 #
-# 2026-12-27 新增：多合一第 7 盘（盘名同为 `校准模型-wPlane.005.stl`，外形
-# 143.5×27.062×0.996；切片实测模型挤出盒 143.0×26.562）。独立 X 校准身份，
-# 不与 Precise / Rough 共用；切片器生成 Combined 身份后按外形自动认到本档。
+# 2026-12-27 更新（新 X 校准模型）：STL `校准模型-x校准.stl` 外形 151.5×27.061×0.8；
+# 新 G-code `校准模型-x校准_PETG_14m36s.gcode`（4 层 0.2/0.4/0.6/0.8）排除 Support
+# 后模型挤出盒 X[52.575, 203.425] Y[114.794, 141.206] = 150.850×26.412（外壁0.25 +
+# 象脚补偿0.075 = 单边内缩0.325）。独立 X 校准身份，不与 Precise / Rough 共用。
 # 流程：先打底板/支撑到 0.4（insertBeforeZ），在进入 0.6 层前原地插矩形涂胶，
-# 再续打 0.6 / 0.8 / 1.0 层；noDwell 不写 G4。
-# datumX/datumY = -0.25：模型网格归零坐标 → 切片实测挤出包围盒坐标系（内缩 0.25）。
+# 再续打 0.6 / 0.8 层；noDwell 不写 G4。
+# datum：新 STL 基板比旧 Combined 第7盘局部宽（左+3/右+5），新 STL 网格零点归零后
+# 旧图案局部零点在原 STL x=8.25；datumX=8.25-(5.25+0.325)=2.675、datumY=-0.3246
+# 把旧局部图案（centerX=71.75）仍对准中间垫块中心（床面 x=127 / y=128）。
 # rectGlue 坐标为模型局部 mm（按四份参照 `带涂胶*.stl` 反推）：四档共用 9 槽位布局
 # （中间+左4+右4）。centerX=71.75 是**中位锚点/中间矩形左缘**（对齐中间垫块中心，
 # 参照 STL 的矩形左缘落在中位上），centerY=13.5306 是矩形中心 Y；矩形自身中心在
@@ -392,8 +395,8 @@ square = false
 id = 'xoffset-rect'
 mode = ['XOffset']
 asset = 'calibration-combined'
-footprintW = 143.0
-footprintH = 26.562
+footprintW = 150.85
+footprintH = 26.412
 tolerance = 0.5
 insertBeforeZ = 0.4
 noDwell = true
@@ -401,8 +404,8 @@ noDwell = true
 [models.pattern]
 plungeRightAngle = true
 liftZ = 3.0
-datumX = -0.25
-datumY = -0.25
+datumX = 2.675
+datumY = -0.3246
 
 [models.pattern.rectGlue]
 rectW = 10.679

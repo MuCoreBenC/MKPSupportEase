@@ -31,6 +31,9 @@ pub mod devfault;
 /// 它**不是产品行为**：客户端侧唯一入口是那条通道消息（真钩子从不发它）。
 pub mod devsim;
 pub mod error;
+/// **Windows 前台焦点增强**：`set_focus` 撞前台锁时的有界补救（只 Windows 编译）
+#[cfg(target_os = "windows")]
+pub mod focus;
 pub mod fsx;
 /// **后处理钩子**：切片器导出 G-code 时调的那一次 —— 预设 → IR → 12 步管线（原地覆盖），
 /// 跑完**立刻退**（切片器一秒都不多等）。窗口不在这里，见 [`hook_ipc`] 与 [`hook_ui`]。

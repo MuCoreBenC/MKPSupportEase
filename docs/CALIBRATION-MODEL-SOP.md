@@ -43,7 +43,7 @@ node scripts/calib-inspect.mjs --3mf <新多合一.3mf> --stl <模型.stl> --stl
    - 实际相邻矩形中心距 = `pitch + 精度`；中位左缘锚点（中间垫块中心）始终不动，左右按 `(i − 中心下标) × (pitch + 精度)` 展开矩形左缘，相对各自垫块错开 `step、2step、3step…`。
 4. **单模板复用**：矩形轨迹模板只生成一份（`buildRectGlueTemplate` / Rust `build_rect_glue_template`：内圈 + 外圈 + 45° 之字填充都相对矩形左下角 `0,0`），各槽位只记录摆放位置（`x0 = centerX + (i − 中心下标) × (pitch + 精度)`、`y0 = centerY − rectH/2`；矩形中心 = `x0 + rectW/2`），预留格只占位不输出路径；绘制/展开/后处理输出都按摆放平移同一份模板，不按数量重复生成 9 份路径几何。
 5. 后处理结果模态框（`PostProcessModal`）：**信息页保持左右各 4 行不加行**；本次所选精度/槽位/预留/左右偏移放在**「说明」页**，X 校准成功后默认打开说明页。
-6. **X 校准精度选择页（2026-12-27）**：中间「说明」页不再摆两栏事实，而是 `XPrecisionChooser`（`role=radiogroup` 的 2×2 精度卡片，选中项高亮、清晰 focus ring）；页脚固定给「终止」与「确认」两个按钮（选中后 Enter 也可确认）。键盘：方向键移动并切换选项、Home/End、Space 选中、Enter 确认、Tab 在选项→终止→确认间移动；弹框焦点锁只把 `tabIndex>=0` 的可见元素纳入循环。
+6. **X 校准精度选择页（2026-12-27）**：中间「说明」页不再摆两栏事实，而是 `XPrecisionChooser`（`role=radiogroup` 的 2×2 精度卡片，选中项高亮、清晰 focus ring）；页脚固定给「终止」与「确认」两个按钮（选中后 Enter 也可确认）。键盘（标准 WAI-ARIA）：方向键**线性顺序**推进并切换选项（Right / Down 下一个，含从第一行末尾跨到第二行开头；Left / Up 上一个；到首尾停住不环绕，不「打转」）、Home/End、Space 选中、Enter 确认、Tab 不拦（roving tabindex 让选项组占一个 Tab 位，Tab 直接去页脚「终止/确认」）；所有已消费的键 `stopPropagation()` 绝不穿透背后页面。纯键盘焦点环由 `src/styles/global.css` 的 `:focus-visible` 兜底（鼠标点击不触发，不画绿圈）。弹框焦点锁由 Radix `FocusScope` 接管（focusin 兜底 + Tab 循环），背景 `[data-a11y-stage]` 内非本框分支加 `inert`，顶层可见页与可见模态由 `components/a11y/keyboard.ts` 统一仲裁。
 
 ### 本次第 7 盘实例与四份参照 STL（2026-12-27）
 
@@ -67,8 +67,11 @@ node scripts/calib-inspect.mjs --3mf <新多合一.3mf> --stl <模型.stl> --stl
 
 ### 本次第 7 盘实例
 
-- `校准模型-wPlane.005_PETG_16m7s.gcode`：5 层 Z=0.20/0.40/0.60/0.80/1.00；排除 Support 后模型挤出盒 **X 18.500–161.500 / Y 76.719–103.281 = 143.000 × 26.562 mm**（`Support interface` 层不影响模型盒）。
-- 由此定档：`xoffset-rect`、`mode = ['XOffset']`、`footprintW = 143.0`、`footprintH = 26.562`、`tolerance = 0.5`、`insertBeforeZ = 0.4`、`noDwell = true`、`datumX = datumY = -0.25`。
+- **新 X 校准模型（2026-12-27 更新）**：`校准模型-x校准.stl` 外形 **151.5 × 27.061 × 0.8 mm**；`校准模型-x校准_PETG_14m36s.gcode` 共 4 层 Z=0.20/0.40/0.60/0.80，排除 `Support interface` 后模型挤出盒 **X 52.575–203.425 / Y 114.794–141.206 = 150.850 × 26.412 mm**。
+  - 单边内缩 0.325 = 外壁 0.25 + 象脚补偿 `elefant_foot_compensation = 0.075`；
+  - 新 STL 基板比旧 Combined 第 7 盘局部加宽（左 +3 / 右 +5），新 STL 网格归零后旧图案局部零点落在 STL x=8.25；故 `datumX = 8.25 − (5.25 + 0.325) = 2.675`、`datumY = -0.3246`，保持 `centerX = 71.75` 仍对准中间垫块中心（床面 x=127 / y=128）。
+- 由此定档：`xoffset-rect`、`mode = ['XOffset']`、`footprintW = 150.85`、`footprintH = 26.412`、`tolerance = 0.5`、`insertBeforeZ = 0.4`、`noDwell = true`、`datumX = 2.675`、`datumY = -0.3246`。
+- 旧记录（历史，已不命中当前档表）：`校准模型-wPlane.005_PETG_16m7s.gcode` 5 层，排除 Support 后挤出盒 143.000×26.562（X 18.500–161.500 / Y 76.719–103.281），`datumX=datumY=-0.25`。
 
 ## 4. 归位清单：新模型要改哪些地方
 

@@ -2589,6 +2589,7 @@ export default function AnnotatePage() {
                       <button
                         type="button"
                         className={s.iconBtn}
+                        aria-label="上移一位"
                         title="上移一位。"
                         disabled={i === 0}
                         onClick={(e) => {
@@ -2601,6 +2602,7 @@ export default function AnnotatePage() {
                       <button
                         type="button"
                         className={s.iconBtn}
+                        aria-label="下移一位"
                         title="下移一位。"
                         disabled={i === marks.length - 1}
                         onClick={(e) => {
@@ -2613,6 +2615,7 @@ export default function AnnotatePage() {
                       <button
                         type="button"
                         className={s.iconBtn}
+                        aria-label={m.off ? '显示这个框' : '先藏起来（还留着）'}
                         data-tip={m.off ? '显示这个框' : '先藏起来（还留着）'}
                         onClick={(e) => {
                           e.stopPropagation()
@@ -2624,6 +2627,7 @@ export default function AnnotatePage() {
                       <button
                         type="button"
                         className={s.iconBtn}
+                        aria-label="删掉这个框"
                         title="删掉这个框"
                         onClick={(e) => {
                           e.stopPropagation()
@@ -2662,6 +2666,7 @@ export default function AnnotatePage() {
                     <button
                       type="button"
                       className={s.iconBtn}
+                      aria-label="上移一位"
                       title="上移一位。"
                       disabled={i === 0}
                       onClick={(e) => {
@@ -2674,6 +2679,7 @@ export default function AnnotatePage() {
                     <button
                       type="button"
                       className={s.iconBtn}
+                      aria-label="下移一位"
                       title="下移一位。"
                       disabled={i === texts.length - 1}
                       onClick={(e) => {
@@ -2686,6 +2692,7 @@ export default function AnnotatePage() {
                     <button
                       type="button"
                       className={s.iconBtn}
+                      aria-label="删掉这条文字"
                       title="删掉这条文字"
                       onClick={(e) => {
                         e.stopPropagation()

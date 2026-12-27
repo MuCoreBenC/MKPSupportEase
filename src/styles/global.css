@@ -190,21 +190,13 @@ button {
 }
 
 /*
- * 焦点只有一套：**不画外圈**。
+ * 焦点只有一套：**不画外圈**（作者口径）。
  *
- * 控件自己的边框变一档色（有边框的）、或底色变一档（没边框的）就够了；文字输入框
- * 还有光标在闪。全局这条只负责把浏览器默认那圈（Chromium 在 macOS 上是 2px 的
- * `-webkit-focus-ring-color`）压掉 —— 不写 `none` 等于把画框的活交回给 UA。
- *
- * ★ 为什么不留一圈细的：控件形状各不相同（胶囊 / 圆角框 / 直角盒），一圈 outline
- *   沿的是元素的盒子，不是控件的形状，于是 999px 的胶囊外面会套出一个绿方块，
- *   而 1px 的输入框边框旁边会多出第二道线 —— 同一屏里两种"选中"。
- * ★ 组件要自己给焦点：`border-color` / `background` 挑一个变，别再加 outline。
+ * 全局这条把浏览器默认那圈压掉，控件靠自己的边框/底色变化表示焦点。
+ * 只在真正需要纯键盘操作的地方（后处理问句弹窗）由该处自己给贴合控件形状的内描边，
+ * 绝不全局铺一圈会被 `overflow: hidden` 裁断、或套在胶囊外的 outline。
  */
-button:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible {
+:where(button, input, textarea, select, a, [tabindex]):focus-visible {
   outline: none;
 }
 
