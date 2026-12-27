@@ -2,7 +2,7 @@
 # variant: fast261111
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2026-12-27T17:40:59+08:00
+# generated_at: 2026-12-27T20:04:19+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -107,7 +107,7 @@ prime_trigger_layers = 30 # 预涂触发层数 范围:0~999
 rib_extra_length = 0 # 斜肋额外长度(mm) 范围:0~300
 rib_fillet_wall = true # 外墙倒圆角
 rib_width = 8 # 斜肋宽度(mm) 范围:0~300
-small_feature_factor = 1 # 涂胶速度系数 范围:0~2
+small_feature_factor = 1 # 涂胶速度系数 范围:0.1~2（涂胶移动速度×本系数）
 support_extrusion_multiplier = 0.7 # 支撑体挤出倍率
 swap_hop_height = 1 # 换笔脱层高度(mm) 范围:0.2~3
 swap_spiral_accel = 10000 # 换笔小螺旋加速度(mm/s²)
