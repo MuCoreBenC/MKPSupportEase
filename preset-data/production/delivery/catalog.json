@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "ee36c97189aa1de9",
+  "revision": "388b8a242a02d6fc",
   "publishedAt": "2026-12-26T07:07:47Z",
   "brands": [
     {
@@ -3872,10 +3872,10 @@
         "labelEn": "Glue sparsity",
         "labelJa": "塗布の間引き率",
         "labelTw": "塗膠稀疏比",
-        "desc": "小喷嘴（≤0.3 毫米）涂胶时，保留多少比例的移动：数值越大保留越多（100 = 全部保留，50 = 隔一条留一条，10 = 大约只留十分之一）；填 0 也等于全部保留。",
-        "descEn": "Thins the dense path of a small nozzle: 0 keeps all, 50 every other line, 100 start and end only.",
-        "descJa": "小口径ノズルでは経路が密になるため間引けます。0 は間引きなし、50 は 1 行おき、100 は最初と最後だけ。",
-        "descTw": "小噴嘴塗膠時路徑比較密集，可以修改稀疏程度：0 不稀、50 隔行、100 只留首尾。",
+        "desc": "喷嘴 0.2 毫米及以下（小喷嘴）涂胶时，保留多少比例的移动：数值越大保留越多（100 = 全部保留，50 = 隔一条留一条，10 = 大约只留十分之一）；填 0 也等于全部保留。",
+        "descEn": "Thins the dense path of a small nozzle (0.2 mm or smaller): 0 keeps all, 50 every other line, 100 start and end only.",
+        "descJa": "小口径ノズル（0.2 mm 以下）では経路が密になるため間引けます。0 は間引きなし、50 は 1 行おき、100 は最初と最後だけ。",
+        "descTw": "噴嘴 0.2 毫米及以下（小噴嘴）塗膠時路徑比較密集，可以修改稀疏程度：0 不稀、50 隔行、100 只留首尾。",
         "tomlComment": "涂胶稀疏比(%)",
         "valueType": "float",
         "uiComponent": "number",
@@ -9839,8 +9839,8 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "cd428f51fb8128fb24c4433a96f2669020383beba4d9bf40803f83427207f6ec",
-      "size": 1469068
+      "sha256": "3d1a1740b1e743010abc4dea583c6ce4b366299b5ffb40d42593fa23c49e6027",
+      "size": 1511505
     },
     {
       "kind": "calibration_table",
@@ -9850,8 +9850,8 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "299e3918ab1dad6030f9a97e3ee785b50de3b135908cf3b46c879e27dcead8e1",
-      "size": 17800
+      "sha256": "bd6968dd245fa69451987d83148f77cc3dc58d498abbe4351447e5b1c6609b7d",
+      "size": 19574
     },
     {
       "kind": "bbs_config",

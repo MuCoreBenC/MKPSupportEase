@@ -46,6 +46,7 @@
     "check:channel-args": "node scripts/check-channel-args.mjs",
     "check:release-source": "node scripts/check-release-source.mjs",
     "check:calibration-assets": "node scripts/check-calibration-assets.mjs",
+    "calib:inspect": "node scripts/calib-inspect.mjs",
     "check:file-truth": "node scripts/check-file-truth.mjs",
     "check:artifacts": "node scripts/check-artifact-boundary.mjs",
     "check:web": "node scripts/check/run.mjs web",

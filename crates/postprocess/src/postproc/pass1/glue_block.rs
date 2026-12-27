@@ -17,27 +17,27 @@ use crate::gcode::{
     format_e, format_float, format_python_float, format_speed, format_z, get_e_value, has_e_param,
     replace_e_value,
 };
-use crate::ir::{Ir, num_strip};
+use crate::ir::{num_strip, Ir};
 use crate::postproc::marks;
 use crate::postproc::path_role::{PathFact, PathOrigin};
 
-use super::LineSink;
-use super::arc_geom::{Pt, extract_e, parse_motion};
+use super::arc_geom::{extract_e, parse_motion, Pt};
 use super::contact_region::{
-    ContactIndex, below_material_is_model, classify_glue_runs, curve_has_glue_conflict,
+    below_material_is_model, classify_glue_runs, curve_has_glue_conflict, ContactIndex,
 };
 use super::edge_band::PathBlock;
 use super::glue_group::{group_segments, group_segments_with_faces};
 use super::glue_height::{
-    GlueHeights, GlueTarget, HeightParams, MoveFacts, PenController, PenState, decide_target,
+    decide_target, GlueHeights, GlueTarget, HeightParams, MoveFacts, PenController, PenState,
 };
 use super::glue_pacing::{group_feed_mm_min, group_wait_ms};
 use super::glue_trace::{self, MoveRecordInput};
-use super::model_iface::{IfaceBbox, total_path_length};
+use super::model_iface::{total_path_length, IfaceBbox};
 use super::path_source::PathSource;
 use super::scan::{find_seg_start_cmd, parse_xy_from_g1, strip_z_and_e};
-use super::stages::{MkpStage, stage_comment_line};
+use super::stages::{stage_comment_line, MkpStage};
 use super::support_face::FaceMap;
+use super::LineSink;
 
 /// Z 补偿包围盒每侧外扩量（pass1_emit.go ZCompExpandMM，±2mm/侧）。
 const Z_COMP_EXPAND_MM: f64 = 2.0;
@@ -625,8 +625,8 @@ fn next_glue_target(facts: &[MoveFacts], from: usize, params: &HeightParams) -> 
 #[allow(clippy::too_many_arguments)]
 fn write_glue_lines(
     sink: &mut LineSink,
-    lines: &mut Vec<String>,
-    facts: &mut Vec<MoveFacts>,
+    lines: &mut [String],
+    facts: &mut [MoveFacts],
     ir_data: &Ir,
     skip_leading: usize,
     params: &HeightParams,
@@ -638,49 +638,6 @@ fn write_glue_lines(
 ) -> Result<(), PostprocError> {
     use crate::gcode::MARKER_MICRO_LIFT;
     use crate::gcode::{MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START};
-
-    if ir_data.machine.nozzle_diameter <= 0.3 && ir_data.glue.sparse_ratio > 0.0 {
-        let mut move_indices: Vec<usize> = Vec::new();
-        for (i, l) in lines.iter().enumerate() {
-            let tl = l.trim();
-            if tl.starts_with("G1 ")
-                && !tl.contains("G1 F")
-                && (tl.contains('X') || tl.contains('Y'))
-            {
-                move_indices.push(i);
-            }
-        }
-        if move_indices.len() > 2 {
-            let step = 100.0 / ir_data.glue.sparse_ratio;
-            let mut keep_set = std::collections::HashSet::new();
-            let mut k = 0.0f64;
-            while k < move_indices.len() as f64 {
-                let mut idx = k as usize;
-                if idx >= move_indices.len() {
-                    idx = move_indices.len() - 1;
-                }
-                keep_set.insert(move_indices[idx]);
-                k += step;
-            }
-            keep_set.insert(move_indices[0]);
-            let last = *move_indices.last().unwrap();
-            keep_set.insert(last);
-            let mut new_lines = Vec::with_capacity(lines.len());
-            let mut new_facts = Vec::with_capacity(facts.len());
-            for (i, l) in lines.iter().enumerate() {
-                let glued_or_not_move =
-                    move_indices.binary_search(&i).is_err() || keep_set.contains(&i);
-                if glued_or_not_move {
-                    new_lines.push(l.clone());
-                    if let Some(f) = facts.get(i).copied() {
-                        new_facts.push(f);
-                    }
-                }
-            }
-            *lines = new_lines;
-            *facts = new_facts;
-        }
-    }
 
     // Patch 模式 Z 补偿 bbox 预计算（每层一个总 bbox 的降级策略）
     let mut layer_bbox: Option<IfaceBbox> = None;
@@ -1169,8 +1126,7 @@ pub(crate) fn restore_fan_state(sink: &mut LineSink, ir_data: &Ir, machine_type:
 
 /// `emitGlueBlock`（glue_block.go:27）：生成完整涂胶块（换笔→涂胶→擦料→准备下一塔）。
 ///
-/// 副作用：修改 ir_data.state.this_layer_revitalization 与 stats 计数字段；
-/// write_glue_lines 可能修改传入的 iface（稀疏化），调用方按 既有语义传拷贝。
+/// 副作用：修改 ir_data.state.this_layer_revitalization 与 stats 计数字段。
 #[allow(clippy::too_many_arguments)]
 /// 按 `;ZJUMP_START` 切段，同时保持 `lines` 与 `edge` 一一对应（与 `split_iface_by_model`
 /// 同语义，空输入返回一个空段）。
@@ -1197,6 +1153,69 @@ fn split_block_by_zjump(block: &PathBlock) -> Vec<PathBlock> {
     segments
 }
 
+/// 小喷嘴涂胶稀疏化的喷嘴上限（毫米）。常见喷嘴只有 0.2 / 0.4 / 0.6 / 0.8，
+/// 这里只认 **0.2 及以下**，不写 0.3 这种不存在的档位。
+const SMALL_NOZZLE_MAX_MM: f64 = 0.2;
+
+/// 这一档是否启用「小喷嘴涂胶：保留比例」：
+/// - 喷嘴未识别 / 非法（`<= 0`）不算；只认 `0 < nozzle <= 0.2`；
+/// - 比例 `0` 与 `>= 100` 都等于全部保留，不进入抽样（也避免无谓拷贝）。
+fn sparse_applies(nozzle_diameter: f64, sparse_ratio: f64) -> bool {
+    nozzle_diameter > 0.0
+        && nozzle_diameter <= SMALL_NOZZLE_MAX_MM
+        && sparse_ratio > 0.0
+        && sparse_ratio < 100.0
+}
+
+/// 小喷嘴涂胶稀疏化：在**整块涂胶路径**的涂胶移动序列上按 `ratio`（%）抽样 ——
+/// 每 `100 / ratio` 条保留 1 条，首尾必留；`<= 0` 或 `>= 100` 原样返回。
+///
+/// 抽样必须跨整块做：涂胶路径会被 `;ZJUMP_START` / 局部材料冲突切成很多单条移动的短段，
+/// 逐段判断「移动数 > 2」几乎永远不成立（改成 50 / 30 / 10 输出一样）。
+/// 调用顺序是**先裁剪范围、再抽样**：`emit_glue_block` 拿到的 `iface` 已经过
+/// 「仅在模型区域涂胶」/边缘带处理，这里只对保留下来的涂胶移动抽样；行级 `edge` / `source`
+/// 同步剔除，非涂胶行（标记、空走）原样保留。
+fn thin_glue_moves(block: &PathBlock, ratio: f64) -> PathBlock {
+    if ratio <= 0.0 || ratio >= 100.0 {
+        return block.clone();
+    }
+    let glue_indices: Vec<usize> = block
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| line_is_glue(l.trim()))
+        .map(|(i, _)| i)
+        .collect();
+    if glue_indices.len() <= 2 {
+        return block.clone();
+    }
+    let step = 100.0 / ratio;
+    let mut keep = vec![false; block.lines.len()];
+    let mut k = 0.0f64;
+    while k < glue_indices.len() as f64 {
+        let mut idx = k as usize;
+        if idx >= glue_indices.len() {
+            idx = glue_indices.len() - 1;
+        }
+        keep[glue_indices[idx]] = true;
+        k += step;
+    }
+    keep[glue_indices[0]] = true;
+    keep[*glue_indices.last().unwrap()] = true;
+    let mut out = PathBlock::default();
+    for (i, line) in block.lines.iter().enumerate() {
+        if line_is_glue(line.trim()) && !keep[i] {
+            continue;
+        }
+        out.push_line(
+            line.clone(),
+            block.edge.get(i).copied().unwrap_or_default(),
+            block.source.get(i).copied().unwrap_or(PathSource::Other),
+        );
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_glue_block(
     sink: &mut LineSink,
@@ -1210,6 +1229,18 @@ pub(crate) fn emit_glue_block(
     _layer_feature_map: &HashMap<ZKey, bool>,
     stats: &mut super::ProcessStats,
 ) -> Result<(), PostprocError> {
+    /*
+     * 小喷嘴涂胶稀疏化：**在切段之前**对整块路径抽样（逐段做会因每段只有单条移动而失效）。
+     * 范围裁剪（`仅在模型区域涂胶` / 边缘带）由调用方在进入本函数前完成 —— 顺序必须是
+     * **先按模型范围裁剪、再对保留路径抽样**；反过来的话先抽掉再裁剪，裁剪后的首尾与
+     * 长段覆盖都会变样。这里只处理裁剪后的 `iface`。
+     */
+    let thinned = sparse_applies(
+        ir_data.machine.nozzle_diameter,
+        ir_data.glue.sparse_ratio,
+    )
+    .then(|| thin_glue_moves(iface, ir_data.glue.sparse_ratio));
+    let iface = thinned.as_ref().unwrap_or(iface);
     /*
      * 先按既有的分段 + active 口径判断有没有真正带挤出的涂胶段：整层被裁空
      * （只剩注释 / 标记 / 空走）时直接跳过整块 —— 不写换笔与涂胶标记、不挂卸笔、
@@ -2868,5 +2899,112 @@ mod continuity_tests {
         assert!((e_sum - 0.6).abs() < 1e-6, "E 总和必须守恒: {e_sum}");
         assert!(out[0].source.iter().all(|s| *s == src));
         assert_eq!(out[0].source.len(), out[0].lines.len());
+    }
+
+    /// 小喷嘴稀疏化必须跨整块抽样：每段只有单条移动时逐段做会永远不触发。
+    #[test]
+    fn small_nozzle_sparse_thins_across_segments_in_a_block() {
+        assert!(sparse_applies(0.2, 50.0), "0.2 喷嘴 + 50% 应启用");
+        assert!(!sparse_applies(0.3, 50.0), "0.3 不是小喷嘴档位，不启用");
+        assert!(!sparse_applies(0.0, 50.0), "喷嘴未识别不启用");
+        assert!(!sparse_applies(-0.2, 50.0), "非法喷嘴不启用");
+        assert!(!sparse_applies(0.2, 0.0), "比例 0 = 全部保留，不抽样");
+        assert!(!sparse_applies(0.2, 100.0), "比例 100 = 全部保留，不抽样");
+        assert!(!sparse_applies(0.2, 101.0), "超过 100 按全部保留");
+
+        let mut iface = Vec::new();
+        for i in 0..10 {
+            if i > 0 {
+                iface.push(";ZJUMP_START".to_string());
+            }
+            iface.push(format!("G1 X{} Y50 E.1", 20 + i * 10));
+        }
+        let block = PathBlock {
+            lines: iface.clone(),
+            edge: vec![Default::default(); iface.len()],
+            source: vec![PathSource::SupportInterface; iface.len()],
+        };
+
+        let count_glue = |b: &PathBlock| b.lines.iter().filter(|l| line_is_glue(l.trim())).count();
+        assert_eq!(
+            count_glue(&thin_glue_moves(&block, 100.0)),
+            10,
+            "100 全部保留"
+        );
+        assert_eq!(
+            count_glue(&thin_glue_moves(&block, 0.0)),
+            10,
+            "0 也等于全部保留"
+        );
+        assert_eq!(
+            count_glue(&thin_glue_moves(&block, 50.0)),
+            6,
+            "50 每两条留一条 + 末条必留"
+        );
+        assert_eq!(count_glue(&thin_glue_moves(&block, 10.0)), 2, "10 只留首尾");
+        let half = thin_glue_moves(&block, 50.0);
+        assert_eq!(half.lines.len(), half.edge.len());
+        assert_eq!(half.lines.len(), half.source.len());
+        assert!(
+            half.lines.iter().filter(|l| *l == ";ZJUMP_START").count() == 9,
+            "标记行与非涂胶行原样保留"
+        );
+
+        fn emit_sparse(nozzle: f64, ratio: f64) -> (Vec<String>, f64) {
+            let mut ir = swap_ir();
+            ir.machine.nozzle_diameter = nozzle;
+            ir.glue.sparse_ratio = ratio;
+            ir.glue.pass_count = 1;
+            let mut iface = Vec::new();
+            for i in 0..10 {
+                if i > 0 {
+                    iface.push(";ZJUMP_START".to_string());
+                }
+                iface.push(format!("G1 X{} Y50 E.1", 20 + i * 10));
+                iface.push(format!("G1 X{} Y52 E.1", 20 + i * 10));
+            }
+            let mut sink = LineSink { lines: Vec::new() };
+            let mut stats = crate::postproc::pass1::ProcessStats::default();
+            let features = HashMap::new();
+            emit_glue_block(
+                &mut sink,
+                &PathBlock::unchanged(&iface),
+                None,
+                None,
+                &mut ir,
+                LAYER_Z,
+                LAST_LAYER_Z,
+                "A1",
+                &features,
+                &mut stats,
+            )
+            .expect("emit_glue_block 失败");
+            (sink.lines, stats.glue_total_length)
+        }
+
+        let (out100, len100) = emit_sparse(0.2, 100.0);
+        let (out50, len50) = emit_sparse(0.2, 50.0);
+        let (out10, len10) = emit_sparse(0.2, 10.0);
+        assert!(
+            len100 > len50 && len50 > len10,
+            "{len100} > {len50} > {len10}"
+        );
+        assert!(
+            out10.len() < out50.len() && out50.len() < out100.len(),
+            "改成 10 必须真的少涂：{} / {} / {}",
+            out100.len(),
+            out50.len(),
+            out10.len()
+        );
+        assert!(!out10.is_empty(), "首尾必留，不能整块消失");
+
+        let (out0, len0) = emit_sparse(0.2, 0.0);
+        assert_eq!(out0, out100, "比例 0 与 100 输出一致");
+        assert_eq!(len0, len100, "比例 0 与 100 总长一致");
+        let (out03_10, len03_10) = emit_sparse(0.3, 10.0);
+        let (out03_100, len03_100) = emit_sparse(0.3, 100.0);
+        assert_eq!(out03_10, out03_100, "0.3 不是小喷嘴，任何比例都不稀疏");
+        assert_eq!(len03_10, len03_100);
+        assert_eq!(out03_10.len(), out100.len(), "0.3 输出与全保留一致");
     }
 }

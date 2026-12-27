@@ -699,6 +699,20 @@ function doneGroup(tr: Tr, finished: PostProcessFinished, facts: PostProcessFact
    * 挤在这一格只会被省略号吃掉。这一页只留"这一趟真的发生过"的读数 ——
    * 「预估打印时间」「涂胶总长」是从原文件算的，这一趟既没有胶也没有模型 ⇒ 「—」。
    */
+  const adjust = res?.calibAdjust
+  if (adjust != null && adjust.kind === 'rectGlue') {
+    const n = (v: number): string => String(Number(v.toFixed(3)))
+    rows.push({
+      label: tr('postproc.facts.calibAdjust'),
+      value: tr('postproc.facts.calibAdjustRect', { step: n(adjust.offsetStep) }),
+      tip: tr('postproc.facts.calibAdjustRectTip', {
+        count: String(adjust.count),
+        step: n(adjust.offsetStep),
+        spacing: n(adjust.spacing),
+        max: n(adjust.maxOffset),
+      }),
+    })
+  }
   const dbg = res?.debug ?? null
   if (dbg !== null) {
     rows.push({ label: tr('postproc.facts.printTime'), value: '—' })

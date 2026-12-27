@@ -32,9 +32,9 @@ export interface BoardSpec {
   v: SlotLineV[]
 }
 
-export type BoardKey = 'ease1' | 'oldA' | 'oldB' | 'ring'
+export type BoardKey = 'ease1' | 'oldA' | 'oldB' | 'ring' | 'xrect'
 
-export const BOARD_KEYS: BoardKey[] = ['ease1', 'oldA', 'oldB', 'ring']
+export const BOARD_KEYS: BoardKey[] = ['ease1', 'oldA', 'oldB', 'ring', 'xrect']
 
 const range11 = (f: (i: number) => number): number[] =>
   Array.from({ length: LINE_N }, (_, i) => round2(f(i)))
@@ -63,7 +63,7 @@ const uniformSpec = (
   v: gridX.map((x) => ({ x, y1: vy[0], y2: vy[1] })),
 })
 
-export const BOARD_SPECS: Record<Exclude<BoardKey, 'ring'>, BoardSpec> = {
+export const BOARD_SPECS: Record<Exclude<BoardKey, 'ring' | 'xrect'>, BoardSpec> = {
   ease1: { h: ease1H, v: ease1V },
   /* 校准模型-Precise Calibration（旧版 XY 板；资产里 Precise_Calibration.3mf / 多合一盘 2） */
   oldA: uniformSpec(
@@ -98,6 +98,11 @@ const normName = (s: string): string => s.replace(/[\s_-]+/g, ' ').toLowerCase()
  * 认不出返回 null（例如 Z 偏移板、支撑测试模型）。
  */
 export function matchBoardKey(plateName: string, hint: BoardIdentifyHint = {}): BoardKey | null {
+  const { W = 0, H = 0, zMax = 0 } = hint
+  /* 多合一第 7 盘（独立 X 矩形涂胶盘）与第 5 盘同名 `wPlane.005`，必须先按外形定：
+   * 143.5×27.062 × 0.996（模型网格口径）。否则会被 wplane 名称规则一并认成圆环板。 */
+  if (Math.abs(W - 143.5) < 1.0 && Math.abs(H - 27.062) < 1.0) return 'xrect'
+
   const n = normName(plateName)
   if (n.includes('wplane') || n.includes('wring')) return 'ring'
   if (n.includes('ease1') || n.includes('ease 1') || n.includes('precise ease')) return 'ease1'
@@ -110,7 +115,6 @@ export function matchBoardKey(plateName: string, hint: BoardIdentifyHint = {}): 
   if (a.includes('precise calibration ext')) return 'oldA'
   if (a.includes('precise calibration')) return 'oldB'
 
-  const { W = 0, H = 0, zMax = 0 } = hint
   /* wPlane.005 盘（55×55 底板 + 9×9 圆片，zMax≈0.8）与 wRing 盘（44×44 圆片，zMax≈0.4） */
   if (Math.abs(W - 55) < 0.5 && Math.abs(H - 55) < 0.5 && zMax > 0.5) return 'ring'
   if (Math.abs(W - 44) < 0.5 && Math.abs(H - 44) < 0.5 && zMax > 0.3 && zMax < 0.5) return 'ring'
@@ -129,7 +133,7 @@ export interface SlotSet {
 
 /** 当前板可用的槽参考；认不出的板给空槽（用户可手动加线）。 */
 export function slotsFor(key: BoardKey | null): SlotSet {
-  if (!key || key === 'ring') return { slotY: [], slotX: [], h: [], v: [] }
+  if (!key || key === 'ring' || key === 'xrect') return { slotY: [], slotX: [], h: [], v: [] }
   const s = BOARD_SPECS[key]
   return {
     slotY: s.h.map((l) => l.y),
@@ -144,7 +148,7 @@ export function slotsFor(key: BoardKey | null): SlotSet {
  * EASE1 为 11 横 + 9 竖（扇形端点）；旧板仍是 11 + 11；认不出则空。
  */
 export function defaultLinesFor(key: BoardKey | null): Stroke[] {
-  if (!key || key === 'ring') return []
+  if (!key || key === 'ring' || key === 'xrect') return []
   const s = BOARD_SPECS[key]
   const out: Stroke[] = []
   const hMid = (s.h.length - 1) / 2
@@ -203,4 +207,49 @@ export function defaultRingGridFor(
     centerX: round2(size.W / 2),
     centerY: round2(size.H / 2),
   }
+}
+
+/**
+ * 第 7 盘（xrect）矩形涂胶参数：坐标 = 3MF 网格归零后的模型局部 mm。
+ *
+ * **中间矩形为基准**：`centerX/centerY` 是中间那个矩形的中心（默认模型中心
+ * 71.75 / 13.5306，正好压在中间垫块上）；`rectW/rectH` 就是给定路径外框宽高
+ * （10.679×21.674，不做线宽补偿）。左右矩形按 `pitch + offsetStep` 的矩形中心距
+ * 对称排开：`pitch = 15` 是模型垫块中心距，`offsetStep` 是每列相对垫块的偏移步距
+ * （默认 0.2，可设 2 / 1 / 0.5 / 0.2）。中间矩形始终不动，左右依次错开
+ * `±0.2 / ±0.4 / ±0.6 mm`。
+ */
+export interface RectGlueSpec {
+  rectW: number
+  rectH: number
+  count: number
+  centerX: number
+  centerY: number
+  /** 基准间距：模型垫块中心距（mm） */
+  pitch: number
+  /** 每列偏移步距（mm）：相邻矩形中心距 = pitch + offsetStep */
+  offsetStep: number
+  loopInset: number
+  fillInset: number
+  fillStep: number
+}
+
+export const RECT_OFFSET_STEPS = [2, 1, 0.5, 0.2] as const
+
+export const DEFAULT_RECT_GLUE: RectGlueSpec = {
+  rectW: 10.679,
+  rectH: 21.674,
+  count: 7,
+  centerX: 71.75,
+  centerY: 13.5306,
+  pitch: 15,
+  offsetStep: 0.2,
+  loopInset: 0.457,
+  fillInset: 0.846,
+  fillStep: 0.656,
+}
+
+/** 认得出的矩形涂胶板给默认参数；其它板返回 null。 */
+export function defaultRectGlueFor(key: BoardKey | null): RectGlueSpec | null {
+  return key === 'xrect' ? { ...DEFAULT_RECT_GLUE } : null
 }

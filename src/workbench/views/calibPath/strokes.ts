@@ -7,7 +7,7 @@
  *   · JSON：`{ origin, model, size, opt, lines }`
  * 坐标一律是 3MF 网格归零后的 STL 原始 mm（x 向右、y 向上）。
  */
-import { round1, type RingGridSpec, type SlotSet } from './modelSpec'
+import { round1, type RectGlueSpec, type RingGridSpec, type SlotSet } from './modelSpec'
 
 export interface Stroke {
   x1: number
@@ -758,6 +758,318 @@ start = "${grid.start}"`
 export function genRingJson(rings: PlannedRing[], grid: RingGrid, opt: WalkOpt, board: string, size: WalkSize): string {
   return JSON.stringify(
     { origin: 'STL 左下角', model: board, size: [size.W, size.H], opt, ringGrid: grid, rings },
+    null,
+    2,
+  )
+}
+
+/* ---------------- 矩形涂胶（第 7 盘 xrect） ---------------- */
+
+/**
+ * 单个矩形的局部轨迹模板（相对矩形左下角 0,0）：内圈 → 外圈 → 45° 之字填充。
+ * 只生成一份，按各矩形位置平移复用；不在每个矩形上重复生成。
+ */
+export interface RectGlueTemplate {
+  /** 模板外框宽高（= 路径外框，给定尺寸本身） */
+  w: number
+  h: number
+  /** 内圈闭环（右上 → 左上 → 左下 → 右下 → 右上，局部坐标） */
+  inner: Array<[number, number]>
+  /** 外圈闭环（同起点顺序，局部坐标） */
+  outer: Array<[number, number]>
+  /** 45° 之字填充连续折线（局部坐标） */
+  fill: Array<[number, number]>
+  /** 单个模板的轨迹总长 */
+  pathLen: number
+}
+
+/** 一个矩形在板上的摆放（仅位置/外框，轨迹共用同一份模板）。 */
+export interface PlannedRect {
+  index: number
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+  cx: number
+  cy: number
+}
+
+export interface RectGluePlan {
+  /** 只生成一份的矩形模板 */
+  template: RectGlueTemplate
+  /** 按起点/间距复用的全部摆放 */
+  rects: PlannedRect[]
+}
+
+/** 矩形内 45° 之字填充：斜线 y−x=c 逐条交替方向，边界处短接成连续蛇形。 */
+function rectZigzagPoints(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  step: number,
+): Array<[number, number]> {
+  if (!(x1 - x0 > 1e-6 && y1 - y0 > 1e-6 && step > 1e-6)) return []
+  const cMin = y0 - x1
+  const cMax = y1 - x0
+  const eps = 1e-9
+  const cs: number[] = []
+  for (let c = cMin + step * 0.5; c < cMax - eps; c += step) cs.push(c)
+  const pts: Array<[number, number]> = []
+  for (let k = 0; k < cs.length; k++) {
+    const c = cs[k]
+    const ax = Math.max(x0, y0 - c)
+    const ay = ax + c
+    const bx = Math.min(x1, y1 - c)
+    const by = bx + c
+    if (bx - ax <= 1e-6) continue
+    const a: [number, number] = [round3(ax), round3(ay)]
+    const b: [number, number] = [round3(bx), round3(by)]
+    const s = k % 2 === 0 ? a : b
+    const e = k % 2 === 0 ? b : a
+    const last = pts[pts.length - 1]
+    if (!last || Math.hypot(last[0] - s[0], last[1] - s[1]) > 1e-6) pts.push(s)
+    pts.push(e)
+  }
+  return pts
+}
+
+const round4 = (v: number): number => Math.round(v * 10000) / 10000
+
+/** 生成唯一一份矩形轨迹模板（相对左下角 0,0；内圈/填充相对外框内缩）。 */
+export function buildRectGlueTemplate(spec: RectGlueSpec): RectGlueTemplate {
+  const w = round4(spec.rectW)
+  const h = round4(spec.rectH)
+  const li = round4(spec.loopInset)
+  const ix1 = round4(w - li)
+  const iy1 = round4(h - li)
+  const inner: Array<[number, number]> =
+    ix1 - li > 1e-6 && iy1 - li > 1e-6
+      ? [
+          [ix1, iy1],
+          [li, iy1],
+          [li, li],
+          [ix1, li],
+          [ix1, iy1],
+        ]
+      : []
+  const outer: Array<[number, number]> = [
+    [w, h],
+    [0, h],
+    [0, 0],
+    [w, 0],
+    [w, h],
+  ]
+  const fi = round4(spec.fillInset)
+  const fill = rectZigzagPoints(
+    fi,
+    fi,
+    round4(w - fi),
+    round4(h - fi),
+    spec.fillStep,
+  )
+  let pathLen = 0
+  for (const pts of [inner, outer, fill]) {
+    for (let i = 1; i < pts.length; i++) {
+      pathLen += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+    }
+  }
+  return { w, h, inner, outer, fill, pathLen }
+}
+
+/** 模板下全部非空子路径（内圈 → 外圈 → 填充，局部坐标）。 */
+export function rectGlueSubpaths(template: RectGlueTemplate): Array<Array<[number, number]>> {
+  return [template.inner, template.outer, template.fill].filter((p) => p.length >= 2)
+}
+
+/**
+ * 按参数生成模板一次 + 各矩形摆放位置（后续绘制/导出都只平移模板）。
+ * 中间矩形固定在 `centerX/centerY`；左右按 `(i - centerIdx) × (pitch + offsetStep)` 展开，
+ * 因此改变 `offsetStep` 不会挪动中间那颗，左右对称依次错开。
+ */
+export function planRectGlue(spec: RectGlueSpec): RectGluePlan {
+  const template = buildRectGlueTemplate(spec)
+  const count = Math.max(0, Math.floor(spec.count))
+  const rects: PlannedRect[] = []
+  const centerIdx = (count - 1) / 2
+  const spacing = spec.pitch + spec.offsetStep
+  for (let i = 0; i < count; i++) {
+    const cx = round4(spec.centerX + (i - centerIdx) * spacing)
+    const cy = round4(spec.centerY)
+    const x0 = round4(cx - template.w / 2)
+    const y0 = round4(cy - template.h / 2)
+    const x1 = round4(x0 + template.w)
+    const y1 = round4(y0 + template.h)
+    rects.push({ index: i, x0, y0, x1, y1, cx, cy })
+  }
+  return { template, rects }
+}
+
+export function rectGlueLength(plan: RectGluePlan): number {
+  return plan.template.pathLen * plan.rects.length
+}
+
+export interface RectGlueBounds {
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+}
+
+/** 各矩形外框总范围（空表返回 0）。 */
+export function rectGlueBounds(rects: PlannedRect[]): RectGlueBounds {
+  if (!rects.length) return { minX: 0, minY: 0, maxX: 0, maxY: 0 }
+  return {
+    minX: Math.min(...rects.map((r) => r.x0)),
+    minY: Math.min(...rects.map((r) => r.y0)),
+    maxX: Math.max(...rects.map((r) => r.x1)),
+    maxY: Math.max(...rects.map((r) => r.y1)),
+  }
+}
+
+/** 把矩形涂胶轨迹展开成与线条/圆环同一套 Step（travel/down/glue/up）；每个矩形复用同一份模板并平移。 */
+export function expandRectGlueSteps(
+  plan: RectGluePlan,
+  opt: WalkOpt,
+  size: WalkSize,
+): Step[] {
+  const gz = opt.firstLayer + opt.strokeZ
+  const lz = opt.firstLayer + opt.liftZ
+  const lanes = rectGlueSubpaths(plan.template)
+  const out: Step[] = []
+  let prev: { x: number; y: number } | null = null
+  for (const rect of plan.rects) {
+    const dx = rect.x0
+    const dy = rect.y0
+    for (const localPts of lanes) {
+      if (localPts.length < 2) continue
+      const at = (i: number): [number, number] => [
+        dx + localPts[i][0],
+        dy + localPts[i][1],
+      ]
+      const start = at(0)
+      const startFrom = prev
+        ? { x: prev.x, y: prev.y, z: lz }
+        : { x: size.W + 2, y: size.H + 2, z: lz }
+      out.push({ k: 'travel', x: start[0], y: start[1], z: lz, from: startFrom })
+      if (opt.rightAngle) {
+        out.push({
+          k: 'down',
+          x: start[0],
+          y: start[1],
+          z: gz,
+          from: { x: start[0], y: start[1], z: lz },
+        })
+        let from: WalkPoint = { x: start[0], y: start[1], z: gz }
+        for (let i = 1; i < localPts.length; i++) {
+          const [px, py] = at(i)
+          out.push({ k: 'glue', x: px, y: py, z: gz, from })
+          from = { x: px, y: py, z: gz }
+        }
+      } else {
+        let from: WalkPoint = { x: start[0], y: start[1], z: lz }
+        for (let i = 1; i < localPts.length; i++) {
+          const [px, py] = at(i)
+          out.push({ k: i === 1 ? 'slant' : 'glue', x: px, y: py, z: gz, from })
+          from = { x: px, y: py, z: gz }
+        }
+      }
+      const lastPt = at(localPts.length - 1)
+      if (!opt.noDwell) out.push({ k: 'dwell', x: lastPt[0], y: lastPt[1], z: gz })
+      out.push({
+        k: 'up',
+        x: lastPt[0],
+        y: lastPt[1],
+        z: lz,
+        from: { x: lastPt[0], y: lastPt[1], z: gz },
+      })
+      prev = { x: lastPt[0], y: lastPt[1] }
+    }
+  }
+  return out
+}
+
+export function genRectGlueGcode(
+  plan: RectGluePlan,
+  spec: RectGlueSpec,
+  opt: WalkOpt,
+  board: string,
+  size: WalkSize,
+): string {
+  const fs = opt.strokeSpeed > 0 ? `G1 F${num3(opt.strokeSpeed * 60)}` : 'G1 F300'
+  const ft = `G1 F${num3(opt.travelSpeed * 60)}`
+  const b = rectGlueBounds(plan.rects)
+  const out: string[] = [
+    '; 矩形涂胶 · 双周圈 + 45° 之字填充导出',
+    `; 板=${board} · 坐标相对 STL 左下角 (mm)`,
+    `; 矩形 ${plan.rects.length} 个 · 路径外框 ${num3(spec.rectW)} × ${num3(spec.rectH)} · 中间对齐 (${num3(spec.centerX)}, ${num3(spec.centerY)}) · 每列偏移 ${num3(spec.offsetStep)} · 中心距 ${num3(spec.pitch + spec.offsetStep)} · 范围 X[${num3(b.minX)}, ${num3(b.maxX)}] Y[${num3(b.minY)}, ${num3(b.maxY)}]`,
+  ]
+  let lastF: string | null = null
+  const putF = (want: string): void => {
+    if (want !== lastF) {
+      out.push(want)
+      lastF = want
+    }
+  }
+  for (const s of expandRectGlueSteps(plan, opt, size)) {
+    if (s.k === 'travel') {
+      putF(ft)
+      out.push(`G1 X${num3(s.x)} Y${num3(s.y)}`)
+    } else if (s.k === 'up') out.push(`G1 Z${num3(s.z ?? 0)}`)
+    else if (s.k === 'down') {
+      putF(fs)
+      out.push(`G1 Z${num3(s.z ?? 0)}`)
+    } else if (s.k === 'slant') {
+      putF(fs)
+      out.push(`G1 X${num3(s.x)} Y${num3(s.y)} Z${num3(s.z ?? 0)}`)
+    } else if (s.k === 'glue') {
+      putF(fs)
+      out.push(`G1 X${num3(s.x)} Y${num3(s.y)}`)
+    } else if (s.k === 'dwell') out.push(`G4 P${num3(opt.dwell * 1000)}`)
+  }
+  return out.join('\n')
+}
+
+export function genRectGlueToml(spec: RectGlueSpec, board: string): string {
+  return `# 矩形涂胶草稿 · 板=${board} · 坐标 STL 原始 mm（相对模型左下角）
+[boards.rectGlue]
+rectW = ${spec.rectW}
+rectH = ${spec.rectH}
+count = ${spec.count}
+centerX = ${spec.centerX}
+centerY = ${spec.centerY}
+pitch = ${spec.pitch}
+offsetStep = ${spec.offsetStep}
+loopInset = ${spec.loopInset}
+fillInset = ${spec.fillInset}
+fillStep = ${spec.fillStep}`
+}
+
+export function genRectGlueJson(
+  plan: RectGluePlan,
+  spec: RectGlueSpec,
+  opt: WalkOpt,
+  board: string,
+  size: WalkSize,
+): string {
+  return JSON.stringify(
+    {
+      origin: 'STL 左下角',
+      model: board,
+      size: [size.W, size.H],
+      opt,
+      rectGlue: spec,
+      rects: plan.rects.map((r) => ({
+        index: r.index + 1,
+        x0: r.x0,
+        y0: r.y0,
+        x1: r.x1,
+        y1: r.y1,
+        cx: r.cx,
+        cy: r.cy,
+        fillPoints: plan.template.fill.length,
+      })),
+    },
     null,
     2,
   )

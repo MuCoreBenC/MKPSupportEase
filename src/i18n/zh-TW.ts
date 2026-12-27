@@ -1959,6 +1959,10 @@ export const zhTW: Record<StringKey, string> = {
   'postproc.facts.fileSize': '檔案大小',
   'postproc.facts.elapsed': '處理耗時 / 大小',
   'postproc.facts.elapsedValue': '{sec} 秒 / {size}',
+  'postproc.facts.calibAdjust': '校準調整',
+  'postproc.facts.calibAdjustRect': '中間對齊 · 每列 {step} mm',
+  'postproc.facts.calibAdjustRectTip':
+    '{count} 個矩形：中間那顆保持對齊，左右每列依次錯開 {step} mm（相鄰中心距 {spacing} mm，最外 ±{max} mm）',
   'postproc.facts.debugPlan': '偵錯動作',
   'postproc.debug.scopeTitle': '測試範圍',
   'postproc.debug.testMount': '測落筆',

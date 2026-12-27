@@ -290,6 +290,8 @@ calibration = 'ZOffset'
 # 2026-12-26：换成作者新多合一（6 盘）：新型 Z / 新型 XY / Z EASE / XY EASE（盘名改为
 #   「校准模型-Precise EASE.stl」）/ wPlane.005（新 9×9 圆环 XY 校准板，55×55）/
 #   wRing（圆片层，43.97×43.97；不单独登记档位）。3MF 几何原样使用，不改动。
+# 2026-12-27：作者加入第 7 盘（新增独立 X 校准盘，143.5×27.062 × 0.996；盘名同为
+#   「校准模型-wPlane.005.stl」，靠外形与第 5 盘 55×55 圆环板区分）。3MF 原样使用。
 [[assets]]
 id = 'calibration-combined'
 type = 'model'

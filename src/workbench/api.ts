@@ -2978,11 +2978,26 @@ export interface RingGridDoc {
   start: string
 }
 
-/** `workbench::app::calib_strokes::CalibBoardDoc` —— 按盘存的一份线条 / 圆环阵列 */
+/** `workbench::app::calib_strokes::RectGlueDoc` —— 第 7 盘矩形涂胶参数 */
+export interface RectGlueDoc {
+  rectW: number
+  rectH: number
+  count: number
+  centerX: number
+  centerY: number
+  pitch: number
+  offsetStep: number
+  loopInset: number
+  fillInset: number
+  fillStep: number
+}
+
+/** `workbench::app::calib_strokes::CalibBoardDoc` —— 按盘存的一份线条 / 圆环阵列 / 矩形涂胶 */
 export interface CalibBoardDoc {
   key: string
   strokes?: CalibStroke[]
   ringGrid?: RingGridDoc
+  rectGlue?: RectGlueDoc
 }
 
 /** `workbench::app::calib_strokes::CalibStrokesDoc` */
@@ -3046,6 +3061,7 @@ export interface CalibApplyRecord {
   walkChanges: CalibWalkChange[]
   kind?: string
   ringChanges?: CalibWalkChange[]
+  rectChanges?: CalibWalkChange[]
 }
 
 /** 单个映射盘（EASE 线条盘 / 圆环盘）的草稿与正式状态 */
@@ -3060,6 +3076,8 @@ export interface CalibBoardState {
   draftChangedStrokeCount: number
   draftWalkDiffers: boolean
   draftChangedRingCount: number
+  draftRectExists: boolean
+  draftChangedRectCount: number
   canApply: boolean
   formalValid: boolean
   formalError: string | null
@@ -3126,11 +3144,14 @@ export interface CalibApplyPreview {
   nextStrokes: CalibStroke[]
   currentRingGrid: RingGridDoc | null
   nextRingGrid: RingGridDoc | null
+  currentRectGlue: RectGlueDoc | null
+  nextRectGlue: RectGlueDoc | null
   currentWalk: CalibWalkFields
   nextWalk: CalibWalkFields
   changes: CalibStrokeChange[]
   walkChanges: CalibWalkChange[]
   ringChanges: CalibWalkChange[]
+  rectChanges: CalibWalkChange[]
   changedStrokeCount: number
   valid: boolean
   validationError: string | null
@@ -3154,6 +3175,7 @@ export interface CalibApplyResult {
   changes: CalibStrokeChange[]
   walkChanges: CalibWalkChange[]
   ringChanges: CalibWalkChange[]
+  rectChanges: CalibWalkChange[]
   warnings: string[]
   state: CalibState
 }
@@ -3183,6 +3205,7 @@ export interface CalibHistoryVersion {
   kind: string
   strokes: CalibStroke[]
   ringGrid: RingGridDoc | null
+  rectGlue: RectGlueDoc | null
   walk: CalibWalkFields | null
   note: string | null
 }

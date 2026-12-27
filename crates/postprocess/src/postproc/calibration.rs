@@ -48,6 +48,8 @@ pub enum Mode {
     #[default]
     None,
     ZOffset,
+    /// 独立 X 校准（第 7 盘矩形涂胶，只测 X，不测 Y）。
+    XOffset,
     XyPrecise,
     XyRough,
     Repetition,
@@ -55,7 +57,7 @@ pub enum Mode {
     ///
     /// 它本身**不是**一种可执行的校准：哪一盘要按哪种跑，由那一盘的实测外形定
     /// （`calib_models::decide_calibration`）。所以它**永远不会进管线** ——
-    /// 定案那一步会把它换成 `ZOffset` / `XyPrecise`，换不出来就停下报错。
+    /// 定案那一步会把它换成 `ZOffset` / `XOffset` / `XyPrecise`，换不出来就停下报错。
     Combined,
 }
 
@@ -74,6 +76,9 @@ pub fn parse_mode_id(id: &str) -> Option<Mode> {
     let t = id.trim();
     if t.eq_ignore_ascii_case("ZOffset") {
         return Some(Mode::ZOffset);
+    }
+    if t.eq_ignore_ascii_case("XOffset") {
+        return Some(Mode::XOffset);
     }
     if t.eq_ignore_ascii_case("Precise") {
         return Some(Mode::XyPrecise);
@@ -101,6 +106,7 @@ pub fn is_any(m: Mode) -> bool {
 pub fn mode_display_name(m: Mode) -> &'static str {
     match m {
         Mode::ZOffset => "Z 偏移校准",
+        Mode::XOffset => "X 偏移校准",
         Mode::XyPrecise => "XY 精度校准",
         Mode::XyRough => "XY 粗校准",
         Mode::Repetition => "重复性校准",
@@ -122,6 +128,9 @@ pub fn need_glue_boundary(m: Mode) -> bool {
 pub fn is_dynamic(m: Mode, ir_data: &Ir) -> bool {
     match m {
         Mode::ZOffset => ir_data.safety.z_calibration == "new",
+        /* 独立 X 校准（xoffset-rect）只有按实测 BBox 认档这一条实现，必须列入动态校准，
+         * 否则管线不会给它算 BBox，生成器拿不到 model_bbox 直接报「无输出，mode=XOffset」。 */
+        Mode::XOffset => true,
         Mode::XyPrecise | Mode::XyRough => ir_data.safety.xy_calibration == "new",
         Mode::Repetition => true,
         /* 合体文件永远进不到管线（定案那一步就换成具体档了） */
@@ -134,6 +143,7 @@ pub fn is_dynamic(m: Mode, ir_data: &Ir) -> bool {
 pub fn mode_to_calibration_string(m: Mode) -> &'static str {
     match m {
         Mode::ZOffset => "ZOffset",
+        Mode::XOffset => "XOffset",
         Mode::XyPrecise => "Precise",
         Mode::XyRough => "Rough",
         Mode::Repetition => "Repetition",
@@ -168,7 +178,7 @@ fn is_new_calibration_mode(mode_str: &str, model_bbox: Option<&BBox>) -> bool {
     if model_bbox.is_none() {
         return false;
     }
-    matches!(mode_str, "Precise" | "Rough" | "ZOffset")
+    matches!(mode_str, "Precise" | "Rough" | "ZOffset" | "XOffset")
 }
 
 /// **校准这一趟「用了什么」的回执**（2026-10-18，执行记录用）。
@@ -2113,5 +2123,16 @@ mod tests {
             kept.iter().any(|l| l.contains("G29")),
             "关掉就该原样保留: {kept:?}"
         );
+    }
+
+    /// 独立 X 校准（xoffset-rect）必须走动态校准：管线只对 dynamic 模式算并传
+    /// `model_bbox`，否则生成器拿不到包围盒会报「无输出，mode=XOffset」。
+    #[test]
+    fn xoffset_is_dynamic_so_pipeline_supplies_its_bbox() {
+        let ir = Ir::default();
+        assert!(is_dynamic(Mode::XOffset, &ir));
+        assert!(is_dynamic(Mode::Repetition, &ir));
+        assert!(!is_dynamic(Mode::None, &ir));
+        assert!(is_any(Mode::XOffset));
     }
 }

@@ -1933,6 +1933,10 @@ export const en: Record<StringKey, string> = {
   'postproc.facts.fileSize': 'File size',
   'postproc.facts.elapsed': 'Time taken / size',
   'postproc.facts.elapsedValue': '{sec} s / {size}',
+  'postproc.facts.calibAdjust': 'Calibration adjustment',
+  'postproc.facts.calibAdjustRect': 'Center aligned · {step} mm per column',
+  'postproc.facts.calibAdjustRectTip':
+    '{count} rectangles: the middle one stays aligned; left/right step by {step} mm per column (center spacing {spacing} mm, outer ±{max} mm)',
   'postproc.facts.debugPlan': 'Debug moves',
   'postproc.debug.scopeTitle': 'Test scope',
   'postproc.debug.testMount': 'Test pen-down',

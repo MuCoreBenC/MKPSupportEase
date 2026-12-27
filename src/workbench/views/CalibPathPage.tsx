@@ -22,6 +22,7 @@ import {
   type CalibStroke,
   type CalibStrokesDoc,
   type CalibWalkOptDoc,
+  type RectGlueDoc,
   type RingGridDoc,
 } from '../api'
 import { usePageActions } from '../pageActions'
@@ -30,11 +31,14 @@ import { useCalibModelAsset } from './calibPath/useCalibModelAsset'
 import { buildBoardLayers, stlDiscOutlines } from './calibPath/boardGeo'
 import {
   defaultLinesFor,
+  defaultRectGlueFor,
   defaultRingGridFor,
   matchBoardKey,
+  RECT_OFFSET_STEPS,
   round1,
   slotsFor,
   type BoardKey,
+  type RectGlueSpec,
   type RingGridSpec,
 } from './calibPath/modelSpec'
 import {
@@ -44,9 +48,13 @@ import {
   activeKinds,
   allSteps,
   cloneStrokes,
+  expandRectGlueSteps,
   expandRingSteps,
   genGcode,
   genJson,
+  genRectGlueGcode,
+  genRectGlueJson,
+  genRectGlueToml,
   genRingGcode,
   genRingJson,
   genRingToml,
@@ -55,7 +63,10 @@ import {
   lineLen,
   nearestSlot,
   parseImportText,
+  planRectGlue,
   planRingGrid,
+  rectGlueBounds,
+  rectGlueLength,
   ringTravelDistance,
   snapStrokeToSlot,
   type OrderMode,
@@ -74,6 +85,17 @@ type RightTab = 'walk' | 'export'
 type CodeKind = 'gcode' | 'toml' | 'json'
 type FieldId = 'sx1' | 'sy1' | 'sx2' | 'sy2' | 'slen'
 type OptNumKey = 'strokeSpeed' | 'travelSpeed' | 'firstLayer' | 'strokeZ' | 'liftZ' | 'dwell'
+type RectNumKey =
+  | 'rectW'
+  | 'rectH'
+  | 'count'
+  | 'centerX'
+  | 'centerY'
+  | 'pitch'
+  | 'offsetStep'
+  | 'loopInset'
+  | 'fillInset'
+  | 'fillStep'
 type RingNumKey =
   | 'centerX'
   | 'centerY'
@@ -173,8 +195,24 @@ const cloneDoc = (d: CalibStrokesDoc): CalibStrokesDoc => ({
     key: b.key,
     ...(b.strokes ? { strokes: cloneStrokes(b.strokes) } : {}),
     ...(b.ringGrid ? { ringGrid: { ...b.ringGrid } } : {}),
+    ...(b.rectGlue ? { rectGlue: { ...b.rectGlue } } : {}),
   })),
 })
+
+const rectGlueDocToSpec = (d: RectGlueDoc): RectGlueSpec => ({
+  rectW: d.rectW,
+  rectH: d.rectH,
+  count: d.count,
+  centerX: d.centerX,
+  centerY: d.centerY,
+  pitch: d.pitch,
+  offsetStep: d.offsetStep,
+  loopInset: d.loopInset,
+  fillInset: d.fillInset,
+  fillStep: d.fillStep,
+})
+
+const specToRectGlueDoc = (s: RectGlueSpec): RectGlueDoc => ({ ...s })
 
 /** 稳定序列化：盘按 key 排序，逐条坐标 round1，避免编辑顺序/浮点抖动误报脏 */
 const docStamp = (d: CalibStrokesDoc | null): string => {
@@ -185,12 +223,24 @@ const docStamp = (d: CalibStrokesDoc | null): string => {
       key: b.key,
       strokes: (b.strokes ?? []).map((s) => [round1(s.x1), round1(s.y1), round1(s.x2), round1(s.y2)]),
       ...(b.ringGrid ? { ringGrid: specToRingGridDoc(ringGridDocToSpec(b.ringGrid)) } : {}),
+      ...(b.rectGlue ? { rectGlue: { ...b.rectGlue } } : {}),
     }))
   return JSON.stringify({ opt: d.opt, boards })
 }
 
-/** 按盘存草稿时的稳定键：资产 + 盘名（与具体网格解析批次无关） */
-const boardDocKey = (assetId: string, plateName: string): string => `${assetId}::${plateName}`
+/**
+ * 按盘存草稿时的稳定键：资产 + 盘名（与具体网格解析批次无关）。
+ * 多合一第 5/7 盘同名 `校准模型-wPlane.005.stl`：第 5 盘保持旧键，第 7 盘（xrect）
+ * 用 `#p7` 后缀区分，避免两盘草稿互串。
+ */
+const boardDocKey = (
+  assetId: string,
+  plate: { name: string; plateId: number | null; objectId: string },
+  boardKey: BoardKey | null,
+): string => {
+  const base = `${assetId}::${plate.name}`
+  return boardKey === 'xrect' ? `${base}#p${plate.plateId ?? plate.objectId}` : base
+}
 
 export default function CalibPathPage({ tick }: { tick?: number }) {
   const themeDark = useResolvedDark()
@@ -223,8 +273,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const [draftErr, setDraftErr] = useState<string | null>(null)
   const optRef = useRef<WalkOpt>(DEFAULT_OPT)
   const [opt, setOptState] = useState<WalkOpt>(DEFAULT_OPT)
-  const draftKey = plate ? boardDocKey(assetId, plate.name) : ''
+  const draftKey = plate ? boardDocKey(assetId, plate, boardKey) : ''
   const ringBoard = boardKey === 'ring'
+  const rectBoard = boardKey === 'xrect'
 
   /* ---------- 正式配置状态 / 应用与历史（只读状态 + 模态框） ---------- */
   const [calib, setCalib] = useState<CalibState | null>(null)
@@ -269,6 +320,15 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     setDraftDoc({ ...d, boards })
   }
 
+  /** 把当前矩形涂胶盘参数并进草稿（用户编辑才走这条） */
+  const syncBoardRectGlue = (next: RectGlueSpec): void => {
+    const d = draftRef.current
+    if (!d || !draftKey) return
+    const boards = d.boards.filter((b) => b.key !== draftKey)
+    boards.push({ key: draftKey, rectGlue: specToRectGlueDoc(next) })
+    setDraftDoc({ ...d, boards })
+  }
+
   useEffect(() => {
     let alive = true
     void wb
@@ -304,6 +364,18 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const commitRingGrid = (next: RingGridSpec): void => {
     setRingGrid(next)
     syncBoardRingGrid(next)
+  }
+
+  /* ---------- 矩形涂胶（第 7 盘 xrect） ---------- */
+  const [rectGlue, setRectGlueState] = useState<RectGlueSpec | null>(null)
+  const rectGlueRef = useRef<RectGlueSpec | null>(null)
+  const setRectGlue = (next: RectGlueSpec | null): void => {
+    rectGlueRef.current = next
+    setRectGlueState(next)
+  }
+  const commitRectGlue = (next: RectGlueSpec): void => {
+    setRectGlue(next)
+    syncBoardRectGlue(next)
   }
 
   /* ---------- 线条 / 选择 / 撤销重做 ---------- */
@@ -370,7 +442,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const pendingImportRef = useRef<{ key: string; strokes: Stroke[] } | null>(null)
   useEffect(() => {
     if (!plate || !docReady) return
-    const key = boardDocKey(assetId, plate.name)
+    const key = boardDocKey(assetId, plate, boardKey)
     if (boardNameRef.current === key) return
     boardNameRef.current = key
     const pending = pendingImportRef.current
@@ -380,11 +452,21 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       const def = defaultRingGridFor('ring', { W: plate.W, H: plate.H })
       const next = saved?.ringGrid ? ringGridDocToSpec(saved.ringGrid) : def
       setRingGrid(next)
+      setRectGlue(null)
+      loadLines([])
+      undoRef.current = []
+      redoRef.current = []
+    } else if (boardKey === 'xrect') {
+      setRingGrid(null)
+      const saved = draftRef.current?.boards.find((b) => b.key === key)
+      const next = saved?.rectGlue ? rectGlueDocToSpec(saved.rectGlue) : defaultRectGlueFor('xrect')
+      setRectGlue(next)
       loadLines([])
       undoRef.current = []
       redoRef.current = []
     } else {
       setRingGrid(null)
+      setRectGlue(null)
       if (pending && pending.key === key) {
         commitRef.current(pending.strokes)
         undoRef.current = [defaultLinesFor(boardKey)]
@@ -451,8 +533,15 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     if (boardKey === 'ring') {
       const def = defaultRingGridFor('ring', size)
       setRingGrid(saved?.ringGrid ? ringGridDocToSpec(saved.ringGrid) : def)
+      setRectGlue(null)
+      loadLines([])
+    } else if (boardKey === 'xrect') {
+      setRingGrid(null)
+      setRectGlue(saved?.rectGlue ? rectGlueDocToSpec(saved.rectGlue) : defaultRectGlueFor('xrect'))
       loadLines([])
     } else {
+      setRingGrid(null)
+      setRectGlue(null)
       loadLines(saved?.strokes ? cloneStrokes(saved.strokes) : defaultLinesFor(boardKey))
     }
     setSel(new Set())
@@ -488,6 +577,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const [showBase, setShowBase] = useState(true)
   const [showTeeth, setShowTeeth] = useState(true)
   const [showStlDiscs, setShowStlDiscs] = useState(true)
+  const [showRectRange, setShowRectRange] = useState(true)
   const [snapDrag, setSnapDrag] = useState(false)
 
   /* 导入 */
@@ -516,23 +606,38 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     () => (ringBoard && ringGrid ? expandRingSteps(rings, ringGrid, opt, size) : []),
     [ringBoard, ringGrid, rings, opt, size],
   )
+  const rectPlan = useMemo(
+    () => (rectBoard && rectGlue ? planRectGlue(rectGlue) : null),
+    [rectBoard, rectGlue],
+  )
+  const rectRects = useMemo(() => rectPlan?.rects ?? [], [rectPlan])
+  const rectBounds = useMemo(() => rectGlueBounds(rectRects), [rectRects])
+  const rectTotalLen = useMemo(() => (rectPlan ? rectGlueLength(rectPlan) : 0), [rectPlan])
+  const rectSteps = useMemo(
+    () => (rectBoard && rectPlan ? expandRectGlueSteps(rectPlan, opt, size) : []),
+    [rectBoard, rectPlan, opt, size],
+  )
   const runs = useMemo(
     () =>
       !plate
         ? []
-        : ringBoard
-          ? [{ kind: 'ease' as const, steps: ringSteps }]
-          : activeKinds(mode).map((kind) => ({ kind, steps: allSteps(lines, opt, kind, size) })),
-    [plate, ringBoard, ringSteps, mode, lines, opt, size],
+        : rectBoard
+          ? [{ kind: 'ease' as const, steps: rectSteps }]
+          : ringBoard
+            ? [{ kind: 'ease' as const, steps: ringSteps }]
+            : activeKinds(mode).map((kind) => ({ kind, steps: allSteps(lines, opt, kind, size) })),
+    [plate, rectBoard, rectSteps, ringBoard, ringSteps, mode, lines, opt, size],
   )
   const playSteps = useMemo(
     () =>
       !plate
         ? []
-        : ringBoard
-          ? ringSteps
-          : allSteps(lines, opt, mode === 'legacy' ? 'legacy' : 'ease', size),
-    [plate, ringBoard, ringSteps, lines, opt, mode, size],
+        : rectBoard
+          ? rectSteps
+          : ringBoard
+            ? ringSteps
+            : allSteps(lines, opt, mode === 'legacy' ? 'legacy' : 'ease', size),
+    [plate, rectBoard, rectSteps, ringBoard, ringSteps, lines, opt, mode, size],
   )
   useEffect(() => {
     if (!playing) return
@@ -554,7 +659,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       ? '读不到校准档表状态'
       : '正在读取校准档表状态…'
     : !calibBoard
-      ? '这块盘不参与后处理：只有多合一盘的 Precise EASE（xy-ease）与 wPlane.005（xy-ring）可应用'
+      ? '这块盘不参与后处理：只有多合一盘的 Precise EASE（xy-ease）、wPlane.005（xy-ring）与第 7 盘矩形涂胶（xoffset-rect）可应用'
       : !calibBoard.formalValid
         ? (calibBoard.formalError ?? calib.formalError ?? '正式档表校验不过')
         : !calibBoard.canApply
@@ -565,7 +670,11 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
               ? '草稿与正式配置一致，没有需要应用的改动'
               : null
   const applyable = applyDisabledReason === null
-  const loadDraftFromHistory = (strokes: CalibStroke[], historyRing?: RingGridDoc | null): void => {
+  const loadDraftFromHistory = (
+    strokes: CalibStroke[],
+    historyRing?: RingGridDoc | null,
+    historyRect?: RectGlueDoc | null,
+  ): void => {
     if (!canApplyBoard) return
     if (ringBoard) {
       if (!historyRing) return
@@ -574,7 +683,14 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       toasts.push('已把历史版本载入草稿（还没应用为正式配置）')
       return
     }
-    if (historyRing) return
+    if (rectBoard) {
+      if (!historyRect) return
+      pushHist()
+      commitRectGlue(rectGlueDocToSpec(historyRect))
+      toasts.push('已把历史版本载入草稿（还没应用为正式配置）')
+      return
+    }
+    if (historyRing || historyRect) return
     pushHist()
     commit(cloneStrokes(strokes))
     setSel(new Set())
@@ -584,6 +700,11 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const exportText = useMemo(() => {
     if (!plate) return ''
     const label = boardKey ?? 'plate'
+    if (rectBoard && rectGlue && rectPlan) {
+      if (code === 'gcode') return genRectGlueGcode(rectPlan, rectGlue, opt, label, size)
+      if (code === 'toml') return genRectGlueToml(rectGlue, label)
+      return genRectGlueJson(rectPlan, rectGlue, opt, label, size)
+    }
     if (ringBoard && ringGrid) {
       if (code === 'gcode') return genRingGcode(rings, ringGrid, opt, label, size)
       if (code === 'toml') return genRingToml(ringGrid, label)
@@ -592,7 +713,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     if (code === 'gcode') return genGcode(lines, opt, mode === 'legacy' ? 'legacy' : 'ease', label, size)
     if (code === 'toml') return genToml(lines, opt, label)
     return genJson(lines, opt, label, size)
-  }, [code, lines, opt, mode, boardKey, plate, size, ringBoard, ringGrid, rings])
+  }, [code, lines, opt, mode, boardKey, plate, size, ringBoard, ringGrid, rings, rectBoard, rectGlue, rectPlan])
 
   /* ---------- 编辑动作 ---------- */
   const editSel = (fn: (l: Stroke) => void): void => {
@@ -707,6 +828,11 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       if (def) commitRingGrid(def)
       return
     }
+    if (rectBoard) {
+      const def = defaultRectGlueFor('xrect')
+      if (def) commitRectGlue(def)
+      return
+    }
     pushHist()
     commit(defaultLinesFor(boardKey))
     setSel(new Set())
@@ -738,6 +864,41 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     const cur = ringGridRef.current
     if (!cur || cur[key] === value) return
     commitRingGrid({ ...cur, [key]: value })
+  }
+
+  const commitRectField = (key: RectNumKey, raw: string): boolean => {
+    const cur = rectGlueRef.current
+    if (!cur) return false
+    const v = parseFloat(raw)
+    if (!Number.isFinite(v)) return false
+    if (key === 'count') {
+      const iv = Math.round(v)
+      if (iv !== v || iv < 1 || iv > 64) return false
+      if (cur.count === iv) return false
+      commitRectGlue({ ...cur, count: iv })
+      return true
+    }
+    const r = Math.round(v * 10000) / 10000
+    if (!Number.isFinite(r)) return false
+    if ((key === 'rectW' || key === 'rectH' || key === 'pitch' || key === 'fillStep') && r <= 0) {
+      return false
+    }
+    if (key === 'offsetStep' && (r < 0 || r >= 10)) return false
+    if ((key === 'loopInset' || key === 'fillInset') && r < 0) return false
+    const halfW = cur.rectW / 2
+    const halfH = cur.rectH / 2
+    if ((key === 'loopInset' || key === 'fillInset') && (r >= halfW || r >= halfH)) return false
+    if (key === 'rectW' && (cur.loopInset >= r / 2 || cur.fillInset >= r / 2)) return false
+    if (key === 'rectH' && (cur.loopInset >= r / 2 || cur.fillInset >= r / 2)) return false
+    if (Math.abs(cur[key] - r) < 1e-9) return false
+    commitRectGlue({ ...cur, [key]: r })
+    return true
+  }
+
+  const commitRectOffsetStep = (step: number): void => {
+    const cur = rectGlueRef.current
+    if (!cur || Math.abs(cur.offsetStep - step) < 1e-9) return
+    commitRectGlue({ ...cur, offsetStep: step })
   }
 
   const commitField = (id: FieldId, raw: string): boolean => {
@@ -825,6 +986,10 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       setImportMsg({ text: '圆环盘请在右侧「圆环阵列」参数里编辑，不支持线条导入', err: true })
       return
     }
+    if (rectBoard) {
+      setImportMsg({ text: '矩形涂胶盘请在右侧「矩形涂胶」参数里编辑，不支持线条导入', err: true })
+      return
+    }
     try {
       const r = parseImportText(text)
       const strokes = r.lines.map((l) => ({ ...l }))
@@ -837,7 +1002,17 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       }
       if (targetIdx !== plateIndex) {
         /* 先记下导入内容再切盘：换盘 effect 会按目标盘键落线，避免被默认线覆盖 */
-        pendingImportRef.current = { key: boardDocKey(assetId, plates[targetIdx].name), strokes }
+        const tpl = plates[targetIdx]
+        const tBoard = matchBoardKey(tpl.name, {
+          W: tpl.W,
+          H: tpl.H,
+          zMax: tpl.zMax,
+          assetKey,
+        })
+        pendingImportRef.current = {
+          key: boardDocKey(assetId, tpl, tBoard),
+          strokes,
+        }
         selectPlate(targetIdx)
       } else {
         pushHist()
@@ -885,7 +1060,8 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `calib-path-${boardKey ?? 'plate'}-${lines.length}.${ext}`
+    const itemCount = rectBoard ? rectRects.length : lines.length
+    a.download = `calib-path-${boardKey ?? 'plate'}-${itemCount}.${ext}`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -1127,7 +1303,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       : '还没有模型网格'
     : box
       ? `框选 ${(box.x1 - box.x0).toFixed(1)} × ${(box.y1 - box.y0).toFixed(1)} mm`
-      : `${asset?.path ?? ''} · 盘 ${plate.plateId ?? '—'} · ${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} mm · 顶层 ${plate.zMax.toFixed(2)} mm${ringBoard && ringGrid ? ` · ${ringGrid.columns}×${ringGrid.rows} 圆环 · 半径 ${ringGrid.radius} mm · 最短空驶 ${ringTravel.toFixed(2)} mm` : ''}${loading ? ' · 刷新中…' : ''}`
+      : rectBoard && rectGlue
+        ? `${asset?.path ?? ''} · 盘 ${plate.plateId ?? '—'} · ${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} mm · 顶层 ${plate.zMax.toFixed(2)} mm · 矩形 ${rectRects.length} 个 · 单框外圈 ${rectGlue.rectW.toFixed(3)}×${rectGlue.rectH.toFixed(3)} mm · 中心线范围 X[${rectBounds.minX.toFixed(2)}, ${rectBounds.maxX.toFixed(2)}] Y[${rectBounds.minY.toFixed(2)}, ${rectBounds.maxY.toFixed(2)}] · 轨迹 ${rectTotalLen.toFixed(1)} mm${loading ? ' · 刷新中…' : ''}`
+        : `${asset?.path ?? ''} · 盘 ${plate.plateId ?? '—'} · ${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} mm · 顶层 ${plate.zMax.toFixed(2)} mm${ringBoard && ringGrid ? ` · ${ringGrid.columns}×${ringGrid.rows} 圆环 · 半径 ${ringGrid.radius} mm · 最短空驶 ${ringTravel.toFixed(2)} mm` : ''}${loading ? ' · 刷新中…' : ''}`
   const playStep = playHead
   const statusRight = playStep
     ? `步 ${playIdx + 1}/${playSteps.length} · ${playStep.k} Z=${(playStep.z ?? 0).toFixed(2)} (${playStep.x.toFixed(2)}, ${playStep.y.toFixed(2)})`
@@ -1168,6 +1346,24 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         defaultValue={String(value)}
         onBlur={(e: FocusEvent<HTMLInputElement>) => {
           if (!commitRingField(key, e.target.value)) e.target.value = String(value)
+        }}
+        onKeyDown={blurOnEnter}
+      />
+      <span className={p.optUnit}>{unit}</span>
+    </div>
+  )
+
+  const rectFieldInput = (key: RectNumKey, label: string, value: number, unit = '') => (
+    <div key={key} className={p.optRow}>
+      <span className={p.optLabel}>{label}</span>
+      <input
+        key={`${key}:${value}`}
+        className={p.inp}
+        type="text"
+        inputMode={key === 'count' ? 'numeric' : 'decimal'}
+        defaultValue={String(value)}
+        onBlur={(e: FocusEvent<HTMLInputElement>) => {
+          if (!commitRectField(key, e.target.value)) e.target.value = String(value)
         }}
         onKeyDown={blurOnEnter}
       />
@@ -1216,7 +1412,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         </button>
         {loading && <span className={p.chip}>正在读取网格…</span>}
 
-        {!ringBoard && (
+        {!ringBoard && !rectBoard && (
           <div className={p.topGroup}>
             <span className={p.topLabel}>走法</span>
             <button className={`${c.btn} ${c.btnSm} ${mode === 'ease' ? c.btnOn : ''}`} onClick={() => setMode('ease')}>
@@ -1238,7 +1434,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
           <button className={`${c.btn} ${c.btnSm} ${view === 'iso' ? c.btnOn : ''}`} onClick={() => setView('iso')}>
             3D 视图
           </button>
-          {!ringBoard && (
+          {!ringBoard && !rectBoard && (
             <button
               className={`${c.btn} ${c.btnSm} ${moveMode ? c.btnOn : ''}`}
               onClick={() => setMoveMode((v) => !v)}
@@ -1250,6 +1446,11 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
           {ringBoard ? (
             <span className={p.chip}>
               圆环 <b>{rings.length}</b> · 半径 {ringGrid ? ringGrid.radius : '—'} mm
+            </span>
+          ) : rectBoard ? (
+            <span className={p.chip}>
+              矩形 <b>{rectRects.length}</b> · 单框{' '}
+              {rectGlue ? `${rectGlue.rectW.toFixed(2)}×${rectGlue.rectH.toFixed(2)}` : '—'} mm
             </span>
           ) : (
             <>
@@ -1289,9 +1490,11 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
             {dirty
               ? '有编辑没保存'
               : calibBoard?.draftDiffersFromFormal
-                ? ringBoard
-                  ? `与正式配置不同（圆环参数改动 ${calibBoard.draftChangedRingCount} 项）`
-                  : `与正式配置不同（改动 ${calibBoard.draftChangedStrokeCount} 条）`
+                ? rectBoard
+                  ? `与正式配置不同（矩形参数改动 ${calibBoard.draftChangedRectCount} 项）`
+                  : ringBoard
+                    ? `与正式配置不同（圆环参数改动 ${calibBoard.draftChangedRingCount} 项）`
+                    : `与正式配置不同（改动 ${calibBoard.draftChangedStrokeCount} 条）`
                 : '与正式配置一致'}
           </span>
           <span className={p.publishItem} title={calib?.formalPath ?? 'presets/calibration_models.toml'}>
@@ -1383,6 +1586,41 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 </>
               ) : (
                 <p className={p.muted}>正在读取圆环参数…</p>
+              )}
+            </div>
+          ) : rectBoard ? (
+            <div className={p.block}>
+              <div className={p.blockTitle}>
+                <span>矩形涂胶范围</span>
+                <small>
+                  {rectGlue ? `${rectRects.length} 个 · ${rectGlue.rectW.toFixed(2)}×${rectGlue.rectH.toFixed(2)} mm` : '—'}
+                </small>
+              </div>
+              {rectGlue ? (
+                <>
+                  <p className={p.muted}>
+                    <b>半透明矩形</b>＝涂胶范围（与路径外框完全一致：单个{' '}
+                    {rectGlue.rectW.toFixed(3)} × {rectGlue.rectH.toFixed(3)} mm，不额外放大 / 不按线宽内缩）；
+                    <b>外圈 / 内圈</b>＝两道矩形框（内圈单边内缩 {rectGlue.loopInset} mm）；
+                    <b>斜向蛇形</b>＝45° 之字填充（填充区单边内缩 {rectGlue.fillInset} mm，步距 {rectGlue.fillStep} mm）。
+                  </p>
+                  <p className={p.muted}>
+                    <b>中间矩形固定</b>在 ({rectGlue.centerX}, {rectGlue.centerY}) mm；左右按
+                    <b> 每列偏移 {rectGlue.offsetStep} mm</b> 对称展开（基准间距 {rectGlue.pitch} + 偏移{' '}
+                    {rectGlue.offsetStep} = <b>{Math.round((rectGlue.pitch + rectGlue.offsetStep) * 1000) / 1000} mm</b>；
+                    最外 ±{Math.round(((rectRects.length - 1) / 2) * rectGlue.offsetStep * 1000) / 1000} mm）。
+                  </p>
+                  <p className={p.muted}>
+                    数量 {rectRects.length} · 路径总范围 X[{rectBounds.minX.toFixed(3)}, {rectBounds.maxX.toFixed(3)}]
+                    {' '}Y[{rectBounds.minY.toFixed(4)}, {rectBounds.maxY.toFixed(4)}] mm · 轨迹总长 {rectTotalLen.toFixed(1)} mm。
+                  </p>
+                  <p className={p.muted}>
+                    盘网格 {plate ? `${plate.W.toFixed(2)} × ${plate.H.toFixed(2)} × ${plate.zMax.toFixed(2)}` : '—'} mm；
+                    切片实测模型挤出盒约 143.0 × 26.562 mm（已排除支撑）。
+                  </p>
+                </>
+              ) : (
+                <p className={p.muted}>正在读取矩形涂胶参数…</p>
               )}
             </div>
           ) : (
@@ -1515,13 +1753,18 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 [
                   ...(ringBoard
                     ? [{ key: 'stlDiscs', label: 'STL 圆片轮廓（3MF）', on: showStlDiscs, set: setShowStlDiscs }]
-                    : [
-                        { key: 'snap', label: '拖动时自动吸附', on: snapDrag, set: setSnapDrag },
-                        { key: 'slot', label: '槽中心参考', on: showSlot, set: setShowSlot },
-                      ]),
+                    : rectBoard
+                      ? [
+                          { key: 'rectRange', label: '半透明涂胶范围', on: showRectRange, set: setShowRectRange },
+                          { key: 'stlDiscs', label: '参考范围轮廓（带涂胶 STL）', on: showStlDiscs, set: setShowStlDiscs },
+                        ]
+                      : [
+                          { key: 'snap', label: '拖动时自动吸附', on: snapDrag, set: setSnapDrag },
+                          { key: 'slot', label: '槽中心参考', on: showSlot, set: setShowSlot },
+                        ]),
                   { key: 'grid', label: '1 mm 网格', on: showGrid, set: setShowGrid },
                   { key: 'base', label: '底板 / 实体', on: showBase, set: setShowBase },
-                  ...(ringBoard
+                  ...(ringBoard || rectBoard
                     ? []
                     : [{ key: 'teeth', label: '刻度齿（最高层）', on: showTeeth, set: setShowTeeth }]),
                 ] as const
@@ -1544,11 +1787,12 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
           <p className={p.hint}>
             {ringBoard
               ? '切到盘 5（校准模型-wPlane.005.stl）就是圆环盘。右侧「走法 → 圆环阵列」可改胶圈半径、内部填充间距、偏移步距、中心、行列、间距、分段数、顺序与起点；画布上青绿轮廓是 STL 圆片，蓝紫线是胶。'
-              : '点线选中、框选或 Ctrl / Shift 点击多选；改位置用上面的坐标框、微调按钮或方向键（Shift = 0.5 mm）。要拖线身 / 端点，先点右上角「拖动移动 · 开」。Ctrl+Z 撤销 / Ctrl+Y 重做。'}
+              : rectBoard
+                ? '第 7 盘（与盘 5 同名但外形 143.5×27.06）是新增的 X 矩形涂胶盘。右侧「走法 → 矩形涂胶」可改宽高、间距、数量、起点与内缩/填充步距；画布上青绿半透明块是涂胶范围，绿线是双圈与 45° 之字填充。'
+                : '点线选中、框选或 Ctrl / Shift 点击多选；改位置用上面的坐标框、微调按钮或方向键（Shift = 0.5 mm）。要拖线身 / 端点，先点右上角「拖动移动 · 开」。Ctrl+Z 撤销 / Ctrl+Y 重做。'}
           </p>
           <p className={p.hint}>
-            这里改的是草稿（{draftPath}）：页头「保存改动」只保存草稿，后处理不读它。
-            正式生效要走上方「应用为正式配置…」（校验 → 看差异 → 确认）。
+            {`这里改的是草稿（${draftPath}）：页头「保存改动」只保存草稿，后处理不读它。正式生效要走上方「应用为正式配置…」（校验 → 看差异 → 确认）。`}
           </p>
         </aside>
 
@@ -1573,6 +1817,25 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                     空驶（虚线）
                   </span>
                   <span className={p.legendItem}>上方数字 = 涂胶顺序</span>
+                </>
+              ) : rectBoard ? (
+                <>
+                  <span className={p.legendItem}>
+                    <i
+                      className={p.legendLine}
+                      style={{ background: 'var(--cp-stl-fill)', height: 8, opacity: 0.75 }}
+                    />
+                    涂胶范围（= 路径外框）
+                  </span>
+                  <span className={p.legendItem}>
+                    <i className={`${p.legendLine} ${p.legendEase}`} />
+                    外圈 / 内圈 + 45° 之字填充
+                  </span>
+                  <span className={p.legendItem}>
+                    <i className={`${p.legendLine} ${p.legendTravel}`} />
+                    空驶（虚线）
+                  </span>
+                  <span className={p.legendItem}>上方数字 = 矩形顺序</span>
                 </>
               ) : (
                 <>
@@ -1635,6 +1898,8 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 rings={ringBoard ? rings : undefined}
                 ringGrid={ringBoard ? ringGrid : null}
                 stlDiscs={ringBoard ? stlDiscs : undefined}
+                rectPlan={rectBoard ? rectPlan : null}
+                showRectRange={showRectRange}
                 showStlDiscs={showStlDiscs}
                 sel={sel}
                 slots={slots}
@@ -1698,7 +1963,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
               <p className={p.hint}>
                 {ringBoard
                   ? '圆环阵列：最中间圆环偏移 0，其余按每格偏移步距在 X/Y 方向偏移；按最短路径排序，环与环之间抬笔空驶。'
-                  : MODE_DESC[mode]}
+                  : rectBoard
+                    ? '矩形涂胶：每个矩形依次画内圈 → 外圈 → 45° 之字填充；子路径之间抬笔空驶，胶面不拖线。'
+                    : MODE_DESC[mode]}
               </p>
               <div className={p.block}>
                 <div className={p.blockTitle}>
@@ -1707,14 +1974,14 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 <div className={p.switchList}>
                   {(
                     [
-                      ...(ringBoard
+                      ...(ringBoard || rectBoard
                         ? []
                         : [{ key: 'roundTrip', label: '新路径：一个来回（偏移为空时生效）' }]),
                       { key: 'rightAngle', label: '新路径：直角落笔' },
                       { key: 'noDwell', label: '新路径：无等待（不写 G4）' },
                       {
                         key: 'showPath',
-                        label: ringBoard ? '显示空驶虚线连线（胶路常显）' : '显示完整走法与空驶',
+                        label: ringBoard || rectBoard ? '显示空驶虚线连线（胶路常显）' : '显示完整走法与空驶',
                       },
                     ] as const
                   ).map((it) => {
@@ -1785,7 +2052,52 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 </div>
               )}
 
-              {!ringBoard && (
+              {rectBoard && rectGlue && (
+                <div className={p.block}>
+                  <div className={p.blockTitle}>
+                    <span>矩形涂胶</span>
+                    <small>参数可调 · 实时预览</small>
+                  </div>
+                  <div className={p.optList}>
+                    {rectFieldInput('rectW', '矩形宽（路径外框）', rectGlue.rectW, 'mm')}
+                    {rectFieldInput('rectH', '矩形高（路径外框）', rectGlue.rectH, 'mm')}
+                    {rectFieldInput('count', '数量', rectGlue.count)}
+                    {rectFieldInput('centerX', '中心 X（中间矩形）', rectGlue.centerX, 'mm')}
+                    {rectFieldInput('centerY', '中心 Y（中间矩形）', rectGlue.centerY, 'mm')}
+                    {rectFieldInput('pitch', '基准间距（垫块中心距）', rectGlue.pitch, 'mm')}
+                    {rectFieldInput('offsetStep', '每列偏移步距', rectGlue.offsetStep, 'mm')}
+                    {rectFieldInput('loopInset', '内圈内缩', rectGlue.loopInset, 'mm')}
+                    {rectFieldInput('fillInset', '填充内缩', rectGlue.fillInset, 'mm')}
+                    {rectFieldInput('fillStep', '填充步距', rectGlue.fillStep, 'mm')}
+                    <div className={p.optRow}>
+                      <span className={p.optLabel}>步距快捷</span>
+                      <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {RECT_OFFSET_STEPS.map((step) => (
+                          <button
+                            key={step}
+                            type="button"
+                            className={`${c.btn} ${c.btnSm} ${Math.abs(rectGlue.offsetStep - step) < 1e-9 ? c.btnOn : ''}`}
+                            onClick={() => commitRectOffsetStep(step)}
+                            title={`每列相对垫块中心偏移 ${step} mm（中间那颗不动）`}
+                          >
+                            {step}
+                          </button>
+                        ))}
+                      </span>
+                      <span />
+                    </div>
+                  </div>
+                  <p className={p.hint}>
+                    坐标为模型归零后的局部 mm；<b>中间那颗矩形是准的、固定不动</b>（中心 X=
+                    {rectGlue.centerX}、Y={rectGlue.centerY}），左右按「基准间距 {rectGlue.pitch} + 每列偏移{' '}
+                    {rectGlue.offsetStep}」对称展开，改步距不会挪中间那颗。矩形宽高就是给定路径外框
+                    {rectGlue.rectW}×{rectGlue.rectH} mm，<b>不额外放大、不按线宽补偿</b>。可点快捷 2 / 1 / 0.5 / 0.2
+                    或直接输入数值；改完失焦生效，点页头「保存改动」存草稿，再「应用为正式配置」写回正式档表（后处理在 0.4 层后插入、0.6 层前续打，模态框会显示本次调整按几毫米步距）。
+                  </p>
+                </div>
+              )}
+
+              {!ringBoard && !rectBoard && (
                 <div className={p.block}>
                   <div className={p.blockTitle}>
                     <span>偏移趟次</span>
@@ -1864,7 +2176,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                       <span className={p.optUnit}>{f.unit}</span>
                     </div>
                   ))}
-                  {!ringBoard && (
+                  {!ringBoard && !rectBoard && (
                     <div className={p.optRow}>
                       <span className={p.optLabel}>线序</span>
                       <select
@@ -1883,7 +2195,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 <p className={p.hint}>
                   {ringBoard
                     ? '涂胶速度 / 空驶速度 / 首层高 / 胶面 Z 偏移 / 等待秒数只影响本页预览与导出；「应用为正式配置」写入 圆环阵列参数 + 直落 / 抬笔高度 / 无等待 三项走法。'
-                    : '涂胶速度 / 空驶速度 / 首层高 / 胶面 Z 偏移 / 等待秒数 / 线序只影响本页预览与导出；「应用为正式配置」写入 线条清单 + 偏移趟次 / 来回 / 直落 / 抬笔高度 / 无等待 五项走法。'}
+                    : rectBoard
+                      ? '涂胶速度 / 空驶速度 / 首层高 / 胶面 Z 偏移 / 等待秒数 / 抬笔高度只影响本页预览与导出；「应用为正式配置」写入 矩形涂胶参数 + 直落 / 抬笔高度 / 无等待 三项走法，后处理按 insertBeforeZ = 0.4 生成。'
+                      : '涂胶速度 / 空驶速度 / 首层高 / 胶面 Z 偏移 / 等待秒数 / 线序只影响本页预览与导出；「应用为正式配置」写入 线条清单 + 偏移趟次 / 来回 / 直落 / 抬笔高度 / 无等待 五项走法。'}
                 </p>
               </div>
 
@@ -1895,12 +2209,18 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                   {playing ? '■ 停止播放' : '▶ 播放当前走法动画'}
                 </button>
                 <button className={`${c.btn} ${c.btnSm} ${p.fullBtn}`} onClick={resetDefaults} disabled={!canEdit}>
-                  {ringBoard ? '恢复默认 9×9 圆环' : '恢复默认 11 横 + 11 竖'}
+                  {ringBoard
+                    ? '恢复默认 9×9 圆环'
+                    : rectBoard
+                      ? '恢复默认 7 个矩形'
+                      : '恢复默认 11 横 + 11 竖'}
                 </button>
                 <p className={p.hint}>
                   {ringBoard
                     ? '恢复默认会把阵列中心放回板中心（W/2, H/2）、9×9、间距 5 mm、半径 1.5 mm、填充间距 0.4 mm、偏移步距 0.2 mm。'
-                    : '默认线按当前板测得的刻度基准铺放（L 阶梯每格 (i−5)×0.2 mm）；认不出的板（如 Z 偏移板）不给默认线，可手动加线。'}
+                    : rectBoard
+                      ? '恢复默认：7 个矩形、路径外框 10.679×21.674、中间中心 (71.75, 13.5306)、基准间距 15、每列偏移 0.2、内圈内缩 0.457、填充内缩 0.846、填充步距 0.656 mm。'
+                      : '默认线按当前板测得的刻度基准铺放（L 阶梯每格 (i−5)×0.2 mm）；认不出的板（如 Z 偏移板）不给默认线，可手动加线。'}
                 </p>
               </div>
             </>
@@ -1938,15 +2258,21 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                       : code === 'gcode'
                         ? 'G-code 片段（圆环阵列预览）用于核对走法与坐标；实际生效需「应用为正式配置」。'
                         : '留档 / 分享：含板号、尺寸、圆环参数与规划结果。'
-                    : code === 'toml'
-                      ? 'TOML strokes 草稿：可粘回「导入」或发给后处理侧对照。'
-                      : code === 'gcode'
-                        ? 'G-code 片段用于核对走法与坐标；实际生效需写回档表 / 后处理。'
-                        : '留档 / 分享：含板号、尺寸、参数与线条。'}
+                    : rectBoard
+                      ? code === 'toml'
+                        ? 'TOML 矩形涂胶参数：可对照后处理档表或发给后处理侧。'
+                        : code === 'gcode'
+                          ? 'G-code 片段（矩形涂胶预览：双周圈 + 45° 之字填充）用于核对走法与坐标；实际生效需「应用为正式配置」。'
+                          : '留档 / 分享：含板号、尺寸、矩形参数与规划结果。'
+                      : code === 'toml'
+                        ? 'TOML strokes 草稿：可粘回「导入」或发给后处理侧对照。'
+                        : code === 'gcode'
+                          ? 'G-code 片段用于核对走法与坐标；实际生效需写回档表 / 后处理。'
+                          : '留档 / 分享：含板号、尺寸、参数与线条。'}
                 </p>
               </div>
 
-              {!ringBoard && (
+              {!ringBoard && !rectBoard && (
                 <div className={p.block}>
                   <div className={p.blockTitle}>
                     <span>导入</span>
@@ -1996,6 +2322,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         <CalibHistoryModal
           canLoad={canApplyBoard}
           ringBoard={ringBoard}
+          rectBoard={rectBoard}
           onLoadDraft={loadDraftFromHistory}
           onClose={() => setHistoryOpen(false)}
         />

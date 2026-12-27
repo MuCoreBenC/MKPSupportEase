@@ -14,7 +14,7 @@ use crate::gcode::{
 };
 use crate::ir::Ir;
 use crate::postproc::calib_models::{
-    self, ModelProfile, ProfileMatch, RingGrid, RingOrder, RingStart, XyPattern,
+    self, ModelProfile, ProfileMatch, RectGlue, RingGrid, RingOrder, RingStart, XyPattern,
 };
 use crate::postproc::calibration::CalibrationReceipt;
 use crate::postproc::machine_dims::{self, get_machine_dimensions};
@@ -374,6 +374,21 @@ pub fn generate_calibration_gcode_with_centroid_rec(
                 );
             }
             generate_z_offset_calibration(mt, ir_data, z_dwell_ms, ornaments)
+        }
+        "XOffset" => {
+            if let Some(bbox) = model_bbox {
+                return generate_xy_calibration_new(
+                    mode,
+                    mt,
+                    ir_data,
+                    bbox,
+                    centroid,
+                    xy_dwell_ms,
+                    receipt,
+                    ornaments,
+                );
+            }
+            Ok(None)
         }
         "Repetition" => generate_repetition_calibration(mt, ir_data, model_bbox, receipt),
         _ => Ok(None),
@@ -1279,6 +1294,255 @@ fn emit_ring_grid_glue(
     Ok(())
 }
 
+fn round4(v: f64) -> f64 {
+    (v * 10000.0).round() / 10000.0
+}
+
+/// 单个矩形的局部轨迹模板（相对矩形左下角 0,0）：内圈 → 外圈 → 45° 之字填充。
+/// 只生成一份，所有矩形都按各自主点平移复用，不重复生成。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RectGlueTemplate {
+    pub w: f64,
+    pub h: f64,
+    /// 内圈闭环（右上 → 左上 → 左下 → 右下 → 右上，局部坐标）。
+    pub inner: Vec<(f64, f64)>,
+    /// 外圈闭环（路径外框本身，同序，局部坐标）。
+    pub outer: Vec<(f64, f64)>,
+    /// 45° 之字填充连续折线（y−x=c 交替方向、边界短接，局部坐标）。
+    pub fill: Vec<(f64, f64)>,
+}
+
+/// 一个矩形在板上的摆放（仅位置/外框，坐标已是物理 mm：`model_bbox.min + datum + 局部`）。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PlannedRect {
+    pub index: usize,
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+    pub cx: f64,
+    pub cy: f64,
+}
+
+/// 矩形涂胶规划结果：唯一一份模板 + 各矩形摆放。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RectGluePlan {
+    pub template: RectGlueTemplate,
+    pub rects: Vec<PlannedRect>,
+}
+
+/// 矩形内 45° 之字填充点（与工作台 TS `rectZigzagPoints` 同算法）。
+fn rect_zigzag_points(x0: f64, y0: f64, x1: f64, y1: f64, step: f64) -> Vec<(f64, f64)> {
+    if !(x1 - x0 > 1e-6 && y1 - y0 > 1e-6 && step > 1e-6) {
+        return Vec::new();
+    }
+    let c_min = y0 - x1;
+    let c_max = y1 - x0;
+    let eps = 1e-9;
+    let mut cs = Vec::new();
+    let mut c = c_min + step * 0.5;
+    while c < c_max - eps {
+        cs.push(c);
+        c += step;
+    }
+    let mut pts: Vec<(f64, f64)> = Vec::new();
+    for (k, &c) in cs.iter().enumerate() {
+        let ax = x0.max(y0 - c);
+        let ay = ax + c;
+        let bx = x1.min(y1 - c);
+        let by = bx + c;
+        if bx - ax <= 1e-6 {
+            continue;
+        }
+        let a = (round3(ax), round3(ay));
+        let b = (round3(bx), round3(by));
+        let (s, e) = if k % 2 == 0 { (a, b) } else { (b, a) };
+        if pts.last().is_none_or(|last| {
+            let dx = last.0 - s.0;
+            let dy = last.1 - s.1;
+            dx * dx + dy * dy > 1e-12
+        }) {
+            pts.push(s);
+        }
+        pts.push(e);
+    }
+    pts
+}
+
+/// 生成唯一一份矩形轨迹模板（相对左下角 0,0；内圈 / 填充相对外框内缩）。
+pub(crate) fn build_rect_glue_template(rg: &RectGlue) -> RectGlueTemplate {
+    let w = round4(rg.rect_w);
+    let h = round4(rg.rect_h);
+    let li = round4(rg.loop_inset);
+    let ix1 = round4(w - li);
+    let iy1 = round4(h - li);
+    let inner = if ix1 - li > 1e-6 && iy1 - li > 1e-6 {
+        vec![(ix1, iy1), (li, iy1), (li, li), (ix1, li), (ix1, iy1)]
+    } else {
+        Vec::new()
+    };
+    let outer = vec![(w, h), (0.0, h), (0.0, 0.0), (w, 0.0), (w, h)];
+    let fi = round4(rg.fill_inset);
+    let fill = rect_zigzag_points(fi, fi, round4(w - fi), round4(h - fi), rg.fill_step);
+    RectGlueTemplate {
+        w,
+        h,
+        inner,
+        outer,
+        fill,
+    }
+}
+
+/// 按档里的 `rectGlue` 规划全部矩形：模板只生成一次，各矩形仅记录摆放位置。
+/// 中间那颗固定在 `centerX/centerY`；左右按 `(i − 中心下标) × (pitch + offsetStep)`
+/// 对称展开（`pitch` 是垫块中心距，`offsetStep` 是每列相对垫块的偏移步距）。
+pub(crate) fn plan_rect_glue(
+    rg: &RectGlue,
+    model_bbox: &BBox,
+    datum_x: f64,
+    datum_y: f64,
+) -> RectGluePlan {
+    let template = build_rect_glue_template(rg);
+    let origin_x = model_bbox.x_min + datum_x;
+    let origin_y = model_bbox.y_min + datum_y;
+    let count = rg.count.min(64);
+    let center_idx = (count as f64 - 1.0) / 2.0;
+    let spacing = rg.pitch + rg.offset_step;
+    let mut rects = Vec::with_capacity(count);
+    for i in 0..count {
+        let cx_local = round4(rg.center_x + (i as f64 - center_idx) * spacing);
+        let cy_local = round4(rg.center_y);
+        let x0 = round4(cx_local - template.w / 2.0);
+        let y0 = round4(cy_local - template.h / 2.0);
+        let x1 = round4(x0 + template.w);
+        let y1 = round4(y0 + template.h);
+        rects.push(PlannedRect {
+            index: i,
+            x0: x0 + origin_x,
+            y0: y0 + origin_y,
+            x1: x1 + origin_x,
+            y1: y1 + origin_y,
+            cx: round4((x0 + x1) / 2.0) + origin_x,
+            cy: round4((y0 + y1) / 2.0) + origin_y,
+        });
+    }
+    RectGluePlan { template, rects }
+}
+
+/// 按矩形涂胶档输出 G-code（胶笔口径：不写 E；`noDwell` 时不写 G4）。
+#[allow(clippy::too_many_arguments)]
+fn emit_rect_glue(
+    output: &mut Vec<String>,
+    ir_data: &Ir,
+    profile: &ModelProfile,
+    pattern: &XyPattern,
+    plan: &RectGluePlan,
+    xy_dwell_ms: i64,
+) -> Result<(), PostprocError> {
+    let base_z = profile.insert_before_z.unwrap_or(0.4);
+    let glue_z = round3(base_z + ir_data.toolhead.z_offset - 0.1);
+    let lift_z = round3(base_z + ir_data.toolhead.z_offset + pattern.lift_z);
+    let travel_f = format!(
+        "G1 F{}",
+        format_speed(ir_data.machine.travel_speed * MM_PER_MINUTE)
+    );
+    let stroke_f = format!("G1 F{}", format_speed(ir_data.toolhead.max_speed));
+    let xy = |x: f64, y: f64| -> String {
+        format!(
+            "G1 X{} Y{}",
+            format_float(round3(x)),
+            format_float(round3(y))
+        )
+    };
+    let travel_to = |x: f64, y: f64, out: &mut Vec<String>| -> Result<(), PostprocError> {
+        out.push(travel_f.clone());
+        out.push(process_gcode_offset(
+            &xy(x, y),
+            PathFact::glue_travel(PathOrigin::Calibration),
+            ir_data.toolhead.x_offset,
+            ir_data.toolhead.y_offset,
+            ir_data.toolhead.z_offset,
+            OffsetMode::Calibration,
+            ir_data,
+        )?);
+        Ok(())
+    };
+    let glue_to = |x: f64, y: f64, out: &mut Vec<String>| -> Result<(), PostprocError> {
+        out.push(process_gcode_offset(
+            &xy(x, y),
+            PathFact::glue_stroke(PathOrigin::Calibration),
+            ir_data.toolhead.x_offset,
+            ir_data.toolhead.y_offset,
+            0.0,
+            OffsetMode::Calibration,
+            ir_data,
+        )?);
+        Ok(())
+    };
+    let plunge = |out: &mut Vec<String>| -> Result<(), PostprocError> {
+        out.push(process_gcode_offset(
+            &format!("G1 Z{}", format_z(glue_z)),
+            PathFact::glue_stroke(PathOrigin::Calibration),
+            ir_data.toolhead.x_offset,
+            ir_data.toolhead.y_offset,
+            0.0,
+            OffsetMode::Calibration,
+            ir_data,
+        )?);
+        Ok(())
+    };
+    let lanes = [
+        &plan.template.inner,
+        &plan.template.outer,
+        &plan.template.fill,
+    ];
+    for rect in &plan.rects {
+        let at = |(lx, ly): (f64, f64)| -> (f64, f64) { (rect.x0 + lx, rect.y0 + ly) };
+        for local in lanes {
+            if local.len() < 2 {
+                continue;
+            }
+            let start = at(local[0]);
+            travel_to(start.0, start.1, output)?;
+            output.push(format!("G1 Z{}", format_z(lift_z)));
+            output.push(stroke_f.clone());
+            if pattern.plunge_right_angle || local.len() < 2 {
+                plunge(output)?;
+                for &lp in local.iter().skip(1) {
+                    let (px, py) = at(lp);
+                    glue_to(px, py, output)?;
+                }
+            } else {
+                let (px, py) = at(local[1]);
+                let draw = format!(
+                    "G1 X{} Y{} Z{}",
+                    format_float(round3(px)),
+                    format_float(round3(py)),
+                    format_z(glue_z)
+                );
+                output.push(process_gcode_offset(
+                    &draw,
+                    PathFact::glue_stroke(PathOrigin::Calibration),
+                    ir_data.toolhead.x_offset,
+                    ir_data.toolhead.y_offset,
+                    0.0,
+                    OffsetMode::Calibration,
+                    ir_data,
+                )?);
+                for &lp in local.iter().skip(2) {
+                    let (px, py) = at(lp);
+                    glue_to(px, py, output)?;
+                }
+            }
+            if !profile.no_dwell {
+                output.push(format!("G4 P{xy_dwell_ms}"));
+            }
+            output.push(format!("G1 Z{}", format_z(lift_z)));
+        }
+    }
+    Ok(())
+}
+
 /// `generateXYCalibrationNew`（generator_new.go:47-220）：BBox 感知的 XY 校准。
 ///
 /// 与经典 `generate_xy_calibration` 的差异（四处，都容易漏）：
@@ -1322,7 +1586,14 @@ fn generate_xy_calibration_new(
     }
 
     let mut output: Vec<String> = Vec::new();
-    output.push("; XY Offset Calibration".to_string());
+    output.push(
+        if mode == "XOffset" {
+            "; X Offset Calibration"
+        } else {
+            "; XY Offset Calibration"
+        }
+        .to_string(),
+    );
     push_calibration_home(&mut output, ir_data);
     output.push(";Rising nozzle to avoid collision".to_string());
     push_safe_z(&mut output, ir_data);
@@ -1342,7 +1613,14 @@ fn generate_xy_calibration_new(
      *    才是切片实测挤出包围盒口径；datum 缺省 0 = 旧口径）
      *  - 抬笔高度 = insertBeforeZ + toolhead.z_offset + pattern.liftZ（默认 3.0）
      */
-    if let Some(rg) = &pattern.ring_grid {
+    if let Some(rgl) = &pattern.rect_glue {
+        /* 2026-12-27：第 7 盘独立 X 校准（xoffset-rect）：路径外框 = 给定矩形尺寸本身
+         * （不按线宽放大/内缩），每矩形 内圈 → 外圈 → 45° 之字填充，子路径间抬笔空驶；
+         * 胶面 Z = insertBeforeZ + toolhead.z_offset − 0.1，抬笔 Z = insertBeforeZ +
+         * toolhead.z_offset + liftZ；不写 E，noDwell 不写 G4。 */
+        let plan = plan_rect_glue(rgl, model_bbox, pattern.datum_x, pattern.datum_y);
+        emit_rect_glue(&mut output, ir_data, profile, pattern, &plan, xy_dwell_ms)?;
+    } else if let Some(rg) = &pattern.ring_grid {
         /* ★ 2026-12-26：圆环阵列（xy-ring，9×9 圆环一次性 XY 校准）：
          *  - 胶圈中心 = 基中心 + 偏移（中心环 0，其余按 offsetStep 每格偏移）；
          *  - 顺序按 ringGrid.order（默认 shortest：中心环起步，最近邻 + 2-opt）；
@@ -3588,6 +3866,144 @@ mod tests {
         assert!(
             old.iter().any(|l| l.starts_with("G4 P")),
             "旧档仍按设置停留"
+        );
+    }
+
+    fn xrect_sample_bbox() -> BBox {
+        BBox {
+            x_min: 18.5,
+            x_max: 161.5,
+            y_min: 76.719,
+            y_max: 103.281,
+        }
+    }
+
+    /// 第 7 盘独立 X 校准（xoffset-rect）：路径外框就是给定 10.679×21.674（不额外放大），
+    /// 中间矩形固定在模型中心（床中心 90/90）；左右按 pitch 15 + offsetStep 0.2 对称展开；
+    /// 双圈 + 45° 之字；胶面 Z 0.3、抬笔 3.4、无 E、noDwell 无 G4；insertBeforeZ = 0.4。
+    #[test]
+    fn xoffset_rect_plan_and_glue_gcode() {
+        let ir = test_ir();
+        let b = xrect_sample_bbox();
+        assert_eq!(insert_before_z_of("XOffset", Some(&b)), Some(0.4));
+        let profile = profile_of("xoffset-rect");
+        assert!(profile.serves("XOffset"));
+        let pat = profile.pattern.as_ref().expect("xoffset-rect 应有 pattern");
+        let rg = pat.rect_glue.as_ref().expect("xoffset-rect 应有 rectGlue");
+        assert_eq!(rg.pitch, 15.0);
+        assert_eq!(rg.offset_step, 0.2);
+        let plan = plan_rect_glue(rg, &b, pat.datum_x, pat.datum_y);
+        let rects = &plan.rects;
+        let tpl = &plan.template;
+        assert_eq!(rects.len(), 7);
+        // 模板只生成一份（局部坐标 0,0 起，10.679×21.674），各矩形只平移复用
+        assert!((tpl.w - 10.679).abs() < 1e-9);
+        assert!((tpl.h - 21.674).abs() < 1e-9);
+        assert_eq!(tpl.inner.len(), 5);
+        assert_eq!(tpl.outer.len(), 5);
+        assert!(
+            (tpl.inner[0].0 - 10.222).abs() < 1e-9,
+            "局部内圈右上: {:?}",
+            tpl.inner[0]
+        );
+        assert!(
+            (tpl.inner[0].1 - 21.217).abs() < 1e-9,
+            "局部内圈右上: {:?}",
+            tpl.inner[0]
+        );
+        assert_eq!(tpl.outer[0], (10.679, 21.674));
+        assert_eq!(tpl.outer[1], (0.0, 21.674));
+        assert_eq!(tpl.outer[2], (0.0, 0.0));
+        assert_eq!(tpl.outer[4], tpl.outer[0]);
+        assert!(tpl.fill.len() > 20);
+        let fx0 = 0.846;
+        let fx1 = 10.679 - 0.846;
+        let fy0 = 0.846;
+        let fy1 = 21.674 - 0.846;
+        for &(x, y) in &tpl.fill {
+            assert!(x >= fx0 - 1e-3 && x <= fx1 + 1e-3, "填充 x 越界: {x}");
+            assert!(y >= fy0 - 1e-3 && y <= fy1 + 1e-3, "填充 y 越界: {y}");
+        }
+        let origin_x = b.x_min + pat.datum_x;
+        let origin_y = b.y_min + pat.datum_y;
+        // 中间那颗（index 3）中心固定在床中心 (90, 90) 附近（Y 取 STL 的 13.5306）
+        assert!((rects[3].cx - 90.0).abs() < 1e-9, "中间矩形中心 X");
+        assert!((rects[3].cy - 90.0).abs() < 1e-3, "中间矩形中心 Y");
+        assert!((rects[0].x0 - (origin_x + 20.8105)).abs() < 1e-9);
+        assert!((rects[0].y0 - (origin_y + 2.6936)).abs() < 1e-9);
+        assert!((rects[0].x1 - (origin_x + 20.8105 + 10.679)).abs() < 1e-9);
+        assert!((rects[0].y1 - (origin_y + 2.6936 + 21.674)).abs() < 1e-9);
+        assert!((rects[6].x1 - (origin_x + 122.6895)).abs() < 1e-9);
+        for pair in rects.windows(2) {
+            assert!(
+                (pair[1].x0 - pair[0].x0 - 15.2).abs() < 1e-9,
+                "默认每列中心距 = 15 + 0.2 = 15.2"
+            );
+            assert!((pair[1].y0 - pair[0].y0).abs() < 1e-9);
+            assert!((pair[1].x1 - pair[0].x1 - 15.2).abs() < 1e-9);
+        }
+        // 外圈右上角 = 摆放位置 + 模板外圈右上角
+        assert!(
+            ((rects[0].x0 + tpl.outer[0].0) - (origin_x + 31.4895)).abs() < 1e-9,
+            "第 1 个矩形外圈右上"
+        );
+        assert!(
+            ((rects[0].y0 + tpl.outer[0].1) - (origin_y + 24.3676)).abs() < 1e-9,
+            "第 1 个矩形外圈右上"
+        );
+        // 步距改 2mm：中间不动、左右对称张开到中心距 17（参考 G-code 的旧位置）
+        let mut alt = rg.clone();
+        alt.offset_step = 2.0;
+        let plan2 = plan_rect_glue(&alt, &b, pat.datum_x, pat.datum_y);
+        assert!(
+            (plan2.rects[3].cx - rects[3].cx).abs() < 1e-9,
+            "中间矩形不动"
+        );
+        assert!(
+            (plan2.rects[1].cx - plan2.rects[0].cx - 17.0).abs() < 1e-9,
+            "步距 2mm ⇒ 中心距 17"
+        );
+        assert!(
+            (plan2.rects[6].cx - 141.0).abs() < 1e-9,
+            "步距 2mm 时最右矩形中心 = 床 141"
+        );
+
+        let out = xy_new("XOffset", "P1S", &ir, &b);
+        assert_eq!(out[0], "; X Offset Calibration");
+        assert!(!out.iter().any(|l| l.contains("G4 P")), "noDwell 时不写 G4");
+        assert!(
+            !out.iter().any(|l| {
+                let code = l.split(';').next().unwrap_or("").trim();
+                code.starts_with("G1 ")
+                    && code.contains(" E")
+                    && !l.contains("MKPSE: virtual extrusion")
+            }),
+            "胶笔轨迹不输出 E"
+        );
+        assert!(out.iter().any(|l| l == "G1 Z0.3"), "胶面 Z = 0.4 - 0.1");
+        assert!(out.iter().any(|l| l == "G1 Z3.4"), "抬笔 Z = 0.4 + 3.0");
+        let at = |r: &PlannedRect, p: (f64, f64)| {
+            format!(
+                "G1 X{} Y{}",
+                format_float(round3(r.x0 + p.0)),
+                format_float(round3(r.y0 + p.1))
+            )
+        };
+        assert!(
+            out.iter().any(|l| *l == at(&rects[0], tpl.inner[0])),
+            "第 1 个矩形内圈右上口起点: {out:?}"
+        );
+        assert!(
+            out.iter().any(|l| *l == at(&rects[0], tpl.outer[0])),
+            "第 1 个矩形外圈右上角 = 给定外框: {out:?}"
+        );
+        assert!(
+            out.iter().any(|l| *l == at(&rects[6], tpl.outer[0])),
+            "第 7 个矩形外圈右上角: {out:?}"
+        );
+        assert!(
+            out.iter().any(|l| *l == at(&rects[3], tpl.outer[0])),
+            "中间矩形外圈右上角: {out:?}"
         );
     }
 }

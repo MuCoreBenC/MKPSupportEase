@@ -12,6 +12,7 @@ import {
   type CalibHistoryVersion,
   type CalibHistoryView,
   type CalibStroke,
+  type RectGlueDoc,
   type RingGridDoc,
 } from '../../api'
 import c from '../../c14.module.css'
@@ -19,8 +20,11 @@ import s from './CalibPathModals.module.css'
 import {
   DEFAULT_OPT,
   allSteps,
+  expandRectGlueSteps,
   expandRingSteps,
+  planRectGlue,
   planRingGrid,
+  rectGlueBounds,
   ringTravelDistance,
   type RingGrid,
   type Stroke,
@@ -34,7 +38,13 @@ interface Props {
   canLoad: boolean
   /** 当前选中的是不是圆环盘（历史版本要按同一类型载入） */
   ringBoard: boolean
-  onLoadDraft: (strokes: CalibStroke[], ringGrid?: RingGridDoc | null) => void
+  /** 当前选中的是不是第 7 盘矩形涂胶盘 */
+  rectBoard: boolean
+  onLoadDraft: (
+    strokes: CalibStroke[],
+    ringGrid?: RingGridDoc | null,
+    rectGlue?: RectGlueDoc | null,
+  ) => void
   onClose: () => void
 }
 
@@ -79,6 +89,26 @@ function VersionPreview({ version }: { version: CalibHistoryVersion }) {
         rings,
         steps: expandRingSteps(rings, grid, opt, { W, H }),
         travel: ringTravelDistance(rings),
+        rectCount: 0,
+        rectLegend: '',
+      }
+    }
+    if (version.kind === 'rectGlue' && version.rectGlue) {
+      const spec = version.rectGlue
+      const plan = planRectGlue(spec)
+      const b = rectGlueBounds(plan.rects)
+      const W = Math.max(b.maxX + 2, 10)
+      const H = Math.max(b.maxY + 2, 10)
+      return {
+        kind: 'rect' as const,
+        W,
+        H,
+        grid: null,
+        rings: [],
+        steps: expandRectGlueSteps(plan, opt, { W, H }),
+        travel: 0,
+        rectCount: plan.rects.length,
+        rectLegend: `路径 ${spec.rectW}×${spec.rectH} mm · 中间 (${spec.centerX}, ${spec.centerY}) · 每列偏移 ${spec.offsetStep} mm · 中心距 ${Math.round((spec.pitch + spec.offsetStep) * 1000) / 1000} mm`,
       }
     }
     const strokes: Stroke[] = version.strokes
@@ -90,10 +120,12 @@ function VersionPreview({ version }: { version: CalibHistoryVersion }) {
       rings: [],
       steps: allSteps(strokes, opt, 'ease', { W: PREVIEW_W, H: PREVIEW_H }),
       travel: 0,
+      rectCount: 0,
+      rectLegend: '',
     }
   }, [version])
   const slots = slotsFor('ease1')
-  const { W, H, steps, rings, grid, kind, travel } = preview
+  const { W, H, steps, rings, grid, kind, travel, rectCount, rectLegend } = preview
 
   if (!version.found) {
     return (
@@ -168,6 +200,10 @@ function VersionPreview({ version }: { version: CalibHistoryVersion }) {
             圆环 <b>{rings.length}</b> 环 · 半径 {grid ? grid.radius : '—'} mm · 最短空驶{' '}
             {travel.toFixed(2)} mm
           </span>
+        ) : kind === 'rect' ? (
+          <span>
+            矩形 <b>{rectCount}</b> 个 · {rectLegend}
+          </span>
         ) : (
           <span>
             线条 <b>{version.strokes.length}</b> 条
@@ -190,7 +226,7 @@ function VersionPreview({ version }: { version: CalibHistoryVersion }) {
   )
 }
 
-export default function CalibHistoryModal({ canLoad, ringBoard, onLoadDraft, onClose }: Props) {
+export default function CalibHistoryModal({ canLoad, ringBoard, rectBoard, onLoadDraft, onClose }: Props) {
   const [view, setView] = useState<CalibHistoryView | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
@@ -241,7 +277,11 @@ export default function CalibHistoryModal({ canLoad, ringBoard, onLoadDraft, onC
     view?.entries.find((e) => e.index === selected) ?? null
   const versionKindOk =
     version !== null &&
-    (ringBoard ? version.kind === 'ringGrid' && version.ringGrid !== null : version.kind !== 'ringGrid')
+    (ringBoard
+      ? version.kind === 'ringGrid' && version.ringGrid !== null
+      : rectBoard
+        ? version.kind === 'rectGlue' && version.rectGlue !== null
+        : version.kind === 'strokes')
   const canUse = version !== null && version.found && canLoad && versionKindOk
 
   return (
@@ -255,7 +295,7 @@ export default function CalibHistoryModal({ canLoad, ringBoard, onLoadDraft, onC
       footLead={
         canLoad
           ? '载入只写草稿，不直接改正式配置；之后仍走「保存改动」→「应用为正式配置」。'
-          : '当前盘不参与后处理：先把模型切到多合一盘的 Precise EASE 或 wPlane.005 盘再载入。'
+          : '当前盘不参与后处理：先把模型切到多合一盘的 Precise EASE、wPlane.005 圆环盘或第 7 盘矩形涂胶盘再载入。'
       }
       footer={
         <>
@@ -268,7 +308,7 @@ export default function CalibHistoryModal({ canLoad, ringBoard, onLoadDraft, onC
             disabled={!canUse}
             onClick={() => {
               if (!version || !canUse) return
-              onLoadDraft(version.strokes, version.ringGrid)
+              onLoadDraft(version.strokes, version.ringGrid, version.rectGlue)
               onClose()
             }}
           >
@@ -312,7 +352,9 @@ export default function CalibHistoryModal({ canLoad, ringBoard, onLoadDraft, onC
                   <span className={s.histMeta}>
                     {e.record.kind === 'ringGrid'
                       ? `改动 ${(e.record.ringChanges ?? []).length} 项圆环参数 · ${e.record.walkChanges.length} 项走法`
-                      : `改动 ${e.record.changedStrokeCount} 条线 · ${e.record.walkChanges.length} 项走法`}
+                      : e.record.kind === 'rectGlue'
+                        ? `改动 ${(e.record.rectChanges ?? []).length} 项矩形参数 · ${e.record.walkChanges.length} 项走法`
+                        : `改动 ${e.record.changedStrokeCount} 条线 · ${e.record.walkChanges.length} 项走法`}
                   </span>
                   <span className={`${s.histMeta} ${s.mono}`}>
                     {shortSha(e.record.target.sha256, 12)}
@@ -361,7 +403,9 @@ export default function CalibHistoryModal({ canLoad, ringBoard, onLoadDraft, onC
                         {entry.record.source.plate} ·{' '}
                         {entry.record.kind === 'ringGrid'
                           ? `圆环阵列 · 改动 ${(entry.record.ringChanges ?? []).length} 项`
-                          : `${entry.record.strokeCount} 条线 · 改动 ${entry.record.changedStrokeCount} 条`}
+                          : entry.record.kind === 'rectGlue'
+                            ? `矩形涂胶 · 改动 ${(entry.record.rectChanges ?? []).length} 项`
+                            : `${entry.record.strokeCount} 条线 · 改动 ${entry.record.changedStrokeCount} 条`}
                       </span>
                     </div>
                   </div>
@@ -374,6 +418,25 @@ export default function CalibHistoryModal({ canLoad, ringBoard, onLoadDraft, onC
                       </div>
                       <div className={s.list}>
                         {(entry.record.ringChanges ?? []).map((rc, i) => (
+                          <div key={`${rc.key}-${i}`} className={`${s.row} ${s.rowEdit}`}>
+                            <span className={s.rowTag}>{rc.key}</span>
+                            <span className={`${s.mono} ${s.rowOld}`}>{rc.before}</span>
+                            <span className={s.rowArrow}>→</span>
+                            <span className={s.mono}>{rc.after}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {(entry.record.rectChanges ?? []).length > 0 && (
+                    <div className={s.section}>
+                      <div className={s.sectionHead}>
+                        <span>当次矩形涂胶参数变更</span>
+                        <span className={s.sectionMeta}>{(entry.record.rectChanges ?? []).length} 项</span>
+                      </div>
+                      <div className={s.list}>
+                        {(entry.record.rectChanges ?? []).map((rc, i) => (
                           <div key={`${rc.key}-${i}`} className={`${s.row} ${s.rowEdit}`}>
                             <span className={s.rowTag}>{rc.key}</span>
                             <span className={`${s.mono} ${s.rowOld}`}>{rc.before}</span>

@@ -9,10 +9,10 @@ const readAsset = (rel: string): Uint8Array =>
   new Uint8Array(readFileSync(resolve(process.cwd(), 'presets/assets', rel)))
 
 describe('parse3mfPlates', () => {
-  it('新多合一 3MF：解出 6 盘、盘名、盘号与归零网格（含 wPlane.005 / wRing）', () => {
+  it('新多合一 3MF：解出 7 盘、盘名、盘号与归零网格（含同名 wPlane.005 第 5/7 盘与 wRing）', () => {
     const plates = parse3mfPlates(readAsset('models/Calibration_Combined.3mf'))
-    expect(plates).toHaveLength(6)
-    expect(plates.map((p) => p.plateId)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(plates).toHaveLength(7)
+    expect(plates.map((p) => p.plateId)).toEqual([1, 2, 3, 4, 5, 6, 7])
 
     const ease = plates.find((p) => p.name.includes('Precise EASE'))
     expect(ease).toBeTruthy()
@@ -57,6 +57,16 @@ describe('parse3mfPlates', () => {
     expect(wr!.W).toBeCloseTo(44, 1)
     expect(wr!.H).toBeCloseTo(44, 1)
     expect(matchBoardKey(wr!.name, { W: wr!.W, H: wr!.H, zMax: wr!.zMax })).toBe('ring')
+
+    // 盘 7：新增独立 X 矩形涂胶盘（与盘 5 同名 wPlane.005，靠外形 143.5×27.062 区分）
+    const xr = plates.find((p) => p.plateId === 7)!
+    expect(xr).toBeTruthy()
+    expect(xr.name).toContain('wPlane.005')
+    expect(xr.W).toBeCloseTo(143.5, 2)
+    expect(xr.H).toBeCloseTo(27.062, 2)
+    expect(xr.zMax).toBeCloseTo(0.996, 2)
+    expect(matchBoardKey(xr.name, { W: xr.W, H: xr.H, zMax: xr.zMax })).toBe('xrect')
+    expect(matchBoardKey(wp!.name, { W: wp!.W, H: wp!.H, zMax: wp!.zMax })).toBe('ring')
   })
 
   it('单盘 3MF 也能解析（Precise_Calibration.3mf；盘名只是 XY.stl，靠资产名/外形认板）', () => {

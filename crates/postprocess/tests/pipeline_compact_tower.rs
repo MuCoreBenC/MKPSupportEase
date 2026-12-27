@@ -1081,7 +1081,23 @@ fn support_balcony_inserts_before_support_lead_in() {
         .map(|i| start + i)
         .unwrap_or(text.len());
     let seg = &text[start..end];
-    let lines: Vec<&str> = seg.lines().collect();
+    // 首层塔现在落在层头之后、模型之前；本用例只看模型支撑/擦料台段，跳过塔块体。
+    let mut lines = Vec::new();
+    let mut in_tower = false;
+    for line in seg.lines() {
+        let t = line.trim();
+        if t == "; === Trapezoidal Sheath Start ===" || t == "; === Diagonal Rib Start ===" {
+            in_tower = true;
+            continue;
+        }
+        if t == "; === Trapezoidal Sheath End ===" || t == "; === Diagonal Rib End ===" {
+            in_tower = false;
+            continue;
+        }
+        if !in_tower {
+            lines.push(line);
+        }
+    }
     let block_start = lines
         .iter()
         .position(|l| *l == ";Support wipe pad")

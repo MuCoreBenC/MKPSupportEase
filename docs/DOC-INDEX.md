@@ -206,3 +206,8 @@
 2. **合并时**：合成一份后回到 §6 **划掉一行**，并顺手更新本文 §1/§2 的状态列。
 3. **清理 / 处置记录**进 §6（C8 的样式），别散落。
 4. **本文只做索引**：任何"以谁为准"的判断都不写进这里 —— 那是作者的事。
+
+## 8. 校准模型接入 SOP（2026-12-27 新增）
+
+- [`docs/CALIBRATION-MODEL-SOP.md`](CALIBRATION-MODEL-SOP.md)：新 3MF / STL / G-code → 工作台原型 → 后处理接入 → 正式应用 的标准步骤、第 7 盘实例与坑。
+- 只读检查工具：`npm run calib:inspect -- --3mf ... --stl ... --gcode ...`（`scripts/calib-inspect.mjs`，不写盘、不联网）。

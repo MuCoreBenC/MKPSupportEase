@@ -155,8 +155,8 @@
       "machineId": "",
       "fileName": "Calibration_Combined.3mf",
       "relativePath": "assets/models/Calibration_Combined.3mf",
-      "sha256": "cd428f51fb8128fb24c4433a96f2669020383beba4d9bf40803f83427207f6ec",
-      "size": 1469068
+      "sha256": "3d1a1740b1e743010abc4dea583c6ce4b366299b5ffb40d42593fa23c49e6027",
+      "size": 1511505
     },
     {
       "id": "calibration-table",
@@ -164,8 +164,8 @@
       "machineId": "",
       "fileName": "calibration_models.toml",
       "relativePath": "assets/calibration/calibration_models.toml",
-      "sha256": "299e3918ab1dad6030f9a97e3ee785b50de3b135908cf3b46c879e27dcead8e1",
-      "size": 17800
+      "sha256": "bd6968dd245fa69451987d83148f77cc3dc58d498abbe4351447e5b1c6609b7d",
+      "size": 19574
     },
     {
       "id": "a1-bbs-02-010",

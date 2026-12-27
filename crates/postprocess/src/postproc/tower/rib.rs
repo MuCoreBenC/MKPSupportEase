@@ -5,7 +5,7 @@ use super::geometry::{
     Point, find_closest_point_index, get_limit_depth_by_height, polygon_offset, polygon_walk,
     remove_duplicate_points, rib_section,
 };
-use crate::gcode::{format_e, format_speed};
+use crate::gcode::{format_e, format_python_float, format_speed};
 
 #[allow(clippy::too_many_arguments)]
 pub fn generate_rib_gcode(
@@ -245,6 +245,9 @@ fn generate_rib_paths(
         "; RibLength: {rib_length:.3}mm RibWidth: {rib_width:.3}mm ExtraLen: {extra_len:.3}mm"
     ));
     lines.push(format!("; LINE_WIDTH: {line_width:.3}"));
+    if is_first_layer {
+        lines.push(format!("; LAYER_HEIGHT: {}", format_python_float(lh)));
+    }
     lines.push(format!("M204 S{}", travel_accel as i64));
     lines.push(format!("G1 F{}", format_speed(travel_speed)));
     lines.push(format!(

@@ -3,7 +3,7 @@ wiping.glue_group_wait_linear_end	自动等待：满等长度	gauge	-	组的总�
 wiping.glue_group_wait_long_seconds	自动等待：最长秒数	gauge	wait	自动等待时最长等多久（秒）；线性方式的终点也用它。	-
 wiping.glue_small_area_dwell_seconds	小面积停留：秒数	gauge	-	很小的涂胶段在低位停多久不动（秒）；填 0 表示不停留。	需要面积/小面判定数据的产物切片才能演示停顿。
 wiping.glue_small_area_dwell_max_length	小面积判定：长度	gauge	-	低位涂胶长度不超过多少毫米才算小面积段；填 0 时按 2.0 毫米计算。	-
-wiping.glue_sparse_ratio	小喷嘴涂胶：保留比例	path	sparse	小喷嘴（≤0.3 毫米）涂胶时，保留多少比例的移动：数值越大保留越多（100 = 全部保留，50 = 隔一条留一条，10 = 大约只留十分之一）；填 0 也等于全部保留。	若以后把抽样公式改成「越大越稀」，需要同步改这里的名称和描述。
+wiping.glue_sparse_ratio	小喷嘴涂胶：保留比例	path	sparse	喷嘴 0.2 毫米及以下（小喷嘴）涂胶时，保留多少比例的移动：数值越大保留越多（100 = 全部保留，50 = 隔一条留一条，10 = 大约只留十分之一）；填 0 也等于全部保留。	若以后把抽样公式改成「越大越稀」，需要同步改这里的名称和描述。
 wiping.glue_z_compensation_bed_bl	热床补偿：后左角	height	zcomp	热床后左角的高度补偿（毫米）：负数往下压，正数往上抬。只在开了『涂胶高度补偿：开关』并选『热床范围』时生效。	-
 wiping.glue_z_compensation_bed_br	热床补偿：后右角	height	zcomp	热床后右角的高度补偿（毫米）：负数往下压，正数往上抬。只在开了『涂胶高度补偿：开关』并选『热床范围』时生效。	-
 wiping.glue_z_compensation_bed_fl	热床补偿：前左角	height	zcomp	热床前左角的高度补偿（毫米）：负数往下压，正数往上抬。只在开了『涂胶高度补偿：开关』并选『热床范围』时生效。	-

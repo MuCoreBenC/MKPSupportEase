@@ -120,6 +120,129 @@ pub(crate) fn tower_extrude_ratio(slice_h: f64, user_ratio: f64) -> f64 {
     )
 }
 
+/// 塔层模板在参考层高（0.2mm）下的最大 E 值 / 路径长度（mm/mm）。
+///
+/// 模板的 E 是固定数值，pass2 再按 [`tower_extrude_ratio`] 缩放；这里取模板
+/// 内所有正挤出移动里最大的 `E / 长度`（约 `0.03216`，短擦料段更大但体量可忽略），
+/// 用保守上限换算实际体积流量，避免漏掉斜向长移动。
+const TOWER_TEMPLATE_MAX_E_PER_MM: f64 = 0.03216;
+
+/// 输入头（`; CONFIG_BLOCK_END` 之前）里与擦料塔流量/体积上限有关的事实。
+///
+/// 头部字段只在 pass2 开始扫描一次，不改变冻结的 IR JSON 结构。
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TowerHeaderFacts {
+    /// `filament_max_volumetric_speed`（mm³/s）；0 = 未配置、不限制。
+    max_volumetric_speed_mm3_s: f64,
+    /// 切片器首层流量比 `initial_layer_flow_ratio`；缺失/非正按 1.0。
+    initial_layer_flow_ratio: f64,
+    /// 耗材流量比 `filament_flow_ratio`；缺失/非正按 1.0。
+    filament_flow_ratio: f64,
+}
+
+impl Default for TowerHeaderFacts {
+    fn default() -> Self {
+        Self {
+            max_volumetric_speed_mm3_s: 0.0,
+            initial_layer_flow_ratio: 1.0,
+            filament_flow_ratio: 1.0,
+        }
+    }
+}
+
+impl TowerHeaderFacts {
+    /// MKP 的 `tower_first_layer_flow` 是相对切片器正常流量的倍率：
+    /// `1.2` 表示比模型首层再多 20%。模型首层流量同时受切片器首层流量比和耗材流量比
+    /// 控制，所以塔首层有效流量也按同口径相乘，用户只改切片器即可让塔跟着变。
+    fn effective_first_layer_flow(&self, tower_first_layer_flow: f64) -> f64 {
+        tower_first_layer_flow * self.initial_layer_flow_ratio * self.filament_flow_ratio
+    }
+}
+
+/// 解析单个流量比行（只取首个正值；缺失/0/非法 → None，由调用方保留默认 1.0）。
+fn header_first_positive_ratio(trimmed: &str, key: &str) -> Option<f64> {
+    let rest = trimmed.strip_prefix(key)?;
+    rest.split(',')
+        .filter_map(|part| part.trim().parse::<f64>().ok())
+        .find(|v| *v > 0.0)
+}
+
+/// 从输入头（`; CONFIG_BLOCK_END` 之前）读取丝材最大体积流量与流量比。
+///
+/// - `filament_max_volumetric_speed` 多值逗号列表取最小正值（最保守）；缺失/0/非法→0；
+/// - `initial_layer_flow_ratio` / `filament_flow_ratio` 缺失/非正按 1.0；
+/// - 只扫描前 5000 行，遇到配置块结束即停，避免把注释区之后的同名文本当真。
+fn tower_header_facts_from_header(lines: &[String]) -> TowerHeaderFacts {
+    let mut facts = TowerHeaderFacts::default();
+    for text in lines.iter().take(5000) {
+        let trimmed = text.trim();
+        if trimmed.eq_ignore_ascii_case("; CONFIG_BLOCK_END") {
+            break;
+        }
+        if let Some(rest) = trimmed.strip_prefix("; filament_max_volumetric_speed =") {
+            for part in rest.split(',') {
+                if let Ok(v) = part.trim().parse::<f64>()
+                    && v > 0.0
+                    && (facts.max_volumetric_speed_mm3_s <= 0.0
+                        || v < facts.max_volumetric_speed_mm3_s)
+                {
+                    facts.max_volumetric_speed_mm3_s = v;
+                }
+            }
+        } else if let Some(v) = header_first_positive_ratio(trimmed, "; initial_layer_flow_ratio =")
+        {
+            facts.initial_layer_flow_ratio = v;
+        } else if let Some(v) = header_first_positive_ratio(trimmed, "; filament_flow_ratio =") {
+            facts.filament_flow_ratio = v;
+        }
+    }
+    facts
+}
+
+/// 护套每毫米路径的丝材体积（mm³/mm）：`层高 × 线距 × 流量倍率 × 用户倍率`。
+///
+/// 与 `tower/sheath.rs` 的 `seg_e` / `width_e` 同口径（护套的 `spacing` 不做 0.1 下限）。
+fn sheath_volume_per_mm(nozzle_diameter: f64, lh: f64, flow_ratio: f64, user_ratio: f64) -> f64 {
+    let line_width = nozzle_diameter * tower::LINE_WIDTH_MULTIPLIER;
+    let spacing = line_width - lh * (1.0 - std::f64::consts::PI / 4.0);
+    lh * spacing * flow_ratio * user_ratio
+}
+
+/// 斜肋每毫米路径的丝材体积（mm³/mm）。与 `tower/rib.rs` 的
+/// `extrusion_per_mm * filament_area` 同口径（`spacing` 下限 0.1）。
+fn rib_volume_per_mm(nozzle_diameter: f64, lh: f64, flow_ratio: f64, user_ratio: f64) -> f64 {
+    let line_width = nozzle_diameter * tower::LINE_WIDTH_MULTIPLIER;
+    let mut spacing = line_width - lh * (1.0 - std::f64::consts::PI / 4.0);
+    if spacing < 0.1 {
+        spacing = 0.1;
+    }
+    lh * spacing * flow_ratio * user_ratio
+}
+
+/// 塔层模板每毫米路径的丝材体积（mm³/mm）。
+fn template_volume_per_mm(extrude_ratio: f64) -> f64 {
+    let filament_area = std::f64::consts::PI * tower::FILAMENT_RADIUS * tower::FILAMENT_RADIUS;
+    TOWER_TEMPLATE_MAX_E_PER_MM * extrude_ratio * filament_area
+}
+
+/// 按输入头 `filament_max_volumetric_speed` 给挤出进给（mm/min）封顶；
+/// 上限缺失 / 非正或体积口径非法时原样返回。
+fn cap_feed_by_volumetric(feed_mm_min: f64, volume_per_mm: f64, max_volumetric_mm3_s: f64) -> f64 {
+    if feed_mm_min <= 0.0 || volume_per_mm <= 0.0 || max_volumetric_mm3_s <= 0.0 {
+        return feed_mm_min;
+    }
+    feed_mm_min.min(max_volumetric_mm3_s * MM_PER_MINUTE / volume_per_mm)
+}
+
+/// 首层挤出还要不超过输入头的 `initial_layer_speed`（mm/s）；0 表示不限制。
+fn cap_first_layer_feed(feed_mm_min: f64, first_layer_speed_mm_s: f64) -> f64 {
+    if feed_mm_min <= 0.0 || first_layer_speed_mm_s <= 0.0 {
+        feed_mm_min
+    } else {
+        feed_mm_min.min(first_layer_speed_mm_s * MM_PER_MINUTE)
+    }
+}
+
 /// 这一趟走不走「收敛式合片」（[`tower::plan_converge`]）。
 ///
 /// 塔只在换笔那一串里出场，所以没有涂胶的区间可以把塔打粗；但每个涂胶层都得
@@ -387,6 +510,8 @@ struct Ctx<'a> {
     toml_machine: &'a str,
     last_key: f64,
     tower_bbox: tower::TowerBBox,
+    /// 输入头解析出的塔流量/体积上限事实（只读一次）。
+    header_facts: TowerHeaderFacts,
 
     current_layer_height: f64,
     last_layer_height: f64,
@@ -409,6 +534,9 @@ struct Ctx<'a> {
     /// 现在走到第几层（`; Z_HEIGHT:` 的序号，从 0 起）。
     layer_seq: usize,
     first_layer_tower_flag: bool,
+    /// 首层塔已确认要发射，但要等第一层 `; LAYER_HEIGHT:` 层头写出后再落笔：
+    /// 提前写会让预览把塔归到层头之前，层高显示成默认 0.30。
+    pending_first_layer_tower: bool,
     first_layer_flag: bool,
     remove_g3_flag: bool,
     allow_print_flag: bool,
@@ -537,6 +665,136 @@ impl<'a> Ctx<'a> {
             self.ir_data.machine.nozzle_diameter,
             self.ir_data.machine.typical_layer_height,
         )
+    }
+
+    /// 首层塔有效流量：MKP 参数作为相对倍率，叠乘切片器首层/耗材流量比。
+    fn effective_first_layer_flow(&self) -> f64 {
+        self.header_facts
+            .effective_first_layer_flow(self.ir_data.tower.first_layer_flow)
+    }
+
+    /// 发射首层塔底盘（护套 + 斜肋）。
+    ///
+    /// 调用时机由主循环保证在本层 `; LAYER_HEIGHT:` 写出之后（见
+    /// [`Self::pending_first_layer_tower`]），此时 `current_layer_height` / `layer_z()` 已是最新值；
+    /// 打印路径、坐标、E 计算公式不变，只按输入头给挤出进给加体积流量与首层速度上限。
+    fn emit_first_layer_tower(&mut self, final_tower_height: f64) -> Result<(), PostprocError> {
+        let first_layer_height = self.ir_data.machine.first_layer_height;
+        let nozzle_diameter = self.ir_data.machine.nozzle_diameter;
+        let user_extrude_ratio = self.ir_data.wiping.tower_extrude_ratio;
+        let first_layer_flow = self.effective_first_layer_flow();
+        self.ir_data.tower.extrude_ratio =
+            tower_extrude_ratio(first_layer_height, user_extrude_ratio);
+
+        let leave = self.leave();
+        let wipe_retract_mode = leave.wipe_retract_mode.clone().unwrap_or_default();
+        let max_volumetric_speed = self.header_facts.max_volumetric_speed_mm3_s;
+        let first_layer_speed = self.ir_data.machine.first_layer_speed;
+        let sheath_speed = cap_first_layer_feed(
+            cap_feed_by_volumetric(
+                self.ir_data.tower.sheath_speed * MM_PER_MINUTE,
+                sheath_volume_per_mm(
+                    nozzle_diameter,
+                    first_layer_height,
+                    first_layer_flow,
+                    user_extrude_ratio,
+                ),
+                max_volumetric_speed,
+            ),
+            first_layer_speed,
+        );
+        let sheath_lines = tower::generate_sheath_gcode(
+            0,
+            first_layer_height,
+            first_layer_height,
+            first_layer_height,
+            self.ir_data.wiping.wiper_x,
+            self.ir_data.wiping.wiper_y,
+            self.ir_data.machine.travel_speed * MM_PER_MINUTE,
+            sheath_speed,
+            self.ir_data.machine.retract_length,
+            nozzle_diameter,
+            self.ir_data.wiping.outer_structure.as_str(),
+            self.ir_data.sheath.base_expand,
+            self.ir_data.sheath.enable_height,
+            self.ir_data.sheath.converge_layers,
+            self.ir_data.sheath.wall_width,
+            self.last_key,
+            first_layer_flow,
+            self.current_layer_height,
+            self.ir_data.tower.safe_z_offset,
+            self.tower_bbox.min_x,
+            self.tower_bbox.min_y,
+            user_extrude_ratio,
+            self.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
+            leave.spiral_lift_speed.unwrap() * MM_PER_MINUTE,
+            &wipe_retract_mode,
+            leave.wipe_retract_amount.unwrap_or(0.38),
+            leave.swap_spiral_accel.unwrap(),
+        );
+        if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
+            self.write_lines(&lines);
+        }
+        if self.ir_data.wiping.outer_structure == "rib" {
+            let configured_rib_speed = if self.ir_data.tower.rib_speed_mode == "custom" {
+                self.ir_data.tower.rib_speed_value * MM_PER_MINUTE
+            } else {
+                self.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
+            };
+            let rib_speed = cap_first_layer_feed(
+                cap_feed_by_volumetric(
+                    configured_rib_speed,
+                    rib_volume_per_mm(
+                        nozzle_diameter,
+                        first_layer_height,
+                        first_layer_flow,
+                        user_extrude_ratio,
+                    ),
+                    max_volumetric_speed,
+                ),
+                first_layer_speed,
+            );
+            let rib_lines = tower::generate_rib_gcode(
+                0,
+                first_layer_height,
+                first_layer_height,
+                first_layer_height,
+                final_tower_height,
+                self.ir_data.wiping.wiper_x,
+                self.ir_data.wiping.wiper_y,
+                self.ir_data.tower.travel_speed * MM_PER_MINUTE,
+                rib_speed,
+                self.ir_data.machine.retract_length,
+                nozzle_diameter,
+                self.ir_data.rib.extra_length,
+                self.ir_data.rib.width,
+                self.ir_data.rib.fillet_wall,
+                first_layer_flow,
+                self.ir_data.rib.bottom_fill_style.as_str(),
+                (self.ir_data.machine.min_x + self.ir_data.machine.max_x) / 2.0,
+                (self.ir_data.machine.min_y + self.ir_data.machine.max_y) / 2.0,
+                self.current_layer_height,
+                self.ir_data.tower.safe_z_offset,
+                self.tower_bbox.min_x,
+                self.tower_bbox.min_y,
+                user_extrude_ratio,
+                0, // 首块底盘没有倒角
+                self.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
+                leave.spiral_lift_speed.unwrap() * MM_PER_MINUTE,
+                &wipe_retract_mode,
+                leave.wipe_retract_amount.unwrap_or(0.38),
+                leave.swap_spiral_accel.unwrap(),
+            );
+            if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
+                self.write_lines(&lines);
+            }
+        }
+        self.ir_data.tower.layer_count += 1;
+        let z = self.layer_z();
+        self.last_tower_z = z;
+        self.last_tower_h = z;
+        self.nominal_tower_height = z;
+        Ok(())
     }
 
     /// 当前层是否因涂胶时长过短而跳过塔片/塔上擦嘴。
@@ -886,6 +1144,8 @@ pub fn second_pass_with_schedule(
 
     let cached_layer_lines = precompute_tower_layer(ir_data, final_tower_height)?;
 
+    let header_facts = tower_header_facts_from_header(&pass1_lines);
+
     let mut last_key = 0.0f64;
     for k in layer_index.keys() {
         if k.0 > last_key {
@@ -901,12 +1161,14 @@ pub fn second_pass_with_schedule(
         toml_machine,
         last_key,
         tower_bbox,
+        header_facts,
         current_layer_height: 0.0,
         last_layer_height: 0.0,
         nominal_tower_height: 0.0, // 占位，下方按首层高度设置
         last_tower_z: 0.0,
         last_tower_h: 0.0, // 占位，下方按首层高度设置
         first_layer_tower_flag: true,
+        pending_first_layer_tower: false,
         first_layer_flag: true,
         remove_g3_flag: false,
         allow_print_flag: true,
@@ -985,6 +1247,13 @@ pub fn second_pass_with_schedule(
         // 且它是只读的（改行走 `adjusted`），所以 `line` 最后可以整份移动进 sink。
         let trimmed = line.trim();
         line_num += 1;
+
+        /* 缺 `; LAYER_HEIGHT:` 的非常规输入兜底：层头注释已经走完，碰到第一条非注释
+         * 移动前把首层塔补发出去，避免塔丢失或落到第一条移动之后。 */
+        if ctx.pending_first_layer_tower && !trimmed.is_empty() && !trimmed.starts_with(';') {
+            ctx.pending_first_layer_tower = false;
+            ctx.emit_first_layer_tower(final_tower_height)?;
+        }
 
         if line_num % 500 == 0 {
             let mut p = pos as f64 / total as f64 * 100.0;
@@ -1198,90 +1467,11 @@ pub fn second_pass_with_schedule(
             && has_glue_event
         {
             ctx.first_layer_tower_flag = false;
-            // 首层底盘与后面各片同一套口径：层高折算 × 用户倍率。
-            ctx.ir_data.tower.extrude_ratio = tower_extrude_ratio(
-                ctx.ir_data.machine.first_layer_height,
-                ctx.ir_data.wiping.tower_extrude_ratio,
-            );
-            let sheath_lines = tower::generate_sheath_gcode(
-                0,
-                ctx.ir_data.machine.first_layer_height,
-                ctx.ir_data.machine.first_layer_height,
-                ctx.ir_data.machine.first_layer_height,
-                ctx.ir_data.wiping.wiper_x,
-                ctx.ir_data.wiping.wiper_y,
-                ctx.ir_data.machine.travel_speed * MM_PER_MINUTE,
-                ctx.ir_data.tower.sheath_speed * MM_PER_MINUTE,
-                ctx.ir_data.machine.retract_length,
-                ctx.ir_data.machine.nozzle_diameter,
-                ctx.ir_data.wiping.outer_structure.as_str(),
-                ctx.ir_data.sheath.base_expand,
-                ctx.ir_data.sheath.enable_height,
-                ctx.ir_data.sheath.converge_layers,
-                ctx.ir_data.sheath.wall_width,
-                ctx.last_key,
-                ctx.ir_data.tower.first_layer_flow,
-                ctx.current_layer_height,
-                ctx.ir_data.tower.safe_z_offset,
-                ctx.tower_bbox.min_x,
-                ctx.tower_bbox.min_y,
-                ctx.ir_data.wiping.tower_extrude_ratio,
-                ctx.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
-                ctx.leave().spiral_lift_speed.unwrap() * MM_PER_MINUTE,
-                &ctx.leave().wipe_retract_mode.clone().unwrap_or_default(),
-                ctx.leave().wipe_retract_amount.unwrap_or(0.38),
-                ctx.leave().swap_spiral_accel.unwrap(),
-            );
-            if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
-                ctx.write_lines(&lines);
-            }
-            if ctx.ir_data.wiping.outer_structure == "rib" {
-                let rib_speed = if ctx.ir_data.tower.rib_speed_mode == "custom" {
-                    ctx.ir_data.tower.rib_speed_value * MM_PER_MINUTE
-                } else {
-                    ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
-                };
-                let rib_lines = tower::generate_rib_gcode(
-                    0,
-                    ctx.ir_data.machine.first_layer_height,
-                    ctx.ir_data.machine.first_layer_height,
-                    ctx.ir_data.machine.first_layer_height,
-                    final_tower_height,
-                    ctx.ir_data.wiping.wiper_x,
-                    ctx.ir_data.wiping.wiper_y,
-                    ctx.ir_data.tower.travel_speed * MM_PER_MINUTE,
-                    rib_speed,
-                    ctx.ir_data.machine.retract_length,
-                    ctx.ir_data.machine.nozzle_diameter,
-                    ctx.ir_data.rib.extra_length,
-                    ctx.ir_data.rib.width,
-                    ctx.ir_data.rib.fillet_wall,
-                    ctx.ir_data.tower.first_layer_flow,
-                    ctx.ir_data.rib.bottom_fill_style.as_str(),
-                    (ctx.ir_data.machine.min_x + ctx.ir_data.machine.max_x) / 2.0,
-                    (ctx.ir_data.machine.min_y + ctx.ir_data.machine.max_y) / 2.0,
-                    ctx.current_layer_height,
-                    ctx.ir_data.tower.safe_z_offset,
-                    ctx.tower_bbox.min_x,
-                    ctx.tower_bbox.min_y,
-                    ctx.ir_data.wiping.tower_extrude_ratio,
-                    0, // 首块底盘没有倒角
-                    ctx.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
-                    ctx.leave().spiral_lift_speed.unwrap() * MM_PER_MINUTE,
-                    &ctx.leave().wipe_retract_mode.clone().unwrap_or_default(),
-                    ctx.leave().wipe_retract_amount.unwrap_or(0.38),
-                    ctx.leave().swap_spiral_accel.unwrap(),
-                );
-                if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
-                    ctx.write_lines(&lines);
-                }
-            }
-            ctx.ir_data.tower.layer_count += 1;
-            ctx.last_tower_z = ctx.layer_z();
-            // 首层底盘整块就是一片：从 0 打到本层层顶，厚度就是这个 Z。
-            // （`first_layer_height` 在部分输入里是 0，不能拿它当厚度。）
-            ctx.last_tower_h = ctx.layer_z();
-            ctx.nominal_tower_height = ctx.layer_z();
+            /* 首层塔不能在这一行就写出：`; CHANGE_LAYER` 本身与随后的
+             * `; Z_HEIGHT` / `; LAYER_HEIGHT` 要到循环末尾才落盘，提前写会让预览
+             * 读不到第一层层高（按默认 0.30 显示）并把塔归到层头之前。
+             * 这里只记待发射，等层头注释写出后再调 `emit_first_layer_tower`。 */
+            ctx.pending_first_layer_tower = true;
         }
 
         // 第二个 CHANGE_LAYER：首层模型打完 → 润笔（校准模式禁用）
@@ -1420,7 +1610,10 @@ pub fn second_pass_with_schedule(
                         ctx.write_line(&format!("{} Z{}", processed, format_z(safe_z)));
                     }
                     ctx.write_line("; FEATURE: Inner wall");
-                    ctx.write_line("; LINE_WIDTH: 0.42");
+                    ctx.write_line(&format!(
+                        "; LINE_WIDTH: {:.3}",
+                        ctx.ir_data.machine.nozzle_diameter * tower::LINE_WIDTH_MULTIPLIER
+                    ));
                     ctx.write_line(&format!(
                         ";Extruding Ratio: {}",
                         format_python_float(ctx.ir_data.tower.extrude_ratio)
@@ -1431,6 +1624,8 @@ pub fn second_pass_with_schedule(
                         "; LAYER_HEIGHT: {}",
                         format_python_float(math_round(slice_h, 4))
                     ));
+                    let template_volume_per_mm =
+                        template_volume_per_mm(ctx.ir_data.tower.extrude_ratio);
                     for cl in &ctx.cached_layer_lines.clone() {
                         if cl.is_g1_f9600 {
                             let need_speed_limit = match ctx.ir_data.tower.fast_mode.as_str() {
@@ -1440,23 +1635,23 @@ pub fn second_pass_with_schedule(
                                 _ => false,
                             };
                             if need_speed_limit {
-                                ctx.write_line(&format!(
-                                    "G1 F{}",
-                                    format_speed_int(
-                                        ctx.ir_data
-                                            .wiping
-                                            .tower_print_speed
-                                            .min(ctx.ir_data.tower.glue_layer_speed)
-                                            * MM_PER_MINUTE,
-                                    )
-                                ));
+                                let speed = cap_feed_by_volumetric(
+                                    ctx.ir_data
+                                        .wiping
+                                        .tower_print_speed
+                                        .min(ctx.ir_data.tower.glue_layer_speed)
+                                        * MM_PER_MINUTE,
+                                    template_volume_per_mm,
+                                    ctx.header_facts.max_volumetric_speed_mm3_s,
+                                );
+                                ctx.write_line(&format!("G1 F{}", format_speed_int(speed)));
                             } else {
-                                ctx.write_line(&format!(
-                                    "G1 F{}",
-                                    format_speed(
-                                        ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
-                                    )
-                                ));
+                                let speed = cap_feed_by_volumetric(
+                                    ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE,
+                                    template_volume_per_mm,
+                                    ctx.header_facts.max_volumetric_speed_mm3_s,
+                                );
+                                ctx.write_line(&format!("G1 F{}", format_speed(speed)));
                             }
                         } else if cl.is_g1_f9600c {
                             let mut corner_speed = ctx.ir_data.wiping.tower_print_speed
@@ -1470,10 +1665,12 @@ pub fn second_pass_with_schedule(
                             if need_speed_limit {
                                 corner_speed = corner_speed.min(ctx.ir_data.tower.glue_layer_speed);
                             }
-                            ctx.write_line(&format!(
-                                "G1 F{}",
-                                format_speed_int(corner_speed * MM_PER_MINUTE)
-                            ));
+                            let corner_speed = cap_feed_by_volumetric(
+                                corner_speed * MM_PER_MINUTE,
+                                template_volume_per_mm,
+                                ctx.header_facts.max_volumetric_speed_mm3_s,
+                            );
+                            ctx.write_line(&format!("G1 F{}", format_speed_int(corner_speed)));
                             ctx.corner_extra_flow_active = true;
                         } else if !cl.raw_line.is_empty() {
                             ctx.write_line(&cl.raw_line);
@@ -1650,6 +1847,21 @@ pub fn second_pass_with_schedule(
                         ctx.current_layer_height
                     };
                     if should_gen_sheath {
+                        let sheath_flow = if ctx.ir_data.tower.layer_count == 0 {
+                            ctx.effective_first_layer_flow()
+                        } else {
+                            1.0
+                        };
+                        let sheath_speed = cap_feed_by_volumetric(
+                            ctx.ir_data.tower.sheath_speed * MM_PER_MINUTE,
+                            sheath_volume_per_mm(
+                                ctx.ir_data.machine.nozzle_diameter,
+                                slice_h,
+                                sheath_flow,
+                                ctx.ir_data.wiping.tower_extrude_ratio,
+                            ),
+                            ctx.header_facts.max_volumetric_speed_mm3_s,
+                        );
                         let sheath_lines = tower::generate_sheath_gcode(
                             ctx.ir_data.tower.layer_count,
                             slice_z,
@@ -1658,7 +1870,7 @@ pub fn second_pass_with_schedule(
                             ctx.ir_data.wiping.wiper_x,
                             ctx.ir_data.wiping.wiper_y,
                             ctx.ir_data.machine.travel_speed * MM_PER_MINUTE,
-                            ctx.ir_data.tower.sheath_speed * MM_PER_MINUTE,
+                            sheath_speed,
                             ctx.ir_data.machine.retract_length,
                             ctx.ir_data.machine.nozzle_diameter,
                             ctx.ir_data.wiping.outer_structure.as_str(),
@@ -1684,11 +1896,26 @@ pub fn second_pass_with_schedule(
                         }
                     }
                     if should_gen_rib {
-                        let rib_speed = if ctx.ir_data.tower.rib_speed_mode == "custom" {
+                        let configured_rib_speed = if ctx.ir_data.tower.rib_speed_mode == "custom" {
                             ctx.ir_data.tower.rib_speed_value * MM_PER_MINUTE
                         } else {
                             ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
                         };
+                        let rib_flow = if ctx.ir_data.tower.layer_count == 0 {
+                            ctx.effective_first_layer_flow()
+                        } else {
+                            1.0
+                        };
+                        let rib_speed = cap_feed_by_volumetric(
+                            configured_rib_speed,
+                            rib_volume_per_mm(
+                                ctx.ir_data.machine.nozzle_diameter,
+                                slice_h,
+                                rib_flow,
+                                ctx.ir_data.wiping.tower_extrude_ratio,
+                            ),
+                            ctx.header_facts.max_volumetric_speed_mm3_s,
+                        );
                         let rib_lines = tower::generate_rib_gcode(
                             ctx.ir_data.tower.layer_count,
                             slice_z,
@@ -1932,6 +2159,7 @@ pub fn second_pass_with_schedule(
         // `trimmed` 对 `line` 的借用到此结束 —— 原行（或被 Adjust 改写的那份）可以
         // **移动**进 sink，不再每行一次 `to_string`。
         let h_reset_status = trimmed.contains(";===== reset machine status");
+        let h_layer_height = trimmed.starts_with("; LAYER_HEIGHT:");
         let h_lower_pentip = trimmed.contains(crate::gcode::MARKER_LOWER_PENTIP);
         let h_shield_nozzle = trimmed.contains(crate::gcode::MARKER_SHIELD_NOZZLE);
         let h_lift_z = trimmed.contains(crate::gcode::MARKER_LIFT_Z);
@@ -2004,6 +2232,10 @@ pub fn second_pass_with_schedule(
                 continue;
             }
             ctx.write_line_owned(out_line);
+            if ctx.pending_first_layer_tower && h_layer_height {
+                ctx.pending_first_layer_tower = false;
+                ctx.emit_first_layer_tower(final_tower_height)?;
+            }
         }
 
         if h_lower_pentip && !skip_short_glue_tower {
@@ -2165,6 +2397,10 @@ pub fn second_pass_with_schedule(
             message: "延时摄影跳段到文件末尾仍未收口（缺 `M623`）—— 拒绝写出缺尾的 G-code".into(),
         });
     }
+    if ctx.pending_first_layer_tower {
+        ctx.pending_first_layer_tower = false;
+        ctx.emit_first_layer_tower(final_tower_height)?;
+    }
 
     progress(99.0, "第二遍扫描: 99%".to_string());
 
@@ -2301,5 +2537,119 @@ mod spread_extrude_tests {
         for d in [0.2, 0.4, 0.6, 0.8] {
             assert!(super::tower_smooth_max_step(d) < super::tower_max_layer_height(d));
         }
+    }
+
+    #[test]
+    fn tower_header_facts_read_limits_and_flow_ratios_only_before_end() {
+        let lines = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let facts = super::tower_header_facts_from_header(&lines(&[
+            "; CONFIG_BLOCK_START",
+            "; filament_max_volumetric_speed = 1",
+            "; initial_layer_flow_ratio = 0.94",
+            "; filament_flow_ratio = 0.98",
+            "; CONFIG_BLOCK_END",
+        ]));
+        assert_eq!(facts.max_volumetric_speed_mm3_s, 1.0);
+        assert_eq!(facts.initial_layer_flow_ratio, 0.94);
+        assert_eq!(facts.filament_flow_ratio, 0.98);
+
+        let multi = super::tower_header_facts_from_header(&lines(&[
+            "; CONFIG_BLOCK_START",
+            "; filament_max_volumetric_speed = 12, 3.5, 8",
+            "; CONFIG_BLOCK_END",
+        ]));
+        assert_eq!(multi.max_volumetric_speed_mm3_s, 3.5, "多值取最小正值");
+        assert_eq!(multi.initial_layer_flow_ratio, 1.0);
+        assert_eq!(multi.filament_flow_ratio, 1.0);
+
+        let zero = super::tower_header_facts_from_header(&lines(&[
+            "; CONFIG_BLOCK_START",
+            "; filament_max_volumetric_speed = 0",
+            "; initial_layer_flow_ratio = 0",
+            "; filament_flow_ratio = -1",
+            "; CONFIG_BLOCK_END",
+        ]));
+        assert_eq!(zero, super::TowerHeaderFacts::default(), "0/非正按默认值");
+        assert_eq!(zero.effective_first_layer_flow(1.2), 1.2);
+
+        let after = super::tower_header_facts_from_header(&lines(&[
+            "; CONFIG_BLOCK_START",
+            "; CONFIG_BLOCK_END",
+            "; filament_max_volumetric_speed = 5",
+            "; initial_layer_flow_ratio = 0.5",
+        ]));
+        assert_eq!(
+            after,
+            super::TowerHeaderFacts::default(),
+            "配置块结束后的同名字段不算"
+        );
+    }
+
+    #[test]
+    fn effective_first_layer_flow_multiplies_slicer_ratios_and_drives_speed_cap() {
+        let facts = super::TowerHeaderFacts {
+            max_volumetric_speed_mm3_s: 0.5,
+            initial_layer_flow_ratio: 0.8,
+            filament_flow_ratio: 0.94,
+        };
+        // MKP 1.2 是相对切片器正常流量的倍率：1.2 × 首层流量比 × 耗材流量比。
+        let effective = facts.effective_first_layer_flow(1.2);
+        assert!((effective - 1.2 * 0.8 * 0.94).abs() < 1e-12);
+
+        // 改小切片器首层流量比：E 变小，同时同一条挤出速度可放得更高（不被旧上限误压）。
+        let vol = super::sheath_volume_per_mm(0.2, 0.1, effective, 1.0);
+        let feed = 60.0 * 60.0;
+        let capped = super::cap_feed_by_volumetric(feed, vol, facts.max_volumetric_speed_mm3_s);
+        assert!(capped < feed, "合成流量超上限时应压低速度");
+        let lower = super::TowerHeaderFacts {
+            initial_layer_flow_ratio: 0.4,
+            ..facts
+        };
+        let lower_vol =
+            super::sheath_volume_per_mm(0.2, 0.1, lower.effective_first_layer_flow(1.2), 1.0);
+        let lower_capped =
+            super::cap_feed_by_volumetric(feed, lower_vol, lower.max_volumetric_speed_mm3_s);
+        assert!(
+            lower_capped > capped,
+            "首层流量比改小后塔首层速度上限应跟着放宽：{capped} -> {lower_capped}"
+        );
+        assert!((lower_capped / capped - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn small_nozzle_tower_feeds_are_capped_by_volume_and_first_layer_speed() {
+        // 真实 0.2 喷嘴 PETG 输入：0.1 首层、1.2 首层流量、上限 1 mm³/s、首层 16 mm/s。
+        let sheath_vol = super::sheath_volume_per_mm(0.2, 0.1, 1.2, 1.0);
+        let rib_vol = super::rib_volume_per_mm(0.2, 0.1, 1.2, 1.0);
+        assert!((sheath_vol - 0.027425).abs() < 1e-6);
+        assert!((rib_vol - 0.027425).abs() < 1e-6);
+        let sheath_cap = super::cap_first_layer_feed(
+            super::cap_feed_by_volumetric(40.0 * 60.0, sheath_vol, 1.0),
+            16.0,
+        );
+        let rib_cap = super::cap_first_layer_feed(
+            super::cap_feed_by_volumetric(200.0 * 60.0, rib_vol, 1.0),
+            16.0,
+        );
+        assert_eq!(sheath_cap, 960.0, "首层护套应压到 16 mm/s = F960");
+        assert_eq!(rib_cap, 960.0, "首层斜肋应压到 16 mm/s = F960");
+
+        // 后续塔层模板：slice_h 0.06 → 折算 0.3，体积流量上限约 43 mm/s。
+        let extrude_ratio = tower_extrude_ratio(0.06, 1.0);
+        let template_vol = super::template_volume_per_mm(extrude_ratio);
+        let template_cap = super::cap_feed_by_volumetric(200.0 * 60.0, template_vol, 1.0);
+        assert!(
+            template_cap > 2500.0 && template_cap < 2650.0,
+            "模板主路径 F 应压到约 2580 mm/min，实际 {template_cap}"
+        );
+        let corner_cap = super::cap_feed_by_volumetric(80.0 * 60.0, template_vol, 1.0);
+        assert!(corner_cap < 3000.0, "拐角同样受体积上限约束");
+    }
+
+    #[test]
+    fn feed_caps_are_noops_without_profile_limits() {
+        assert_eq!(super::cap_feed_by_volumetric(12000.0, 0.027, 0.0), 12000.0);
+        assert_eq!(super::cap_first_layer_feed(12000.0, 0.0), 12000.0);
+        assert_eq!(super::cap_feed_by_volumetric(12000.0, 0.0, 1.0), 12000.0);
     }
 }

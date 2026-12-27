@@ -2,7 +2,7 @@
 
 use super::constants::*;
 use super::geometry::{Point, polygon_walk};
-use crate::gcode::{format_e, format_speed};
+use crate::gcode::{format_e, format_python_float, format_speed};
 
 pub fn calculate_sheath_expansion(
     layer_count: i64,
@@ -134,6 +134,12 @@ pub fn generate_sheath_gcode(
     lines.push("; === Trapezoidal Sheath Start ===".to_string());
     lines.push(format!("; Sheath Expansion: {expansion:.3}mm"));
     lines.push(format!("; LINE_WIDTH: {line_width:.3}"));
+    if layer_count == 0 {
+        lines.push(format!(
+            "; LAYER_HEIGHT: {}",
+            format_python_float(first_layer_height)
+        ));
+    }
     lines.push(format!("M204 S{}", travel_accel as i64));
     lines.push(format!("G1 F{}", format_speed(travel_speed)));
     lines.push(format!(

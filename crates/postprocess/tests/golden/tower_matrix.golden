@@ -3,6 +3,7 @@
 ; === Trapezoidal Sheath Start ===
 ; Sheath Expansion: 2.000mm
 ; LINE_WIDTH: 0.500
+; LAYER_HEIGHT: 0.2
 M204 S6000
 G1 F9000.0
 G1 Z1.000 ;Safe Z
@@ -124,6 +125,7 @@ G1 X26.250 Y22.250 F9000.0
 ; === Trapezoidal Sheath Start ===
 ; Sheath Expansion: 2.000mm
 ; LINE_WIDTH: 0.500
+; LAYER_HEIGHT: 0.2
 M204 S6000
 G1 F9000.0
 G1 Z1.000 ;Safe Z
@@ -245,6 +247,7 @@ G1 X26.250 Y22.250 F9000.0
 ; === Trapezoidal Sheath Start ===
 ; Sheath Expansion: 2.000mm
 ; LINE_WIDTH: 0.500
+; LAYER_HEIGHT: 0.2
 M204 S6000
 G1 F9000.0
 G1 Z1.000 ;Safe Z
@@ -415,6 +418,7 @@ G1 X26.650 Y22.650 F9000.0
 ; === Diagonal Rib Start ===
 ; RibLength: 37.690mm RibWidth: 2.000mm ExtraLen: 4.990mm
 ; LINE_WIDTH: 0.500
+; LAYER_HEIGHT: 0.2
 M204 S6000
 G1 F9000.0
 G1 Z1.000 ;Safe Z
@@ -1612,6 +1616,7 @@ G1 X16.768 Y15.663 F9000.0
 ; === Diagonal Rib Start ===
 ; RibLength: 37.690mm RibWidth: 2.000mm ExtraLen: 4.990mm
 ; LINE_WIDTH: 0.500
+; LAYER_HEIGHT: 0.2
 M204 S6000
 G1 F9000.0
 G1 Z1.000 ;Safe Z
@@ -2541,6 +2546,7 @@ G1 X17.831 Y16.644 F9000.0
 ; === Diagonal Rib Start ===
 ; RibLength: 27.690mm RibWidth: 2.000mm ExtraLen: 0.000mm
 ; LINE_WIDTH: 0.500
+; LAYER_HEIGHT: 0.2
 M204 S6000
 G1 F9000.0
 G1 Z1.000 ;Safe Z
@@ -3450,6 +3456,7 @@ G1 X24.540 Y18.582 F9000.0
 ; === Diagonal Rib Start ===
 ; RibLength: 84.853mm RibWidth: 2.000mm ExtraLen: 28.565mm
 ; LINE_WIDTH: 0.500
+; LAYER_HEIGHT: 0.2
 M204 S6000
 G1 F9000.0
 G1 Z1.000 ;Safe Z

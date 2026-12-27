@@ -1933,6 +1933,10 @@ export const ja: Record<StringKey, string> = {
   'postproc.facts.fileSize': 'ファイルサイズ',
   'postproc.facts.elapsed': '処理時間 / サイズ',
   'postproc.facts.elapsedValue': '{sec} 秒 / {size}',
+  'postproc.facts.calibAdjust': 'キャリブレーション調整',
+  'postproc.facts.calibAdjustRect': '中央揃え · 1 列ごとに {step} mm',
+  'postproc.facts.calibAdjustRectTip':
+    '長方形 {count} 個：中央は固定、左右は 1 列ごとに {step} mm ずつずれる（中心間隔 {spacing} mm、最外 ±{max} mm）',
   'postproc.facts.debugPlan': 'デバッグ動作',
   'postproc.debug.scopeTitle': 'テスト範囲',
   'postproc.debug.testMount': '着座テスト',

@@ -4320,6 +4320,21 @@ export interface RelocationRecord {
 }
 
 /** 那一趟的结论 */
+/** 校准排列调整说明（2026-12-27，`PostProcessResult.calibAdjust`） */
+export interface CalibAdjustNotice {
+  /** 目前只有 `"rectGlue"`（第 7 盘矩形涂胶） */
+  kind: 'rectGlue' | string
+  count: number
+  /** 每列相对垫块中心的偏移步距（mm） */
+  offsetStep: number
+  /** 相邻矩形中心距（mm）= 基准间距 + offsetStep */
+  spacing: number
+  centerX: number
+  centerY: number
+  /** 最外侧矩形相对对应垫块的最大累计偏移（mm） */
+  maxOffset: number
+}
+
 /** 校准档表命中提示（2026-12-24，`PostProcessFinished.calibTableNotice`） */
 export interface CalibTableNotice {
   /** 命中那份档表的取回日期时间标签；出厂份为 `null` */
@@ -4452,6 +4467,8 @@ export interface PostProcessResult {
    * 「预估打印时间、胶总长这些就是不要了」）。
    */
   debug?: DebugPlan | null
+  /** 本次校准的排列/偏移调整说明（矩形涂胶盘显示“中间对齐、每列偏移多少”） */
+  calibAdjust?: CalibAdjustNotice | null
 }
 
 /**

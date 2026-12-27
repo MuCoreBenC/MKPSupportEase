@@ -176,6 +176,9 @@ pub struct XyPattern {
     /// 圆环阵列（9×9 一次性 XY 校准）。有值 ⇒ 按圆环阵列画，`strokes` 必须为空。
     #[serde(default)]
     pub ring_grid: Option<RingGrid>,
+    /// 矩形涂胶（第 7 盘独立 X 校准：双周圈 + 45° 之字填充）。与 `strokes` / `ringGrid` 互斥。
+    #[serde(default)]
+    pub rect_glue: Option<RectGlue>,
     /// 抬笔高度（mm，叠加在 `insertBeforeZ + toolhead.z_offset` 之上）。默认 3.0。
     ///
     /// 只看 `strokes` 分支；旧模板分支仍用写死的 `first_layer_height + 3.0`（逐字节不变）。
@@ -296,6 +299,29 @@ pub struct RingGrid {
     pub order: RingOrder,
     #[serde(default)]
     pub start: RingStart,
+}
+
+/// 矩形涂胶参数（2026-12-27，第 7 盘独立 X 校准 `xoffset-rect`）。
+///
+/// 坐标为**模型网格归零后的局部 mm**。**中间矩形为基准**：`centerX/centerY` 是中间
+/// 那颗矩形的中心（默认 71.75 / 13.5306，对齐模型/垫块中心）；左右按
+/// `(i - 中心下标) × (pitch + offsetStep)` 对称展开，`pitch = 15` 是垫块中心距、
+/// `offsetStep` 是每列相对垫块的偏移步距（默认 0.2，可设 2/1/0.5/0.2）。
+/// `rectW/rectH` 就是路径外框本身（10.679×21.674，不额外放大、不按线宽补偿）。
+/// 内圈、填充区相对外框按 `loopInset` / `fillInset` 内缩，45° 之字填充沿边界步进 `fillStep`。
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RectGlue {
+    pub rect_w: f64,
+    pub rect_h: f64,
+    pub count: usize,
+    pub center_x: f64,
+    pub center_y: f64,
+    pub pitch: f64,
+    pub offset_step: f64,
+    pub loop_inset: f64,
+    pub fill_inset: f64,
+    pub fill_step: f64,
 }
 
 /// `strokeOffsets` 允许的趟数上限，防止异常输入把 G-code 放大到失控。
@@ -565,8 +591,9 @@ pub fn detect_plates(lines: &[String], profiles: &[ModelProfile]) -> Vec<PlateMa
     }
     out.sort_by_key(|m| match m.mode {
         Mode::ZOffset => 0,
-        Mode::XyPrecise | Mode::XyRough => 1,
-        _ => 2,
+        Mode::XOffset => 1,
+        Mode::XyPrecise | Mode::XyRough => 2,
+        _ => 3,
     });
     out
 }
@@ -746,7 +773,7 @@ fn validate(p: &ModelProfile) -> Result<(), String> {
     for m in &p.mode {
         if crate::postproc::calibration::parse_mode_id(m).is_none() {
             return Err(format!(
-                "档 '{}' 的 mode '{}' 不认识 —— 只有 ZOffset / Precise / Rough / Repetition \
+                "档 '{}' 的 mode '{}' 不认识 —— 只有 ZOffset / XOffset / Precise / Rough / Repetition \
                  （旧写法 'XY' 已废：Precise 与 Rough 是两个身份，同一块板就写 \
                  mode = ['Precise', 'Rough']）",
                 p.id, m
@@ -756,6 +783,13 @@ fn validate(p: &ModelProfile) -> Result<(), String> {
     if !p.has_footprint() && !p.mode.iter().any(|m| m.eq_ignore_ascii_case("Repetition")) {
         return Err(format!(
             "档 '{}' 缺 footprintW/footprintH —— 只有 Repetition（L 形件）才可以没有标称外形",
+            p.id
+        ));
+    }
+    // XOffset 与 XY 档一样靠 footprint 认盘，不能缺外形。
+    if p.mode.iter().any(|m| m.eq_ignore_ascii_case("XOffset")) && !p.has_footprint() {
+        return Err(format!(
+            "档 '{}' 缺 footprintW/footprintH —— X 校准档必须声明标称外形",
             p.id
         ));
     }
@@ -781,12 +815,13 @@ fn validate(p: &ModelProfile) -> Result<(), String> {
                     }
                 }
             }
-            Some(crate::postproc::calibration::Mode::XyPrecise)
+            Some(crate::postproc::calibration::Mode::XOffset)
+            | Some(crate::postproc::calibration::Mode::XyPrecise)
             | Some(crate::postproc::calibration::Mode::XyRough)
                 if p.pattern.is_none() =>
             {
                 return Err(format!(
-                    "档 '{}' 缺 [models.pattern] —— XY 图案那七个偏移没有别的来源",
+                    "档 '{}' 缺 [models.pattern] —— 图案参数没有别的来源",
                     p.id
                 ));
             }
@@ -860,8 +895,17 @@ fn validate_xy_pattern(p: &ModelProfile, pat: &XyPattern) -> Result<(), String> 
             ));
         }
     }
+    if let Some(rgl) = &pat.rect_glue {
+        validate_rect_glue(p, rgl)?;
+        if !pat.strokes.is_empty() || pat.ring_grid.is_some() {
+            return Err(format!(
+                "档 '{}' 的 pattern.rectGlue 与 strokes / ringGrid 互斥 —— 只能选一种",
+                p.id
+            ));
+        }
+    }
     if pat.strokes.is_empty() {
-        if pat.ring_grid.is_some() {
+        if pat.ring_grid.is_some() || pat.rect_glue.is_some() {
             return Ok(());
         }
         let old = [
@@ -963,6 +1007,66 @@ fn validate_ring_grid(p: &ModelProfile, rg: &RingGrid) -> Result<(), String> {
         return Err(format!(
             "档 '{}' 的 pattern.ringGrid.fillGap 必须在 0..=50 之间（0 = 只画外圈；拿到 {}）",
             p.id, rg.fill_gap
+        ));
+    }
+    Ok(())
+}
+
+/// 校验矩形涂胶配置：字段坏必须硬错并点出档 id + 字段名。
+fn validate_rect_glue(p: &ModelProfile, g: &RectGlue) -> Result<(), String> {
+    if !(g.rect_w.is_finite() && g.rect_w > 0.0) {
+        return Err(format!(
+            "档 '{}' 的 pattern.rectGlue.rectW 必须是正数（拿到 {}）",
+            p.id, g.rect_w
+        ));
+    }
+    if !(g.rect_h.is_finite() && g.rect_h > 0.0) {
+        return Err(format!(
+            "档 '{}' 的 pattern.rectGlue.rectH 必须是正数（拿到 {}）",
+            p.id, g.rect_h
+        ));
+    }
+    if g.count == 0 || g.count > 64 {
+        return Err(format!(
+            "档 '{}' 的 pattern.rectGlue.count 必须在 1..=64（拿到 {}）",
+            p.id, g.count
+        ));
+    }
+    if !(g.center_x.is_finite() && g.center_y.is_finite()) {
+        return Err(format!(
+            "档 '{}' 的 pattern.rectGlue.centerX/centerY 必须是有限数（拿到 {}, {}）",
+            p.id, g.center_x, g.center_y
+        ));
+    }
+    if !(g.pitch.is_finite() && g.pitch > 0.0) {
+        return Err(format!(
+            "档 '{}' 的 pattern.rectGlue.pitch 必须是正数（拿到 {}）",
+            p.id, g.pitch
+        ));
+    }
+    if !(g.offset_step.is_finite() && g.offset_step >= 0.0 && g.offset_step < 10.0) {
+        return Err(format!(
+            "档 '{}' 的 pattern.rectGlue.offsetStep 必须在 0..10 之间（拿到 {}）",
+            p.id, g.offset_step
+        ));
+    }
+    let half_min = g.rect_w.min(g.rect_h) / 2.0;
+    if !(g.loop_inset.is_finite() && g.loop_inset >= 0.0 && g.loop_inset < half_min) {
+        return Err(format!(
+            "档 '{}' 的 pattern.rectGlue.loopInset 必须在 0..{half_min} 之间（拿到 {}）",
+            p.id, g.loop_inset
+        ));
+    }
+    if !(g.fill_inset.is_finite() && g.fill_inset >= 0.0 && g.fill_inset < half_min) {
+        return Err(format!(
+            "档 '{}' 的 pattern.rectGlue.fillInset 必须在 0..{half_min} 之间（拿到 {}）",
+            p.id, g.fill_inset
+        ));
+    }
+    if !(g.fill_step.is_finite() && g.fill_step > 0.0) {
+        return Err(format!(
+            "档 '{}' 的 pattern.rectGlue.fillStep 必须是正数（拿到 {}）",
+            p.id, g.fill_step
         ));
     }
     Ok(())
@@ -1773,5 +1877,79 @@ square = true
             let err = parse(&bad, "test").expect_err(&format!("{key} 非法应报错"));
             assert!(err.contains(key), "{err}");
         }
+    }
+
+    #[test]
+    fn rect_glue_parses_validates_and_is_exclusive() {
+        let raw = r#"
+[[models]]
+id = 'xoffset-rect'
+mode = ['XOffset']
+footprintW = 143.0
+footprintH = 26.562
+tolerance = 0.5
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.pattern]
+plungeRightAngle = true
+liftZ = 3.0
+datumX = -0.25
+datumY = -0.25
+
+[models.pattern.rectGlue]
+rectW = 10.679
+rectH = 21.674
+count = 7
+centerX = 71.75
+centerY = 13.5306
+pitch = 15.0
+offsetStep = 0.2
+loopInset = 0.457
+fillInset = 0.846
+fillStep = 0.656
+
+[models.centroid]
+dxSign = 0
+dySign = 0
+minRatio = 0.0
+square = false
+"#;
+        let ps = parse(raw, "test").expect("xoffset-rect 解析失败");
+        assert!(ps[0].serves("XOffset"));
+        let pat = ps[0].pattern.as_ref().expect("应有 pattern");
+        let rgl = pat.rect_glue.as_ref().expect("应有 rectGlue");
+        assert_eq!(rgl.rect_w, 10.679);
+        assert_eq!(rgl.rect_h, 21.674);
+        assert_eq!(rgl.center_x, 71.75);
+        assert_eq!(rgl.center_y, 13.5306);
+        assert_eq!(rgl.pitch, 15.0);
+        assert_eq!(rgl.offset_step, 0.2);
+        assert_eq!(rgl.count, 7);
+        assert_eq!(rgl.fill_step, 0.656);
+
+        for (from, to, key) in [
+            ("rectW = 10.679", "rectW = 0", "rectW"),
+            ("rectH = 21.674", "rectH = -1", "rectH"),
+            ("count = 7", "count = 0", "count"),
+            ("pitch = 15.0", "pitch = 0", "pitch"),
+            ("offsetStep = 0.2", "offsetStep = -0.1", "offsetStep"),
+            ("offsetStep = 0.2", "offsetStep = nan", "offsetStep"),
+            ("centerX = 71.75", "centerX = nan", "centerX"),
+            ("loopInset = 0.457", "loopInset = 6.0", "loopInset"),
+            ("fillInset = 0.846", "fillInset = -0.1", "fillInset"),
+            ("fillStep = 0.656", "fillStep = 0", "fillStep"),
+        ] {
+            let bad = raw.replace(from, to);
+            let err = parse(&bad, "test").expect_err(&format!("{key} 非法应报错"));
+            assert!(err.contains(key), "{err}");
+        }
+
+        let with_strokes = raw.replace(
+            "[models.pattern.rectGlue]",
+            "strokes = [\n    { x1 = 10.0, y1 = 12.9, x2 = 19.0, y2 = 12.9 },\n]\n\n[models.pattern.rectGlue]",
+        );
+        let err = parse(&with_strokes, "test").expect_err("rectGlue 与 strokes 应互斥");
+        assert!(err.contains("互斥"), "{err}");
     }
 }

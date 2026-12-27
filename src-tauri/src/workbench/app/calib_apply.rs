@@ -25,16 +25,16 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use toml_edit::{value as toml_value, DocumentMut};
+use toml_edit::{DocumentMut, value as toml_value};
 
 use crate::error::AppError;
 use crate::fsx::atomic::atomic_write;
 use crate::ipc::traced;
 
-use postprocess::postproc::calib_models::{RingGrid, RingOrder, RingStart};
+use postprocess::postproc::calib_models::{RectGlue, RingGrid, RingOrder, RingStart};
 
-use super::calib_strokes::{CalibBoardDoc, CalibStroke, CalibStrokesDoc, RingGridDoc};
-use super::{with_ctx, with_ctx_mut, Ctx};
+use super::calib_strokes::{CalibBoardDoc, CalibStroke, CalibStrokesDoc, RectGlueDoc, RingGridDoc};
+use super::{Ctx, with_ctx, with_ctx_mut};
 
 pub const FORMAL_FILE: &str = "calibration_models.toml";
 pub const OTA_FILE: &str = "assets/calibration/calibration_models.toml";
@@ -47,18 +47,24 @@ pub const PROFILE_ID: &str = "xy-ease";
 /// 涂胶形态由 `ringGrid` 决定：`radius` 外圈半径 + `fillGap` 内部填充间距
 /// （`fillGap > 0` 先画外圈再向内螺线填到圆心成实心胶点；`0` 只画外圈），后处理与工作台共用同一轨迹算法。
 pub const RING_PROFILE_ID: &str = "xy-ring";
+/// 第 7 盘（独立 X 校准，矩形涂胶）对应的后处理档位。
+pub const RECT_PROFILE_ID: &str = "xoffset-rect";
 /// 多合一资产第 4 盘（新 3MF 盘名已改为 `校准模型-Precise EASE.stl`）。
 pub const EASE_BOARD_KEY: &str = "calibration-combined::校准模型-Precise EASE.stl";
 /// 多合一资产第 5 盘（新 9×9 圆环 XY 校准板）。
 pub const RING_BOARD_KEY: &str = "calibration-combined::校准模型-wPlane.005.stl";
+/// 多合一资产第 7 盘（与第 5 盘同名 `校准模型-wPlane.005.stl`，按盘号 `#p7` 区分）。
+pub const RECT_BOARD_KEY: &str = "calibration-combined::校准模型-wPlane.005.stl#p7";
 
-/// 盘参与后处理的两种配置形态。
+/// 盘参与后处理的三种配置形态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoardKind {
     /// 逐条线清单 + 多趟偏移（`xy-ease`）。
     Strokes,
     /// 圆环阵列（`xy-ring`）。
     RingGrid,
+    /// 矩形涂胶（`xoffset-rect`，独立 X 校准）。
+    RectGlue,
 }
 
 impl BoardKind {
@@ -66,6 +72,7 @@ impl BoardKind {
         match self {
             BoardKind::Strokes => "strokes",
             BoardKind::RingGrid => "ringGrid",
+            BoardKind::RectGlue => "rectGlue",
         }
     }
 }
@@ -78,7 +85,7 @@ pub struct BoardMapping {
     pub kind: BoardKind,
 }
 
-pub const BOARD_MAPPINGS: [BoardMapping; 2] = [
+pub const BOARD_MAPPINGS: [BoardMapping; 3] = [
     BoardMapping {
         board_key: EASE_BOARD_KEY,
         profile_id: PROFILE_ID,
@@ -88,6 +95,11 @@ pub const BOARD_MAPPINGS: [BoardMapping; 2] = [
         board_key: RING_BOARD_KEY,
         profile_id: RING_PROFILE_ID,
         kind: BoardKind::RingGrid,
+    },
+    BoardMapping {
+        board_key: RECT_BOARD_KEY,
+        profile_id: RECT_PROFILE_ID,
+        kind: BoardKind::RectGlue,
     },
 ];
 
@@ -190,6 +202,8 @@ pub struct ApplyRecord {
     pub kind: String,
     #[serde(default)]
     pub ring_changes: Vec<RingGridChange>,
+    #[serde(default)]
+    pub rect_changes: Vec<RingGridChange>,
 }
 
 fn ledger_version() -> u32 {
@@ -247,6 +261,8 @@ pub struct CalibBoardState {
     pub draft_changed_stroke_count: usize,
     pub draft_walk_differs: bool,
     pub draft_changed_ring_count: usize,
+    pub draft_rect_exists: bool,
+    pub draft_changed_rect_count: usize,
     pub can_apply: bool,
     pub formal_valid: bool,
     pub formal_error: Option<String>,
@@ -306,11 +322,14 @@ pub struct CalibApplyPreview {
     pub next_strokes: Vec<CalibStroke>,
     pub current_ring_grid: Option<RingGridDoc>,
     pub next_ring_grid: Option<RingGridDoc>,
+    pub current_rect_glue: Option<RectGlueDoc>,
+    pub next_rect_glue: Option<RectGlueDoc>,
     pub current_walk: WalkFields,
     pub next_walk: WalkFields,
     pub changes: Vec<StrokeChange>,
     pub walk_changes: Vec<WalkChange>,
     pub ring_changes: Vec<RingGridChange>,
+    pub rect_changes: Vec<RingGridChange>,
     pub changed_stroke_count: usize,
     pub valid: bool,
     pub validation_error: Option<String>,
@@ -336,6 +355,8 @@ pub struct CalibApplyResult {
     pub changes: Vec<StrokeChange>,
     pub walk_changes: Vec<WalkChange>,
     pub ring_changes: Vec<RingGridChange>,
+    #[serde(default)]
+    pub rect_changes: Vec<RingGridChange>,
     pub warnings: Vec<String>,
     pub state: CalibState,
 }
@@ -375,6 +396,8 @@ pub struct CalibHistoryVersion {
     pub kind: String,
     pub strokes: Vec<CalibStroke>,
     pub ring_grid: Option<RingGridDoc>,
+    #[serde(default)]
+    pub rect_glue: Option<RectGlueDoc>,
     pub walk: Option<WalkFields>,
     pub note: Option<String>,
 }
@@ -479,6 +502,7 @@ fn split_board_key(key: &str) -> (String, String) {
 struct ProfileSnapshot {
     strokes: Vec<CalibStroke>,
     ring_grid: Option<RingGridDoc>,
+    rect_glue: Option<RectGlueDoc>,
     walk: WalkFields,
     #[allow(dead_code)]
     datum_x: f64,
@@ -512,6 +536,21 @@ fn ring_grid_doc_from_model(rg: &RingGrid) -> RingGridDoc {
     }
 }
 
+fn rect_glue_doc_from_model(rg: &RectGlue) -> RectGlueDoc {
+    RectGlueDoc {
+        rect_w: rg.rect_w,
+        rect_h: rg.rect_h,
+        count: rg.count,
+        center_x: rg.center_x,
+        center_y: rg.center_y,
+        pitch: rg.pitch,
+        offset_step: rg.offset_step,
+        loop_inset: rg.loop_inset,
+        fill_inset: rg.fill_inset,
+        fill_step: rg.fill_step,
+    }
+}
+
 fn parse_profile_text(text: &str, profile_id: &str) -> Result<ProfileSnapshot, String> {
     let profiles =
         postprocess::postproc::calib_models::parse(text, "presets/calibration_models.toml")?;
@@ -535,6 +574,7 @@ fn parse_profile_text(text: &str, profile_id: &str) -> Result<ProfileSnapshot, S
             })
             .collect(),
         ring_grid: pattern.ring_grid.as_ref().map(ring_grid_doc_from_model),
+        rect_glue: pattern.rect_glue.as_ref().map(rect_glue_doc_from_model),
         walk: WalkFields {
             round_trip: pattern.round_trip,
             right_angle: pattern.plunge_right_angle,
@@ -596,6 +636,7 @@ fn build_candidate_text(
     mapping: BoardMapping,
     strokes: &[CalibStroke],
     ring_grid: Option<&RingGridDoc>,
+    rect_glue: Option<&RectGlueDoc>,
     walk: &WalkFields,
 ) -> Result<String, AppError> {
     let profile_id = mapping.profile_id;
@@ -700,6 +741,30 @@ fn build_candidate_text(
             rg_table["order"] = toml_value(rg.order.as_str());
             rg_table["start"] = toml_value(rg.start.as_str());
         }
+        BoardKind::RectGlue => {
+            let rgl = rect_glue.ok_or_else(|| {
+                AppError::invalid_argument("矩形涂胶盘缺少 rectGlue 参数")
+                    .with_message_code(E_CALIB_APPLY_INVALID_001)
+            })?;
+            super::calib_strokes::check_rect_glue(profile_id, rgl)?;
+            let rg_table = pattern
+                .get_mut("rectGlue")
+                .and_then(|i| i.as_table_mut())
+                .ok_or_else(|| {
+                    AppError::corrupted(format!("档 '{profile_id}' 缺 [models.pattern.rectGlue]"))
+                        .with_message_code(E_CALIB_APPLY_FORMAL_001)
+                })?;
+            rg_table["rectW"] = toml_value(rgl.rect_w);
+            rg_table["rectH"] = toml_value(rgl.rect_h);
+            rg_table["count"] = toml_value(rgl.count as i64);
+            rg_table["centerX"] = toml_value(rgl.center_x);
+            rg_table["centerY"] = toml_value(rgl.center_y);
+            rg_table["pitch"] = toml_value(rgl.pitch);
+            rg_table["offsetStep"] = toml_value(rgl.offset_step);
+            rg_table["loopInset"] = toml_value(rgl.loop_inset);
+            rg_table["fillInset"] = toml_value(rgl.fill_inset);
+            rg_table["fillStep"] = toml_value(rgl.fill_step);
+        }
     }
     Ok(doc.to_string())
 }
@@ -786,7 +851,7 @@ fn walk_changes(before: &WalkFields, after: &WalkFields) -> Vec<WalkChange> {
 fn walk_changes_for(kind: BoardKind, before: &WalkFields, after: &WalkFields) -> Vec<WalkChange> {
     match kind {
         BoardKind::Strokes => walk_changes(before, after),
-        BoardKind::RingGrid => {
+        BoardKind::RingGrid | BoardKind::RectGlue => {
             let mut b = before.clone();
             let mut a = after.clone();
             b.stroke_offsets.clear();
@@ -872,6 +937,87 @@ fn ring_grid_changes(
                 .unwrap_or_else(|| "（无）".to_owned()),
             after: after
                 .map(ring_summary)
+                .unwrap_or_else(|| "（无）".to_owned()),
+        }],
+    }
+}
+
+fn rect_glue_summary(rg: &RectGlueDoc) -> String {
+    format!(
+        "{}个 rect={}x{} 中间=({}, {}) pitch={} offsetStep={} loopInset={} fillInset={} fillStep={}",
+        rg.count,
+        fmt_toml_f64(rg.rect_w),
+        fmt_toml_f64(rg.rect_h),
+        fmt_toml_f64(rg.center_x),
+        fmt_toml_f64(rg.center_y),
+        fmt_toml_f64(rg.pitch),
+        fmt_toml_f64(rg.offset_step),
+        fmt_toml_f64(rg.loop_inset),
+        fmt_toml_f64(rg.fill_inset),
+        fmt_toml_f64(rg.fill_step)
+    )
+}
+
+fn rect_glue_changes(
+    before: Option<&RectGlueDoc>,
+    after: Option<&RectGlueDoc>,
+) -> Vec<RingGridChange> {
+    match (before, after) {
+        (None, None) => Vec::new(),
+        (Some(b), Some(a)) => {
+            let mut out = Vec::new();
+            let mut push = |key: &str, bv: String, av: String| {
+                if bv != av {
+                    out.push(RingGridChange {
+                        key: key.to_owned(),
+                        before: bv,
+                        after: av,
+                    });
+                }
+            };
+            push("rectW", fmt_toml_f64(b.rect_w), fmt_toml_f64(a.rect_w));
+            push("rectH", fmt_toml_f64(b.rect_h), fmt_toml_f64(a.rect_h));
+            push("count", b.count.to_string(), a.count.to_string());
+            push(
+                "centerX",
+                fmt_toml_f64(b.center_x),
+                fmt_toml_f64(a.center_x),
+            );
+            push(
+                "centerY",
+                fmt_toml_f64(b.center_y),
+                fmt_toml_f64(a.center_y),
+            );
+            push("pitch", fmt_toml_f64(b.pitch), fmt_toml_f64(a.pitch));
+            push(
+                "offsetStep",
+                fmt_toml_f64(b.offset_step),
+                fmt_toml_f64(a.offset_step),
+            );
+            push(
+                "loopInset",
+                fmt_toml_f64(b.loop_inset),
+                fmt_toml_f64(a.loop_inset),
+            );
+            push(
+                "fillInset",
+                fmt_toml_f64(b.fill_inset),
+                fmt_toml_f64(a.fill_inset),
+            );
+            push(
+                "fillStep",
+                fmt_toml_f64(b.fill_step),
+                fmt_toml_f64(a.fill_step),
+            );
+            out
+        }
+        _ => vec![RingGridChange {
+            key: "rectGlue".to_owned(),
+            before: before
+                .map(rect_glue_summary)
+                .unwrap_or_else(|| "（无）".to_owned()),
+            after: after
+                .map(rect_glue_summary)
                 .unwrap_or_else(|| "（无）".to_owned()),
         }],
     }
@@ -1011,10 +1157,12 @@ fn board_state_for(
     };
     let draft_stroke_count = board.map(|b| b.strokes.len()).unwrap_or(0);
     let draft_ring_exists = board.and_then(|b| b.ring_grid.as_ref()).is_some();
+    let draft_rect_exists = board.and_then(|b| b.rect_glue.as_ref()).is_some();
     let mut differs = false;
     let mut changed_strokes = 0usize;
     let mut walk_differs = false;
     let mut changed_ring = 0usize;
+    let mut changed_rect = 0usize;
     if let (Some(b), Some(dw), Ok(fs)) = (board, draft_walk_fields, formal) {
         match mapping.kind {
             BoardKind::Strokes => {
@@ -1031,6 +1179,13 @@ fn board_state_for(
                 walk_differs = !wc.is_empty();
                 differs = !ch.is_empty() || walk_differs;
             }
+            BoardKind::RectGlue => {
+                let ch = rect_glue_changes(fs.rect_glue.as_ref(), b.rect_glue.as_ref());
+                let wc = walk_changes_for(mapping.kind, &fs.walk, dw);
+                changed_rect = ch.len();
+                walk_differs = !wc.is_empty();
+                differs = !ch.is_empty() || walk_differs;
+            }
         }
     } else if board.is_some() {
         differs = true;
@@ -1038,6 +1193,7 @@ fn board_state_for(
     let board_ready = match mapping.kind {
         BoardKind::Strokes => board.is_some(),
         BoardKind::RingGrid => draft_ring_exists,
+        BoardKind::RectGlue => draft_rect_exists,
     };
     CalibBoardState {
         board_key: mapping.board_key.to_owned(),
@@ -1050,6 +1206,8 @@ fn board_state_for(
         draft_changed_stroke_count: changed_strokes,
         draft_walk_differs: walk_differs,
         draft_changed_ring_count: changed_ring,
+        draft_rect_exists,
+        draft_changed_rect_count: changed_rect,
         can_apply: draft_exists && board_ready && formal_valid,
         formal_valid,
         formal_error,
@@ -1067,6 +1225,10 @@ fn state_at(env: &ApplyEnv<'_>) -> Result<CalibState, AppError> {
     };
     let formal_ring = match &formal.text {
         Some(text) => parse_profile_text(text, RING_PROFILE_ID),
+        None => Err("正式档表不存在".to_owned()),
+    };
+    let formal_rect = match &formal.text {
+        Some(text) => parse_profile_text(text, RECT_PROFILE_ID),
         None => Err("正式档表不存在".to_owned()),
     };
     let (formal_valid, formal_error, formal_strokes) = match &formal_ease {
@@ -1090,6 +1252,13 @@ fn state_at(env: &ApplyEnv<'_>) -> Result<CalibState, AppError> {
         board_state_for(
             BOARD_MAPPINGS[1],
             &formal_ring,
+            draft_doc.as_ref(),
+            draft_walk_fields.as_ref(),
+            draft.exists,
+        ),
+        board_state_for(
+            BOARD_MAPPINGS[2],
+            &formal_rect,
             draft_doc.as_ref(),
             draft_walk_fields.as_ref(),
             draft.exists,
@@ -1165,9 +1334,11 @@ struct Prepared {
     draft_sha256: String,
     current_strokes: Vec<CalibStroke>,
     current_ring_grid: Option<RingGridDoc>,
+    current_rect_glue: Option<RectGlueDoc>,
     current_walk: WalkFields,
     next_strokes: Vec<CalibStroke>,
     next_ring_grid: Option<RingGridDoc>,
+    next_rect_glue: Option<RectGlueDoc>,
     next_walk: WalkFields,
     candidate_text: Option<String>,
     candidate_sha256: Option<String>,
@@ -1176,6 +1347,7 @@ struct Prepared {
     changes: Vec<StrokeChange>,
     walk_changes: Vec<WalkChange>,
     ring_changes: Vec<RingGridChange>,
+    rect_changes: Vec<RingGridChange>,
     unchanged: bool,
 }
 
@@ -1212,8 +1384,8 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         ))
         .with_message_code(E_CALIB_APPLY_DRAFT_001)
     })?;
-    let (next_strokes, next_ring_grid) = match mapping.kind {
-        BoardKind::Strokes => (board.strokes.clone(), None),
+    let (next_strokes, next_ring_grid, next_rect_glue) = match mapping.kind {
+        BoardKind::Strokes => (board.strokes.clone(), None, None),
         BoardKind::RingGrid => {
             let rg = board.ring_grid.clone().ok_or_else(|| {
                 AppError::invalid_argument(format!(
@@ -1221,19 +1393,34 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
                 ))
                 .with_message_code(E_CALIB_APPLY_DRAFT_001)
             })?;
-            (Vec::new(), Some(rg))
+            (Vec::new(), Some(rg), None)
+        }
+        BoardKind::RectGlue => {
+            let rgl = board.rect_glue.clone().ok_or_else(|| {
+                AppError::invalid_argument(format!(
+                    "草稿里没有这块盘（{board_key}）的 rectGlue：先在工作台保存草稿"
+                ))
+                .with_message_code(E_CALIB_APPLY_DRAFT_001)
+            })?;
+            (Vec::new(), None, Some(rgl))
         }
     };
     let next_walk = draft_walk(&doc);
     let changes = match mapping.kind {
         BoardKind::Strokes => stroke_changes(&current.strokes, &next_strokes),
-        BoardKind::RingGrid => Vec::new(),
+        BoardKind::RingGrid | BoardKind::RectGlue => Vec::new(),
     };
     let ring_changes = match mapping.kind {
         BoardKind::RingGrid => {
             ring_grid_changes(current.ring_grid.as_ref(), next_ring_grid.as_ref())
         }
-        BoardKind::Strokes => Vec::new(),
+        BoardKind::Strokes | BoardKind::RectGlue => Vec::new(),
+    };
+    let rect_changes = match mapping.kind {
+        BoardKind::RectGlue => {
+            rect_glue_changes(current.rect_glue.as_ref(), next_rect_glue.as_ref())
+        }
+        BoardKind::Strokes | BoardKind::RingGrid => Vec::new(),
     };
     let walk_changes = walk_changes_for(mapping.kind, &current.walk, &next_walk);
 
@@ -1242,6 +1429,7 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         mapping,
         &next_strokes,
         next_ring_grid.as_ref(),
+        next_rect_glue.as_ref(),
         &next_walk,
     ) {
         Ok(text) => {
@@ -1275,9 +1463,11 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         draft_sha256,
         current_strokes: current.strokes,
         current_ring_grid: current.ring_grid,
+        current_rect_glue: current.rect_glue,
         current_walk: current.walk,
         next_strokes,
         next_ring_grid,
+        next_rect_glue,
         next_walk,
         candidate_text,
         candidate_sha256,
@@ -1286,6 +1476,7 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         changes,
         walk_changes,
         ring_changes,
+        rect_changes,
         unchanged,
     })
 }
@@ -1333,11 +1524,14 @@ fn preview_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<CalibApplyPreview, 
         next_strokes: p.next_strokes,
         current_ring_grid: p.current_ring_grid,
         next_ring_grid: p.next_ring_grid,
+        current_rect_glue: p.current_rect_glue,
+        next_rect_glue: p.next_rect_glue,
         current_walk: p.current_walk,
         next_walk: p.next_walk,
         changes: p.changes,
         walk_changes: p.walk_changes,
         ring_changes: p.ring_changes,
+        rect_changes: p.rect_changes,
         changed_stroke_count,
         valid: p.valid,
         validation_error: p.validation_error,
@@ -1458,6 +1652,7 @@ fn confirm_at(
         walk_changes: p.walk_changes.clone(),
         kind: p.mapping.kind.as_str().to_owned(),
         ring_changes: p.ring_changes.clone(),
+        rect_changes: p.rect_changes.clone(),
     };
     ledger.applies.push(record);
     let ledger_bytes = render_ledger(&ledger)?;
@@ -1484,6 +1679,7 @@ fn confirm_at(
         changes: p.changes,
         walk_changes: p.walk_changes,
         ring_changes: p.ring_changes,
+        rect_changes: p.rect_changes,
         warnings: state.warnings.clone(),
         state,
     })
@@ -1625,6 +1821,7 @@ fn history_version_at(env: &ApplyEnv<'_>, index: usize) -> Result<CalibHistoryVe
                 kind,
                 strokes: snap.strokes,
                 ring_grid: snap.ring_grid,
+                rect_glue: snap.rect_glue,
                 walk: Some(snap.walk),
                 note,
             })
@@ -1640,6 +1837,7 @@ fn history_version_at(env: &ApplyEnv<'_>, index: usize) -> Result<CalibHistoryVe
             kind,
             strokes: Vec::new(),
             ring_grid: None,
+            rect_glue: None,
             walk: None,
             note: Some("这一版在 git 历史里找不到（可能尚未提交过），无法回看或载入".to_owned()),
         }),
@@ -1778,6 +1976,39 @@ dxSign = 0
 dySign = 0
 minRatio = 0.0
 square = true
+
+[[models]]
+id = 'xoffset-rect'
+mode = ['XOffset']
+footprintW = 143.0
+footprintH = 26.562
+tolerance = 0.5
+insertBeforeZ = 0.4
+noDwell = true
+
+[models.pattern]
+plungeRightAngle = true
+liftZ = 3.0
+datumX = -0.25
+datumY = -0.25
+
+[models.pattern.rectGlue]
+rectW = 10.679
+rectH = 21.674
+count = 7
+centerX = 71.75
+centerY = 13.5306
+pitch = 15.0
+offsetStep = 0.2
+loopInset = 0.457
+fillInset = 0.846
+fillStep = 0.656
+
+[models.centroid]
+dxSign = 0
+dySign = 0
+minRatio = 0.0
+square = false
 "#
         .to_owned()
     }
@@ -1816,6 +2047,7 @@ square = true
             BOARD_MAPPINGS[0],
             &sample_strokes(),
             None,
+            None,
             &sample_walk(),
         )
         .unwrap();
@@ -1842,6 +2074,7 @@ square = true
             BOARD_MAPPINGS[0],
             &sample_strokes(),
             None,
+            None,
             &bad_walk,
         )
         .unwrap();
@@ -1858,6 +2091,7 @@ square = true
             &sample_formal(),
             BOARD_MAPPINGS[0],
             &zero,
+            None,
             None,
             &sample_walk(),
         )
@@ -1938,6 +2172,7 @@ square = true
             BOARD_MAPPINGS[0],
             &sample_strokes(),
             None,
+            None,
             &walk,
         )
         .unwrap();
@@ -1995,6 +2230,7 @@ square = true
             }],
             kind: "strokes".to_owned(),
             ring_changes: Vec::new(),
+            rect_changes: Vec::new(),
         });
         ledger.applies.push(ApplyRecord {
             applied_at: "2026-12-25 14:05:00".to_owned(),
@@ -2018,6 +2254,7 @@ square = true
             walk_changes: Vec::new(),
             kind: "strokes".to_owned(),
             ring_changes: Vec::new(),
+            rect_changes: Vec::new(),
         });
         let text = render_ledger(&ledger).expect("台账序列化");
         let back: LedgerDoc = toml_edit::de::from_str(&text).expect("台账反序列化");
@@ -2076,6 +2313,23 @@ square = true
             .find(|b| b.key == RING_BOARD_KEY)
             .unwrap();
         ring_board.ring_grid.as_mut().unwrap().radius = 2.5;
+        doc.boards.push(CalibBoardDoc {
+            key: RECT_BOARD_KEY.to_owned(),
+            strokes: Vec::new(),
+            ring_grid: None,
+            rect_glue: Some(RectGlueDoc {
+                rect_w: 11.0,
+                rect_h: 21.674,
+                count: 7,
+                center_x: 71.75,
+                center_y: 13.5306,
+                pitch: 15.0,
+                offset_step: 0.2,
+                loop_inset: 0.457,
+                fill_inset: 0.846,
+                fill_step: 0.656,
+            }),
+        });
         let body = toml_edit::ser::to_string_pretty(&doc).unwrap();
         let _ = write_bytes(&dir.join(DRAFT_FILE), body.as_bytes());
         let _ = write_bytes(&dir.join(OTA_FILE), sample_formal().as_bytes());
@@ -2168,11 +2422,13 @@ square = true
 
         let preview = preview_at(&env, EASE_BOARD_KEY).expect("预演仍返回校验结果");
         assert!(!preview.valid);
-        assert!(preview
-            .validation_error
-            .as_deref()
-            .unwrap()
-            .contains("liftZ"));
+        assert!(
+            preview
+                .validation_error
+                .as_deref()
+                .unwrap()
+                .contains("liftZ")
+        );
         let err = confirm_at(
             &env,
             EASE_BOARD_KEY,
@@ -2208,10 +2464,12 @@ square = true
         crate::fsx::atomic::atomic_write(&dir.path().join(OTA_FILE), b"dummy").unwrap();
         let state = state_at(&env).expect("状态");
         assert!(!state.formal_matches_ota);
-        assert!(state
-            .warnings
-            .iter()
-            .any(|w| w.contains("OTA 资产副本当前不一致")));
+        assert!(
+            state
+                .warnings
+                .iter()
+                .any(|w| w.contains("OTA 资产副本当前不一致"))
+        );
     }
 
     #[test]
@@ -2273,6 +2531,75 @@ square = true
         let err = confirm_at(
             &env,
             RING_BOARD_KEY,
+            &preview.draft_sha256,
+            &result.formal_sha256,
+        )
+        .expect_err("无变化应拒绝");
+        assert!(err.message.contains("没有需要应用的改动"), "{err:?}");
+    }
+
+    /// 第 7 盘矩形涂胶：预演只读、确认只改 `[models.pattern.rectGlue]`，正式/OTA 同字节，
+    /// 台账与历史版本能读回 rectGlue。
+    #[test]
+    fn rect_board_preview_and_confirm_rewrites_rect_glue_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = write_fixture(dir.path());
+        let formal_before = std::fs::read(dir.path().join(FORMAL_FILE)).unwrap();
+
+        let preview = preview_at(&env, RECT_BOARD_KEY).expect("矩形盘预演");
+        assert_eq!(preview.profile_id, RECT_PROFILE_ID);
+        assert_eq!(preview.kind, "rectGlue");
+        assert!(preview.valid, "{:?}", preview.validation_error);
+        assert!(!preview.unchanged);
+        assert!(preview.changes.is_empty());
+        assert_eq!(preview.rect_changes.len(), 1, "{:?}", preview.rect_changes);
+        assert_eq!(preview.rect_changes[0].key, "rectW");
+        assert_eq!(preview.rect_changes[0].before, "10.679");
+        assert_eq!(preview.rect_changes[0].after, "11.0");
+        assert_eq!(preview.current_rect_glue.as_ref().unwrap().rect_w, 10.679);
+        assert_eq!(preview.next_rect_glue.as_ref().unwrap().rect_w, 11.0);
+        assert_eq!(
+            std::fs::read(dir.path().join(FORMAL_FILE)).unwrap(),
+            formal_before,
+            "预演一个字节都不写"
+        );
+
+        let result = confirm_at(
+            &env,
+            RECT_BOARD_KEY,
+            &preview.draft_sha256,
+            &preview.formal_sha256,
+        )
+        .expect("确认应用矩形盘");
+        assert_eq!(result.kind, "rectGlue");
+        assert_eq!(result.rect_changes.len(), 1);
+        let formal_after = std::fs::read_to_string(dir.path().join(FORMAL_FILE)).unwrap();
+        assert!(formal_after.contains("rectW = 11.0"), "{formal_after}");
+        assert!(formal_after.contains("rectH = 21.674"), "{formal_after}");
+        assert!(
+            formal_after.contains("id = 'xy-ease'"),
+            "其它档位保留: {formal_after}"
+        );
+        assert_eq!(
+            std::fs::read(dir.path().join(FORMAL_FILE)).unwrap(),
+            std::fs::read(dir.path().join(OTA_FILE)).unwrap(),
+            "正式配置与 OTA 副本必须逐字节一致"
+        );
+        let ledger = read_ledger_at(dir.path()).unwrap();
+        assert_eq!(ledger.applies.len(), 1);
+        assert_eq!(ledger.applies[0].kind, "rectGlue");
+        assert_eq!(ledger.applies[0].source.profile_id, RECT_PROFILE_ID);
+        assert_eq!(ledger.applies[0].rect_changes.len(), 1);
+
+        let ver = history_version_at(&env, 0).expect("历史版本");
+        assert!(ver.found);
+        assert_eq!(ver.profile_id, RECT_PROFILE_ID);
+        assert_eq!(ver.kind, "rectGlue");
+        assert_eq!(ver.rect_glue.as_ref().unwrap().rect_w, 11.0);
+
+        let err = confirm_at(
+            &env,
+            RECT_BOARD_KEY,
             &preview.draft_sha256,
             &result.formal_sha256,
         )

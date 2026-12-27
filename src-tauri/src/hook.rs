@@ -930,6 +930,47 @@ fn result_facts(done: &postprocess::pipeline::ProcessResult) -> crate::hook_ipc:
         /* 热床预涂胶：结果屏要拿它提醒"盯住首层"。校准件那一趟内核不插涂胶块
         （`bed_glue::apply_bed_glue` 直接返回），所以这里也不报 —— 报了就是假警报 */
         bed_glue: ir.prefs.bed_glue_enabled && !ir.safety.is_calibration_mode,
+        calib_adjust: calibration_adjust_notice(done),
+    }
+}
+
+/// 从命中档位里搬出本次校准的排列调整（目前只有矩形涂胶 `rectGlue`）。
+fn calibration_adjust_notice(
+    done: &postprocess::pipeline::ProcessResult,
+) -> Option<crate::hook_ipc::CalibAdjustNotice> {
+    let profiles = postprocess::postproc::machine_dims::tables().calibration_models()?;
+    for receipt in &done.calibration_receipt {
+        let Some(pid) = receipt.profile_id.as_deref() else {
+            continue;
+        };
+        let Some(profile) = profiles.iter().find(|p| p.id == pid) else {
+            continue;
+        };
+        let Some(rg) = profile
+            .pattern
+            .as_ref()
+            .and_then(|pat| pat.rect_glue.as_ref())
+        else {
+            continue;
+        };
+        return Some(rect_glue_adjust_notice(rg));
+    }
+    None
+}
+
+/// 矩形涂胶档 → 模态框显示的调整摘要（中间对齐 + 每列偏移步距）。
+fn rect_glue_adjust_notice(
+    rg: &postprocess::postproc::calib_models::RectGlue,
+) -> crate::hook_ipc::CalibAdjustNotice {
+    let center_idx = rg.count.saturating_sub(1) as f64 / 2.0;
+    crate::hook_ipc::CalibAdjustNotice {
+        kind: "rectGlue".to_owned(),
+        count: rg.count,
+        offset_step: rg.offset_step,
+        spacing: rg.pitch + rg.offset_step,
+        center_x: rg.center_x,
+        center_y: rg.center_y,
+        max_offset: center_idx * rg.offset_step,
     }
 }
 
@@ -3843,6 +3884,31 @@ mod tests {
 
     use super::*;
     use postprocess::pipeline::{ProgressEvent, Step};
+
+    /// 第 7 盘矩形涂胶的调整摘要：中间对齐、每列偏移 0.2、中心距 15.2、最外 ±0.6。
+    #[test]
+    fn rect_glue_adjust_notice_reports_step_and_spacing() {
+        let rg = postprocess::postproc::calib_models::RectGlue {
+            rect_w: 10.679,
+            rect_h: 21.674,
+            count: 7,
+            center_x: 71.75,
+            center_y: 13.5306,
+            pitch: 15.0,
+            offset_step: 0.2,
+            loop_inset: 0.457,
+            fill_inset: 0.846,
+            fill_step: 0.656,
+        };
+        let n = rect_glue_adjust_notice(&rg);
+        assert_eq!(n.kind, "rectGlue");
+        assert_eq!(n.count, 7);
+        assert_eq!(n.offset_step, 0.2);
+        assert!((n.spacing - 15.2).abs() < 1e-9);
+        assert!((n.max_offset - 0.6).abs() < 1e-9);
+        assert_eq!(n.center_x, 71.75);
+        assert_eq!(n.center_y, 13.5306);
+    }
 
     /// **存档里那一格必须说真话**（2026-10-19）。
     ///

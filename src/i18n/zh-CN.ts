@@ -1994,6 +1994,10 @@ export const zhCN = {
   'postproc.facts.fileSize': '文件大小',
   'postproc.facts.elapsed': '处理耗时 / 大小',
   'postproc.facts.elapsedValue': '{sec} 秒 / {size}',
+  'postproc.facts.calibAdjust': '校准调整',
+  'postproc.facts.calibAdjustRect': '中间对齐 · 每列 {step} mm',
+  'postproc.facts.calibAdjustRectTip':
+    '{count} 个矩形：中间那颗保持对齐，左右每列依次错开 {step} mm（相邻中心距 {spacing} mm，最外 ±{max} mm）',
   'postproc.facts.debugPlan': '调试动作',
   /* 调试那一趟的「测试范围」那组（右栏四行，与左栏动作表等高） */
   'postproc.debug.scopeTitle': '测试范围',

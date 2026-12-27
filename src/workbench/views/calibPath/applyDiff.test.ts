@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changeKind, changeKindLabel, fmtNum, shortSha, strokeCoords, walkLabel, walkValue } from './applyDiff'
+import { changeKind, changeKindLabel, fmtNum, rectLabel, shortSha, strokeCoords, walkLabel, walkValue } from './applyDiff'
 
 describe('applyDiff 展示逻辑', () => {
   it('坐标格式：整数补一位小数，非整数去尾零', () => {
@@ -30,6 +30,14 @@ describe('applyDiff 展示逻辑', () => {
     expect(walkValue('true')).toBe('开')
     expect(walkValue('false')).toBe('关')
     expect(walkValue('3.5')).toBe('3.5')
+  })
+
+  it('矩形涂胶字段名', () => {
+    expect(rectLabel('rectW')).toContain('矩形宽')
+    expect(rectLabel('centerY')).toContain('中心 Y')
+    expect(rectLabel('offsetStep')).toContain('偏移步距')
+    expect(rectLabel('fillStep')).toContain('填充步距')
+    expect(rectLabel('unknownKey')).toBe('unknownKey')
   })
 
   it('短哈希：空显示破折号，超长截断带省略号', () => {

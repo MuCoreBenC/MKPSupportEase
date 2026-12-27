@@ -831,3 +831,88 @@ fn ordinary_zoffset_profile_still_inserts_at_the_file_tail() {
         "旧档收场仍走 Z100: {out:?}"
     );
 }
+
+/// 第 7 盘独立 X 校准（`XOffset` / `xoffset-rect`）：`insertBeforeZ = 0.4` ⇒
+/// 插到首个 `Z_HEIGHT > 0.4`（0.6 层）的 `; CHANGE_LAYER` 之前；矩形路径按给定
+/// 10.679×21.674 外框、无 G4、胶笔不输出 E。
+#[test]
+fn xoffset_rect_inserts_midprint_before_the_0_6_layer() {
+    let mut ir = fixture_ir();
+    ir.safety.calibration_execution_mode = "print_then_calibrate".to_string();
+    ir.toolhead.nozzle_switch_temperature = 245.0;
+    let bbox = Some(BBox {
+        x_min: 18.5,
+        x_max: 161.5,
+        y_min: 76.719,
+        y_max: 103.281,
+    });
+    let content = lines(&[
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.2",
+        "; LAYER_HEIGHT: 0.2",
+        "G1 X100.0 Y90.0 E0.5",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.4",
+        "; LAYER_HEIGHT: 0.2",
+        "G1 X101.0 Y90.0 E0.5",
+        "; CHANGE_LAYER",
+        "; Z_HEIGHT: 0.6",
+        "; LAYER_HEIGHT: 0.2",
+        "G1 X102.0 Y90.0 E0.5",
+        "; filament end gcode",
+        "M104 S0",
+    ]);
+    let out = insert_calibration_gcode(
+        content,
+        Mode::XOffset,
+        &mut ir,
+        bbox,
+        CentroidResult::default(),
+        2,
+        3,
+    )
+    .expect("插入失败");
+    let cal = out
+        .iter()
+        .position(|l| l == "; X Offset Calibration")
+        .expect("应插入 X 校准块");
+    let anchor = out
+        .iter()
+        .enumerate()
+        .find_map(|(i, l)| {
+            (l == "; CHANGE_LAYER"
+                && out[i + 1..(i + 1 + 8).min(out.len())]
+                    .iter()
+                    .any(|x| x == "; Z_HEIGHT: 0.6"))
+            .then_some(i)
+        })
+        .expect("找不到 0.6 层 CHANGE_LAYER");
+    assert!(cal < anchor, "校准块应在 0.6 层 CHANGE_LAYER 之前: {out:?}");
+    let z04 = out
+        .iter()
+        .position(|l| l == "; Z_HEIGHT: 0.4")
+        .expect("找不到 0.4 层");
+    assert!(cal > z04, "校准块应在 0.4 层之后: {out:?}");
+    assert!(
+        out.iter().any(|l| l == "G1 X49.283 Y100.38"),
+        "矩形路径按中间对齐/每列 0.2 的给定外框起点落点: {out:?}"
+    );
+    assert!(
+        out.iter().any(|l| l == "G1 X49.74 Y100.837"),
+        "第 1 个矩形外圈右上角: {out:?}"
+    );
+    assert!(
+        out.iter().any(|l| l == "G1 X140.939 Y100.837"),
+        "第 7 个矩形右沿（间距 15.2）: {out:?}"
+    );
+    assert!(!out.iter().any(|l| l.contains("G4 P")), "noDwell 不写 G4");
+    assert!(
+        out.iter()
+            .any(|l| l == "; Calibration Runtime: resume printing"),
+        "中途插完后应续打恢复: {out:?}"
+    );
+    assert!(
+        out.iter().any(|l| l == "; Z_HEIGHT: 0.6"),
+        "0.6 层应保留续打"
+    );
+}

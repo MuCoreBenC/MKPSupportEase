@@ -19,7 +19,7 @@ use crate::error::AppError;
 use crate::fsx::atomic::atomic_write;
 use crate::ipc::traced;
 
-use super::{with_ctx, with_ctx_mut, Ctx};
+use super::{Ctx, with_ctx, with_ctx_mut};
 
 pub const CALIB_STROKES_FILE: &str = "calib-strokes.toml";
 
@@ -83,17 +83,47 @@ pub struct RingGridDoc {
     pub start: String,
 }
 
+/// 矩形涂胶参数（第 7 盘 xrect 用）：坐标为 3MF 网格归零后的模型局部 mm。
+///
+/// **中间矩形为基准**：`centerX/centerY` 是中间那颗矩形的中心（默认模型中心
+/// 71.75 / 13.5306，正好对齐中间垫块），改步距不会挪动它；左右按
+/// `(i − 中心下标) × (pitch + offsetStep)` 对称展开，`pitch = 15` 是垫块中心距，
+/// `offsetStep` 是每列相对垫块的偏移步距（默认 0.2，可设 2/1/0.5/0.2）。
+/// `rectW/rectH` 就是给定路径外框（10.679×21.674，不额外放大/不按线宽补偿）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RectGlueDoc {
+    pub rect_w: f64,
+    pub rect_h: f64,
+    pub count: usize,
+    pub center_x: f64,
+    pub center_y: f64,
+    /// 基准间距（模型垫块中心距 mm）。
+    pub pitch: f64,
+    /// 每列相对垫块中心的偏移步距（mm）：相邻矩形中心距 = pitch + offsetStep。
+    pub offset_step: f64,
+    /// 内圈相对外圈的单边内缩。
+    pub loop_inset: f64,
+    /// 45° 之字填充区域相对外圈的单边内缩。
+    pub fill_inset: f64,
+    /// 填充线相邻间距（沿边界步进）。
+    pub fill_step: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalibBoardDoc {
-    /// 盘的稳定标识（`assetId::plate.name`）
+    /// 盘的稳定标识（旧盘 `assetId::plate.name`；同名第 7 盘带 `#p7` 后缀）
     pub key: String,
-    /// 直线清单（EASE1 等线条盘用；圆环盘为空）。
+    /// 直线清单（EASE1 等线条盘用；圆环盘 / 矩形盘为空）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub strokes: Vec<CalibStroke>,
     /// 圆环阵列（wPlane.005 圆环盘用；线条盘为 None）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ring_grid: Option<RingGridDoc>,
+    /// 矩形涂胶（第 7 盘 xrect 用；其它盘为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rect_glue: Option<RectGlueDoc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -248,6 +278,57 @@ pub(crate) fn check_ring_grid(key: &str, rg: &RingGridDoc) -> Result<(), AppErro
     Ok(())
 }
 
+/// 校验矩形涂胶参数：有限数、正尺寸、数量与内缩不越界。
+pub(crate) fn check_rect_glue(key: &str, rg: &RectGlueDoc) -> Result<(), AppError> {
+    let err = |field: &str, detail: String| -> AppError {
+        AppError::invalid_argument(format!("盘 {key} 的 rectGlue.{field} {detail}"))
+    };
+    if !(rg.rect_w.is_finite() && rg.rect_w > 0.0) {
+        return Err(err("rectW", format!("必须是正数，收到 {}", rg.rect_w)));
+    }
+    if !(rg.rect_h.is_finite() && rg.rect_h > 0.0) {
+        return Err(err("rectH", format!("必须是正数，收到 {}", rg.rect_h)));
+    }
+    if rg.count == 0 || rg.count > 64 {
+        return Err(err("count", format!("必须在 1..=64，收到 {}", rg.count)));
+    }
+    if !(rg.center_x.is_finite() && rg.center_y.is_finite()) {
+        return Err(err(
+            "centerX/centerY",
+            format!("必须是有限数，收到 {}, {}", rg.center_x, rg.center_y),
+        ));
+    }
+    if !(rg.pitch.is_finite() && rg.pitch > 0.0) {
+        return Err(err("pitch", format!("必须是正数，收到 {}", rg.pitch)));
+    }
+    if !(rg.offset_step.is_finite() && rg.offset_step >= 0.0 && rg.offset_step < 10.0) {
+        return Err(err(
+            "offsetStep",
+            format!("必须在 0..10 之间，收到 {}", rg.offset_step),
+        ));
+    }
+    let half_min = rg.rect_w.min(rg.rect_h) / 2.0;
+    if !(rg.loop_inset.is_finite() && rg.loop_inset >= 0.0 && rg.loop_inset < half_min) {
+        return Err(err(
+            "loopInset",
+            format!("必须在 0..{half_min} 之间，收到 {}", rg.loop_inset),
+        ));
+    }
+    if !(rg.fill_inset.is_finite() && rg.fill_inset >= 0.0 && rg.fill_inset < half_min) {
+        return Err(err(
+            "fillInset",
+            format!("必须在 0..{half_min} 之间，收到 {}", rg.fill_inset),
+        ));
+    }
+    if !(rg.fill_step.is_finite() && rg.fill_step > 0.0) {
+        return Err(err(
+            "fillStep",
+            format!("必须是正数，收到 {}", rg.fill_step),
+        ));
+    }
+    Ok(())
+}
+
 fn check_doc(doc: &CalibStrokesDoc) -> Result<(), AppError> {
     if !matches!(doc.opt.order.as_str(), "seq" | "hfirst" | "vfirst") {
         return Err(AppError::invalid_argument(format!(
@@ -274,6 +355,9 @@ fn check_doc(doc: &CalibStrokesDoc) -> Result<(), AppError> {
         }
         if let Some(rg) = &b.ring_grid {
             check_ring_grid(&b.key, rg)?;
+        }
+        if let Some(rg) = &b.rect_glue {
+            check_rect_glue(&b.key, rg)?;
         }
     }
     Ok(())
@@ -335,6 +419,7 @@ mod tests {
                     y2: 13.93,
                 }],
                 ring_grid: None,
+                rect_glue: None,
             }],
         }
     }
@@ -419,6 +504,7 @@ mod tests {
                     y2: 12.9,
                 }],
                 ring_grid: None,
+                rect_glue: None,
             }],
         };
         write_in(&mut ctx, doc).unwrap();
@@ -459,6 +545,7 @@ mod tests {
                     key: "calibration-combined::校准模型-wPlane.005.stl".to_owned(),
                     strokes: Vec::new(),
                     ring_grid: Some(rg.clone()),
+                    rect_glue: None,
                 },
             ],
         };
@@ -527,6 +614,116 @@ mod tests {
             ),
         ] {
             let err = check_ring_grid("k", &bad).expect_err(&format!("{key} 非法应报错"));
+            assert!(err.message.contains(key), "{err:?}");
+        }
+    }
+
+    /// 矩形涂胶草稿（第 7 盘 xrect）：字段残缺/越界硬错，旧草稿不写 rectGlue 仍可读。
+    #[test]
+    fn rect_glue_roundtrip_and_check() {
+        let rg = RectGlueDoc {
+            rect_w: 10.679,
+            rect_h: 21.674,
+            count: 7,
+            center_x: 71.75,
+            center_y: 13.5306,
+            pitch: 15.0,
+            offset_step: 0.2,
+            loop_inset: 0.457,
+            fill_inset: 0.846,
+            fill_step: 0.656,
+        };
+        let doc = CalibStrokesDoc {
+            opt: default_opt(),
+            boards: vec![CalibBoardDoc {
+                key: "calibration-combined::校准模型-wPlane.005.stl#p7".to_owned(),
+                strokes: Vec::new(),
+                ring_grid: None,
+                rect_glue: Some(rg.clone()),
+            }],
+        };
+        check_doc(&doc).expect("合法矩形涂胶草稿");
+        let body = toml_edit::ser::to_string_pretty(&doc).expect("序列化");
+        let text = format!("{HEADER}{body}");
+        assert!(
+            text.contains("[boards.rectGlue]"),
+            "TOML 应写出 rectGlue 子表:\n{text}"
+        );
+        let back: CalibStrokesDoc = toml_edit::de::from_str(&text).expect("反序列化");
+        assert_eq!(back.boards[0].rect_glue.as_ref(), Some(&rg));
+        assert!(back.boards[0].ring_grid.is_none());
+
+        /* 旧草稿（没有 rectGlue 字段）照常解析 */
+        let block = text
+            .lines()
+            .skip_while(|l| *l != "[boards.rectGlue]")
+            .collect::<Vec<_>>()
+            .join("\n");
+        let old = text.replace(&format!("\n{block}"), "");
+        assert_ne!(old, text);
+        let old_doc: CalibStrokesDoc = toml_edit::de::from_str(&old).expect("旧草稿应能读");
+        assert!(old_doc.boards[0].rect_glue.is_none());
+        check_doc(&old_doc).expect("旧草稿校验");
+
+        for (bad, key) in [
+            (
+                RectGlueDoc {
+                    rect_w: 0.0,
+                    ..rg.clone()
+                },
+                "rectW",
+            ),
+            (
+                RectGlueDoc {
+                    count: 0,
+                    ..rg.clone()
+                },
+                "count",
+            ),
+            (
+                RectGlueDoc {
+                    pitch: -1.0,
+                    ..rg.clone()
+                },
+                "pitch",
+            ),
+            (
+                RectGlueDoc {
+                    offset_step: -0.1,
+                    ..rg.clone()
+                },
+                "offsetStep",
+            ),
+            (
+                RectGlueDoc {
+                    center_x: f64::NAN,
+                    ..rg.clone()
+                },
+                "centerX",
+            ),
+            (
+                RectGlueDoc {
+                    loop_inset: 10.0,
+                    ..rg.clone()
+                },
+                "loopInset",
+            ),
+            (
+                RectGlueDoc {
+                    fill_inset: f64::NAN,
+                    ..rg.clone()
+                },
+                "fillInset",
+            ),
+            (
+                RectGlueDoc {
+                    fill_step: 0.0,
+                    ..rg.clone()
+                },
+                "fillStep",
+            ),
+        ] {
+            let err = check_rect_glue("k", &bad).expect_err(&format!("{key} 非法应报错"));
             assert!(err.message.contains(key), "{err:?}");
         }
     }

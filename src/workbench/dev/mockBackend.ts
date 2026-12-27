@@ -75,6 +75,19 @@ let MOCK_CALIB_STROKES_STATE: Json = {
 /* 「校准路径」正式应用桩：只记内存里的轻量状态（不是真文件系统） */
 const MOCK_CALIB_EASE_BOARD = 'calibration-combined::校准模型-Precise EASE.stl'
 const MOCK_CALIB_RING_BOARD = 'calibration-combined::校准模型-wPlane.005.stl'
+const MOCK_CALIB_RECT_BOARD = 'calibration-combined::校准模型-wPlane.005.stl#p7'
+const MOCK_CALIB_RECT_GLUE: Json = {
+  rectW: 10.679,
+  rectH: 21.674,
+  count: 7,
+  centerX: 71.75,
+  centerY: 13.5306,
+  pitch: 15,
+  offsetStep: 0.2,
+  loopInset: 0.457,
+  fillInset: 0.846,
+  fillStep: 0.656,
+}
 const MOCK_CALIB_RING_GRID: Json = {
   centerX: 27.5,
   centerY: 27.5,
@@ -106,10 +119,11 @@ const MOCK_CALIB_FORMAL: {
   },
 }
 const MOCK_RING_FORMAL: { ringGrid: Json } = { ringGrid: { ...MOCK_CALIB_RING_GRID } }
+const MOCK_RECT_FORMAL: { rectGlue: Json } = { rectGlue: { ...MOCK_CALIB_RECT_GLUE } }
 let MOCK_CALIB_OTA_SHA = MOCK_CALIB_FORMAL.sha256
 let MOCK_CALIB_DRAFT_SHA = mockCalibSha('d1')
 const MOCK_CALIB_LEDGER: Json[] = []
-const MOCK_CALIB_VERSIONS = new Map<string, { strokes: Json[]; walk: Json; ringGrid?: Json; kind?: string; profileId?: string }>()
+const MOCK_CALIB_VERSIONS = new Map<string, { strokes: Json[]; walk: Json; ringGrid?: Json; rectGlue?: Json; kind?: string; profileId?: string }>()
 MOCK_CALIB_VERSIONS.set(MOCK_CALIB_FORMAL.sha256, {
   strokes: [],
   walk: MOCK_CALIB_FORMAL.walk as unknown as Json,
@@ -130,6 +144,11 @@ const mockCalibDraftStrokes = (): Json[] => {
 const mockCalibDraftRing = (): Json | null => {
   const board = mockCalibBoardEntry(MOCK_CALIB_RING_BOARD)
   return board?.ringGrid && typeof board.ringGrid === 'object' ? { ...(board.ringGrid as Json) } : null
+}
+
+const mockCalibDraftRect = (): Json | null => {
+  const board = mockCalibBoardEntry(MOCK_CALIB_RECT_BOARD)
+  return board?.rectGlue && typeof board.rectGlue === 'object' ? { ...(board.rectGlue as Json) } : null
 }
 
 const mockCalibDraftWalk = (): MockCalibWalk => {
@@ -197,6 +216,14 @@ const mockCalibRingChanges = (before: Json, after: Json | null): Json[] => {
     .map((k) => ({ key: k, before: String(before[k]), after: String(after[k]) }))
 }
 
+const mockCalibRectChanges = (before: Json, after: Json | null): Json[] => {
+  if (!after) return [{ key: 'rectGlue', before: '（有）', after: '（无）' }]
+  const keys = ['rectW', 'rectH', 'count', 'centerX', 'centerY', 'pitch', 'offsetStep', 'loopInset', 'fillInset', 'fillStep']
+  return keys
+    .filter((k) => before[k] !== after[k])
+    .map((k) => ({ key: k, before: String(before[k]), after: String(after[k]) }))
+}
+
 const mockCalibState = (): Json => {
   const strokes = mockCalibDraftStrokes()
   const walk = mockCalibDraftWalk()
@@ -204,6 +231,8 @@ const mockCalibState = (): Json => {
   const walkChanges = mockCalibWalkChanges(MOCK_CALIB_FORMAL.walk, walk)
   const ring = mockCalibDraftRing()
   const ringChanges = mockCalibRingChanges(MOCK_RING_FORMAL.ringGrid, ring)
+  const rect = mockCalibDraftRect()
+  const rectChanges = mockCalibRectChanges(MOCK_RECT_FORMAL.rectGlue, rect)
   return {
     formalPath: 'presets/calibration_models.toml',
     formalExists: true,
@@ -238,6 +267,8 @@ const mockCalibState = (): Json => {
         draftChangedStrokeCount: changes.length,
         draftWalkDiffers: walkChanges.length > 0,
         draftChangedRingCount: 0,
+        draftRectExists: false,
+        draftChangedRectCount: 0,
         canApply: strokes.length > 0,
         formalValid: true,
         formalError: null,
@@ -253,7 +284,26 @@ const mockCalibState = (): Json => {
         draftChangedStrokeCount: 0,
         draftWalkDiffers: false,
         draftChangedRingCount: ringChanges.length,
+        draftRectExists: false,
+        draftChangedRectCount: 0,
         canApply: ring !== null,
+        formalValid: true,
+        formalError: null,
+      },
+      {
+        boardKey: MOCK_CALIB_RECT_BOARD,
+        profileId: 'xoffset-rect',
+        kind: 'rectGlue',
+        draftExists: rect !== null,
+        draftStrokeCount: 0,
+        draftRingExists: false,
+        draftDiffersFromFormal: rectChanges.length > 0,
+        draftChangedStrokeCount: 0,
+        draftWalkDiffers: false,
+        draftChangedRingCount: 0,
+        draftRectExists: rect !== null,
+        draftChangedRectCount: rectChanges.length,
+        canApply: rect !== null,
         formalValid: true,
         formalError: null,
       },
@@ -276,29 +326,37 @@ const mockCalibState = (): Json => {
 }
 
 const mockCalibPreview = (boardKey: string): Json => {
-  if (boardKey !== MOCK_CALIB_EASE_BOARD && boardKey !== MOCK_CALIB_RING_BOARD) {
+  const isRing = boardKey === MOCK_CALIB_RING_BOARD
+  const isRect = boardKey === MOCK_CALIB_RECT_BOARD
+  if (boardKey !== MOCK_CALIB_EASE_BOARD && !isRing && !isRect) {
     throw { code: 'INVALID_ARGUMENT', message: '这块盘不参与后处理，不能应用为正式配置', traceId: 'mock' }
   }
-  const isRing = boardKey === MOCK_CALIB_RING_BOARD
-  const strokes = isRing ? [] : mockCalibDraftStrokes()
+  const strokes = isRing || isRect ? [] : mockCalibDraftStrokes()
   const walk = mockCalibDraftWalk()
   const ring = isRing ? mockCalibDraftRing() : null
-  const changes = isRing ? [] : mockCalibChanges(MOCK_CALIB_FORMAL.strokes, strokes)
+  const rect = isRect ? mockCalibDraftRect() : null
+  const changes = isRing || isRect ? [] : mockCalibChanges(MOCK_CALIB_FORMAL.strokes, strokes)
   const walkChanges = mockCalibWalkChanges(MOCK_CALIB_FORMAL.walk, walk).filter(
-    (w) => !isRing || (w.key !== 'strokeOffsets' && w.key !== 'roundTrip'),
+    (w) => (!isRing && !isRect) || (w.key !== 'strokeOffsets' && w.key !== 'roundTrip'),
   )
   const ringChanges = isRing ? mockCalibRingChanges(MOCK_RING_FORMAL.ringGrid, ring) : []
+  const rectChanges = isRect ? mockCalibRectChanges(MOCK_RECT_FORMAL.rectGlue, rect) : []
   const candidateSha = mockCalibSha('c' + MOCK_CALIB_DRAFT_SHA.slice(0, 6))
-  const valid = isRing ? ring !== null && Number(ring.radius) > 0 : strokes.length > 0 && walk.liftZ > 0
+  const valid = isRing
+    ? ring !== null && Number(ring.radius) > 0
+    : isRect
+      ? rect !== null && Number(rect.rectW) > 0
+      : strokes.length > 0 && walk.liftZ > 0
   const unchanged =
     changes.length === 0 &&
     walkChanges.length === 0 &&
     ringChanges.length === 0 &&
+    rectChanges.length === 0 &&
     MOCK_CALIB_FORMAL.sha256 === MOCK_CALIB_OTA_SHA
   return {
     boardKey,
-    profileId: isRing ? 'xy-ring' : 'xy-ease',
-    kind: isRing ? 'ringGrid' : 'strokes',
+    profileId: isRing ? 'xy-ring' : isRect ? 'xoffset-rect' : 'xy-ease',
+    kind: isRing ? 'ringGrid' : isRect ? 'rectGlue' : 'strokes',
     draftPath: 'presets/calib-strokes.toml',
     draftSha256: MOCK_CALIB_DRAFT_SHA,
     formalPath: 'presets/calibration_models.toml',
@@ -309,15 +367,18 @@ const mockCalibPreview = (boardKey: string): Json => {
     candidateOtaSha256: valid ? candidateSha : null,
     strokeCountBefore: MOCK_CALIB_FORMAL.strokes.length,
     strokeCountAfter: strokes.length,
-    currentStrokes: isRing ? [] : MOCK_CALIB_FORMAL.strokes,
+    currentStrokes: isRing || isRect ? [] : MOCK_CALIB_FORMAL.strokes,
     nextStrokes: strokes,
     currentRingGrid: isRing ? MOCK_RING_FORMAL.ringGrid : null,
     nextRingGrid: ring,
+    currentRectGlue: isRect ? MOCK_RECT_FORMAL.rectGlue : null,
+    nextRectGlue: rect,
     currentWalk: MOCK_CALIB_FORMAL.walk,
     nextWalk: walk,
     changes,
     walkChanges,
     ringChanges,
+    rectChanges,
     changedStrokeCount: changes.length,
     valid,
     validationError: valid ? null : '候选正式档表校验不过（mock）',
@@ -2942,9 +3003,11 @@ export function installMockBackend() {
         }
         const boardKey = String(args?.boardKey ?? '')
         const isRing = boardKey === MOCK_CALIB_RING_BOARD
+        const isRect = boardKey === MOCK_CALIB_RECT_BOARD
         const candidate = String(preview.candidateFormalSha256)
         const nextStrokes = (preview.nextStrokes as Json[]).map((s) => ({ ...s }))
         const nextRing = preview.nextRingGrid && typeof preview.nextRingGrid === 'object' ? { ...(preview.nextRingGrid as Json) } : null
+        const nextRect = preview.nextRectGlue && typeof preview.nextRectGlue === 'object' ? { ...(preview.nextRectGlue as Json) } : null
         const nextWalk = preview.nextWalk as MockCalibWalk
         const previous = MOCK_CALIB_FORMAL.sha256
         const appliedAt = new Date().toISOString().slice(0, 19).replace('T', ' ')
@@ -2954,8 +3017,8 @@ export function installMockBackend() {
             draftPath: 'presets/calib-strokes.toml',
             draftSha256: MOCK_CALIB_DRAFT_SHA,
             assetId: 'calibration-combined',
-            plate: isRing ? '校准模型-wPlane.005.stl' : '校准模型-Precise EASE.stl',
-            profileId: isRing ? 'xy-ring' : 'xy-ease',
+            plate: isRing ? '校准模型-wPlane.005.stl' : isRect ? '校准模型-wPlane.005.stl#p7' : '校准模型-Precise EASE.stl',
+            profileId: isRing ? 'xy-ring' : isRect ? 'xoffset-rect' : 'xy-ease',
           },
           target: {
             formalPath: 'presets/calibration_models.toml',
@@ -2968,11 +3031,13 @@ export function installMockBackend() {
           changedStrokeCount: (preview.changes as Json[]).length,
           changes: preview.changes,
           walkChanges: preview.walkChanges,
-          kind: isRing ? 'ringGrid' : 'strokes',
+          kind: isRing ? 'ringGrid' : isRect ? 'rectGlue' : 'strokes',
           ringChanges: preview.ringChanges,
+          rectChanges: preview.rectChanges,
         }
         MOCK_CALIB_FORMAL.sha256 = candidate
         if (isRing && nextRing) MOCK_RING_FORMAL.ringGrid = nextRing
+        else if (isRect && nextRect) MOCK_RECT_FORMAL.rectGlue = nextRect
         else {
           MOCK_CALIB_FORMAL.strokes = nextStrokes
           MOCK_CALIB_FORMAL.walk = nextWalk
@@ -2983,8 +3048,9 @@ export function installMockBackend() {
           strokes: nextStrokes,
           walk: nextWalk as unknown as Json,
           ringGrid: nextRing ?? undefined,
-          kind: isRing ? 'ringGrid' : 'strokes',
-          profileId: isRing ? 'xy-ring' : 'xy-ease',
+          rectGlue: nextRect ?? undefined,
+          kind: isRing ? 'ringGrid' : isRect ? 'rectGlue' : 'strokes',
+          profileId: isRing ? 'xy-ring' : isRect ? 'xoffset-rect' : 'xy-ease',
         })
         return Promise.resolve({
           recordIndex: MOCK_CALIB_LEDGER.length - 1,
@@ -2993,10 +3059,11 @@ export function installMockBackend() {
           previousFormalSha256: previous,
           formalSha256: candidate,
           otaSha256: candidate,
-          kind: isRing ? 'ringGrid' : 'strokes',
+          kind: isRing ? 'ringGrid' : isRect ? 'rectGlue' : 'strokes',
           changes: preview.changes,
           walkChanges: preview.walkChanges,
           ringChanges: preview.ringChanges,
+          rectChanges: preview.rectChanges,
           warnings: [],
           state: mockCalibState(),
         })
@@ -3034,6 +3101,7 @@ export function installMockBackend() {
           kind: ver?.kind ?? 'strokes',
           strokes: ver?.strokes ?? [],
           ringGrid: ver?.ringGrid ?? null,
+          rectGlue: ver?.rectGlue ?? null,
           walk: ver?.walk ?? null,
           note: ver ? null : '这一版在 git 历史里找不到（mock）',
         })

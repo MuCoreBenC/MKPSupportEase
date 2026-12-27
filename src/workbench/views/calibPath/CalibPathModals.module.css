@@ -408,3 +408,7 @@
   height: 0;
   border-top: 2px dashed var(--w-t3);
 }
+
+.section[hidden] {
+  display: none;
+}

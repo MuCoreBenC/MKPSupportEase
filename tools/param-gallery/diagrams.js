@@ -118,7 +118,7 @@
       '<defs><pattern id="pg-grid-' + item.index + '" width="20" height="20" patternUnits="userSpaceOnUse">' +
       '<path d="M20 0H0V20" fill="none" stroke="#24282c" stroke-width="1"/></pattern></defs>' +
       '<rect width="520" height="250" fill="url(#pg-grid-' + item.index + ')"/>' +
-      '<text class="svg-note" x="16" y="22">12 段涂胶移动（G1 X/Y）· 仅喷嘴 ≤ 0.3 mm 时抽样</text>' +
+      '<text class="svg-note" x="16" y="22">12 段涂胶移动（G1 X/Y）· 仅喷嘴 0.2 毫米及以下时抽样</text>' +
       '<text class="svg-note-right" x="418" y="22" text-anchor="end">保留 <tspan class="keep-count">7</tspan> / ' + N + '</text>';
     for (var i = 0; i < N; i++) {
       var y = ROW_Y0 + i * ROW_DY;

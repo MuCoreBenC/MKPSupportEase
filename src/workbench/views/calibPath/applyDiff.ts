@@ -46,6 +46,22 @@ const RING_LABELS: Record<string, string> = {
 
 export const ringLabel = (key: string): string => RING_LABELS[key] ?? key
 
+const RECT_LABELS: Record<string, string> = {
+  rectGlue: '矩形涂胶参数',
+  rectW: '矩形宽（路径外框 mm）',
+  rectH: '矩形高（路径外框 mm）',
+  count: '数量',
+  centerX: '中心 X（中间矩形 mm）',
+  centerY: '中心 Y（中间矩形 mm）',
+  pitch: '基准间距（垫块中心距 mm）',
+  offsetStep: '每列偏移步距（mm）',
+  loopInset: '内圈内缩（mm）',
+  fillInset: '填充内缩（mm）',
+  fillStep: '填充步距（mm）',
+}
+
+export const rectLabel = (key: string): string => RECT_LABELS[key] ?? key
+
 export const ringValue = (value: string): string => {
   if (value === 'shortest') return '最短路径'
   if (value === 'row') return '按行'

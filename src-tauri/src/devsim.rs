@@ -574,6 +574,7 @@ fn finish(
                 debug: None,
                 /* 演出档不演热床预涂胶：那一屏在浏览器里用 `?pp=glue` 试（`src/api/mock.ts`） */
                 bed_glue: false,
+                calib_adjust: None,
             }),
             /* 校准件那几档演出：结论里也带上"选了哪种跑法" */
             calib_choice: calib_choice.map(std::string::ToString::to_string),

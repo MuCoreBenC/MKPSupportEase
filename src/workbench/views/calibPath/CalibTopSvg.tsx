@@ -7,7 +7,9 @@ import type { PlateModel } from './mesh3mf'
 import type { BoardLayers, StlDiscOutline } from './boardGeo'
 import {
   lineLen,
+  rectGlueSubpaths,
   ringGluePoints,
+  type RectGluePlan,
   type PlannedRing,
   type RingGrid,
   type Step,
@@ -37,6 +39,9 @@ export interface CalibTopSvgProps {
   ringGrid?: RingGrid | null
   /** 圆环板：从 3MF 网格提取的真实 STL 圆片轮廓与圆心（对照用） */
   stlDiscs?: StlDiscOutline[]
+  /** 矩形涂胶板：一份轨迹模板 + 各矩形摆放（范围框与轨迹全按模板平移复用） */
+  rectPlan?: RectGluePlan | null
+  showRectRange?: boolean
   showStlDiscs?: boolean
   sel: Set<number>
   slots: SlotView
@@ -65,6 +70,8 @@ export default function CalibTopSvg({
   rings,
   ringGrid,
   stlDiscs,
+  rectPlan,
+  showRectRange = true,
   showStlDiscs = true,
   sel,
   slots,
@@ -97,6 +104,11 @@ export default function CalibTopSvg({
       )
     })
   }, [rings, ringGrid, H])
+  const rectRects = rectPlan?.rects ?? []
+  const rectLanes = useMemo(
+    () => (rectPlan ? rectGlueSubpaths(rectPlan.template) : []),
+    [rectPlan],
+  )
 
   return (
     <svg
@@ -202,6 +214,47 @@ export default function CalibTopSvg({
         </g>
       )}
 
+      {/* 矩形涂胶：半透明涂胶范围 + 参考轮廓（= 路径外框本身，不按线宽放大/内缩） */}
+      {rectPlan && rectRects.length > 0 && (
+        <g pointerEvents="none">
+          {rectRects.map((r) => {
+            const rx = r.x0
+            const ry = r.y0
+            const rw = r.x1 - r.x0
+            const rh = r.y1 - r.y0
+            return (
+              <g key={`rect-range-${r.index}`}>
+                {showRectRange && (
+                  <rect
+                    x={rx}
+                    y={H - (ry + rh)}
+                    width={rw}
+                    height={rh}
+                    fill="var(--cp-stl-fill)"
+                    stroke="var(--cp-stl-disc)"
+                    strokeOpacity={0.45}
+                    strokeWidth={0.08}
+                  />
+                )}
+                {showStlDiscs && (
+                  <rect
+                    x={rx}
+                    y={H - (ry + rh)}
+                    width={rw}
+                    height={rh}
+                    fill="none"
+                    stroke="var(--cp-stl-disc)"
+                    strokeWidth={0.14}
+                    strokeDasharray="0.7 0.45"
+                    opacity={0.9}
+                  />
+                )}
+              </g>
+            )
+          })}
+        </g>
+      )}
+
       {/* 走法叠加（空驶虚线 + 涂胶/斜降实线） */}
       {showPath &&
         runs.map((run) => (
@@ -224,7 +277,7 @@ export default function CalibTopSvg({
                   />
                 )
               }
-              if (!rings && (s.k === 'glue' || s.k === 'slant')) {
+              if (!rings && !rectPlan && (s.k === 'glue' || s.k === 'slant')) {
                 return (
                   <line
                     key={'p' + i}
@@ -305,6 +358,48 @@ export default function CalibTopSvg({
           </g>
         )
       })}
+
+      {/* 矩形涂胶完整轨迹：唯一一份模板（内圈 → 外圈 → 45° 之字填充）按各矩形左下角平移复用 */}
+      {rectPlan && rectRects.length > 0 && (
+        <g pointerEvents="none" fill="none">
+          {rectRects.map((r) => (
+            <g
+              key={`rect-path-${r.index}`}
+              transform={`translate(${r.x0.toFixed(4)} ${(H - r.y0).toFixed(4)}) scale(1 -1)`}
+            >
+              {rectLanes.map((pts, k) => {
+                const d =
+                  pts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt[0].toFixed(3)} ${pt[1].toFixed(3)}`).join('')
+                return (
+                  <path
+                    key={k}
+                    d={d}
+                    stroke="var(--cp-ease)"
+                    strokeWidth={k === 0 ? 0.16 : 0.2}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    opacity={0.95}
+                  />
+                )
+              })}
+            </g>
+          ))}
+          {rectRects.length <= 40 &&
+            rectRects.map((r) => (
+              <text
+                key={`rect-label-${r.index}`}
+                x={r.cx}
+                y={H - r.y1 - 0.75}
+                fill="var(--cp-sel)"
+                fontSize={1.6}
+                fontWeight={600}
+                textAnchor="middle"
+              >
+                {r.index + 1}
+              </text>
+            ))}
+        </g>
+      )}
 
       {rings && ringGrid && (
         <g pointerEvents="none">

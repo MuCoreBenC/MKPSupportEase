@@ -444,6 +444,29 @@ pub struct ResultFacts {
     /// （`apply_bed_glue` 对校准件直接返回，什么都不插）。
     #[serde(default)]
     pub bed_glue: bool,
+    /// **本次校准的排列/偏移调整说明**（2026-12-27）：矩形涂胶盘（`xoffset-rect`）
+    /// 命中后带上「中间对齐、每列偏移多少」，界面在结果模态框里显示按什么步距调整。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calib_adjust: Option<CalibAdjustNotice>,
+}
+
+/// 校准排列调整说明（与前端 `contract.ts` 的 `CalibAdjustNotice` 逐键对齐）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibAdjustNotice {
+    /// 目前只有 `"rectGlue"`（第 7 盘矩形涂胶）。
+    pub kind: String,
+    /// 矩形数量。
+    pub count: usize,
+    /// 每列相对垫块中心的偏移步距（mm）。
+    pub offset_step: f64,
+    /// 相邻矩形中心距（mm）= 基准间距 + offsetStep。
+    pub spacing: f64,
+    /// 中间矩形中心（模型局部 mm）。
+    pub center_x: f64,
+    pub center_y: f64,
+    /// 最外侧矩形相对对应垫块的最大累计偏移（mm）。
+    pub max_offset: f64,
 }
 
 /// 钩子 → 界面。
