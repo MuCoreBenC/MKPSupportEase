@@ -19,7 +19,7 @@ use crate::error::AppError;
 use crate::fsx::atomic::atomic_write;
 use crate::ipc::traced;
 
-use super::{Ctx, with_ctx, with_ctx_mut};
+use super::{with_ctx, with_ctx_mut, Ctx};
 
 pub const CALIB_STROKES_FILE: &str = "calib-strokes.toml";
 

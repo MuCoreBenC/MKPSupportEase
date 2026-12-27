@@ -17,27 +17,27 @@ use crate::gcode::{
     format_e, format_float, format_python_float, format_speed, format_z, get_e_value, has_e_param,
     replace_e_value,
 };
-use crate::ir::{num_strip, Ir};
+use crate::ir::{Ir, num_strip};
 use crate::postproc::marks;
 use crate::postproc::path_role::{PathFact, PathOrigin};
 
-use super::arc_geom::{extract_e, parse_motion, Pt};
+use super::LineSink;
+use super::arc_geom::{Pt, extract_e, parse_motion};
 use super::contact_region::{
-    below_material_is_model, classify_glue_runs, curve_has_glue_conflict, ContactIndex,
+    ContactIndex, below_material_is_model, classify_glue_runs, curve_has_glue_conflict,
 };
 use super::edge_band::PathBlock;
 use super::glue_group::{group_segments, group_segments_with_faces};
 use super::glue_height::{
-    decide_target, GlueHeights, GlueTarget, HeightParams, MoveFacts, PenController, PenState,
+    GlueHeights, GlueTarget, HeightParams, MoveFacts, PenController, PenState, decide_target,
 };
 use super::glue_pacing::{group_feed_mm_min, group_wait_ms};
 use super::glue_trace::{self, MoveRecordInput};
-use super::model_iface::{total_path_length, IfaceBbox};
+use super::model_iface::{IfaceBbox, total_path_length};
 use super::path_source::PathSource;
 use super::scan::{find_seg_start_cmd, parse_xy_from_g1, strip_z_and_e};
-use super::stages::{stage_comment_line, MkpStage};
+use super::stages::{MkpStage, stage_comment_line};
 use super::support_face::FaceMap;
-use super::LineSink;
 
 /// Z 补偿包围盒每侧外扩量（pass1_emit.go ZCompExpandMM，±2mm/侧）。
 const Z_COMP_EXPAND_MM: f64 = 2.0;
@@ -1235,11 +1235,8 @@ pub(crate) fn emit_glue_block(
      * **先按模型范围裁剪、再对保留路径抽样**；反过来的话先抽掉再裁剪，裁剪后的首尾与
      * 长段覆盖都会变样。这里只处理裁剪后的 `iface`。
      */
-    let thinned = sparse_applies(
-        ir_data.machine.nozzle_diameter,
-        ir_data.glue.sparse_ratio,
-    )
-    .then(|| thin_glue_moves(iface, ir_data.glue.sparse_ratio));
+    let thinned = sparse_applies(ir_data.machine.nozzle_diameter, ir_data.glue.sparse_ratio)
+        .then(|| thin_glue_moves(iface, ir_data.glue.sparse_ratio));
     let iface = thinned.as_ref().unwrap_or(iface);
     /*
      * 先按既有的分段 + active 口径判断有没有真正带挤出的涂胶段：整层被裁空

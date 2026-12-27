@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use toml_edit::{DocumentMut, value as toml_value};
+use toml_edit::{value as toml_value, DocumentMut};
 
 use crate::error::AppError;
 use crate::fsx::atomic::atomic_write;
@@ -34,7 +34,7 @@ use crate::ipc::traced;
 use postprocess::postproc::calib_models::{RectGlue, RingGrid, RingOrder, RingStart};
 
 use super::calib_strokes::{CalibBoardDoc, CalibStroke, CalibStrokesDoc, RectGlueDoc, RingGridDoc};
-use super::{Ctx, with_ctx, with_ctx_mut};
+use super::{with_ctx, with_ctx_mut, Ctx};
 
 pub const FORMAL_FILE: &str = "calibration_models.toml";
 pub const OTA_FILE: &str = "assets/calibration/calibration_models.toml";
@@ -2422,13 +2422,11 @@ square = false
 
         let preview = preview_at(&env, EASE_BOARD_KEY).expect("预演仍返回校验结果");
         assert!(!preview.valid);
-        assert!(
-            preview
-                .validation_error
-                .as_deref()
-                .unwrap()
-                .contains("liftZ")
-        );
+        assert!(preview
+            .validation_error
+            .as_deref()
+            .unwrap()
+            .contains("liftZ"));
         let err = confirm_at(
             &env,
             EASE_BOARD_KEY,
@@ -2464,12 +2462,10 @@ square = false
         crate::fsx::atomic::atomic_write(&dir.path().join(OTA_FILE), b"dummy").unwrap();
         let state = state_at(&env).expect("状态");
         assert!(!state.formal_matches_ota);
-        assert!(
-            state
-                .warnings
-                .iter()
-                .any(|w| w.contains("OTA 资产副本当前不一致"))
-        );
+        assert!(state
+            .warnings
+            .iter()
+            .any(|w| w.contains("OTA 资产副本当前不一致")));
     }
 
     #[test]

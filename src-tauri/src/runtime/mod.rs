@@ -71,10 +71,6 @@ pub mod format_check;
 /// （用户线按相对路径、云端线按文件名认文件，于是导入的 toml 也有自己的一本）。
 /// 见 [`history`] 的模块头。
 pub mod history;
-/// **个人参数排序覆盖**（`run/param-layout-personal.json`）：只保存主动调整过的顺序。
-pub mod param_layout;
-/// **本机参数使用统计**：只读汇总 `run/preset-history`，不上传。
-pub mod param_usage;
 /// **预设稳定身份账**（`run/preset-identities.json`）：不随内容哈希变的 ID + 固定/版本属性。
 pub mod identity;
 /// **身份操作服务**（无 AppHandle）：绑定切换、重新绑定、镜像实例解析。
@@ -99,9 +95,13 @@ pub mod net;
 /// **「联网功能」那道闸**：关着时这个程序一个字节都不出网（预设 / 模型下载、
 /// 检查更新、匿名统计全停）。判据只有一条 —— [`app_state::online`]。
 pub mod online;
+/// **个人参数排序覆盖**（`run/param-layout-personal.json`）：只保存主动调整过的顺序。
+pub mod param_layout;
 /// **逐参数「云端更新」的比对**（2026-10-09）：我这份 / 云端旧值 / 云端新值三方账。
 /// 纯算法（不读盘），落点是 `ipc::param_sync` 的两条命令。
 pub mod param_sync;
+/// **本机参数使用统计**：只读汇总 `run/preset-history`，不上传。
+pub mod param_usage;
 pub mod paths;
 /// 用户偏好 → IR（2026-10-17）：设置页那几档开关真正生效的唯一写入点。
 pub mod postproc_prefs;
