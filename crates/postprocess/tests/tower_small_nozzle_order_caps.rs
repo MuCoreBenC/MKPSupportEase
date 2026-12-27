@@ -231,7 +231,10 @@ fn first_layer_tower_follows_layer_header_and_keeps_path_when_speeds_capped() {
                 .and_then(|v| v.parse::<f64>().ok())
         })
         .expect("模板块头缺 LAYER_HEIGHT");
-    let expected_cap = 60.0 / (0.03216 * (slice_h / 0.2) * std::f64::consts::PI * 0.875 * 0.875);
+    // 0.2 喷嘴模板按喷嘴比例 0.2/0.4 缩小 E（线距更密），体积上限随之放大 2 倍。
+    let nozzle_scale = 0.2 / 0.4;
+    let expected_cap =
+        60.0 / (0.03216 * nozzle_scale * (slice_h / 0.2) * std::f64::consts::PI * 0.875 * 0.875);
     let max_f = capped_tpl
         .lines()
         .filter_map(|l| {

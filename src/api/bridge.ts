@@ -276,6 +276,14 @@ export const bridgeApi: MkpApi = {
     }),
   clearPresetHistory: (origin, id, contentId) =>
     call('clearPresetHistory', 'clear_preset_history', { origin, id, contentId }),
+  getParamUsageStats: (windowDays) =>
+    call('getParamUsageStats', 'get_param_usage_stats', { windowDays }),
+  getPersonalParamLayout: () =>
+    call('getPersonalParamLayout', 'get_personal_param_layout'),
+  savePersonalParamLayout: (layout) =>
+    call('savePersonalParamLayout', 'save_personal_param_layout', { layout }),
+  resetPersonalParamLayout: () =>
+    call('resetPersonalParamLayout', 'reset_personal_param_layout'),
   /*
    * 备份与恢复（2026-10-17）：设置页，zip 快照 + 全量覆盖。
    *

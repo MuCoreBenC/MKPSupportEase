@@ -16,12 +16,13 @@ paramKey = "toolhead.offset.y"
 id = "item_toolhead_offset_z"
 paramKey = "toolhead.offset.z"
 
-[[tabs.sections]]
-id = "motion"
-
 [[tabs.sections.items]]
 id = "item_toolhead_speed_limit"
 paramKey = "toolhead.speed_limit"
+
+[[tabs.sections.items]]
+id = "item_wiping_small_feature_factor"
+paramKey = "wiping.small_feature_factor"
 
 [[tabs.sections]]
 id = "glue_height"
@@ -57,6 +58,29 @@ paramKey = "wiping.glue_small_area_dwell_seconds"
 [[tabs.sections.items]]
 id = "item_wiping_glue_small_area_dwell_max_length"
 paramKey = "wiping.glue_small_area_dwell_max_length"
+
+[[tabs.sections]]
+id = "z_lift"
+
+[[tabs.sections.items]]
+id = "item_wiping_glue_z_lift_height"
+paramKey = "wiping.glue_z_lift_height"
+
+[[tabs.sections.items]]
+id = "item_wiping_glue_z_lift_height_first_layers"
+paramKey = "wiping.glue_z_lift_height_first_layers"
+
+[[tabs.sections.items]]
+id = "item_wiping_swap_hop_height"
+paramKey = "wiping.swap_hop_height"
+
+[[tabs.sections.items]]
+id = "item_wiping_glue_z_lift_speed"
+paramKey = "wiping.glue_z_lift_speed"
+
+[[tabs.sections.items]]
+id = "item_wiping_glue_z_descend_speed"
+paramKey = "wiping.glue_z_descend_speed"
 
 [[tabs.sections]]
 id = "glue_z_compensation"
@@ -100,29 +124,6 @@ paramKey = "wiping.glue_z_compensation_patch_bl"
 [[tabs.sections.items]]
 id = "item_wiping_glue_z_compensation_patch_br"
 paramKey = "wiping.glue_z_compensation_patch_br"
-
-[[tabs.sections]]
-id = "z_lift"
-
-[[tabs.sections.items]]
-id = "item_wiping_glue_z_lift_height"
-paramKey = "wiping.glue_z_lift_height"
-
-[[tabs.sections.items]]
-id = "item_wiping_glue_z_lift_height_first_layers"
-paramKey = "wiping.glue_z_lift_height_first_layers"
-
-[[tabs.sections.items]]
-id = "item_wiping_swap_hop_height"
-paramKey = "wiping.swap_hop_height"
-
-[[tabs.sections.items]]
-id = "item_wiping_glue_z_lift_speed"
-paramKey = "wiping.glue_z_lift_speed"
-
-[[tabs.sections.items]]
-id = "item_wiping_glue_z_descend_speed"
-paramKey = "wiping.glue_z_descend_speed"
 
 [[tabs]]
 id = "wiping"
@@ -404,10 +405,6 @@ paramKey = "wiping.ironing_keepout_mode"
 id = "item_wiping_min_support_interface_enabled"
 paramKey = "wiping.min_support_interface_enabled"
 
-[[tabs.sections.items]]
-id = "item_wiping_glue_sparse_ratio"
-paramKey = "wiping.glue_sparse_ratio"
-
 [[tabs.sections]]
 id = "fan_control"
 
@@ -512,12 +509,12 @@ paramKey = "wiping.glue_group_wait_long_seconds"
 id = "glue_params"
 
 [[tabs.sections.items]]
-id = "item_wiping_small_feature_factor"
-paramKey = "wiping.small_feature_factor"
-
-[[tabs.sections.items]]
 id = "item_wiping_glue_pass_count"
 paramKey = "wiping.glue_pass_count"
+
+[[tabs.sections.items]]
+id = "item_wiping_glue_sparse_ratio"
+paramKey = "wiping.glue_sparse_ratio"
 
 [[tabs]]
 id = "gcode"

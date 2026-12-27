@@ -1,0 +1,13 @@
+; 来源：用户真实 0.6 喷嘴 PETG 样本 2026-12-27 153816（原始输入头片段）
+; filament_type = PETG
+; nozzle_diameter = 0.6
+; initial_layer_print_height = 0.3
+; layer_height = 0.42
+; initial_layer_line_width = 0.62
+; line_width = 0.62
+; initial_layer_speed = 35
+; initial_layer_flow_ratio = 0.94
+; filament_flow_ratio = 0.94
+; filament_max_volumetric_speed = 13
+; 实测首层塔：F2100.0；后续模板原固定 0.4 线距/线宽，2026-12-27 起按喷嘴比例动态生成。
+; 0.6 模板首个后续片头：LAYER_HEIGHT: 0.21（由样本塔片高规划得出）。

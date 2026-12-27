@@ -1188,6 +1188,8 @@ import type {
   PresetParamSync,
   PresetParamValues,
   PresetHistory,
+  PersonalParamLayout,
+  ParamUsageStats,
   PresetSource,
   PinPref,
   PostProcessFinished,
@@ -1825,6 +1827,13 @@ function mockUntakenName(wanted: string): string {
  * 假后端不需要那一层），值 = 整本账。
  */
 const mockHistory = new Map<string, PresetHistory>()
+const mockPersonalLayout: PersonalParamLayout = {
+  schema: 1,
+  tabOrder: [],
+  sectionOrder: {},
+  itemOrder: {},
+  movedItems: {},
+}
 
 /**
  * **学习账**（2026-10-17）：真机在 `<appDataDir>/run/usage.json`（**不进备份**）。
@@ -3121,6 +3130,69 @@ export const mockApi: MkpApi = {
 
   async clearPresetHistory(origin, id) {
     mockHistory.delete(historyKeyOf(origin, id))
+  },
+
+  async getParamUsageStats(windowDays): Promise<ParamUsageStats> {
+    const now = Math.floor(Date.now() / 1000)
+    const cutoff = windowDays > 0 ? now - windowDays * 86400 : Number.NEGATIVE_INFINITY
+    const acc = new Map<string, {
+      label: string; tab: string; section: string; unit?: string | null
+      keys: Set<string>; batches: number; rawChanges: number; firstTs: number; lastTs: number
+      lastFrom: string; lastTo: string
+    }>()
+    for (const [fileKey, book] of mockHistory.entries()) {
+      for (const entry of book.entries) {
+        if (entry.state !== 'saved' || entry.fromSync === true) continue
+        const ts = entry.tsUnix ?? 0
+        if (ts > 0 && ts < cutoff) continue
+        const batch = entry.batch ?? -entry.id
+        for (const item of entry.items) {
+          let cur = acc.get(item.key)
+          if (cur === undefined) {
+            cur = {
+              label: item.label, tab: item.tab, section: item.section, unit: item.unit,
+              keys: new Set(), batches: 0, rawChanges: 0, firstTs: ts, lastTs: ts,
+              lastFrom: item.from, lastTo: item.to,
+            }
+            acc.set(item.key, cur)
+          }
+          cur.rawChanges += 1
+          const batchKey = `${fileKey}:${batch}`
+          if (!cur.keys.has(batchKey)) { cur.keys.add(batchKey); cur.batches += 1 }
+          if (cur.firstTs === 0 || (ts > 0 && ts < cur.firstTs)) cur.firstTs = ts
+          if (ts >= cur.lastTs) {
+            cur.lastTs = ts; cur.lastFrom = item.from; cur.lastTo = item.to
+            cur.label = item.label; cur.tab = item.tab; cur.section = item.section; cur.unit = item.unit
+          }
+        }
+      }
+    }
+    return {
+      windowDays,
+      generatedAt: now,
+      files: mockHistory.size,
+      ignoredFiles: 0,
+      totalEntries: [...acc.values()].reduce((n, v) => n + v.rawChanges, 0),
+      params: [...acc.entries()].map(([key, v]) => ({
+        key, label: v.label, tab: v.tab, tabId: '', section: v.section, sectionId: '',
+        known: true, batches: v.batches, rawChanges: v.rawChanges,
+        firstTs: v.firstTs, lastTs: v.lastTs, lastFrom: v.lastFrom, lastTo: v.lastTo,
+        unit: v.unit ?? null,
+      })),
+    }
+  },
+  async getPersonalParamLayout() {
+    return mockPersonalLayout
+  },
+  async savePersonalParamLayout(layout) {
+    Object.assign(mockPersonalLayout, layout)
+    return mockPersonalLayout
+  },
+  async resetPersonalParamLayout() {
+    mockPersonalLayout.tabOrder = []
+    mockPersonalLayout.sectionOrder = {}
+    mockPersonalLayout.itemOrder = {}
+    mockPersonalLayout.movedItems = {}
   },
 
   /* 学习账：真机读 `run/usage.json`；浏览器里读内存（上面 `mockUsage`） */

@@ -7,7 +7,7 @@ wiping.sheath_base_expand	护套：底层外扩量	gauge	-	护套底层比擦料
 wiping.sheath_converge_layers	护套：收敛层数	gauge	-	护套收回到擦料塔外轮廓要用多少层。	-
 wiping.sheath_enable_height	护套：自动启用高度	gauge	-	模型高过这个值（毫米）才加护套。	-
 wiping.sheath_wall_width	护套：壁厚	gauge	-	护套壁的厚度（毫米）。	-
-wiping.small_feature_factor	小特征：速度系数	gauge	speed	小特征的移动速度 = 最高速度 × 这个系数；系数越小越慢、也越精细。	-
+wiping.small_feature_factor	涂胶速度系数	gauge	speed	涂胶实际速度 = 涂胶移动速度 × 这个系数；系数越小越慢、也越精细，所有喷嘴都生效；与仅 0.2 毫米及以下喷嘴使用的「小喷嘴涂胶：保留比例」不同。	-
 wiping.support_extrusion_multiplier	支撑体：出料倍率	gauge	-	支撑体材料挤出多少倍。数值越大支撑越结实，也越难拆。	-
 wiping.swap_hop_height	换笔：抬离表面高度	height	raise	换笔时喷嘴离开刚打完表面的高度（毫米，z-hop）。只影响换笔那一下的小螺旋，不是涂胶时的抬笔高度。	-
 wiping.tower_custom_layer_height	擦料塔：自定义层高方式	enum	-	『擦料塔：层高与擦嘴方式』选自定义时，层高怎么取：最小层高、最大层高，或自适应。	-

@@ -102,6 +102,8 @@ interface Props {
    * 页面的编辑态才传 false（默认）。
    */
   readonly?: boolean
+  /** 开发者 / 预留参数区域：整张卡用红色警示样式（具体只读/解锁由页面控制）。 */
+  danger?: boolean
   /**
    * **云端更新账**（逐项）。不给就是"这一段没有云端更新这回事"（云端线 / 认不出是哪一版云端）——
    * 行上一律不画，页面的长相与以前完全一样。
@@ -263,6 +265,7 @@ export default function ParamCard({
   onEdit,
   onRevertToSaved,
   readonly = false,
+  danger = false,
   syncOf,
   syncDraftOf,
   onAdoptSync,
@@ -444,7 +447,12 @@ export default function ParamCard({
     })
 
   return (
-    <section className={s.card} data-gcode-pair={gcodePair || undefined} aria-label={title}>
+    <section
+      className={danger ? `${s.card} ${s.cardDanger}` : s.card}
+      data-danger={danger || undefined}
+      data-gcode-pair={gcodePair || undefined}
+      aria-label={title}
+    >
       <h3 className={s.title}>
         <Highlight text={title} query={query} />
         {subtitle !== undefined && (

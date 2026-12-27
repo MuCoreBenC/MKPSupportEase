@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "dfe554319fddc0c8",
+  "revision": "39d236cbd994659f",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -2464,8 +2464,8 @@
         "scope": "universal",
         "section": "toolhead",
         "layout": {
-          "order": 100.0,
-          "sectionId": "motion"
+          "order": 250.0,
+          "sectionId": "space_offset"
         },
         "min": 10.0,
         "max": 500.0,
@@ -3893,8 +3893,8 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 9.0,
-          "sectionId": "glue_ironing"
+          "order": 2.0,
+          "sectionId": "glue_params"
         },
         "min": 0.0,
         "max": 100.0,
@@ -5940,23 +5940,23 @@
         "configKey": "SmallFeatureFactor",
         "tomlKey": "small_feature_factor",
         "jsonKey": "small_feature_factor",
-        "label": "小特征：速度系数",
-        "labelEn": "Small feature factor",
-        "labelJa": "小特徴の係数",
-        "labelTw": "小特徵因子",
-        "desc": "小特征的移动速度 = 最高速度 × 这个系数；系数越小越慢、也越精细。",
-        "descEn": "Small-feature speed = top speed × this value; lower is finer and slower.",
-        "descJa": "小さい特徴の速度 ＝ 最高速度 × この値。小さいほど精密で遅くなります。",
-        "descTw": "小特徵速度 = 最高速 × 這個值，越小越精細越慢。",
-        "tomlComment": "小特征因子 范围:0~2",
+        "label": "涂胶速度系数",
+        "labelEn": "Glue speed factor",
+        "labelJa": "塗布速度係数",
+        "labelTw": "塗膠速度係數",
+        "desc": "涂胶实际速度 = 涂胶移动速度 × 这个系数；系数越小越慢、也越精细，所有喷嘴都生效。与「小喷嘴涂胶：保留比例」不同，那个只管 0.2 毫米及以下喷嘴的路径疏密。",
+        "descEn": "Glue move speed = glue move speed setting × this value; lower is slower/finer on all nozzles. Different from the small-nozzle sparse ratio, which only thins glue paths on <=0.2mm nozzles.",
+        "descJa": "塗布移動速度 × この係数。すべてのノズルで有効。≤0.2mm ノズル限定の間引き比率とは別物です。",
+        "descTw": "塗膠實際速度 = 塗膠移動速度 × 這個係數；所有噴嘴生效，與僅 0.2 毫米及以下噴嘴使用的保留比例不同。",
+        "tomlComment": "涂胶速度系数 范围:0~2",
         "valueType": "float",
         "uiComponent": "number",
         "defaultValue": 1.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 0.0,
-          "sectionId": "glue_params"
+          "order": 300.0,
+          "sectionId": "space_offset"
         },
         "min": 0.1,
         "max": 2.0,
@@ -7328,10 +7328,10 @@
         "labelEn": "Tower first-layer flow",
         "labelJa": "タワー 1 層目の流量",
         "labelTw": "擦拭塔首層流量",
-        "desc": "擦料塔第一层的出料比例：1.0 是正常流量，1.2 会更厚实。",
-        "descEn": "Flow ratio for the tower's first layer; 1.0 is the default flow, 1.2 is thick and solid.",
-        "descJa": "タワー初層の押し出し比率。1.0 が既定の流量、1.2 は厚くて丈夫です。",
-        "descTw": "擦料塔首層的出膠比例，1.0 為預設流量，1.2 厚實可靠。",
+        "desc": "擦料塔首层的相对出料倍率：实际流量 = 本值 × 切片器首层流量比 × 耗材流量比。1.0 与模型首层一致，1.2 比模型首层多两成；在切片器里改首层流量比，塔首层也会跟着按比例变。",
+        "descEn": "Relative multiplier for the tower's first layer: flow = this × slicer initial-layer flow ratio × filament flow ratio. 1.0 matches the model first layer; 1.2 is 20% more.",
+        "descJa": "タワー初層の相対流量倍率。実際の流量＝この値 × スライサーの初層流量比 × フィラメント流量比。1.0 はモデル初層と同じ、1.2 は 2 割増。",
+        "descTw": "擦料塔首層的相對出料倍率：實際流量 = 本值 × 切片器首層流量比 × 耗材流量比；1.0 與模型首層一致，1.2 比模型首層多兩成。",
         "tomlComment": "擦料塔首层流量 范围:0.5~2",
         "valueType": "float",
         "uiComponent": "number",
@@ -8505,27 +8505,15 @@
         "sections": [
           {
             "id": "space_offset",
-            "label": "空间偏移",
-            "labelEn": "Space offsets",
-            "labelJa": "空間オフセット",
-            "labelTw": "空間偏移",
-            "description": "工具头空间偏移参数",
-            "descriptionEn": "Toolhead space offset parameters",
-            "descriptionJa": "ツールヘッドの空間オフセットパラメータ",
-            "descriptionTw": "工具頭空間偏移參數",
+            "label": "偏移与涂胶速度",
+            "labelEn": "Offsets and glue speed",
+            "labelJa": "オフセットと塗布速度",
+            "labelTw": "偏移與塗膠速度",
+            "description": "工具头笔尖偏移、涂胶移动速度与涂胶速度系数；常用调参项。",
+            "descriptionEn": "Toolhead pen offsets, glue move speed and glue speed factor (common tuning).",
+            "descriptionJa": "ツールヘッドのペンオフセット、塗布移動速度、速度係数。",
+            "descriptionTw": "工具頭筆尖偏移、塗膠移動速度與塗膠速度係數。",
             "order": 0.0
-          },
-          {
-            "id": "motion",
-            "label": "运动与挤出",
-            "labelEn": "Motion and extrusion",
-            "labelJa": "動作と押し出し",
-            "labelTw": "運動與擠出",
-            "description": "运动速度与挤出参数",
-            "descriptionEn": "Motion speed and extrusion parameters",
-            "descriptionJa": "動作速度と押し出しのパラメータ",
-            "descriptionTw": "運動速度與擠出參數",
-            "order": 1.0
           },
           {
             "id": "glue_height",
@@ -8537,19 +8525,7 @@
             "descriptionEn": "Glue heights, edge avoidance, small-area dwell and segment lift.",
             "descriptionJa": "塗布高さ、エッジ回避、小面積の停止、区間リフト。",
             "descriptionTw": "塗膠高度、邊緣避讓、小面積停留與段間抬升。",
-            "order": 2.0
-          },
-          {
-            "id": "glue_z_compensation",
-            "label": "涂胶方向补偿",
-            "labelEn": "Glue Z compensation",
-            "labelJa": "塗布 Z 補正",
-            "labelTw": "塗膠方向補償",
-            "description": "涂胶 Z 方向补偿参数",
-            "descriptionEn": "Glue Z directional compensation parameters",
-            "descriptionJa": "塗布の Z 方向補正パラメータ",
-            "descriptionTw": "塗膠 Z 方向補償參數",
-            "order": 3.0
+            "order": 1.0
           },
           {
             "id": "z_lift",
@@ -8561,7 +8537,19 @@
             "descriptionEn": "Z lift height parameters",
             "descriptionJa": "Z 軸リフト高さのパラメータ",
             "descriptionTw": "Z 軸抬升高度參數",
-            "order": 4.0
+            "order": 2.0
+          },
+          {
+            "id": "glue_z_compensation",
+            "label": "涂胶方向补偿（预留）",
+            "labelEn": "Glue Z compensation (reserved)",
+            "labelJa": "塗布 Z 補正（予約）",
+            "labelTw": "塗膠方向補償（預留）",
+            "description": "涂胶 Z 方向补偿参数；低频/预留，默认保持即可。",
+            "descriptionEn": "Glue Z directional compensation (reserved / low-frequency; keep defaults).",
+            "descriptionJa": "塗布の Z 方向補正（予約・低頻度。既定値のまま推奨）。",
+            "descriptionTw": "塗膠 Z 方向補償參數；低頻率/預留，預設保持即可。",
+            "order": 3.0
           }
         ]
       },
@@ -8843,20 +8831,14 @@
               {
                 "id": "item_toolhead_offset_z",
                 "paramKey": "toolhead.offset.z"
-              }
-            ],
-            "component": null,
-            "showWhen": null,
-            "layout": null,
-            "width": null,
-            "visible": null
-          },
-          {
-            "id": "motion",
-            "items": [
+              },
               {
                 "id": "item_toolhead_speed_limit",
                 "paramKey": "toolhead.speed_limit"
+              },
+              {
+                "id": "item_wiping_small_feature_factor",
+                "paramKey": "wiping.small_feature_factor"
               }
             ],
             "component": null,
@@ -8908,6 +8890,36 @@
             "visible": null
           },
           {
+            "id": "z_lift",
+            "items": [
+              {
+                "id": "item_wiping_glue_z_lift_height",
+                "paramKey": "wiping.glue_z_lift_height"
+              },
+              {
+                "id": "item_wiping_glue_z_lift_height_first_layers",
+                "paramKey": "wiping.glue_z_lift_height_first_layers"
+              },
+              {
+                "id": "item_wiping_swap_hop_height",
+                "paramKey": "wiping.swap_hop_height"
+              },
+              {
+                "id": "item_wiping_glue_z_lift_speed",
+                "paramKey": "wiping.glue_z_lift_speed"
+              },
+              {
+                "id": "item_wiping_glue_z_descend_speed",
+                "paramKey": "wiping.glue_z_descend_speed"
+              }
+            ],
+            "component": null,
+            "showWhen": null,
+            "layout": null,
+            "width": null,
+            "visible": null
+          },
+          {
             "id": "glue_z_compensation",
             "items": [
               {
@@ -8949,36 +8961,6 @@
               {
                 "id": "item_wiping_glue_z_compensation_patch_br",
                 "paramKey": "wiping.glue_z_compensation_patch_br"
-              }
-            ],
-            "component": null,
-            "showWhen": null,
-            "layout": null,
-            "width": null,
-            "visible": null
-          },
-          {
-            "id": "z_lift",
-            "items": [
-              {
-                "id": "item_wiping_glue_z_lift_height",
-                "paramKey": "wiping.glue_z_lift_height"
-              },
-              {
-                "id": "item_wiping_glue_z_lift_height_first_layers",
-                "paramKey": "wiping.glue_z_lift_height_first_layers"
-              },
-              {
-                "id": "item_wiping_swap_hop_height",
-                "paramKey": "wiping.swap_hop_height"
-              },
-              {
-                "id": "item_wiping_glue_z_lift_speed",
-                "paramKey": "wiping.glue_z_lift_speed"
-              },
-              {
-                "id": "item_wiping_glue_z_descend_speed",
-                "paramKey": "wiping.glue_z_descend_speed"
               }
             ],
             "component": null,
@@ -9317,10 +9299,6 @@
               {
                 "id": "item_wiping_min_support_interface_enabled",
                 "paramKey": "wiping.min_support_interface_enabled"
-              },
-              {
-                "id": "item_wiping_glue_sparse_ratio",
-                "paramKey": "wiping.glue_sparse_ratio"
               }
             ],
             "component": null,
@@ -9461,12 +9439,12 @@
             "id": "glue_params",
             "items": [
               {
-                "id": "item_wiping_small_feature_factor",
-                "paramKey": "wiping.small_feature_factor"
-              },
-              {
                 "id": "item_wiping_glue_pass_count",
                 "paramKey": "wiping.glue_pass_count"
+              },
+              {
+                "id": "item_wiping_glue_sparse_ratio",
+                "paramKey": "wiping.glue_sparse_ratio"
               }
             ],
             "component": null,
@@ -10000,14 +9978,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-26T14:14:51+08:00",
-    "A1-fast261111.toml": "2026-12-26T14:14:51+08:00",
-    "A1-standard.toml": "2026-12-26T14:14:51+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-26T14:14:51+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-26T14:14:51+08:00",
-    "A1_MINI-standard.toml": "2026-12-26T14:14:51+08:00",
-    "P1S-lite.toml": "2026-12-26T14:14:51+08:00",
-    "X1C-lite.toml": "2026-12-26T14:14:51+08:00"
+    "A1-fast260326.toml": "2026-12-27T17:40:59+08:00",
+    "A1-fast261111.toml": "2026-12-27T17:40:59+08:00",
+    "A1-standard.toml": "2026-12-27T17:40:59+08:00",
+    "A1_MINI-fast260326.toml": "2026-12-27T17:40:59+08:00",
+    "A1_MINI-fast261111.toml": "2026-12-27T17:40:59+08:00",
+    "A1_MINI-standard.toml": "2026-12-27T17:40:59+08:00",
+    "P1S-lite.toml": "2026-12-27T17:40:59+08:00",
+    "X1C-lite.toml": "2026-12-27T17:40:59+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "fieldManifest": {

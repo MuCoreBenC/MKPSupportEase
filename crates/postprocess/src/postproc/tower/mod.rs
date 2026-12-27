@@ -24,7 +24,7 @@ pub use plan::{Bounds, TowerSlice, plan_converge, plan_layer, plan_sequence, pla
 pub use rib::generate_rib_gcode;
 pub use sheath::{calculate_sheath_expansion, generate_sheath_gcode};
 pub use spiral::generate_mini_spiral_gcode;
-pub use template::get_wiping_gcode_lines;
+pub use template::{get_wiping_gcode_lines, get_wiping_gcode_lines_for_nozzle};
 
 #[cfg(test)]
 mod tests {

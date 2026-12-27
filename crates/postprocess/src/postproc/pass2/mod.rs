@@ -219,10 +219,22 @@ fn rib_volume_per_mm(nozzle_diameter: f64, lh: f64, flow_ratio: f64, user_ratio:
     lh * spacing * flow_ratio * user_ratio
 }
 
+/// 非 0.4 喷嘴的动态模板按喷嘴比例缩放 E/mm；0.4 保持基准（既有黄金不变）。
+fn template_e_scale_for_nozzle(nozzle_diameter: f64) -> f64 {
+    if nozzle_diameter.is_finite() && nozzle_diameter > 0.0 {
+        (nozzle_diameter / 0.4).clamp(0.25, 4.0)
+    } else {
+        1.0
+    }
+}
+
 /// 塔层模板每毫米路径的丝材体积（mm³/mm）。
-fn template_volume_per_mm(extrude_ratio: f64) -> f64 {
+fn template_volume_per_mm(extrude_ratio: f64, nozzle_diameter: f64) -> f64 {
     let filament_area = std::f64::consts::PI * tower::FILAMENT_RADIUS * tower::FILAMENT_RADIUS;
-    TOWER_TEMPLATE_MAX_E_PER_MM * extrude_ratio * filament_area
+    TOWER_TEMPLATE_MAX_E_PER_MM
+        * template_e_scale_for_nozzle(nozzle_diameter)
+        * extrude_ratio
+        * filament_area
 }
 
 /// 按输入头 `filament_max_volumetric_speed` 给挤出进给（mm/min）封顶；
@@ -389,7 +401,7 @@ fn precompute_tower_layer(
     ir_data: &Ir,
     final_tower_height: f64,
 ) -> Result<Vec<CachedLine>, PostprocError> {
-    let template_lines = tower::get_wiping_gcode_lines();
+    let template_lines = tower::get_wiping_gcode_lines_for_nozzle(ir_data.machine.nozzle_diameter);
     let bbox = tower::calculate_tower_bbox(
         &ir_data.wiping.outer_structure,
         ir_data.sheath.base_expand,
@@ -1624,8 +1636,10 @@ pub fn second_pass_with_schedule(
                         "; LAYER_HEIGHT: {}",
                         format_python_float(math_round(slice_h, 4))
                     ));
-                    let template_volume_per_mm =
-                        template_volume_per_mm(ctx.ir_data.tower.extrude_ratio);
+                    let template_volume_per_mm = template_volume_per_mm(
+                        ctx.ir_data.tower.extrude_ratio,
+                        ctx.ir_data.machine.nozzle_diameter,
+                    );
                     for cl in &ctx.cached_layer_lines.clone() {
                         if cl.is_g1_f9600 {
                             let need_speed_limit = match ctx.ir_data.tower.fast_mode.as_str() {
@@ -2636,7 +2650,7 @@ mod spread_extrude_tests {
 
         // 后续塔层模板：slice_h 0.06 → 折算 0.3，体积流量上限约 43 mm/s。
         let extrude_ratio = tower_extrude_ratio(0.06, 1.0);
-        let template_vol = super::template_volume_per_mm(extrude_ratio);
+        let template_vol = super::template_volume_per_mm(extrude_ratio, 0.4);
         let template_cap = super::cap_feed_by_volumetric(200.0 * 60.0, template_vol, 1.0);
         assert!(
             template_cap > 2500.0 && template_cap < 2650.0,

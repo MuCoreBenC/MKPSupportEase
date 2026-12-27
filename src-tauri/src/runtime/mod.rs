@@ -71,6 +71,10 @@ pub mod format_check;
 /// （用户线按相对路径、云端线按文件名认文件，于是导入的 toml 也有自己的一本）。
 /// 见 [`history`] 的模块头。
 pub mod history;
+/// **个人参数排序覆盖**（`run/param-layout-personal.json`）：只保存主动调整过的顺序。
+pub mod param_layout;
+/// **本机参数使用统计**：只读汇总 `run/preset-history`，不上传。
+pub mod param_usage;
 /// **预设稳定身份账**（`run/preset-identities.json`）：不随内容哈希变的 ID + 固定/版本属性。
 pub mod identity;
 /// **身份操作服务**（无 AppHandle）：绑定切换、重新绑定、镜像实例解析。

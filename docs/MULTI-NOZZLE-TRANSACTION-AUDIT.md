@@ -84,3 +84,21 @@
 - 不把 `MachineIr`/`FilamentIr` 新增 serde 字段破坏冻结 IR JSON 反序列化闸门；
 - 不在未验证前凭喷嘴尺寸改模型原路径/用户默认值；
 - 不覆盖工作区已有校准类脏改动；不提交、不推送。
+
+## 9. 真实样本与本轮模板改造结果（2026-12-27）
+
+### 9.1 用户提供的真实样本
+
+- 0.2 喷嘴：`user/gcode_history/2026-12-27/12204.0_20261227_153744`（PETG，首层 0.1，层高 0.06，`initial_layer_flow_ratio=0.94`、`filament_flow_ratio=0.94`、`filament_max_volumetric_speed=1`、`initial_layer_speed=16`）。
+  - 输出首层塔顺序正确，首层 F960；首层 E 已按 MKP 1.2 × 切片器 0.94 × 耗材 0.94 缩放，实测验证流量联动。
+  - 最小事实片段：`crates/postprocess/tests/fixtures/multi_nozzle/nozzle_02_header.txt`。
+- 0.6 喷嘴：`user/gcode_history/2026-12-27/12204.0_20261227_153816`（PETG，首层 0.3，层高 0.42，`initial_layer_flow_ratio=0.94`、`filament_flow_ratio=0.94`、`filament_max_volumetric_speed=13`、`initial_layer_speed=35`）。
+  - 首层塔 F2100、线宽 0.750；但后续模板原先仍按 0.4 的固定约 0.39mm 线距/线宽输出，0.6 喷嘴（线宽约 0.62~0.75）会重叠压料；首层供料方向本身正确。
+  - 最小事实片段：`crates/postprocess/tests/fixtures/multi_nozzle/nozzle_06_header.txt`。
+
+### 9.2 本轮修复
+
+- `tower/template.rs` 新增 `get_wiping_gcode_lines_for_nozzle`：0.4 喷嘴继续逐字节使用嵌入静态模板（既有黄金/测试不动）；其它喷嘴按 `nozzle/0.4` 缩放同一拓扑（两条嵌套方形回路 + 四条辐条）的回路间距、坐标与 E，同时保持 20×20 塔体占位不膨胀。
+- `pass2` 模板体积流量按 `nozzle/0.4` 缩放后计算速度上限，避免宽线宽模板低估体积流量而超限。
+- `tests/multi_nozzle_transaction.rs` 验证 0.2/0.6 真实头事实、0.4 模板逐字节不变、0.6 模板线距/挤出量放大且坐标不越界；0.8 样本到达后补同一矩阵。
+- 当前仍未完成：0.8 真实实机样本回归；后续继续检查 0.6/0.8 的涂胶、离塔、尾部回抽与打印时间报告。

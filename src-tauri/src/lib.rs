@@ -675,6 +675,11 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::history::get_preset_history,
         ipc::history::put_preset_history,
         ipc::history::clear_preset_history,
+        // 本机参数使用统计（只读本机历史，不上传）与个人排序覆盖
+        ipc::param_usage::get_param_usage_stats,
+        ipc::param_layout::get_personal_param_layout,
+        ipc::param_layout::save_personal_param_layout,
+        ipc::param_layout::reset_personal_param_layout,
         // 「哪份预设用得最多」的本机学习账（2026-10-17）：只读；写入在"应用预设"那一步
         ipc::usage::get_preset_usage,
         // 对比台 + 云端版本账（2026-10-08）：只在**用户自己的预设**之间对比
@@ -934,6 +939,11 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::history::get_preset_history,
         ipc::history::put_preset_history,
         ipc::history::clear_preset_history,
+        // 本机参数使用统计与个人排序覆盖（与上面那份清单一字不差）
+        ipc::param_usage::get_param_usage_stats,
+        ipc::param_layout::get_personal_param_layout,
+        ipc::param_layout::save_personal_param_layout,
+        ipc::param_layout::reset_personal_param_layout,
         // 学习账（与上面那份清单一字不差）
         ipc::usage::get_preset_usage,
         // 对比台 + 云端版本账（与上面那份清单一字不差）

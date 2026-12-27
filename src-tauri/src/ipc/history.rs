@@ -249,6 +249,7 @@ pub fn put_preset_history(
         if let Some(legacy) = fallback {
             let _ = history::clear(&root, &legacy);
         }
+        crate::runtime::param_usage::invalidate_cache();
         Ok(())
     })
 }
@@ -271,6 +272,7 @@ pub fn clear_preset_history(
         if let Some(legacy) = fallback {
             let _ = history::clear(&root, &legacy);
         }
+        crate::runtime::param_usage::invalidate_cache();
         tracing::info!(origin = %origin, id = %id, "这一份的修改历史被清掉了");
         Ok(())
     })

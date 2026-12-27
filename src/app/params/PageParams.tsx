@@ -24,7 +24,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { BaselineSnapshot } from '../../api'
+import { api } from '../../api'
+import type { BaselineSnapshot, PersonalParamLayout } from '../../api'
 import { STORAGE } from '../../api/storageKeys'
 import { msg, useT, useText, type Text } from '../../i18n'
 import { useStickyState } from '../../hooks/useStickyState'
@@ -47,6 +48,8 @@ import { useDrawerWidth } from '../shared/useDrawerWidth'
 import { useClientVersion } from '../shared/clientVersion'
 import ParamCard from './ParamCard'
 import type { TowerSlot } from './ParamCard'
+import ParamLayoutEditor from './ParamLayoutEditor'
+import { buildLayoutView, emptyPersonalLayout, isDeveloperContext } from './paramLayout'
 import ResliceNotice from '../guide/ResliceNotice'
 import ParamSyncModal from './ParamSyncModal'
 import PresetPickerDrawer from './PresetPickerDrawer'
@@ -476,12 +479,37 @@ export default function PageParams({
 
   const clearAllSearch = useCallback(() => setSearchHistory([]), [setSearchHistory])
 
+  /* 个人排序覆盖（只影响显示顺序，不改参数值 / 默认值）；未动过的项永远跟随默认。 */
+  const [personalLayout, setPersonalLayout] = useState<PersonalParamLayout>(() => emptyPersonalLayout())
+  const [layoutEditorOpen, setLayoutEditorOpen] = useState(false)
+  useEffect(() => {
+    let alive = true
+    api.getPersonalParamLayout().then(
+      (next) => {
+        if (alive) setPersonalLayout(next)
+      },
+      (err) => console.error(err),
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
+  const layoutView = useMemo(
+    () => buildLayoutView(u.tabs, u.defs, personalLayout),
+    [u.tabs, u.defs, personalLayout],
+  )
+  const displayTabs = layoutView.tabs
+  const displayDefsOfSection = useCallback(
+    (sectionId: string) => layoutView.defsOfSection.get(sectionId) ?? [],
+    [layoutView],
+  )
+
   /* 当 tabs 到了但 categoryId 还没选（或选的那一项不在 tabs 里），落到第一个 */
   useEffect(() => {
-    if (u.tabs.length > 0 && !u.tabs.some((t) => t.id === categoryId)) {
-      setCategoryId(u.tabs[0].id)
+    if (displayTabs.length > 0 && !displayTabs.some((t) => t.id === categoryId)) {
+      setCategoryId(displayTabs[0].id)
     }
-  }, [categoryId, u.tabs])
+  }, [categoryId, displayTabs])
 
   const searching = searchTerm.trim() !== ''
   /** `/dev` 是开发者参数的唯一入口：普通搜索不列 internal 里那几项 */
@@ -489,16 +517,26 @@ export default function PageParams({
   /* 进出开发者模式时对齐当前分类：进入锁到 internal，退出不能停在已藏起来的 internal 上 */
   useEffect(() => {
     if (devMode) {
-      if (categoryId !== 'internal' && u.tabs.some((t) => t.id === 'internal')) {
+      if (categoryId !== 'internal' && displayTabs.some((t) => t.id === 'internal')) {
         setCategoryId('internal')
       }
       return
     }
     if (categoryId === 'internal') {
-      const first = u.tabs.find((t) => t.id !== 'internal')
+      const first = displayTabs.find((t) => t.id !== 'internal')
       if (first !== undefined) setCategoryId(first.id)
     }
-  }, [devMode, categoryId, u.tabs])
+  }, [devMode, categoryId, displayTabs])
+  const developerArea = isDeveloperContext(categoryId, searchTerm)
+  const [devUnlocked, setDevUnlocked] = useState(false)
+  const [devUnlockConfirm, setDevUnlockConfirm] = useState(false)
+  useEffect(() => {
+    if (!developerArea) {
+      setDevUnlocked(false)
+      setDevUnlockConfirm(false)
+    }
+  }, [developerArea])
+  const devLocked = developerArea && !devUnlocked
   const canPin = density === 'wide'
   const pinned = historyOpen && historyMode === 'pinned' && canPin
   /*
@@ -515,7 +553,7 @@ export default function PageParams({
   })
 
   /* 当前分类里的 section 列表 */
-  const currentTab = u.tabs.find((t) => t.id === categoryId)
+  const currentTab = displayTabs.find((t) => t.id === categoryId)
 
   /*
    * 搜索：跨全部分类的就地筛选。
@@ -549,8 +587,8 @@ export default function PageParams({
    * （同卡的条件参数「擦料塔速度与质量」+ 它自己），擦料方式那张卡不再跟出来。
    * 上面那几个例子不受影响 —— 它们的条件关系本来就在同一张卡里。
    */
-  const searchTabs = u.tabs
-  const defsOfSection = u.defsOfSection
+  const searchTabs = displayTabs
+  const defsOfSection = displayDefsOfSection
   /** 记一份「零命中」的前缀：在它后面再加字只会更不可能命中，直接跳过整轮扫描 */
   const noMatchRef = useRef<{ source: [unknown, unknown]; term: string } | null>(null)
 
@@ -1195,10 +1233,11 @@ export default function PageParams({
         onToggleExpand={(key) => setExpandedDetailKey((prev) => (prev === key ? null : key))}
         /* 历史条目点击 / 还原定位到被条件折叠的参数时：强制展开对应分支，父级开关值不动 */
         forceOpenKey={locateRequest?.key ?? null}
-        onEdit={u.edit}
-        onRevertToSaved={u.revertToSaved}
-        /* 只读态（编辑模式之外）：控件降成纯文本值、分支卡头点不动 */
-        readonly={ro}
+        onEdit={devLocked ? () => undefined : u.edit}
+        onRevertToSaved={devLocked ? () => undefined : u.revertToSaved}
+        /* 只读态（编辑模式之外 / 开发者参数未解锁）：控件降成纯文本值、分支卡头点不动 */
+        readonly={ro || devLocked}
+        danger={developerArea}
         /*
          * 云端更新那一段（2026-10-09）。`sync` 为 null（编辑对象不是「我的预设」/
          * 认不出是哪一版云端）时不传 —— 行上一律不画，与以前长得一模一样。
@@ -1208,9 +1247,9 @@ export default function PageParams({
         syncOf={u.sync === null ? undefined : u.syncOf}
         /* 三态由草稿层那张表态表细分（待选择 / 已采用 / 已保持）—— 只读也能看，只是不给按钮 */
         syncDraftOf={u.syncDraftOf}
-        onAdoptSync={ro ? undefined : u.adoptSync}
-        onHoldSync={ro ? undefined : u.holdSync}
-        onUseMyValue={ro ? undefined : u.useMyValue}
+        onAdoptSync={ro || devLocked ? undefined : u.adoptSync}
+        onHoldSync={ro || devLocked ? undefined : u.holdSync}
+        onUseMyValue={ro || devLocked ? undefined : u.useMyValue}
         syncBusy={u.syncBusy}
         renderBlock={(def) => (
           <GcodeBlock
@@ -1224,9 +1263,9 @@ export default function PageParams({
             /* 云端更新这一条：G-code 走 renderBlock，不经过 ParamRow，得自己接 */
             sync={u.sync === null ? undefined : u.syncOf(def.key)}
             syncBusy={u.syncBusy}
-            onAdoptSync={ro ? undefined : () => u.adoptSync(def.key)}
-            onEdit={u.edit}
-            onRevertToSaved={u.revertToSaved}
+            onAdoptSync={ro || devLocked ? undefined : () => u.adoptSync(def.key)}
+            onEdit={devLocked ? () => undefined : u.edit}
+            onRevertToSaved={devLocked ? () => undefined : u.revertToSaved}
           />
         )}
       />
@@ -1426,6 +1465,16 @@ export default function PageParams({
       {u.historyItemCount > 0 && <span className={s.detailCount}>{u.historyItemCount}</span>}
     </button>
   )
+  const sortButton = (
+    <button
+      type="button"
+      className={s.historyBtn}
+      data-tip="按使用频率查看并调整本机参数顺序（不改参数值）"
+      onClick={() => setLayoutEditorOpen(true)}
+    >
+      排序与常用度
+    </button>
+  )
 
   /*
    * 离开框 / 回车：把筛选词立刻对齐（不等那 100ms 的防抖），记一笔历史。
@@ -1471,7 +1520,12 @@ export default function PageParams({
    * 撤销 / 重做 / 放弃并退出 / 保存，见 `editMode` 与底栏），不在这一簇里 ——
    * 「修改历史」是参数这一页自己的出口，才在标题栏。
    */
-  const headActions = historyButton
+  const headActions = (
+    <span className={s.headBtns}>
+      {sortButton}
+      {historyButton}
+    </span>
+  )
 
   /*
    * 有动作槽（住在模态框里 / `embedded`）→ portal 进去，与 `×` 同一排；
@@ -1522,6 +1576,15 @@ export default function PageParams({
 
   return (
     <div ref={mountSyncLayer} className={s.page} data-density={density}>
+      {layoutEditorOpen && (
+        <ParamLayoutEditor
+          baseTabs={u.tabs}
+          defs={u.defs}
+          layout={personalLayout}
+          onSave={(next) => setPersonalLayout(next)}
+          onClose={() => setLayoutEditorOpen(false)}
+        />
+      )}
       {/* 那一句状态 → 模态框标题栏（标题右边）；没有槽时它渲染在内容区顶上（见下面那段） */}
       {headNoteSlot !== null && headNoteNode !== null
         ? createPortal(headNoteNode, headNoteSlot)
@@ -1589,7 +1652,7 @@ export default function PageParams({
 
             <div className={s.bar}>
               <CategoryPills
-                tabs={devMode ? u.tabs : u.tabs.filter((t) => t.id !== 'internal')}
+                tabs={devMode ? displayTabs : displayTabs.filter((t) => t.id !== 'internal')}
                 current={categoryId}
                 dirty={u.dirtyTabs}
                 lockedId={devMode ? 'internal' : undefined}
@@ -1782,6 +1845,59 @@ export default function PageParams({
               那一句状态：嵌入模态框时它住在**标题右边**（见 `headNoteNode` 那段）；
               单独当页用（没有槽）时才落回这里 —— 同一份节点、同一套语气。
             */}
+            {developerArea && (
+              <div className={s.devBanner} role="alert">
+                <div className={s.devBannerText}>
+                  <strong>开发者参数 · 默认参数已经是最适合的，不建议修改</strong>
+                  <span>
+                    这里是内部 / 预留 / 开发者选项；改动可能影响打印安全或稳定性。普通使用请保持默认值。
+                  </span>
+                </div>
+                {devLocked ? (
+                  devUnlockConfirm ? (
+                    <div className={s.devBannerActions}>
+                      <button
+                        type="button"
+                        className={s.devUnlockBtn}
+                        onClick={() => {
+                          setDevUnlocked(true)
+                          setDevUnlockConfirm(false)
+                          setEditMode(true)
+                        }}
+                      >
+                        确认解锁（本次会话可编辑）
+                      </button>
+                      <button
+                        type="button"
+                        className={s.devCancelBtn}
+                        onClick={() => setDevUnlockConfirm(false)}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className={s.devUnlockBtn}
+                      onClick={() => setDevUnlockConfirm(true)}
+                    >
+                      解锁开发者参数
+                    </button>
+                  )
+                ) : (
+                  <div className={s.devBannerActions}>
+                    <span className={s.devUnlockedTag}>本次会话已解锁</span>
+                    <button
+                      type="button"
+                      className={s.devCancelBtn}
+                      onClick={() => setDevUnlocked(false)}
+                    >
+                      重新锁定
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {headNoteSlot === null && headNote !== null && (
               <p className={s.noteLine} data-tone={headNote.tone} data-tip={headNoteText}>
                 {headNoteText}

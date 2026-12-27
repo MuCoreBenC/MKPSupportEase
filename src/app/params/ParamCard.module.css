@@ -12,6 +12,24 @@
   container-type: inline-size;
 }
 
+/* 开发者 / 预留参数：整张卡用红色警示，提醒默认值已推荐、不建议随意修改 */
+.cardDanger .title {
+  color: #b91c1c;
+}
+
+.cardDanger .subtitle {
+  color: #b91c1c;
+}
+
+.cardDanger .body {
+  border-color: rgb(220 38 38 / 38%);
+  background: rgb(220 38 38 / 4%);
+}
+
+.cardDanger .body > [data-open]:hover {
+  background: rgb(220 38 38 / 6%);
+}
+
 /* 卡片标题在卡外面 —— 旧程序就是这样，标题像给一叠纸贴的标签 */
 .title {
   display: flex;

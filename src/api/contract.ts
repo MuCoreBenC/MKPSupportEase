@@ -2334,6 +2334,45 @@ export interface PresetHistory {
   entries: HistoryRecord[]
 }
 
+/** 一条本机参数使用统计（从 `run/preset-history` 只读汇总，不上传）。 */
+export interface ParamUsageEntry {
+  key: string
+  label: string
+  tab: string
+  tabId: string
+  section: string
+  sectionId: string
+  known: boolean
+  batches: number
+  rawChanges: number
+  firstTs: number
+  lastTs: number
+  lastFrom: string
+  lastTo: string
+  unit?: string | null
+}
+
+export interface ParamUsageStats {
+  windowDays: number
+  generatedAt: number
+  files: number
+  ignoredFiles: number
+  totalEntries: number
+  params: ParamUsageEntry[]
+}
+
+/**
+ * 个人参数排序（稀疏覆盖，只保存主动调整过的顺序）：
+ * 未列出的页签 / 分组 / 参数永远跟随当前版本默认顺序；新增字段自动出现。
+ */
+export interface PersonalParamLayout {
+  schema: number
+  tabOrder: string[]
+  sectionOrder: Record<string, string[]>
+  itemOrder: Record<string, string[]>
+  movedItems: Record<string, string>
+}
+
 /**
  * 备份 / 恢复的一跳进度（一次调用一路 Channel，不是全局广播）。
  *
@@ -5093,6 +5132,15 @@ export interface MkpApi {
 
   /** **清空**这一份的修改历史（抽屉右上那颗；二次确认在界面那侧做） */
   clearPresetHistory(origin: ActiveOrigin, id: string, contentId?: string | null): Promise<void>
+
+  /** 本机参数使用统计（近 N 天，0 = 全部；只读本机历史，不上传） */
+  getParamUsageStats(windowDays: number): Promise<ParamUsageStats>
+  /** 读取个人参数排序覆盖（不存在/损坏 = 空覆盖） */
+  getPersonalParamLayout(): Promise<PersonalParamLayout>
+  /** 保存个人参数排序覆盖（只存本机） */
+  savePersonalParamLayout(layout: PersonalParamLayout): Promise<PersonalParamLayout>
+  /** 恢复默认参数排序（删除个人覆盖文件） */
+  resetPersonalParamLayout(): Promise<void>
 
   /**
    * **「哪份预设用得最多」的本机学习账**（2026-10-17）。

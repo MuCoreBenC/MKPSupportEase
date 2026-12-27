@@ -48,7 +48,9 @@ pub mod local;
 pub mod log_reports;
 /// **逐参数「云端更新」的两条命令**（2026-10-09）：读三方账（我 / 云端旧值 / 云端新值）
 /// 与落采用·保持的决定。云端那一版默认值住在隐藏 baseline 里，用户看不见它。
+pub mod param_layout;
 pub mod param_sync;
+pub mod param_usage;
 /// **钩子模式那三条命令**（2026-10-09）：看那一趟 / 停那一趟 / 答那一问 ——
 /// 那一趟本身住 [`crate::hook_ui`]（切片器导出 G-code 时起的那一次）。
 pub mod postprocess;
