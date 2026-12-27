@@ -257,14 +257,15 @@
   display: inline-flex;
   align-items: center;
   /*
-   * ★ **每一档都贴右**（作者 2026-11-11：「收回的时候它还从左边到了右边」）：
-   *   idle 那个 26 的圆里，右内衬 6px + 图标 14 + 左内衬 6 = 26 —— 与展开态**同一条右线**，
-   *   于是展开、收回、换文案，图标都停在原地，只在横向长 / 收。
+   * idle 是 26px 的圆：图标 14px 真正居中（左右各 6px，含 1px 边框），
+   * 于是图标右缘距按钮右缘 6px —— 悬停浮出灰底圆时也在正中间。
+   * 展开态在下面 `[data-open='true']` 改回贴右，但保持图标右缘仍是这条 6px 的线，
+   * 所以展开 / 收回 / 换文案时图标停在原地，只在横向长 / 收。
    */
-  justify-content: flex-end;
+  justify-content: center;
   width: 26px;
   height: 26px;
-  padding: 0 6px;
+  padding: 0;
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
@@ -284,11 +285,11 @@
   /*
    * 内容**钉在右线**上（胶囊就往左长，右线不动）—— 字因此不会跟着宽度弹簧的
    * overshoot 左右晃（作者 2026-11-11：「检查中的字好像会左右跳动」）。
-   * 右内衬 6px = idle 那个 26 圆里图标距右缘的距离 ⇒ 展开前后图标停在原地。
+   * 右内衬 5px + 1px 边框 = 6px = idle 26 圆里居中图标距右缘的距离 ⇒ 展开前后图标停在原地。
    */
   justify-content: flex-end;
   gap: 6px;
-  padding: 0 6px 0 10px;
+  padding: 0 5px 0 10px;
   /* 白底（**不透明**）+ 一条细边，就这两样 —— 没有阴影、没有磨砂（见上面那段） */
   border-color: var(--line);
   background: var(--surface-solid);
