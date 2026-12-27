@@ -16,14 +16,19 @@
  *   - 渐隐只动**内容与那一层底**（`::before`），不动层自己 —— 动父级 opacity 会在透明
  *     那一帧把背后整块界面透出来（就是"闪"）。
  *   - Esc **捕获阶段**抢先收这一层，不连模态框一起关。
+ *   - 多图组：调用方给 `itemCount/index/onStep` ⇒ 上方常显第几/共几张，鼠标在舞台内悬停时
+ *     左右出现切换箭头；到边的那一侧箭头整个消失，只有一张图时两样都不摆。
+ *   - **跟页面走**：外壳切页时由 `zoomPreview` 统一收（立即卸、不播倒放）——
+ *     这一层 portal 到 body，页面 `hidden` 不会把它带走。
  *
  * 放哪：调用方说了算 —— 模态框里走 `Modal` 的 `overlay` 槽（同一个遮罩、压在框之上）；
  * 不在模态框里的（报告页整页）走 `createPortal(…, document.body)`。两层都是
- * `position: fixed` 铺满视口，几何一致。
+ * `position: fixed`，舞台从**标题栏下沿**开始（见 CSS 的 `inset`）—— 内容区的几何。
  */
 import { useCallback, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { t } from '../../i18n'
+import { useCloseOnPageChange } from './zoomPreview'
 import s from './ZoomLayer.module.css'
 
 /** 缩放范围。大图本身已放大一档，再放到 4 倍足够看清细节 */
@@ -43,6 +48,21 @@ const PAN_SLOP = 3
 
 const clampNum = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
 
+/** 切换箭头用 SVG 画，不用字体的 `‹` / `›`（字形在圆里永远差半格） */
+function Chevron({ dir }: { dir: 'left' | 'right' }) {
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true">
+      <path
+        d={dir === 'left' ? 'M7.6 2.6 4.4 6l3.2 3.4' : 'M4.4 2.6 7.6 6l-3.2 3.4'}
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 export default function ZoomLayer({
   children,
   from,
@@ -50,6 +70,12 @@ export default function ZoomLayer({
   onGone,
   label = t('zoom.closeDefault'),
   hint = t('zoom.hintDefault'),
+  elevated = false,
+  itemCount = 1,
+  index = 0,
+  onStep,
+  navPrevLabel = t('zoom.prevImage'),
+  navNextLabel = t('zoom.nextImage'),
 }: {
   /** 要看大的那块内容（`<img>` / canvas / SVG …… 任意节点） */
   children: ReactNode
@@ -63,6 +89,22 @@ export default function ZoomLayer({
   label?: string
   /** 遮罩上那句提示；`''` = 不摆（原作者定的：默认其实不提示更好，能点靠光标自己说） */
   hint?: string
+  /**
+   * **从模态框里点开**（`CollisionMap` 读 `InsideModalContext` 传进来）。
+   *
+   * `true` ⇒ 层高抬到 95，盖过那扇框（后处理那一屏是 92）；默认 91，低于后处理那一屏，
+   * 报告页点开的图压不住进度框。通知与提示气泡（96）两种情况都在上面。
+   */
+  elevated?: boolean
+  /** 这一组的张数；`> 1` 且有 `onStep` 才摆左右箭头 */
+  itemCount?: number
+  /** 当前第几张（从 0 起），由调用方持有 */
+  index?: number
+  /** 切上一张 / 下一张；边界由这一层挡住，调用方收到的只会是合法的一步 */
+  onStep?: (delta: -1 | 1) => void
+  /** 左右箭头的无障碍名 */
+  navPrevLabel?: string
+  navNextLabel?: string
 }) {
   const layerRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -80,6 +122,9 @@ export default function ZoomLayer({
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const pinchRef = useRef<{ dist: number; mid: { x: number; y: number } } | null>(null)
   const panRef = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null)
+  /** 进场那一趟 FLIP；切图时先撤掉，别和新图一起写 transform */
+  const enterFlyRef = useRef<Animation | null>(null)
+  const lastIndexRef = useRef(index)
 
   /** 量"未缩放时的盒子"：进场那一趟跑完、transform 归零之后量一次 */
   const measureBase = useCallback(() => {
@@ -161,13 +206,18 @@ export default function ZoomLayer({
     el.style.setProperty('--zoom-k', '1')
 
     const to = el.getBoundingClientRect()
-    if (from.width === 0 || to.width === 0) {
+    if (from.width === 0 || from.height === 0 || to.width === 0 || to.height === 0) {
       measureBase()
       return
     }
     const dx = from.left + from.width / 2 - (to.left + to.width / 2)
     const dy = from.top + from.height / 2 - (to.top + to.height / 2)
-    const k = from.width / to.width
+    /*
+     * 缩放比例取两轴里**更小**的那一个：放大后的盒子要能装进小图那个盒子。
+     * 只按宽度算的话，小图盒子比终态还宽（例如单行排布、图在框里上下留白）时
+     * k 会大于 1，起手比终态还大，看起来就是"闪一下"而不是从小图长出来。
+     */
+    const k = Math.min(from.width / to.width, from.height / to.height)
     const fly = el.animate(
       [
         { transform: `translate(${dx}px, ${dy}px) scale(${k})` },
@@ -176,7 +226,14 @@ export default function ZoomLayer({
       { duration: 240, easing: 'cubic-bezier(.2, .8, .2, 1)' },
     )
     /* 进场那一趟跑完再"接管"：量基线，之后用户缩放全走内联 transform（两条通道不同时写） */
-    void fly.finished.then(measureBase, () => undefined)
+    enterFlyRef.current = fly
+    void fly.finished.then(
+      () => {
+        enterFlyRef.current = null
+        measureBase()
+      },
+      () => undefined,
+    )
     /* 只有那一层底（`::before`，不是这一层自己）渐显 —— 见模块头注：动层自己的
        opacity 会在它透明的那一帧把背后整块界面透出来，那就是"闪" */
     const veil = layerRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -185,12 +242,33 @@ export default function ZoomLayer({
       pseudoElement: '::before',
     })
     return () => {
+      enterFlyRef.current = null
       fly.cancel()
       veil?.cancel()
       if (rafRef.current !== 0) cancelAnimationFrame(rafRef.current)
       rafRef.current = 0
     }
   }, [from, measureBase])
+
+  /* 切图：撤掉进场动画、复位缩放，按新图重量基线；内容自己淡入一下 */
+  useEffect(() => {
+    if (lastIndexRef.current === index) return
+    lastIndexRef.current = index
+    if (closing.current) return
+    enterFlyRef.current?.cancel()
+    enterFlyRef.current = null
+    const el = contentRef.current
+    if (el === null) return
+    if (rafRef.current !== 0) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = 0
+    }
+    el.style.transform = ''
+    el.style.setProperty('--zoom-k', '1')
+    if (hintRef.current !== null) hintRef.current.style.opacity = ''
+    measureBase()
+    el.animate([{ opacity: 0.55 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' })
+  }, [index, measureBase])
 
   /* 滚轮 / 触控板捏合（原生的非 passive 监听 —— React 的 onWheel 拦不住默认行为） */
   useEffect(() => {
@@ -307,9 +385,17 @@ export default function ZoomLayer({
    * 收起：内容缩回小图现在的落点，**顺带自己渐隐**，放完才卸这一层。
    * 渐隐加在内容上、不加在这一层自己身上（见模块头注）；`fill: 'forwards'`
    * 让卸层那帧之前内容已经几乎不可见 —— 接缝那帧不会被看见。
+   *
+   * `immediate` = 切页那种"这一层已经不属于当前页"的收法：直接卸，不播倒放
+   * （旧页面已经不在了，200ms 的缩回只会留在新页上播）。
    */
-  const close = () => {
+  const close = (immediate = false) => {
     if (closing.current) return
+    if (immediate) {
+      closing.current = true
+      onGone()
+      return
+    }
     const el = contentRef.current
     const back = returnTo()
     const base = baseRef.current
@@ -329,7 +415,8 @@ export default function ZoomLayer({
      */
     const now = getComputedStyle(el).transform
     const from0 = now === 'none' ? 'translate(0, 0) scale(1)' : now
-    const kBack = back.width / base.w
+    /* 与进场同一条口径（两轴取小）：缩回时也装进小图盒子，不越过它的高度 */
+    const kBack = Math.min(back.width / base.w, back.height / base.h)
     const dx = back.left + back.width / 2 - base.cx
     const dy = back.top + back.height / 2 - base.cy
     const fly = el.animate(
@@ -361,10 +448,16 @@ export default function ZoomLayer({
     return () => document.removeEventListener('keydown', onKey, true)
   }, [])
 
+  /* 切页 = 这一层不该还在新页上：外壳叫收时立即卸（见 `zoomPreview` 那份事务） */
+  useCloseOnPageChange(() => closeRef.current(true))
+
+  const canNav = itemCount > 1 && onStep !== undefined
+
   return (
     <div
       ref={layerRef}
       className={s.layer}
+      data-elevated={elevated ? 'true' : undefined}
       onMouseDown={(e) => {
         /* 只认落在这一层自己身上的那一下（从内容上拖到外面松手不算）；
            刚捏合 / 拖过的那一下也不认 —— 那是同一个手势的尾巴 */
@@ -376,6 +469,39 @@ export default function ZoomLayer({
           {children}
         </div>
       </button>
+      {canNav && (
+        <>
+          <span className={s.counter} data-debug-id="zoom.counter" aria-live="polite">
+            {t('zoom.pageIndicator', { n: index + 1, m: itemCount })}
+          </span>
+          <button
+            type="button"
+            className={`${s.nav} ${s.navLeft}`}
+            aria-label={navPrevLabel}
+            disabled={index <= 0}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (index > 0) onStep?.(-1)
+            }}
+          >
+            <Chevron dir="left" />
+          </button>
+          <button
+            type="button"
+            className={`${s.nav} ${s.navRight}`}
+            aria-label={navNextLabel}
+            disabled={index >= itemCount - 1}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (index < itemCount - 1) onStep?.(1)
+            }}
+          >
+            <Chevron dir="right" />
+          </button>
+        </>
+      )}
       {hint !== '' && (
         <span ref={hintRef} className={s.hint}>
           {hint}

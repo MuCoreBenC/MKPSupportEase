@@ -23,6 +23,33 @@
 
 一次点击打出来的七八条命令是同一个批次（400 ms / 64 条一批），日志里靠时间相邻读得出来。
 
+### 结构化字段与操作生命周期（2026-12-15）
+
+主链路（预设列表 / 详情卡 / 更新 / 使用 / 兼容三行 / 数据来源）的点击与动作带稳定对象标识和
+操作号；每条 `ui.log` 行平铺这些字段（缺省写 `-` 或空串）：
+
+```text
+page  op_id  action  target  debug_id  stage  result  reason  data  detail
+```
+
+- **`data-debug-id`** → 点击事件里的 `debug_id`。对象表由 `npm run debug-ids` 生成到
+  [`DEBUG-IDS.md`](DEBUG-IDS.md)，闸脚本 `scripts/check-debug-ids.mjs` 在 `npm run lint` 里。
+- **`op_id`**（uuid v7，前端生成、显式传给命中的多条命令）：一次用户操作一个号；
+  `traceId` 仍按每条 IPC 命令各自生成，两套号不能互替。后端 `traced_op` 把 `op_id` 放进 span
+  并写阶段行；前后端各自的行按 `op_id` 关联。
+- **事件**：`op.start`（`opId/action/target/debugId`）、`op.stage`（`stage/result/reason/data`，
+  `result` ∈ `ok` / `skipped` / `failed`）、`op.end`（`result/reason/data`）。
+  业务出错时 `traced_op` 补一条 `stage=command, result=failed, reason=<稳定错误码>`。
+- **`data`**：白名单键的 JSON 串 ≤512 字（SHA / 版本 / 记录号 / 结论 / 来源 / 计数 / 身份等），
+  **不记参数值、正文、自定义地址原文**；白名单两处同表：`src/app/log/op.ts` 与
+  `src-tauri/src/obs/op.rs`（含 `identityId` / `filled` / `replaced` / `compatSnapshot`）。
+- 本地更新阶段中的稳定身份：`identity_resolved` / `attrs_merged` / `compat_snapshot` /
+  `identity_written` / `transaction_recorded` / `result_after`；兼容快照来自身份属性与精确发布声明，不再来自旧下载流水；`transaction_recorded` 标明成功更新追加的 update 事务（`recordId` / `kind`）。
+- 历史记录查询动作 `preset.history`（`getPresetFileHistory`）：阶段 `history_read`（后端）与 `history_loaded`（前端），含 `identityId` / `count`；不记正文。
+- 新增界面对象标识：`preset.compatibility.blocked`、`preset.detail.history.open`、`preset.history.list`、`preset.list.update.blocked`、`preset.list.download.compatible`、`preset.detail.update.blocked`、`preset.detail.download.compatible`（见 `DEBUG-IDS.md`）。
+- **Rust 阶段行**用 `tracing::info!(target: "ui", …)` 写同一份 `ui.log`（不走应用日志）。
+- 一次操作各阶段的表与跳过原因见 [`BUG-INTAKE.md`](BUG-INTAKE.md) §6；调查流程见其 §2。
+
 ## 留多久
 
 按天滚动，**14 天 + 三流合计 20 MiB 双限**，谁先超就从最旧的删（`obs::rotation`）。
@@ -36,21 +63,33 @@
 ## 交给开发者
 
 设置页 →「数据与维护」→「导出日志」：一个 zip，默认落桌面。
+日志之外还带最近 3 条后处理记录的三件套 —— 光有"发生了什么"不够，开发者要复现
+还得看那一次吃了什么。不带 3MF：`_meta.json` 只存模型名不存路径，用户自己切片的
+那份根本拿不到。
 
 ```
-summary.txt                 版本 / 构建指纹 / 系统 / 数据根 / 语言与主题 / 日志日期范围
+summary.txt                 版本 / 构建指纹 / 系统 / 数据根 / 语言与主题 / 日志日期范围 / 附带统计与注记
 logs/supportease.log.<日期>
 logs/ui.log.<日期>
 logs/hook.log.<日期>
+reports/<记录 id>/<原文件名>   最近 3 条的三件套：两份 G-code + _meta.json，原样复制
+presets/<相对路径>              当前全部预设工作副本（user/presets-local/ 下）
+settings/app-state.json        设置真源（主题 / 语言 / 渠道 / 使用中预设等）
 ```
 
-脱敏（逐行、打包那一刻真做过）：
+每条 zip 条目的修改时间取**源文件自己的 mtime**（量不到就落回 zip 默认的 1980 哨兵），
+时间按本地墙钟写入 —— 与备份包同一个口径。
+
+脱敏（日志 / 预设 / 设置逐行、打包那一刻真做过）：
 
 - 家目录与用户名 → `~`（Windows 的反斜杠与正斜杠两种写法都认）
 - IPv4 / IPv6 → `x.x.x.x` / `[x:x::x]`（端口留着 —— 排查要认哪个口没通）
-- 不含预设文件、3MF、G-code、`app-state.json` 原文
+- 三件套原样复制，不改内容
+- 回收站与 baseline 是历史区，不算"预设文件"，不进包
 
 保留：预设名、机型名、错误码、命令名 —— 抹掉它们等于把要查的东西抹掉。
+
+压缩：日志、三件套、预设与设置用 Deflate 最高级别（level 9）。不引新依赖。
 
 没有日志可导时如实报 `E_LOG_EXPORT_002`，不产空包。
 
@@ -58,6 +97,9 @@ logs/hook.log.<日期>
 
 界面上每条错误都带 `traceId`（uuid v7，前 48 位是毫秒时间戳，按字典序排 = 按时间排）。
 `grep <traceId> logs/*` 能把那一次调用的 span 与失败原因整段捞出来。
+
+按一次用户操作捞（跨多条命令与前后端阶段）：`grep '<opId>' logs/ui.log.*`。
+缺日志不等于函数没执行（可能没走到 / 写失败 / 滚动清理）；取证口径见 [`BUG-INTAKE.md`](BUG-INTAKE.md)。
 
 ## 命令
 

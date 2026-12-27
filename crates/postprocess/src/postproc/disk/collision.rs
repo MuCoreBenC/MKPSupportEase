@@ -33,6 +33,35 @@ impl Box4 {
             y_max: b.y_max,
         }
     }
+
+    /// 点是否落在框内（含 tol 毫米容差，给格网取整留余量）。
+    fn contains(&self, x: f64, y: f64, tol: f64) -> bool {
+        x >= self.x_min - tol
+            && x <= self.x_max + tol
+            && y >= self.y_min - tol
+            && y <= self.y_max + tol
+    }
+}
+
+/// **报告页那张「走线投影」**：板内挤出线按 `cell_mm` 栅格化后编成 PNG（透明底）。
+///
+/// 画布把它当一张静态图贴上去 —— 打开记录不读 G-code、不做几何计算。
+/// 走线是位图不是矢量：一份 115MB 产物的挤出线段有 234 万条，矢量化后 JSON 会到 MB 级。
+///
+/// 画法是「密度图」：模型段与支撑段各记一份覆盖计数，按最大值归一化后映射成
+/// 8 档不透明度 —— 密的地方深、边缘浅，才看得出层次（逐笔 alpha 叠加几十次就成一块实心）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelRaster {
+    /// 图片左下角在**机器坐标**里的位置（mm）
+    pub x_min: f64,
+    pub y_min: f64,
+    /// 一格多少毫米（0.2 起，板大到超过像素上限时按比例放大）
+    pub cell_mm: f64,
+    pub width: u32,
+    pub height: u32,
+    /// PNG 的 base64（`data:image/png;base64,` 后面那一段）
+    pub png_base64: String,
 }
 
 /// **画塔用的那几个参数**（2026-10-18）—— 不是句子，是几何。
@@ -91,6 +120,14 @@ pub struct CollisionFacts {
     /// 空数组（旧记录 / 稀疏到不足 3 个点）⇒ 界面退回 `model_boxes` 的矩形。
     #[serde(default)]
     pub model_polygons: Vec<Vec<[f64; 2]>>,
+    /// **每个模型的真实外形**（内凹保留；与报告页 `modelMap.modelOutlines` 同一套算法）。
+    ///
+    /// 画图画它；空数组（旧记录 / 退化块）⇒ 界面退回 `model_polygons` 的凸包。
+    #[serde(default)]
+    pub model_outlines: Vec<Vec<[f64; 2]>>,
+    /// **走线投影**（报告页贴的那张 PNG）；旧记录 / 空 ⇒ `None`
+    #[serde(default)]
+    pub model_raster: Option<ModelRaster>,
     /// 可打印区外接框（mm，机器坐标）：**gcode 里切片器写下的 `; printable_area` 优先**
     /// （[`printable_area_of`]），gcode 没写才退回机型 toml 的 `min_x…max_y`
     pub printable: Box4,
@@ -198,8 +235,12 @@ pub struct CollisionResult {
     /// **每个模型各自的包围盒**（按占用格的连通块算；报告页画成一个个框）。
     /// `model_bbox` 仍然保留：它是"整体一块"，给"挪模型"的建议方向用。
     pub model_boxes: Vec<GBBox>,
-    /// **每个模型各自的轮廓**（凸包，≤24 边）—— 俯视图画的是它，矩形只是兜底
+    /// **每个模型各自的轮廓**（凸包，≤24 边）—— 旧记录的兜底，矩形再退一层
     pub model_polygons: Vec<Vec<[f64; 2]>>,
+    /// **每个模型的真实外形**（内凹保留）—— 俯视图画的是它
+    pub model_outlines: Vec<Vec<[f64; 2]>>,
+    /// **走线投影**（报告页贴的那张 PNG）
+    pub model_raster: Option<ModelRaster>,
     /// **箭头起点**：真正撞上的那个模型的中心（作者 2026-10-18：「这个箭头应该从具体的
     /// 哪个模型指出去的才对」）——`None` = 没有模型块吃到冲突点（原塔撞 / 禁区那一档），
     /// 那时退回整体框中心。
@@ -280,6 +321,34 @@ impl Occupancy {
             return;
         }
         self.bits[cy * self.cols + cx] = true;
+    }
+
+    /// 打一个点，并把周围一圈也打上。
+    ///
+    /// 细格采样用：相邻挤出线之间只有 0.4mm 左右的缝，不补这一圈，每条填充线会各自
+    /// 成一个连通块，轮廓就碎成几十条。外扩一格在缩略图上不可见。
+    fn mark_thick(&mut self, x: f64, y: f64) {
+        let step = self.cell;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                self.mark(x + dx as f64 * step, y + dy as f64 * step);
+            }
+        }
+    }
+
+    /// 沿一段直线把中间经过的格子也打上（细格不能只标终点 —— 一段长移动中间会漏空，
+    /// 轮廓就在那里断开）。
+    pub fn mark_line(&mut self, from: (f64, f64), to: (f64, f64)) {
+        let dx = to.0 - from.0;
+        let dy = to.1 - from.1;
+        let len = (dx * dx + dy * dy).sqrt();
+        /* 半格一步：相邻采样点之间的中点不会落回同一个格 */
+        let steps = (len / (self.cell * 0.5)).ceil().max(1.0);
+        let steps = steps as usize;
+        for i in 0..=steps {
+            let t = i as f64 / steps as f64;
+            self.mark_thick(from.0 + dx * t, from.1 + dy * t);
+        }
     }
 
     /// 这个框碰到任何一个被占的格子 ⇒ `true`。
@@ -477,7 +546,7 @@ impl Occupancy {
                 let points: Vec<[f64; 2]> = cells.iter().map(|&c| self.cell_center(c)).collect();
                 let hull = crate::postproc::disk::wipe::convex_hull(&points);
                 if hull.len() >= 3 {
-                    return simplify_polygon(hull);
+                    return simplify_polygon(hull, MODEL_POLY_MAX_POINTS);
                 }
                 let b = self.bbox_of(cells);
                 vec![
@@ -512,7 +581,7 @@ impl Occupancy {
                 let points: Vec<[f64; 2]> = cells.iter().map(|&c| self.cell_center(c)).collect();
                 let hull = crate::postproc::disk::wipe::convex_hull(&points);
                 if hull.len() >= 3 {
-                    return simplify_polygon(hull);
+                    return simplify_polygon(hull, MODEL_OUTLINE_MAX_POINTS);
                 }
                 let b = self.bbox_of(cells);
                 vec![
@@ -600,7 +669,7 @@ impl Occupancy {
         if poly.len() < 3 {
             return None;
         }
-        let simplified = simplify_polygon(poly);
+        let simplified = simplify_polygon(poly, MODEL_OUTLINE_MAX_POINTS);
         (simplified.len() >= 3).then_some(simplified)
     }
 }
@@ -619,6 +688,17 @@ fn ring_area2(ring: &[(i64, i64)]) -> f64 {
 /// 模型轮廓最多几条边（作者给的上限：12 或 24 —— 取细的那一档，
 /// 既不像矩形，也不至于把 2mm 格网的锯齿全画出来）
 const MODEL_POLY_MAX_POINTS: usize = 24;
+
+/// 报告页轮廓那张格网的格边长（mm）。
+///
+/// 2mm 格走出来的斜边是一节一节的台阶，缩略图上就是锯齿；0.5mm 的台阶小于下面的
+/// 平滑容差，抹完之后是真实外形。**只给 `outlines` 用**，碰撞判据仍吃 2mm 格。
+const OUTLINE_CELL_MM: f64 = 0.5;
+
+/// 报告页轮廓最多几个点。
+///
+/// 细格走出来的环比 2mm 格长得多；仍按 24 削会把直角也削成斜边，所以单独给一档。
+const MODEL_OUTLINE_MAX_POINTS: usize = 72;
 
 /// 轮廓平滑的容差（mm）：小于它的起伏当锯齿抹掉。
 ///
@@ -663,12 +743,12 @@ fn rdp(points: &[[f64; 2]], eps: f64) -> Vec<[f64; 2]> {
     left
 }
 
-/// 轮廓整形：① 先抹锯齿（RDP，闭合环要从最远两点切开）；② 还超 24 个顶点就按
-/// 面积贡献继续削（Visvalingam）。
+/// 轮廓整形：① 先抹锯齿（RDP，闭合环要从最远两点切开）；② 还超 `max_points` 个顶点
+/// 就按面积贡献继续削（Visvalingam）。
 ///
 /// 为什么第 ② 步不是等距采样：等距会把尖角（模型的鼻子、爪子）削平，而"看着像撞了"
 /// 正是那个角造成的 —— 削最平的角，形状才留得住。
-fn simplify_polygon(poly: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+fn simplify_polygon(poly: Vec<[f64; 2]>, max_points: usize) -> Vec<[f64; 2]> {
     let original = poly.clone();
     let mut poly = poly;
     if poly.len() >= 4 {
@@ -697,7 +777,7 @@ fn simplify_polygon(poly: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     if poly.len() < 3 {
         return original;
     }
-    while poly.len() > MODEL_POLY_MAX_POINTS {
+    while poly.len() > max_points {
         let n = poly.len();
         let mut worst = 1usize;
         let mut worst_area = f64::INFINITY;
@@ -740,6 +820,12 @@ pub struct ModelFootprint {
     pub boxes: Vec<GBBox>,
     pub polygons: Vec<Vec<[f64; 2]>>,
     pub outlines: Vec<Vec<[f64; 2]>>,
+    /// 走线投影（报告页贴的那张图）；一个像素都没画到 ⇒ `None`
+    pub raster: Option<ModelRaster>,
+    /// 正视走线投影（X-Z；仅按需生成，旧调用方不含该层时为空）
+    pub front_raster: Option<ModelRaster>,
+    /// 左侧走线投影（Y-Z；仅按需生成，旧调用方不含该层时为空）
+    pub side_raster: Option<ModelRaster>,
 }
 
 impl ModelFootprint {
@@ -756,6 +842,7 @@ impl ModelFootprint {
         facts.model_bbox = self.bbox.map(|b| Box4::of(&b)).unwrap_or_default();
         facts.model_boxes = self.boxes.iter().copied().map(|b| Box4::of(&b)).collect();
         facts.model_polygons = self.polygons.clone();
+        facts.model_raster = self.raster.clone();
     }
 
     /// 同 [`Self::apply_to`]，灌进内核自己的检测结果（`detect_tower_collision` 那一路）。
@@ -763,6 +850,8 @@ impl ModelFootprint {
         result.model_bbox = self.bbox;
         result.model_boxes = self.boxes.clone();
         result.model_polygons = self.polygons.clone();
+        result.model_outlines = self.outlines.clone();
+        result.model_raster = self.raster.clone();
     }
 }
 
@@ -776,6 +865,15 @@ impl ModelFootprint {
 /// 报告页就不摆图（与"没给就不摆"同一条，不画编出来的图）。
 pub fn model_map_facts(content: &[String], ir: &Ir) -> Option<ModelMapFacts> {
     let foot = model_footprint(content, ir);
+    model_map_from_footprint(&foot, content, ir)
+}
+
+/// 用已算好的 [`ModelFootprint`] 构造报告事实（同一趟压缩事务与报告页共用同一份轮廓）。
+pub fn model_map_from_footprint(
+    foot: &ModelFootprint,
+    content: &[String],
+    ir: &Ir,
+) -> Option<ModelMapFacts> {
     if foot.is_empty() {
         return None;
     }
@@ -789,6 +887,7 @@ pub fn model_map_facts(content: &[String], ir: &Ir) -> Option<ModelMapFacts> {
         model_boxes: foot.boxes.iter().map(Box4::of).collect(),
         model_polygons: foot.polygons.clone(),
         model_outlines: foot.outlines.clone(),
+        model_raster: foot.raster.clone(),
         forbidden_zones: ir
             .machine
             .forbidden_zones
@@ -816,6 +915,9 @@ pub struct ModelMapFacts {
     /// **真实外形**（内凹保留，≤24 点；2026-11-23）。空数组 = 旧记录 ⇒ 界面退回凸包。
     #[serde(default)]
     pub model_outlines: Vec<Vec<[f64; 2]>>,
+    /// **走线投影**（报告页贴的那张 PNG）；旧记录 / 空 ⇒ `None` ⇒ 不画这一层
+    #[serde(default)]
+    pub model_raster: Option<ModelRaster>,
     #[serde(default)]
     pub forbidden_zones: Vec<Vec<[f64; 2]>>,
 }
@@ -827,6 +929,8 @@ impl ModelMapFacts {
             printable: self.printable,
             model_boxes: self.model_boxes.clone(),
             model_polygons: self.model_polygons.clone(),
+            model_outlines: self.model_outlines.clone(),
+            model_raster: self.model_raster.clone(),
             forbidden_zones: self.forbidden_zones.clone(),
             ..CollisionFacts::default()
         }
@@ -839,32 +943,556 @@ impl ModelMapFacts {
 pub fn model_footprint(content: &[String], ir_data: &Ir) -> ModelFootprint {
     let printable = printable_area_of(content);
     let bed = bed_of(ir_data, printable);
-    model_footprint_in(content, &bed)
+    model_footprint_in(content, &bed, false)
+}
+
+/// 同 [`model_footprint`]，并额外生成正/侧向走线投影（无稀疏层图示用）。
+pub fn model_footprint_with_projections(content: &[String], ir_data: &Ir) -> ModelFootprint {
+    let printable = printable_area_of(content);
+    let bed = bed_of(ir_data, printable);
+    model_footprint_in(content, &bed, true)
+}
+
+/// 走线投影的栅格化器（见 [`ModelRaster`]）。
+///
+/// 一次扫描里顺手画：每段挤出按 Bresenham 落格。
+///
+/// **画什么、画多重**（2026-11-25 定）：
+/// - 墙线（外/内墙等）与支撑**每一层都画**：支撑段本来就少，按层抽会漏掉只在某几层
+///   出现的支撑块；墙线是模型的形状，叠多少层都不会糊；
+/// - 填充按 [`RASTER_FILL_LAYER_STEP`] 抽层（层内全画，线距才会和真实打印一致）；
+/// - 每个像素另记模型 / 支撑的**最高 Z**：支撑不高于模型时它在下面，只留很淡的底纹。
+struct RasterBuilder {
+    cell: f64,
+    x_min: f64,
+    y_min: f64,
+    width: u32,
+    height: u32,
+    /// 每个像素被墙线 / 填充 / 支撑各压过几次（**密度**，不是 alpha 叠加）
+    wall: Vec<u16>,
+    fill: Vec<u16>,
+    support: Vec<u16>,
+    /// 模型（墙 + 填充）/ 支撑各自在这个像素上的最高 Z；`-1` = 没有
+    model_z: Vec<f32>,
+    support_z: Vec<f32>,
+    /// 第几层（遇到切片器的层标记才 +1；没有标记的文件退回“Z 变就 +1”）
+    layer_index: i64,
+    /// 这份 G-code 没有层标记 ⇒ 按 Z 变化分层
+    use_z_layers: bool,
+    last_z: f64,
+}
+
+/// 一段走线属于哪一类（墙 / 填充 / 支撑）
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RasterKind {
+    Wall,
+    Fill,
+    Support,
+}
+
+/// 一格多少毫米（0.4mm 的走线在 0.15mm 格里才分得开，0.3 会把两条并成一条粗线）
+const RASTER_CELL_MM: f64 = 0.15;
+/// 一张图最多多少像素（板再大就放大格距，不许把 meta 撑爆）
+const RASTER_MAX_PX: u32 = 1280;
+/// 填充隔几层画一层（墙与支撑每层都画；层内不再抽段，否则线距不均）
+const RASTER_FILL_LAYER_STEP: i64 = 2;
+/// 墙 / 填充 / 支撑三档颜色
+const RASTER_WALL_RGBA: [u8; 3] = [58, 68, 84];
+const RASTER_FILL_RGBA: [u8; 3] = [140, 150, 165];
+const RASTER_SUPPORT_RGBA: [u8; 3] = [16, 185, 129];
+
+impl RasterBuilder {
+    fn new(bed: &Box4, use_z_layers: bool) -> Self {
+        let span = (bed.x_max - bed.x_min).max(bed.y_max - bed.y_min);
+        let cell = (span / RASTER_MAX_PX as f64).max(RASTER_CELL_MM);
+        let width = (((bed.x_max - bed.x_min) / cell).ceil() as u32).clamp(1, RASTER_MAX_PX);
+        let height = (((bed.y_max - bed.y_min) / cell).ceil() as u32).clamp(1, RASTER_MAX_PX);
+        let n = (width * height) as usize;
+        Self {
+            cell,
+            x_min: bed.x_min,
+            y_min: bed.y_min,
+            width,
+            height,
+            wall: vec![0; n],
+            fill: vec![0; n],
+            support: vec![0; n],
+            model_z: vec![-1.0; n],
+            support_z: vec![-1.0; n],
+            /* 有层标记：第一段内容（裙边 / 首层）属于第 0 层；
+            没标记：第一次 Z 变化才把层号推到 0 */
+            layer_index: if use_z_layers { -1 } else { 0 },
+            use_z_layers,
+            last_z: f64::NAN,
+        }
+    }
+
+    /// 切片器写下一条层标记（`; CHANGE_LAYER` / `;LAYER_CHANGE` / `;LAYER:`）
+    fn next_layer(&mut self) {
+        self.layer_index += 1;
+    }
+
+    /// 一段挤出线（机器坐标 → 格坐标，Bresenham 步进）。
+    fn line(&mut self, from: (f64, f64), to: (f64, f64), z: f64, kind: RasterKind) {
+        if self.use_z_layers
+            && z.is_finite()
+            && (self.last_z.is_nan() || (z - self.last_z).abs() > 0.01)
+        {
+            self.layer_index += 1;
+            self.last_z = z;
+        }
+        let draw_fill = self.layer_index % RASTER_FILL_LAYER_STEP == 0;
+        let ax = ((from.0 - self.x_min) / self.cell).floor() as i32;
+        let ay = ((from.1 - self.y_min) / self.cell).floor() as i32;
+        let bx = ((to.0 - self.x_min) / self.cell).floor() as i32;
+        let by = ((to.1 - self.y_min) / self.cell).floor() as i32;
+        let dx = (bx - ax).abs();
+        let sx = if ax < bx { 1 } else { -1 };
+        let dy = -(by - ay).abs();
+        let sy = if ay < by { 1 } else { -1 };
+        let mut err = dx + dy;
+        let (mut x, mut y) = (ax, ay);
+        loop {
+            if x >= 0 && y >= 0 && x < self.width as i32 && y < self.height as i32 {
+                let i = (y as u32 * self.width + x as u32) as usize;
+                /* 最高 Z 永远记：填充不画的那一层，也要参与“谁在上面”的判断 */
+                match kind {
+                    RasterKind::Wall => {
+                        self.wall[i] = self.wall[i].saturating_add(1);
+                        self.model_z[i] = self.model_z[i].max(z as f32);
+                    }
+                    RasterKind::Fill => {
+                        if draw_fill {
+                            self.fill[i] = self.fill[i].saturating_add(1);
+                        }
+                        self.model_z[i] = self.model_z[i].max(z as f32);
+                    }
+                    RasterKind::Support => {
+                        self.support[i] = self.support[i].saturating_add(1);
+                        self.support_z[i] = self.support_z[i].max(z as f32);
+                    }
+                }
+            }
+            if x == bx && y == by {
+                break;
+            }
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y += sy;
+            }
+        }
+    }
+
+    /// 编成 PNG + base64；一个像素都没画到 ⇒ `None`（不写一张空白图）
+    fn finish(self) -> Option<ModelRaster> {
+        /* 整板 1280² 里模型只占一角：先找有内容的范围，裁掉空白再编码 */
+        let (mut x0, mut x1, mut y0, mut y1) = (u32::MAX, 0u32, u32::MAX, 0u32);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let i = (y * self.width + x) as usize;
+                if self.wall[i] != 0 || self.fill[i] != 0 || self.support[i] != 0 {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x);
+                    y0 = y0.min(y);
+                    y1 = y1.max(y);
+                }
+            }
+        }
+        if x0 > x1 || y0 > y1 {
+            return None;
+        }
+        let width = x1 - x0 + 1;
+        let height = y1 - y0 + 1;
+        /* 密度归一化：压得最多的地方最深、边缘浅 */
+        let wall_max = self.wall.iter().copied().max().unwrap_or(0) as f32;
+        let fill_max = self.fill.iter().copied().max().unwrap_or(0) as f32;
+        let sup_max = self.support.iter().copied().max().unwrap_or(0) as f32;
+        let mut img = image::RgbaImage::new(width, height);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let i = (y * self.width + x) as usize;
+                if self.wall[i] == 0 && self.fill[i] == 0 && self.support[i] == 0 {
+                    continue;
+                }
+                /* 从下往上叠：支撑 → 填充 → 墙。支撑被模型盖住时只留很淡的底纹；
+                支撑高过模型（露出模型边缘的那圈）才算“在上面”。 */
+                let mut pm = [0.0f32; 3];
+                let mut a = 0.0f32;
+                if self.support[i] > 0 {
+                    let t = (self.support[i] as f32 / sup_max.max(1.0)).sqrt();
+                    let under = self.model_z[i] >= 0.0 && self.support_z[i] <= self.model_z[i];
+                    let alpha = if under {
+                        0.10 + 0.06 * t
+                    } else {
+                        0.26 + 0.30 * t
+                    };
+                    over(&mut pm, &mut a, RASTER_SUPPORT_RGBA, quantize_alpha(alpha));
+                }
+                if self.fill[i] > 0 {
+                    let t = (self.fill[i] as f32 / fill_max.max(1.0)).sqrt();
+                    over(
+                        &mut pm,
+                        &mut a,
+                        RASTER_FILL_RGBA,
+                        quantize_alpha(0.10 + 0.14 * t),
+                    );
+                }
+                if self.wall[i] > 0 {
+                    let t = (self.wall[i] as f32 / wall_max.max(1.0)).sqrt();
+                    over(
+                        &mut pm,
+                        &mut a,
+                        RASTER_WALL_RGBA,
+                        quantize_alpha(0.34 + 0.44 * t),
+                    );
+                }
+                if a <= 0.0 {
+                    continue;
+                }
+                /* 未预乘的颜色 = 累积色 ÷ 累积 alpha */
+                let rgb = [
+                    (pm[0] / a).clamp(0.0, 255.0) as u8,
+                    (pm[1] / a).clamp(0.0, 255.0) as u8,
+                    (pm[2] / a).clamp(0.0, 255.0) as u8,
+                ];
+                /* PNG 第 0 行在顶部，位图第 0 行是机器 y_min（底部）—— 写的时候翻过来 */
+                img.put_pixel(
+                    x - x0,
+                    height - 1 - (y - y0),
+                    image::Rgba([rgb[0], rgb[1], rgb[2], (a * 255.0).round() as u8]),
+                );
+            }
+        }
+        let mut png = Vec::new();
+        use base64::Engine as _;
+        use image::ImageEncoder as _;
+        image::codecs::png::PngEncoder::new_with_quality(
+            &mut png,
+            image::codecs::png::CompressionType::Best,
+            image::codecs::png::FilterType::Adaptive,
+        )
+        .write_image(img.as_raw(), width, height, image::ExtendedColorType::Rgba8)
+        .ok()?;
+        Some(ModelRaster {
+            x_min: self.x_min + x0 as f64 * self.cell,
+            y_min: self.y_min + y0 as f64 * self.cell,
+            cell_mm: self.cell,
+            width,
+            height,
+            png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+        })
+    }
+}
+
+/// 正/侧向走线投影：横轴是 X 或 Y，纵轴是 Z；与顶视 `RasterBuilder` 同色系同抽层规则。
+struct ProjectionRasterBuilder {
+    cell: f64,
+    h_min: f64,
+    z_min: f64,
+    width: u32,
+    height: u32,
+    wall: Vec<u16>,
+    fill: Vec<u16>,
+    support: Vec<u16>,
+    layer_index: i64,
+    use_z_layers: bool,
+    last_z: f64,
+}
+
+impl ProjectionRasterBuilder {
+    fn new(h_min: f64, h_max: f64, z_max: f64, use_z_layers: bool) -> Self {
+        let h_span = (h_max - h_min).max(1.0);
+        let z_span = z_max.max(1.0);
+        let cell = (h_span.max(z_span) / RASTER_MAX_PX as f64).max(RASTER_CELL_MM);
+        let width = ((h_span / cell).ceil() as u32).clamp(1, RASTER_MAX_PX);
+        let height = ((z_span / cell).ceil() as u32).clamp(1, RASTER_MAX_PX);
+        let n = (width * height) as usize;
+        Self {
+            cell,
+            h_min,
+            z_min: 0.0,
+            width,
+            height,
+            wall: vec![0; n],
+            fill: vec![0; n],
+            support: vec![0; n],
+            layer_index: if use_z_layers { -1 } else { 0 },
+            use_z_layers,
+            last_z: f64::NAN,
+        }
+    }
+
+    fn next_layer(&mut self) {
+        self.layer_index += 1;
+    }
+
+    fn line(&mut self, h1: f64, h2: f64, z: f64, kind: RasterKind) {
+        if self.use_z_layers
+            && z.is_finite()
+            && (self.last_z.is_nan() || (z - self.last_z).abs() > 0.01)
+        {
+            self.layer_index += 1;
+            self.last_z = z;
+        }
+        let draw_fill = self.layer_index % RASTER_FILL_LAYER_STEP == 0;
+        let ax = ((h1 - self.h_min) / self.cell).floor() as i32;
+        let az = ((z - self.z_min) / self.cell).floor() as i32;
+        let bx = ((h2 - self.h_min) / self.cell).floor() as i32;
+        let bz = az;
+        let dx = (bx - ax).abs();
+        let sx = if ax < bx { 1 } else { -1 };
+        let dy = -(bz - az).abs();
+        let sy = if az < bz { 1 } else { -1 };
+        let mut err = dx + dy;
+        let (mut x, mut y) = (ax, az);
+        loop {
+            if x >= 0 && y >= 0 && x < self.width as i32 && y < self.height as i32 {
+                let i = (y as u32 * self.width + x as u32) as usize;
+                match kind {
+                    RasterKind::Wall => self.wall[i] = self.wall[i].saturating_add(1),
+                    RasterKind::Fill => {
+                        if draw_fill {
+                            self.fill[i] = self.fill[i].saturating_add(1);
+                        }
+                    }
+                    RasterKind::Support => self.support[i] = self.support[i].saturating_add(1),
+                }
+            }
+            if x == bx && y == bz {
+                break;
+            }
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y += sy;
+            }
+        }
+    }
+
+    fn finish(self) -> Option<ModelRaster> {
+        let (mut x0, mut x1, mut y0, mut y1) = (u32::MAX, 0u32, u32::MAX, 0u32);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let i = (y * self.width + x) as usize;
+                if self.wall[i] != 0 || self.fill[i] != 0 || self.support[i] != 0 {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x);
+                    y0 = y0.min(y);
+                    y1 = y1.max(y);
+                }
+            }
+        }
+        if x0 > x1 || y0 > y1 {
+            return None;
+        }
+        let width = x1 - x0 + 1;
+        let height = y1 - y0 + 1;
+        let wall_max = self.wall.iter().copied().max().unwrap_or(0) as f32;
+        let fill_max = self.fill.iter().copied().max().unwrap_or(0) as f32;
+        let sup_max = self.support.iter().copied().max().unwrap_or(0) as f32;
+        let mut img = image::RgbaImage::new(width, height);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let i = (y * self.width + x) as usize;
+                if self.wall[i] == 0 && self.fill[i] == 0 && self.support[i] == 0 {
+                    continue;
+                }
+                let mut pm = [0.0f32; 3];
+                let mut a = 0.0f32;
+                if self.support[i] > 0 {
+                    let t = (self.support[i] as f32 / sup_max.max(1.0)).sqrt();
+                    over(
+                        &mut pm,
+                        &mut a,
+                        RASTER_SUPPORT_RGBA,
+                        quantize_alpha(0.24 + 0.30 * t),
+                    );
+                }
+                if self.fill[i] > 0 {
+                    let t = (self.fill[i] as f32 / fill_max.max(1.0)).sqrt();
+                    over(
+                        &mut pm,
+                        &mut a,
+                        RASTER_FILL_RGBA,
+                        quantize_alpha(0.12 + 0.16 * t),
+                    );
+                }
+                if self.wall[i] > 0 {
+                    let t = (self.wall[i] as f32 / wall_max.max(1.0)).sqrt();
+                    over(
+                        &mut pm,
+                        &mut a,
+                        RASTER_WALL_RGBA,
+                        quantize_alpha(0.34 + 0.44 * t),
+                    );
+                }
+                if a <= 0.0 {
+                    continue;
+                }
+                let rgb = [
+                    (pm[0] / a).clamp(0.0, 255.0) as u8,
+                    (pm[1] / a).clamp(0.0, 255.0) as u8,
+                    (pm[2] / a).clamp(0.0, 255.0) as u8,
+                ];
+                img.put_pixel(
+                    x - x0,
+                    height - 1 - (y - y0),
+                    image::Rgba([rgb[0], rgb[1], rgb[2], (a * 255.0).round() as u8]),
+                );
+            }
+        }
+        let mut png = Vec::new();
+        use base64::Engine as _;
+        use image::ImageEncoder as _;
+        image::codecs::png::PngEncoder::new_with_quality(
+            &mut png,
+            image::codecs::png::CompressionType::Best,
+            image::codecs::png::FilterType::Adaptive,
+        )
+        .write_image(img.as_raw(), width, height, image::ExtendedColorType::Rgba8)
+        .ok()?;
+        Some(ModelRaster {
+            x_min: self.h_min + x0 as f64 * self.cell,
+            y_min: self.z_min + y0 as f64 * self.cell,
+            cell_mm: self.cell,
+            width,
+            height,
+            png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+        })
+    }
+}
+
+/// 8 档量化：alpha 连续变化会让 PNG 几乎压不动，分档后体积能小一半
+fn quantize_alpha(a: f32) -> f32 {
+    (a.clamp(0.0, 1.0) * 8.0).round() / 8.0
+}
+
+/// 把一图层叠到已累积的（预乘色, 总 alpha）上；`a` 是这一层的不透明度
+fn over(pm: &mut [f32; 3], out_a: &mut f32, color: [u8; 3], a: f32) {
+    if a <= 0.0 {
+        return;
+    }
+    for c in 0..3 {
+        pm[c] = color[c] as f32 * a + pm[c] * (1.0 - a);
+    }
+    *out_a = a + *out_a * (1.0 - a);
+}
+
+/// 切片器的层标记（Bambu / Orca：`; CHANGE_LAYER`；Prusa：`;LAYER_CHANGE`；Cura：`;LAYER:`）
+fn is_layer_mark(line: &str) -> bool {
+    crate::gcode::has_slicer_comment_prefix(line, "CHANGE_LAYER")
+        || crate::gcode::has_slicer_comment_prefix(line, "LAYER_CHANGE")
+        || crate::gcode::has_slicer_comment_prefix(line, "LAYER:")
 }
 
 /// 同 [`model_footprint`]，但床由调用方给（碰撞检测那一趟手里已经有一份可打印区，
 /// 不必再解析一遍 `; printable_area`）。
-fn model_footprint_in(content: &[String], bed: &Box4) -> ModelFootprint {
+fn model_footprint_in(content: &[String], bed: &Box4, projections: bool) -> ModelFootprint {
+    /* 判据那一份（框 / 凸包 / 碰撞）仍吃 2mm 格、只标终点 —— 一格都没动 */
     let mut occ = Occupancy::new(bed, 2.0);
+    /* 报告页轮廓那一份：0.5mm 格 + 按线段采样，出来的才是 G-code 的真实投影 */
+    let mut outline_occ = Occupancy::new(bed, OUTLINE_CELL_MM);
+    /* 报告页贴的那张走线图：同一遍扫描里顺手画。
+    没有层标记的文件（少见）才退回按 Z 变化分层 */
+    let has_layer_marks = content.iter().any(|l| is_layer_mark(l));
+    let mut raster = RasterBuilder::new(bed, !has_layer_marks);
+    let z_max = if projections {
+        max_z_of(content).max(1.0)
+    } else {
+        0.0
+    };
+    let mut front = projections
+        .then(|| ProjectionRasterBuilder::new(bed.x_min, bed.x_max, z_max, !has_layer_marks));
+    let mut side = projections
+        .then(|| ProjectionRasterBuilder::new(bed.y_min, bed.y_max, z_max, !has_layer_marks));
     let mut bbox: Option<GBBox> = None;
     let mut in_prime_tower = false;
+    /* 上一段挤出的终点（细格按线段采样用）；被跳过的点也要更新，下一段不能从更早的位置连过来 */
+    let mut prev: Option<(f64, f64)> = None;
+    /* 当前 Z（模态：行里没写就沿用上一行）—— 位图按层抽样 */
+    let mut cur_z = 0.0;
+    /* 当前 feature（小写）：位图要分开支撑（绿）与填充（抽样） */
+    let mut feature = String::new();
     for line in content {
         let trimmed = line.trim();
+        if has_layer_marks && is_layer_mark(trimmed) {
+            raster.next_layer();
+            if let Some(f) = front.as_mut() {
+                f.next_layer();
+            }
+            if let Some(sd) = side.as_mut() {
+                sd.next_layer();
+            }
+            continue;
+        }
         if crate::gcode::has_slicer_comment_prefix(trimmed, "FEATURE") {
             in_prime_tower =
                 crate::gcode::has_slicer_comment_prefix(trimmed, "FEATURE: Prime tower");
+            if let Some((_, rest)) = trimmed.split_once(':') {
+                feature = rest.trim().to_ascii_lowercase();
+            }
             continue;
         }
-        let Some((x, y)) = is_extrusion_move(line) else {
+        let z = if trimmed.contains('Z') {
+            motion_z(trimmed)
+        } else {
+            None
+        };
+        if let Some(z) = z {
+            cur_z = z;
+        }
+        let Some((x, y)) = motion_xy(line) else {
             continue;
         };
-        if in_prime_tower {
+        /* 空走 / 抬 Z：下一段挤出不和这一段连（连了就等于把空走也画进轮廓） */
+        if is_extrusion_move(line).is_none() {
+            prev = None;
+            continue;
+        }
+        /* 虚拟挤出（E0.001）是给 BBS 撑包围盒的假移动，不是模型几何 ——
+        它落在锚点 (100,100) 这类位置上，收进来会在轮廓外多一个尖 */
+        if in_prime_tower || crate::gcode::virtual_extrude::is_tagged(line) {
+            prev = Some((x, y));
             continue;
         }
         /* 板外的挤出不算模型 —— 与碰撞检测同一条闸（见那里的长注） */
         if x < bed.x_min || x > bed.x_max || y < bed.y_min || y > bed.y_max {
+            prev = Some((x, y));
             continue;
         }
+        let from = prev.unwrap_or((x, y));
+        outline_occ.mark_line(from, (x, y));
+        /* 支撑单独上绿；填充按层抽样（层内全画，线距才是真实打印的线距）。
+        塔的走线不单列一档：塔框按塔位放宽一圈，与塔重叠的模型走线会一起落进框内
+        （撞塔那一趟正是这种情况），整块模型就被染成了塔的颜色。 */
+        let kind = if feature.contains("support") {
+            RasterKind::Support
+        } else if feature.contains("infill")
+            || feature.contains("surface")
+            || feature.contains("bridge")
+            || feature.contains("skin")
+        {
+            RasterKind::Fill
+        } else {
+            RasterKind::Wall
+        };
+        raster.line(from, (x, y), cur_z, kind);
+        if let Some(f) = front.as_mut() {
+            f.line(from.0, x, cur_z, kind);
+        }
+        if let Some(sd) = side.as_mut() {
+            sd.line(from.1, y, cur_z, kind);
+        }
+        prev = Some((x, y));
         occ.mark(x, y);
         bbox = Some(match bbox {
             Some(b) => GBBox {
@@ -885,7 +1513,10 @@ fn model_footprint_in(content: &[String], bed: &Box4) -> ModelFootprint {
         bbox,
         boxes: occ.boxes(),
         polygons: occ.polygons(),
-        outlines: occ.outlines(),
+        outlines: outline_occ.outlines(),
+        raster: raster.finish(),
+        front_raster: front.and_then(|f| f.finish()),
+        side_raster: side.and_then(|s| s.finish()),
     }
 }
 
@@ -901,8 +1532,10 @@ pub struct BoundaryPiece {
     pub polygon: Vec<[f64; 2]>,
     /// 这一块的框（mm，**喷嘴坐标**）
     pub bbox: Box4,
-    /// 建议位移（mm，含符号）：`[0, 0]` = 这块本来就在笔尖允许范围里
+    /// 建议位移（mm，含符号）：`[0, 0]` = 模型与涂胶路径都在允许范围里
     pub shift: [f64; 2],
+    /// 这一块真的有涂胶笔画吗？界面只给有涂胶的块画笔尖轮廓与红色越界区。
+    pub has_glue: bool,
 }
 
 /// 把一块挪进 `limit` 的最小平移；按 0.1mm **向外**取整（与消息里那个数是同一份）。
@@ -939,17 +1572,31 @@ fn shift_into(b: &Box4, limit: &Box4) -> [f64; 2] {
 /// 板外那截正是报告页要标红的东西。同一批样本、同一套连通块/凸包（[`Occupancy`]），
 /// 只换格网范围：**实测范围 ∪ 允许范围**（`mark` 会丢格网外的点，格网小了越界点就没了）。
 ///
-/// 点是 G-code 原坐标，出来之前统一加笔偏移 —— 与越界判据（`offset.rs`）同一个坐标系，
-/// 于是图上凸出去的那块与消息里那句"超出 X mm"是同一件事。
-pub fn model_pieces_beyond(content: &[String], ir: &Ir, limit: &Box4) -> Vec<BoundaryPiece> {
+/// 轮廓点是 G-code 原坐标（喷嘴坐标）。`pen` 有值代表判据在涂胶路径上（笔尖坐标）。
+///
+/// `offender` 是内核真正判超界的那一点（判据坐标系）：只有它所在的那一块给位移与箭头，
+/// 位移量按这一点算，不按整块包围盒推。早检没有单点时退回按模型包围盒算。
+pub fn model_pieces_beyond(
+    content: &[String],
+    ir: &Ir,
+    limit: &Box4,
+    pen: Option<(f64, f64)>,
+    offender: Option<(f64, f64)>,
+) -> Vec<BoundaryPiece> {
     /* 一、收点：与碰撞检测同一批样本（带 E 的模型移动；切片器自己的擦料塔不算） */
     let mut points: Vec<[f64; 2]> = Vec::new();
+    /* 真正会生成涂胶笔画的 FEATURE（支撑面 / 熨烫）—— 不是所有模型都有涂胶 */
+    let mut glue_points: Vec<[f64; 2]> = Vec::new();
     let mut in_prime_tower = false;
+    let mut in_glue_feature = false;
     for line in content {
         let trimmed = line.trim();
         if crate::gcode::has_slicer_comment_prefix(trimmed, "FEATURE") {
             in_prime_tower =
                 crate::gcode::has_slicer_comment_prefix(trimmed, "FEATURE: Prime tower");
+            in_glue_feature = crate::gcode::markers::GLUE_CONTINUOUS_FEATURES
+                .iter()
+                .any(|name| trimmed.contains(&format!("FEATURE: {name}")));
             continue;
         }
         let Some((x, y)) = is_extrusion_move(line) else {
@@ -959,6 +1606,9 @@ pub fn model_pieces_beyond(content: &[String], ir: &Ir, limit: &Box4) -> Vec<Bou
             continue;
         }
         points.push([x, y]);
+        if in_glue_feature {
+            glue_points.push([x, y]);
+        }
     }
     if points.is_empty() {
         return Vec::new();
@@ -987,12 +1637,29 @@ pub fn model_pieces_beyond(content: &[String], ir: &Ir, limit: &Box4) -> Vec<Bou
 
     /* 三、逐块搬出来（boxes 与 polygons 都由同一批连通块生成，顺序一一对应）。
      *
-     * ★ 几何是**喷嘴坐标**（原样，不加笔偏移）：切片器里看到的是什么位置，图上就是什么
-     *   位置 —— 加了笔偏移会整盘推向 +Y（A1 mini 的 Y 偏移 23mm），底部留白凭空变大。
-     *   笔尖那一层由界面用 `BoundaryRecord.pen` 平移出来。
-     *   `shift` 仍按**笔尖坐标**算（bbox + 笔偏移 对 limit）：那是判据的坐标系，
-     *   位移向量与坐标系无关，数值与消息里那句同一个。 */
-    let (dx, dy) = (ir.toolhead.x_offset, ir.toolhead.y_offset);
+     * ★ 几何是**喷嘴坐标**：切片器里看到的是什么位置，图上就是什么位置。
+     * ★ 位移按这一块里**真正出界的涂胶点**算：同一块多个点取各轴需要更大的那一份；
+     *   别的块只要没有涂胶点出界就不给箭头，不拿整块包围盒 + 笔偏移去推。
+     * ★ 早检没有 pen / 涂胶点，才退回按整块模型包围盒算。 */
+    let offender_nozzle = offender.map(|(x, y)| match pen {
+        Some((dx, dy)) => (x - dx, y - dy),
+        None => (x, y),
+    });
+    let shift_of_point = |x: f64, y: f64| {
+        let (px, py) = match pen {
+            Some((dx, dy)) => (x + dx, y + dy),
+            None => (x, y),
+        };
+        shift_into(
+            &Box4 {
+                x_min: px,
+                x_max: px,
+                y_min: py,
+                y_max: py,
+            },
+            limit,
+        )
+    };
     occ.boxes()
         .iter()
         .zip(occ.polygons())
@@ -1003,16 +1670,40 @@ pub fn model_pieces_beyond(content: &[String], ir: &Ir, limit: &Box4) -> Vec<Bou
                 y_min: b.y_min,
                 y_max: b.y_max,
             };
-            let pen_bbox = Box4 {
-                x_min: b.x_min + dx,
-                x_max: b.x_max + dx,
-                y_min: b.y_min + dy,
-                y_max: b.y_max + dy,
+            let mut out_shifts: Vec<[f64; 2]> = Vec::new();
+            for [x, y] in &glue_points {
+                if bbox.contains(*x, *y, 0.5) {
+                    let s = shift_of_point(*x, *y);
+                    if s != [0.0, 0.0] {
+                        out_shifts.push(s);
+                    }
+                }
+            }
+            if let Some((nx, ny)) = offender_nozzle
+                && bbox.contains(nx, ny, 0.5)
+            {
+                let s = shift_of_point(nx, ny);
+                if s != [0.0, 0.0] && !out_shifts.contains(&s) {
+                    out_shifts.push(s);
+                }
+            }
+            let further = |a: f64, b: f64| if a.abs() >= b.abs() { a } else { b };
+            let shift = if !out_shifts.is_empty() {
+                out_shifts.iter().fold([0.0, 0.0], |acc, s| {
+                    [further(acc[0], s[0]), further(acc[1], s[1])]
+                })
+            } else if pen.is_none() {
+                shift_into(&bbox, limit)
+            } else {
+                [0.0, 0.0]
             };
+            let has_glue = glue_points.iter().any(|[x, y]| bbox.contains(*x, *y, 0.5))
+                || offender_nozzle.is_some_and(|(x, y)| bbox.contains(x, y, 0.5));
             BoundaryPiece {
                 polygon: poly.clone(),
+                shift,
                 bbox,
-                shift: shift_into(&pen_bbox, limit),
+                has_glue,
             }
         })
         .collect()
@@ -1175,6 +1866,8 @@ impl CollisionResult {
             model_bbox: self.model_bbox.map(|b| Box4::of(&b)).unwrap_or_default(),
             model_boxes: self.model_boxes.iter().map(Box4::of).collect(),
             model_polygons: self.model_polygons.clone(),
+            model_outlines: self.model_outlines.clone(),
+            model_raster: self.model_raster.clone(),
             printable: self.printable.unwrap_or(Box4 {
                 x_min: ir.machine.min_x,
                 x_max: ir.machine.max_x,
@@ -1404,12 +2097,41 @@ pub fn printable_area_of(content: &[String]) -> Option<Box4> {
     None
 }
 
-/// `isExtrusionMove`：G0/G1/G2/G3 行含 " E" 且 rest 有 X/Y，NumStrip 取 [1]/[2]。
-fn is_extrusion_move(line: &str) -> Option<(f64, f64)> {
-    let trimmed = line.trim();
-    if !trimmed.contains(" E") {
-        return None;
+/// 一行里的 Z（模态值由调用方维护）；`;` 之后不看。
+fn motion_z(line: &str) -> Option<f64> {
+    let code = line.split(';').next().unwrap_or(line);
+    let bytes = code.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'Z' {
+            let start = i + 1;
+            let mut end = start;
+            if end < bytes.len() && (bytes[end] == b'+' || bytes[end] == b'-') {
+                end += 1;
+            }
+            let mut dot = false;
+            while end < bytes.len() {
+                match bytes[end] {
+                    b'0'..=b'9' => end += 1,
+                    b'.' if !dot => {
+                        dot = true;
+                        end += 1;
+                    }
+                    _ => break,
+                }
+            }
+            if end > start {
+                return code[start..end].parse().ok();
+            }
+        }
+        i += 1;
     }
+    None
+}
+
+/// 一条运动行的终点（G0/G1/G2/G3 且带 X/Y；有没有 E 不管）。NumStrip 取 [1]/[2]。
+fn motion_xy(line: &str) -> Option<(f64, f64)> {
+    let trimmed = line.trim();
     let is_motion = [("G0", 3), ("G1", 3), ("G2", 3), ("G3", 3)]
         .iter()
         .any(|(pfx, _)| {
@@ -1433,6 +2155,14 @@ fn is_extrusion_move(line: &str) -> Option<(f64, f64)> {
     } else {
         None
     }
+}
+
+/// `isExtrusionMove`：运动行且含 " E"。
+fn is_extrusion_move(line: &str) -> Option<(f64, f64)> {
+    if !line.trim().contains(" E") {
+        return None;
+    }
+    motion_xy(line)
 }
 
 /// ir.NumStrip 的本模块内联（与 ir::build 的实现同一语义，独立副本避免跨层引用）。
@@ -1837,7 +2567,7 @@ fn detect_tower_collision_all_layers(
     ★ 2026-10-27：**图上那块模型只由 [`model_footprint_in`] 一个出口给**（报告页那张
       "只有塔"的图也走它 ⇒ 两处画的必须是同一块模型、同一种切法）。上面那段逐层扫描
       仍留着自己的 `model_occ` / 整体框 —— 它们喂的是"撞了多少、往哪挪"，不是画图。 */
-    model_footprint_in(content, &bed).apply_to_result(&mut result);
+    model_footprint_in(content, &bed, false).apply_to_result(&mut result);
     result
 }
 
@@ -2064,11 +2794,9 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
-    /// **越界那一趟的几何画在喷嘴坐标里**（2026-11-19）：切片器看到模型在哪，图上就在哪。
-    ///
-    /// 笔偏移只进 `shift` 的判定（判据是笔尖）：这块模型自己没出板，是**笔尖**出去了。
+    /// **几何是喷嘴坐标，位移仍要兜住涂胶路径**：模型自己没出板，笔尖出去了一样给箭头。
     #[test]
-    fn boundary_pieces_stay_in_nozzle_space_while_the_shift_judges_the_pen() {
+    fn boundary_pieces_keep_nozzle_geometry_but_shift_for_the_pen() {
         let mut ir = Ir::default();
         ir.machine.min_x = 0.0;
         ir.machine.max_x = 256.0;
@@ -2077,18 +2805,25 @@ mod tests {
         /* 笔尖比喷嘴偏 +23mm（A1 mini 那台真机就是这组数） */
         ir.toolhead.y_offset = 23.0;
 
-        /* 模型自己的上沿 170（离板边还有 10mm），笔尖上沿 193 —— 越界 13 */
-        let content = lines(&["G1 X100 Y170 E0.5", "G1 X101 Y170 E0.5"]);
+        /* 模型自己的上沿 170（离板边还有 10mm），笔尖推算 193 —— 要给出往回挪的建议 */
+        let content = lines(&[
+            "; FEATURE: Support interface",
+            "G1 X100 Y170 E0.5",
+            "G1 X101 Y170 E0.5",
+        ]);
         let limit = Box4 {
             x_min: 0.0,
             x_max: 256.0,
             y_min: 0.0,
             y_max: 180.0,
         };
-        let pieces = model_pieces_beyond(&content, &ir, &limit);
-        assert_eq!(pieces.len(), 1, "两块相邻的点是一块模型");
+        let with_pen = model_pieces_beyond(&content, &ir, &limit, Some((0.0, 23.0)), None);
+        let no_pen = model_pieces_beyond(&content, &ir, &limit, None, None);
+        assert_eq!(with_pen.len(), 1, "两块相邻的点是一块模型");
+        assert_eq!(no_pen.len(), 1);
+        assert_eq!(no_pen[0].shift, [0.0, 0.0], "没涂胶的那一趟不给箭头");
 
-        let p = &pieces[0];
+        let p = &with_pen[0];
         assert!(
             p.bbox.y_max <= 180.0,
             "几何必须是喷嘴坐标（模型自己没出板）：{:?}",
@@ -2099,11 +2834,7 @@ mod tests {
             "轮廓也不许带笔偏移：{:?}",
             p.polygon
         );
-        assert!(
-            p.shift[1] < 0.0,
-            "判据是笔尖：这一块要往回挪，shift={:?}",
-            p.shift
-        );
+        assert!(p.shift[1] < 0.0, "笔尖出界要给往回挪的箭头：{:?}", p.shift);
     }
 
     /// 9.6 命中侧：挤出点落进塔包围盒 → has_collision + Model 类型 + 建议位移。
@@ -2123,7 +2854,7 @@ mod tests {
     }
 
     /// **越界几何**（2026-11-19）：板外的点也要算（要画的就是那一截）、逐块分开、
-    /// 轮廓是**喷嘴坐标**（切片器所见），每块给出"把笔尖挪进允许范围"的位移。
+    /// 轮廓是**喷嘴坐标**（切片器所见），每块给出"把模型与涂胶路径都挪进去"的位移。
     #[test]
     fn boundary_pieces_keep_the_overflow_and_carry_per_model_shifts() {
         let mut ir = tower_ir();
@@ -2133,6 +2864,7 @@ mod tests {
             "G1 X10 Y10 E0.4",
             "G1 X12 Y10 E0.4",
             /* 第二块：整块都在板外 —— 按板裁点那一套会把它整个丢掉 */
+            "; FEATURE: Support interface",
             "G1 X150 Y196 E0.4",
             "G1 X152 Y196 E0.4",
         ]);
@@ -2142,7 +2874,7 @@ mod tests {
             y_min: 0.0,
             y_max: 180.0,
         };
-        let pieces = model_pieces_beyond(&content, &ir, &limit);
+        let pieces = model_pieces_beyond(&content, &ir, &limit, Some((0.0, 2.0)), None);
 
         assert_eq!(pieces.len(), 2, "两块模型要分开，越界那块不许被丢掉");
         let inside = pieces
@@ -2157,8 +2889,89 @@ mod tests {
             .expect("越界那块");
         assert!(outside.polygon.len() >= 3, "一块模型一条轮廓");
         assert_eq!(outside.bbox.y_min, 196.0, "轮廓是喷嘴坐标（不加笔偏移）");
-        assert_eq!(outside.shift[1], -20.0, "笔尖比喷嘴高 2：198+2 要挪回 180");
+        assert_eq!(outside.shift[1], -18.0, "出界点笔尖 198 回 180 需挪 18mm");
         assert_eq!(outside.shift[0], 0.0, "X 没越界");
+    }
+
+    /// **后端标出哪块真的涂了胶**：只有支撑面 / 熨烫那块有涂胶，底面那块没有。
+    #[test]
+    fn only_glue_feature_pieces_are_marked_as_glued() {
+        let ir = tower_ir();
+        let content = lines(&[
+            "; FEATURE: Support interface",
+            "G1 X10 Y10 E0.4",
+            "; FEATURE: Bottom surface",
+            "G1 X150 Y150 E0.4",
+        ]);
+        let limit = Box4 {
+            x_min: -10.0,
+            x_max: 180.0,
+            y_min: 0.0,
+            y_max: 180.0,
+        };
+        let pieces = model_pieces_beyond(&content, &ir, &limit, None, None);
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces.iter().any(|p| p.has_glue), "支撑面那块有涂胶");
+        assert!(pieces.iter().any(|p| !p.has_glue), "底面那块没有涂胶");
+    }
+
+    /// **每块涂胶笔画各自出界时都要标**：不是只标内核先撞到的那一笔。
+    #[test]
+    fn every_glued_piece_beyond_the_limit_carries_a_shift() {
+        let mut ir = tower_ir();
+        ir.machine.max_y = 180.0;
+        ir.toolhead.y_offset = 23.0;
+        let content = lines(&[
+            "; FEATURE: Support interface",
+            "G1 X10 Y170 E0.4",
+            "G1 X150 Y170 E0.4",
+        ]);
+        let limit = Box4 {
+            x_min: -10.0,
+            x_max: 180.0,
+            y_min: 0.0,
+            y_max: 180.0,
+        };
+        let pieces = model_pieces_beyond(&content, &ir, &limit, Some((0.0, 23.0)), None);
+        assert_eq!(pieces.len(), 2);
+        assert!(
+            pieces.iter().all(|p| p.shift[1] < 0.0),
+            "两块各有涂胶点出界，都要给箭头：{:?}",
+            pieces.iter().map(|p| p.shift).collect::<Vec<_>>()
+        );
+    }
+
+    /// **只标真正越界那一笔所在的那块**：另一块即使包围盒 + 笔偏移更靠外，也不给箭头。
+    #[test]
+    fn only_the_offending_piece_carries_a_shift() {
+        let mut ir = tower_ir();
+        ir.machine.max_y = 180.0;
+        ir.toolhead.y_offset = 2.0;
+        let content = lines(&[
+            "G1 X10 Y10 E0.4",
+            "G1 X12 Y10 E0.4",
+            "G1 X150 Y196 E0.4",
+            "G1 X152 Y196 E0.4",
+        ]);
+        let limit = Box4 {
+            x_min: -10.0,
+            x_max: 180.0,
+            y_min: 0.0,
+            y_max: 180.0,
+        };
+        /* offender 是笔尖坐标；第二块喷嘴 (150,196) + pen (0,2) */
+        let pieces = model_pieces_beyond(
+            &content,
+            &ir,
+            &limit,
+            Some((0.0, 2.0)),
+            Some((150.0, 198.0)),
+        );
+        assert_eq!(pieces.len(), 2);
+        let shifted: Vec<_> = pieces.iter().filter(|p| p.shift != [0.0, 0.0]).collect();
+        assert_eq!(shifted.len(), 1, "只有越界那一块给位移");
+        assert_eq!(shifted[0].bbox.y_min, 196.0, "标的是第二块");
+        assert_eq!(shifted[0].shift[1], -18.0, "位移按越界点算，不按包围盒算");
     }
 
     /// 9.6 不命中侧：模型全部远离塔 → 无冲突；且 UseTowers=false 时整体跳过。
@@ -2862,6 +3675,218 @@ mod tests {
             "真实外形至少三个点：{:?}",
             facts.model_outlines
         );
+    }
+
+    /// **轮廓来自 G-code 投影，不是 2mm 格网**：斜边走出来的轮廓点不会全落在
+    /// 2mm 的格角上（那正是缩略图上的锯齿）。
+    #[test]
+    fn outlines_follow_the_projection_not_the_2mm_grid() {
+        let ir = tower_ir();
+        let content = lines(&[
+            "; printable_area = 0x0,180x0,180x180,0x180",
+            "G1 X10 Y10 E0.5",
+            "G1 X20 Y10 E0.6",
+            "G1 X20 Y20 E0.7",
+            "G1 X10 Y20 E0.8",
+            "G1 X10 Y10 E0.9",
+        ]);
+        let facts = model_map_facts(&content, &ir).expect("板上有模型就该给几何");
+        let outline = &facts.model_outlines[0];
+        assert!(
+            outline
+                .iter()
+                .any(|p| (p[0] % 2.0).abs() > 1e-9 || (p[1] % 2.0).abs() > 1e-9),
+            "轮廓点全在 2mm 格角上，说明还在用 2mm 格网：{outline:?}"
+        );
+    }
+
+    /// **虚拟挤出不是模型**：E0.001 那条是给 BBS 撑包围盒的假移动，落在锚点（100,100）
+    /// 这类位置上，收进模型会把轮廓撑出一个尖。
+    #[test]
+    fn a_virtual_extrusion_does_not_enlarge_the_model() {
+        let ir = tower_ir();
+        let content = lines(&[
+            "; printable_area = 0x0,180x0,180x180,0x180",
+            "G1 X30 Y30 E0.5",
+            "G1 X35 Y30 E0.6",
+            "G1 X100 Y100 Z10 E0.001 ; MKPSE: virtual extrusion for BBS G-code viewer compatibility",
+        ]);
+        let facts = model_map_facts(&content, &ir).expect("板上有模型就该给几何");
+        assert!(
+            facts
+                .model_boxes
+                .iter()
+                .all(|b| b.x_max < 50.0 && b.y_max < 50.0),
+            "锚点被算进模型了：{:?}",
+            facts.model_boxes
+        );
+        assert!(
+            facts
+                .model_outlines
+                .iter()
+                .flatten()
+                .all(|p| p[0] < 50.0 && p[1] < 50.0),
+            "轮廓里混进了锚点：{:?}",
+            facts.model_outlines
+        );
+    }
+
+    /// **走线投影**：有模型就有一张 PNG，尺寸与事实对得上，能解码。
+    #[test]
+    fn the_model_map_carries_a_raster_projection() {
+        let ir = tower_ir();
+        let content = lines(&[
+            "; printable_area = 0x0,180x0,180x180,0x180",
+            "G1 Z0.2",
+            "G1 X30 Y30 E0.5",
+            "G1 X60 Y30 E0.6",
+            "G1 X60 Y60 E0.7",
+        ]);
+        let facts = model_map_facts(&content, &ir).expect("有模型就得给几何");
+        let r = facts.model_raster.expect("有模型就该有走线图");
+        assert_eq!(r.cell_mm, RASTER_CELL_MM);
+        assert!(r.width > 0 && r.height > 0);
+        use base64::Engine as _;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&r.png_base64)
+            .expect("base64 能解");
+        let img = image::load_from_memory(&bytes).expect("PNG 能解码");
+        assert_eq!((img.width(), img.height()), (r.width, r.height));
+    }
+
+    /// **塔位那一块不许把模型染成塔色**（2026-11-24 作者：「这个模型不要被染黄色」）：
+    /// 塔框按塔位放宽一圈，与塔重叠的模型走线会整块落进框内。走线图上只有墙线灰 /
+    /// 填充灰 / 支撑绿，塔由塔图自己画 —— 三种颜色都是冷色（G ≥ R），塔色是暖色。
+    #[test]
+    fn the_raster_never_paints_the_model_in_the_tower_colour() {
+        let ir = tower_ir();
+        let content = lines(&[
+            "; printable_area = 0x0,180x0,180x180,0x180",
+            "; FEATURE: Outer wall",
+            "G1 Z0.2",
+            "G1 X25 Y25 E0.5",
+            "G1 X50 Y25 E0.6",
+            "G1 X50 Y50 E0.7",
+        ]);
+        let facts = model_map_facts(&content, &ir).expect("有模型就得给几何");
+        let r = facts.model_raster.expect("有模型就该有走线图");
+        use base64::Engine as _;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&r.png_base64)
+            .expect("base64 能解");
+        let img = image::load_from_memory(&bytes)
+            .expect("PNG 能解码")
+            .to_rgba8();
+        let mut painted = 0;
+        for p in img.pixels() {
+            if p[3] == 0 {
+                continue;
+            }
+            painted += 1;
+            let rgb = [p[0], p[1], p[2]];
+            assert!(
+                rgb[1] >= rgb[0] && rgb[2] >= rgb[0],
+                "走线画成了暖色（塔色）：{rgb:?}"
+            );
+        }
+        assert!(painted > 0, "这段走线该画出东西来");
+    }
+
+    /// **填充只画抽样层**：墙线与支撑每层都画，填充隔一层画一次（层内全画，
+    /// 线距才和真实打印一致）。没被抽中的那层填充不许混进图里。
+    #[test]
+    fn the_raster_draws_fill_only_on_sampled_layers() {
+        let ir = tower_ir();
+        let content = lines(&[
+            "; printable_area = 0x0,180x0,180x180,0x180",
+            "; FEATURE: Outer wall",
+            "G1 Z0.2",
+            "G1 X10 Y10 E0.5",
+            "G1 X20 Y10 E0.6",
+            "; FEATURE: Sparse infill",
+            "G1 Z0.4",
+            "G1 X100 Y100 E0.7",
+            "G1 X110 Y100 E0.8",
+        ]);
+        let facts = model_map_facts(&content, &ir).unwrap();
+        let r = facts.model_raster.expect("有模型就该有走线图");
+        let right = r.x_min + r.width as f64 * r.cell_mm;
+        let top = r.y_min + r.height as f64 * r.cell_mm;
+        assert!(right < 50.0, "第二层的填充混进图里了：右沿 {right}");
+        assert!(top < 50.0, "第二层的填充混进图里了：上沿 {top}");
+    }
+
+    /// **支撑被模型盖住时要淡下去**：同一位置，支撑在下（模型 Z 更高）的那一份
+    /// 平均 alpha 必须比支撑在上（支撑 Z 更高）低一截 —— 这就是“谁在上面”的遮挡。
+    #[test]
+    fn support_under_the_model_is_fainter() {
+        fn mean_alpha(content: &[String]) -> f64 {
+            let ir = tower_ir();
+            let facts = model_map_facts(content, &ir).expect("有模型就得给几何");
+            let r = facts.model_raster.expect("有模型就该有走线图");
+            use base64::Engine as _;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&r.png_base64)
+                .expect("base64 能解");
+            let img = image::load_from_memory(&bytes)
+                .expect("PNG 能解码")
+                .to_rgba8();
+            let mut sum = 0u64;
+            let mut n = 0u64;
+            for p in img.pixels() {
+                if p[3] > 0 {
+                    sum += u64::from(p[3]);
+                    n += 1;
+                }
+            }
+            assert!(n > 0, "这段走线该画出东西来");
+            sum as f64 / n as f64
+        }
+
+        /* 支撑在下：第 0 层支撑，第 1 层墙把同一位置盖住 */
+        let under = lines(&[
+            "; printable_area = 0x0,180x0,180x180,0x180",
+            "; FEATURE: Support",
+            "G1 Z0.2",
+            "G1 X40 Y40 E0.5",
+            "G1 X60 Y40 E0.6",
+            "; FEATURE: Outer wall",
+            "G1 Z0.4",
+            "G1 X40 Y40 E0.7",
+            "G1 X60 Y40 E0.8",
+        ]);
+        /* 支撑在上：墙在下，支撑画在它上面 */
+        let above = lines(&[
+            "; printable_area = 0x0,180x0,180x180,0x180",
+            "; FEATURE: Outer wall",
+            "G1 Z0.2",
+            "G1 X40 Y40 E0.5",
+            "G1 X60 Y40 E0.6",
+            "; FEATURE: Support",
+            "G1 Z0.4",
+            "G1 X40 Y40 E0.7",
+            "G1 X60 Y40 E0.8",
+        ]);
+        let a = mean_alpha(&under);
+        let b = mean_alpha(&above);
+        assert!(a + 5.0 < b, "支撑在下应该更淡：under={a:.1} above={b:.1}");
+    }
+
+    /// **虚拟挤出不上图**：E0.001 那条是给 BBS 撑包围盒的假移动，不是走线。
+    #[test]
+    fn a_virtual_extrusion_does_not_show_up_in_the_raster() {
+        let ir = tower_ir();
+        let content = lines(&[
+            "; printable_area = 0x0,180x0,180x180,0x180",
+            "G1 Z0.2",
+            "G1 X30 Y30 E0.5",
+            "G1 X35 Y30 E0.6",
+            "G1 X100 Y100 Z10 E0.001 ; MKPSE: virtual extrusion for BBS G-code viewer compatibility",
+        ]);
+        let facts = model_map_facts(&content, &ir).unwrap();
+        let r = facts.model_raster.expect("有模型就该有走线图");
+        let right = r.x_min + r.width as f64 * r.cell_mm;
+        assert!(right < 50.0, "锚点被画进图里了：右沿 {right}");
     }
 
     /// **箭头从撞上的那个模型出发**（2026-10-18 作者：「这个箭头应该从具体的哪个模型

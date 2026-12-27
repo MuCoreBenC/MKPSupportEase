@@ -1,0 +1,12 @@
+; 来源：用户真实 0.2 喷嘴 PETG 样本 2026-12-27 153744（原始输入头片段）
+; filament_type = PETG
+; nozzle_diameter = 0.2
+; initial_layer_print_height = 0.1
+; layer_height = 0.06
+; initial_layer_line_width = 0.25
+; line_width = 0.22
+; initial_layer_speed = 16
+; initial_layer_flow_ratio = 0.94
+; filament_flow_ratio = 0.94
+; filament_max_volumetric_speed = 1
+; 实测首层塔：F960.0；首层 E 按 1.2 × 0.94 × 0.94 合成流量缩放。

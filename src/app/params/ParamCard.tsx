@@ -65,8 +65,35 @@ interface Props {
    * 口径与 `useParams.findBlocked` 同一跳，由页面喂进来。
    */
   condOn: (cond: { key: string; op: 'eq' | 'neq' | 'gt'; value: string }) => boolean
+  /**
+   * **这几个条件分支永远摊开**，哪怕条件当前不成立（默认空）。
+   *
+   * 唯一的用户是「塔层高与擦嘴」：选快速档时那四个子参数照常摆出来（压暗只读），
+   * 看不见的后果是用户以为这些参数根本不存在，然后去别处找。
+   */
+  alwaysOpenCondKeys?: ReadonlySet<string>
+  /**
+   * 某一行现在是**档位隐含值**（看得出、点一下就转档）。不传就是普通行。
+   * 见 `ParamRow` 的 `modeLocked`。
+   */
+  modeLockedOf?: (key: string) => { hint: string; onUnlock: () => void } | undefined
+  /** 某项需要更新客户端才能查看/编辑时，返回要求的版本号 */
+  clientLockedOf?: (key: string) => string | undefined
+  /** 发布里有值，但当前客户端不认识的旧版字段 */
+  legacyFieldOf?: (key: string) => boolean
+  /** 当前这一版发布的字段清单里没有这个字段 */
+  notInReleaseOf?: (key: string) => boolean
+  /** 字段定义存在但当前预设没有参数值 */
+  valueMissingOf?: (key: string) => boolean
+  /** patch 写草稿失败的字段 */
+  failedKeysOf?: (key: string) => boolean
   expandedKey?: string | null
   onToggleExpand?: (key: string) => void
+  /**
+   * 强制展开包含这个参数的折叠分支 / 卡片（历史「还原」定位到了被条件折叠的行）：
+   * 只借展开态把它露出来，**不改父级条件开关的值**；为空/null 时一切照旧。
+   */
+  forceOpenKey?: string | null
   onEdit: (key: string, next: string) => void
   onRevertToSaved: (key: string) => void
   /**
@@ -75,6 +102,8 @@ interface Props {
    * 页面的编辑态才传 false（默认）。
    */
   readonly?: boolean
+  /** 开发者 / 预留参数区域：整张卡用红色警示样式（具体只读/解锁由页面控制）。 */
+  danger?: boolean
   /**
    * **云端更新账**（逐项）。不给就是"这一段没有云端更新这回事"（云端线 / 认不出是哪一版云端）——
    * 行上一律不画，页面的长相与以前完全一样。
@@ -134,6 +163,13 @@ interface BranchNode {
 }
 
 type TreeNode = RowNode | BranchNode
+
+/** 这棵（子）树里有没有目标参数：用来在不改条件值的前提下强制展开对应分支。 */
+function treeHasKey(items: TreeNode[], key: string): boolean {
+  return items.some((node) =>
+    node.kind === 'row' ? node.def.key === key : treeHasKey(node.items, key),
+  )
+}
 
 /**
  * 把一张卡的扁平字段表造成**树**。
@@ -216,11 +252,20 @@ export default function ParamCard({
   dirtyOf,
   blockedByOf,
   condOn,
+  alwaysOpenCondKeys,
+  modeLockedOf,
+  clientLockedOf,
+  legacyFieldOf,
+  notInReleaseOf,
+  valueMissingOf,
+  failedKeysOf,
   expandedKey = null,
   onToggleExpand,
+  forceOpenKey = null,
   onEdit,
   onRevertToSaved,
   readonly = false,
+  danger = false,
   syncOf,
   syncDraftOf,
   onAdoptSync,
@@ -251,7 +296,12 @@ export default function ParamCard({
    * 搜索态（mode='search'）永远不藏：那份列表是他自己搜出来的，
    * 「命中就该看见（哪怕此刻被关着）」是定下的规矩。
    */
-  if (mode === 'normal' && fields.length > 0 && fields.every((d) => blockedByOf(d.key) !== null)) {
+  if (
+    mode === 'normal' &&
+    fields.length > 0 &&
+    fields.every((d) => blockedByOf(d.key) !== null) &&
+    !(forceOpenKey !== null && fields.some((d) => d.key === forceOpenKey))
+  ) {
     return null
   }
 
@@ -314,6 +364,12 @@ export default function ParamCard({
             onUseMyValue={onUseMyValue}
             syncBusy={syncBusy}
             blockedBy={blockedByOf(node.def.key)}
+            modeLocked={modeLockedOf?.(node.def.key)}
+            clientLocked={clientLockedOf?.(node.def.key)}
+            legacyField={legacyFieldOf?.(node.def.key) === true}
+            notInRelease={notInReleaseOf?.(node.def.key) === true}
+            valueMissing={valueMissingOf?.(node.def.key) === true}
+            writeFailed={failedKeysOf?.(node.def.key) === true}
             suppressNote={suppressNote}
             sep={i > 0}
             expanded={expandedKey === node.def.key}
@@ -337,7 +393,11 @@ export default function ParamCard({
        *   .accBody grid-rows 壳：参数行在头下面 0fr ↔ 1fr，240ms 收旧摊新。
        * 搜索态全支摊开、卡头照画但点不动。
        */
-      const open = mode === 'search' || node.on
+      const open =
+        mode === 'search' ||
+        node.on ||
+        alwaysOpenCondKeys?.has(node.cond.key) === true ||
+        (forceOpenKey !== null && treeHasKey(node.items, forceOpenKey))
       const tagText = condTagOf(node.cond)
       const condDef = defByKey.get(node.cond.key)
       const valueLabel =
@@ -387,7 +447,12 @@ export default function ParamCard({
     })
 
   return (
-    <section className={s.card} data-gcode-pair={gcodePair || undefined} aria-label={title}>
+    <section
+      className={danger ? `${s.card} ${s.cardDanger}` : s.card}
+      data-danger={danger || undefined}
+      data-gcode-pair={gcodePair || undefined}
+      aria-label={title}
+    >
       <h3 className={s.title}>
         <Highlight text={title} query={query} />
         {subtitle !== undefined && (

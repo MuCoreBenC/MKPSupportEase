@@ -1,0 +1,56 @@
+/* 「编辑这页文案」小框：一列字段，底栏右侧取消 / 保存 */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 0 4px;
+  min-width: 420px;
+  max-width: 560px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.inp,
+.ta {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--w-r-input, 6px);
+  background: var(--card-inner, var(--card-face));
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.inp:focus,
+.ta:focus {
+  outline: none;
+  border-color: var(--accent, var(--w-primary));
+}
+
+.hint,
+.note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.err {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}

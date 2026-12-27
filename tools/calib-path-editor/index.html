@@ -1,0 +1,1217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>校准路径编辑器 · MKP SupportEase</title>
+<link rel="stylesheet" href="../../src/styles/tokens.css">
+<link rel="stylesheet" href="../../src/styles/global.css">
+<style>
+/* ============================================================
+ * 校准路径编辑器 · 主题/字体/按钮/输入 全部复用：
+ *   ../../src/styles/tokens.css（--text-* / --accent* / --btn-* / --r-* / --shadow …）
+ *   ../../src/styles/global.css（Reset、按钮规范、输入框聚焦、滚动条、字体栈）
+ * 下面只放本工具自己的语义色与布局（两类主题都定义）。
+ * ============================================================ */
+:root{
+  --ed-glue: var(--accent-deep);
+  --ed-glue-bright: var(--accent);
+  --ed-legacy: #8b5cf6;
+  --ed-travel: #6b7a8c;
+  --ed-down: #c2790b;
+  --ed-sel: #2563eb;
+  --ed-ref: #b7791f;
+  --ed-base-1: #edf1f4;
+  --ed-base-2: #d9e6dd;
+  --ed-teeth: #27af5e;
+  --ed-teeth-line: #1c7c46;
+  --ed-grid: rgba(16, 24, 32, 0.07);
+  --ed-3d-bg: #eef2f5;
+  --ed-3d-board: #1f9a54;
+}
+[data-theme='dark']{
+  --ed-glue: #2f9e5b;
+  --ed-glue-bright: #43c07d;
+  --ed-legacy: #a78bfa;
+  --ed-travel: #98a2ae;
+  --ed-down: #e0a44b;
+  --ed-sel: #6ea8fe;
+  --ed-ref: #d6a044;
+  --ed-base-1: #2b2b2b;
+  --ed-base-2: #243129;
+  --ed-teeth: #2f9e5b;
+  --ed-teeth-line: #1f7a45;
+  --ed-grid: rgba(255, 255, 255, 0.08);
+  --ed-3d-bg: #1c1c1c;
+  --ed-3d-board: #2f9e5b;
+}
+
+body{ font-size: 13px; }
+.app{ height: 100%; display: flex; flex-direction: column; min-height: 0; }
+
+/* ---------- 顶栏 ---------- */
+.topbar{
+  flex: 0 0 auto; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 9px clamp(12px, 1.6vw, 20px);
+  background: var(--surface); border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(14px);
+}
+.brand{ display: flex; align-items: center; gap: 9px; min-width: 0; }
+.brandDot{
+  width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto;
+  background: radial-gradient(circle at 35% 30%, #6fe39d, var(--accent));
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.brand b{ display: block; font-size: 13px; font-weight: 600; color: var(--text-1); line-height: 1.25; }
+.brand small{ display: block; font-size: 10.5px; color: var(--text-3); line-height: 1.35; }
+.topGroups{ display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-left: 8px; }
+.topGroup{ display: flex; align-items: center; gap: 7px; }
+.grpLabel{ font-size: 10.5px; color: var(--text-3); letter-spacing: 0.02em; white-space: nowrap; }
+.topRight{ display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.chip{
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px;
+  background: var(--hairline); color: var(--text-2); font-size: 11px; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.chip b{ color: var(--text-1); font-weight: 600; }
+
+/* ---------- 分段胶囊（同 .rail / .tab 语言） ---------- */
+.seg{
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  border-radius: 999px; background: var(--surface-sunken);
+}
+.seg button{
+  appearance: none; border: 0; background: transparent; border-radius: 999px;
+  padding: 5px 11px; font: inherit; font-size: 12px; color: var(--text-2);
+  white-space: nowrap; cursor: pointer; line-height: 1.25;
+}
+.seg button:hover{ color: var(--text-1); }
+.seg button.on{
+  background: var(--surface-solid); color: var(--text-1);
+  text-shadow: var(--state-bold); box-shadow: 0 1px 3px rgba(20, 32, 45, 0.10);
+}
+[data-theme='dark'] .seg button.on{ box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
+.seg button:focus-visible{ outline: none; box-shadow: inset 0 0 0 1px var(--accent-deep); }
+
+/* ---------- 主区：三栏卡片 ---------- */
+.work{
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: 264px minmax(0, 1fr) 344px;
+  gap: 12px; padding: 12px clamp(12px, 1.6vw, 20px) 14px;
+}
+.panel{
+  min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--card-face); border: 1px solid var(--line);
+  border-radius: var(--r-lg); box-shadow: var(--shadow);
+}
+.panelScroll{ flex: 1; min-height: 0; overflow: auto; padding: 2px 14px 14px; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.panelScroll::-webkit-scrollbar{ width: 8px; }
+.panelScroll::-webkit-scrollbar-thumb{ background: var(--line-strong); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+.block{ padding: 9px 0; display: flex; flex-direction: column; gap: 7px; }
+.block + .block{ border-top: 1px solid var(--hairline); }
+.blockHead{ display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.blockHead h3{
+  margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+  color: var(--text-2); display: flex; align-items: center; gap: 6px;
+}
+.blockHead h3::before{ content: ''; width: 3px; height: 10px; border-radius: 2px; background: var(--accent); flex: 0 0 auto; }
+.meta{ font-size: 11px; color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
+.hint{ margin: 0; font-size: 11px; line-height: 1.6; color: var(--text-3); }
+.hint b{ color: var(--text-2); font-weight: 600; }
+
+/* ---------- 字段（借鉴 NumberField：白底圆角框、聚焦绿边） ---------- */
+.fieldGrid{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.field{ display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field.span2{ grid-column: span 2; }
+.field > span{ font-size: 10.5px; color: var(--text-3); letter-spacing: 0.01em; }
+input[type=number], select{
+  width: 100%; height: 32px; padding: 0 9px; border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm); background: var(--surface-solid); color: var(--text-1);
+  font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+  transition: border-color 0.12s ease;
+}
+select{ height: 30px; padding: 0 8px; font-size: 12px; font-weight: 500; }
+input[type=number]{ -moz-appearance: textfield; appearance: textfield; }
+input[type=number]::-webkit-outer-spin-button,
+input[type=number]::-webkit-inner-spin-button{ -webkit-appearance: none; margin: 0; }
+input[type=number]:hover, select:hover{ border-color: var(--text-3); }
+input[type=number]:focus, select:focus{ outline: none; border-color: var(--accent); }
+[data-theme='dark'] input[type=number], [data-theme='dark'] select{
+  background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.22);
+}
+
+/* ---------- 按钮（三档：主 / 普通 / 危险） ---------- */
+.btn{
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 32px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--surface-solid); color: var(--text-1); font: inherit; font-size: 12px;
+  cursor: pointer; white-space: nowrap; transition: border-color 0.12s ease, background 0.12s ease;
+}
+.btn:hover:not(:disabled){ border-color: var(--text-3); background: var(--hover-1); }
+.btn:disabled{ opacity: 0.45; color: var(--text-3); border-color: var(--line); background: transparent; cursor: not-allowed; }
+.btn.sm{ height: 28px; padding: 0 10px; font-size: 11.5px; }
+.btn.accent{ border-color: var(--accent); background: var(--accent-soft); color: var(--accent-deep); font-weight: 600; }
+.btn.accent:hover:not(:disabled){ border-color: var(--accent-deep); background: var(--accent-soft); }
+.btn.primary{ border-color: var(--text-1); background: var(--text-1); color: var(--bg-1); font-weight: 600; }
+.btn.primary:hover:not(:disabled){ border-color: var(--text-1); background: var(--text-1); opacity: 0.88; }
+.btn.danger{ border-color: rgba(229, 72, 77, 0.45); color: var(--danger); background: transparent; }
+.btn.danger:hover:not(:disabled){ border-color: var(--danger-fill); background: var(--danger-fill); color: #fff; }
+[data-theme='dark'] .btn.accent{ border-color: transparent; background: var(--accent); color: #fff; }
+[data-theme='dark'] .btn.accent:hover:not(:disabled){ background: var(--accent-deep); }
+.grid2{ display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.grid3{ display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.grid4{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.grid2 .btn, .grid3 .btn, .grid4 .btn{ width: 100%; padding: 0 4px; min-width: 0; }
+.wFull{ width: 100%; }
+
+/* ---------- 开关（同 Switch 组件：36×20 轨道 + 14px 圆钮） ---------- */
+.switchList{ display: flex; flex-direction: column; gap: 7px; }
+.sw{ display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--text-2); cursor: pointer; user-select: none; }
+.sw input{ position: absolute; opacity: 0; width: 0; height: 0; }
+.sw i{
+  position: relative; flex: 0 0 auto; width: 36px; height: 20px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface-sunken);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.sw i::after{
+  content: ''; position: absolute; left: 2px; top: 50%; width: 14px; height: 14px; margin-top: -7px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.sw input:checked + i{ border-color: var(--accent); background: var(--accent); }
+.sw input:checked + i::after{ left: auto; right: 2px; }
+.sw input:focus-visible + i{ border-color: var(--text-1); }
+
+/* ---------- 右栏参数行 ---------- */
+.row{ display: grid; grid-template-columns: 78px 1fr auto; align-items: center; gap: 8px; }
+.row > label{ font-size: 12px; color: var(--text-2); }
+.row > .unit{ font-size: 10.5px; color: var(--text-3); min-width: 26px; }
+.row input[type=number]{ height: 30px; padding: 0 8px; }
+.rowBtns{ display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+
+/* ---------- 中栏：画布卡 ---------- */
+.stage{ padding: 0; }
+.stageTop{
+  flex: 0 0 auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 8px 14px; border-bottom: 1px solid var(--hairline); min-height: 42px;
+}
+.legend{ display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--text-2); }
+.legend span{ display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.legend i{ display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
+.legend .lg-glue{ background: var(--ed-glue); }
+.legend .lg-legacy{ background: var(--ed-legacy); }
+.legend .lg-travel{ background: var(--ed-travel); }
+.legend .lg-sel{ background: var(--ed-sel); }
+.legend .lg-ref{ background: repeating-linear-gradient(90deg, var(--ed-ref) 0 4px, transparent 4px 7px); }
+#isoCtrls{ margin-left: auto; align-items: center; gap: 8px; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+#isoCtrls #zScale{ width: 58px; height: 26px; padding: 0 6px; font-size: 12px; }
+.canvasWrap{
+  position: relative; flex: 1; min-height: 0; margin: 10px 12px;
+  display: flex; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--bg-1); overflow: hidden;
+}
+svg#board{ flex: 1; width: 100%; height: 100%; min-height: 0; display: block; touch-action: none; user-select: none; }
+#canvas3d{ flex: 1; min-height: 0; position: relative; }
+#canvas3d canvas{ display: block; }
+.statusBar{
+  flex: 0 0 auto; display: flex; justify-content: space-between; gap: 12px;
+  padding: 7px 14px; border-top: 1px solid var(--hairline);
+  font-size: 11px; color: var(--text-3); background: var(--surface);
+}
+#statusR{ font-variant-numeric: tabular-nums; text-align: right; }
+
+/* ---------- 右栏页签 / 文本框 ---------- */
+.rail{ display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface-sunken); margin-top: 12px; }
+.tab{
+  appearance: none; border: 0; background: transparent; border-radius: 999px;
+  padding: 6px 14px; font: inherit; font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap;
+}
+.tab:hover{ color: var(--text-1); }
+.tab.on{ background: var(--surface-solid); color: var(--text-1); text-shadow: var(--state-bold); box-shadow: 0 1px 3px rgba(20, 32, 45, 0.10); }
+[data-theme='dark'] .tab.on{ box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
+.pane{ display: none; flex-direction: column; }
+.pane.on{ display: flex; }
+.subRail{ display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface-sunken); }
+.subRail .tab{ padding: 4px 12px; font-size: 11.5px; }
+
+textarea{
+  width: 100%; height: 148px; resize: vertical; padding: 10px 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  background: var(--surface-sunken-solid); color: var(--text-1);
+  font-family: var(--font-code); font-size: var(--fs-code); line-height: 1.55;
+  white-space: pre; overflow: auto; user-select: text;
+}
+textarea:focus{ outline: none; border-color: var(--accent); }
+#inp{ height: 86px; }
+.pill{ display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; background: var(--hairline); color: var(--text-2); font-size: 10.5px; }
+
+@media (max-width: 1180px){
+  .work{ grid-template-columns: 240px minmax(0, 1fr) 304px; gap: 10px; }
+}
+</style>
+<script src="three.min.js"></script>
+<script src="meshes.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brandDot"></span>
+      <div>
+        <b>校准路径编辑器</b>
+        <small>XY 偏移校准 · 涂胶走法可视化</small>
+      </div>
+    </div>
+    <div class="topGroups">
+      <div class="topGroup">
+        <span class="grpLabel">板</span>
+        <div class="seg" id="modelSeg">
+          <button data-model="ease1" class="on">新板 EASE1</button>
+          <button data-model="oldA">原版 A · 58.5</button>
+          <button data-model="oldB">原版 B · 53.5</button>
+        </div>
+      </div>
+      <div class="topGroup">
+        <span class="grpLabel">走法</span>
+        <div class="seg" id="modeSeg">
+          <button data-mode="ease" class="on">新路径</button>
+          <button data-mode="legacy">原 XY</button>
+          <button data-mode="both">对比</button>
+        </div>
+      </div>
+      <div class="topGroup">
+        <span class="grpLabel">视图</span>
+        <div class="seg" id="viewSeg">
+          <button data-view="top" class="on">顶视编辑</button>
+          <button data-view="iso">3D 视图</button>
+        </div>
+      </div>
+    </div>
+    <div class="topRight">
+      <button id="undo" class="btn sm" title="撤销上一步 (Ctrl+Z)">↶ 撤销</button>
+      <button id="redo" class="btn sm" title="重做 (Ctrl+Y / Ctrl+Shift+Z)">↷ 重做</button>
+      <span class="chip">线 <b id="statN">0</b></span>
+      <span class="chip">选中 <b id="statSel">0</b></span>
+      <button id="themeBtn" class="btn sm" title="切换浅色 / 深色">深色</button>
+    </div>
+  </header>
+
+  <main class="work">
+    <!-- 左栏：编辑工具 -->
+    <aside class="panel panel-left">
+      <div class="panelScroll">
+        <section class="block">
+          <div class="blockHead"><h3>选中线</h3><span class="meta" id="selSummary">未选中线条</span></div>
+          <div id="selFields" style="display:none">
+            <div class="fieldGrid">
+              <label class="field"><span>起点 X</span><input id="sx1" type="number" step="0.1" inputmode="decimal"></label>
+              <label class="field"><span>起点 Y</span><input id="sy1" type="number" step="0.1" inputmode="decimal"></label>
+              <label class="field"><span>终点 X</span><input id="sx2" type="number" step="0.1" inputmode="decimal"></label>
+              <label class="field"><span>终点 Y</span><input id="sy2" type="number" step="0.1" inputmode="decimal"></label>
+              <label class="field span2" title="改长度：以起点为锚，沿原方向伸缩终点"><span>长度 mm</span><input id="slen" type="number" step="0.1" min="0.1" inputmode="decimal"></label>
+            </div>
+          </div>
+        </section>
+
+        <section class="block">
+          <div class="blockHead"><h3>加线</h3></div>
+          <div class="grid3">
+            <button id="addH" class="btn accent">＋ 横线</button>
+            <button id="addV" class="btn accent">＋ 竖线</button>
+            <button id="addAny" class="btn">＋ 任意</button>
+          </div>
+          <div class="grid2" style="margin-top:6px">
+            <button id="del" class="btn sm danger">删除选中</button>
+            <button id="dup" class="btn sm">复制选中</button>
+          </div>
+          <p class="hint">拖线身整体移动，拖两端圆点改起止；框选或 Ctrl / Shift 点击多选；方向键微调（Shift = 0.5 mm）。</p>
+        </section>
+
+        <section class="block">
+          <div class="blockHead"><h3>批量选择</h3></div>
+          <div class="grid3">
+            <button id="selAll" class="btn sm" title="全选 (Ctrl+A)">全选</button>
+            <button id="selNone" class="btn sm">取消</button>
+            <button id="selInvert" class="btn sm">反选</button>
+            <button id="selH" class="btn sm">只选横线</button>
+            <button id="selV" class="btn sm">只选竖线</button>
+          </div>
+          <div class="grid2" style="margin-top:6px">
+            <button id="flipH" class="btn sm">左右镜像</button>
+            <button id="flipV" class="btn sm">上下镜像</button>
+          </div>
+        </section>
+
+        <section class="block">
+          <div class="blockHead"><h3>选中一起移动 · mm</h3></div>
+          <div class="grid4">
+            <button class="btn sm" data-nudge="0,0.1">↑ 0.1</button>
+            <button class="btn sm" data-nudge="0,-0.1">↓ 0.1</button>
+            <button class="btn sm" data-nudge="-0.1,0">← 0.1</button>
+            <button class="btn sm" data-nudge="0.1,0">→ 0.1</button>
+            <button class="btn sm" data-nudge="0,0.5">↑ 0.5</button>
+            <button class="btn sm" data-nudge="0,-0.5">↓ 0.5</button>
+            <button class="btn sm" data-nudge="-0.5,0">← 0.5</button>
+            <button class="btn sm" data-nudge="0.5,0">→ 0.5</button>
+          </div>
+          <button class="btn sm accent wFull" data-nudge="snap" style="margin-top:6px">吸附槽</button>
+        </section>
+
+        <section class="block">
+          <div class="blockHead"><h3>显示</h3></div>
+          <div class="switchList">
+            <label class="sw"><input type="checkbox" id="snapDrag"><i></i><span>拖动时自动吸附</span></label>
+            <label class="sw"><input type="checkbox" id="showSlot" checked><i></i><span>槽中心参考</span></label>
+            <label class="sw"><input type="checkbox" id="showGrid" checked><i></i><span>1 mm 网格</span></label>
+            <label class="sw"><input type="checkbox" id="showBase" checked><i></i><span>底板 / 实体</span></label>
+            <label class="sw"><input type="checkbox" id="showTeeth" checked><i></i><span>刻度槽面</span></label>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- 中栏：画布 -->
+    <section class="panel stage">
+      <div class="stageTop">
+        <div class="legend">
+          <span><i class="lg-glue"></i>新·涂胶</span>
+          <span><i class="lg-legacy"></i>原·斜降</span>
+          <span><i class="lg-travel"></i>空驶</span>
+          <span><i class="lg-sel"></i>选中</span>
+          <span><i class="lg-ref"></i>槽中心</span>
+        </div>
+        <span id="isoCtrls" style="display:none">
+          Z 放大 ×<input id="zScale" type="number" value="6" min="1" max="20" step="1">
+          <button id="resetCam" class="btn sm">复位</button>
+          <span>左键旋转 · 滚轮缩放 · 右键平移</span>
+        </span>
+      </div>
+      <div class="canvasWrap">
+        <svg id="board" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div id="canvas3d" style="display:none"></div>
+      </div>
+      <div class="statusBar">
+        <span id="statusL">切「3D 视图」看真实 STL 与路径高度；顶视可拖动编辑</span>
+        <span id="statusR"></span>
+      </div>
+    </section>
+
+    <!-- 右栏：走法 / 导出导入 -->
+    <aside class="panel panel-right">
+      <div class="panelScroll">
+        <div class="rail">
+          <button class="tab on" data-pane="walk">走法</button>
+          <button class="tab" data-pane="export">导出 / 导入</button>
+        </div>
+
+        <div class="pane on" id="pane-walk">
+          <section class="block">
+            <div class="blockHead"><h3>走法开关（两套共用同一批线）</h3></div>
+            <p class="hint" id="modeDesc" style="margin-bottom:2px"></p>
+            <div class="switchList">
+              <label class="sw"><input type="checkbox" id="roundTrip" checked><i></i><span>一个来回（去 + 回）</span></label>
+              <label class="sw"><input type="checkbox" id="rightAngle" checked><i></i><span>直角落笔（先竖落后横画）</span></label>
+              <label class="sw"><input type="checkbox" id="noDwell" checked><i></i><span>无等待（不写 G4）</span></label>
+              <label class="sw"><input type="checkbox" id="showPath" checked><i></i><span>显示完整走法与空驶</span></label>
+            </div>
+          </section>
+
+          <section class="block">
+            <div class="blockHead"><h3>速度与高度</h3></div>
+            <div class="row"><label for="strokeSpeed">涂胶速度</label><input type="number" id="strokeSpeed" value="0" step="0.5" min="0"><span class="unit">mm/s</span></div>
+            <div class="row"><label for="travelSpeed">空驶速度</label><input type="number" id="travelSpeed" value="150" step="10" min="1"><span class="unit">mm/s</span></div>
+            <div class="row"><label for="firstLayer">首层高</label><input type="number" id="firstLayer" value="0.2" step="0.05"><span class="unit">mm</span></div>
+            <div class="row"><label for="strokeZ">胶面 Z 偏移</label><input type="number" id="strokeZ" value="0" step="0.05"><span class="unit">mm</span></div>
+            <div class="row"><label for="liftZ">抬笔高度</label><input type="number" id="liftZ" value="3.0" step="0.5"><span class="unit">mm</span></div>
+            <div class="row"><label for="dwell">原 XY 停留</label><input type="number" id="dwell" value="3" step="0.5"><span class="unit">s</span></div>
+            <div class="row"><label for="order">线序</label>
+              <select id="order"><option value="seq">按列表顺序</option><option value="hfirst">先横后竖</option><option value="vfirst">先竖后横</option></select>
+              <span class="unit"></span>
+            </div>
+          </section>
+
+          <section class="block">
+            <div class="blockHead"><h3>操作</h3></div>
+            <div class="rowBtns">
+              <button id="play" class="btn primary wFull">▶ 播放当前走法动画</button>
+              <button id="resetDefault" class="btn wFull">恢复默认 11 横 + 11 竖</button>
+            </div>
+            <p class="hint">默认线条按当前 <b>xy-ease</b> 档参数以 STL 左下角为原点铺放，只作起点；切到原版 A / B 板可看旧 STL 上同样的路径。</p>
+          </section>
+        </div>
+
+        <div class="pane" id="pane-export">
+          <section class="block">
+            <div class="blockHead"><h3>导出</h3></div>
+            <div class="subRail">
+              <button class="tab on" data-code="gcode">G-code</button>
+              <button class="tab" data-code="toml">TOML</button>
+              <button class="tab" data-code="json">JSON</button>
+            </div>
+            <textarea id="out" spellcheck="false"></textarea>
+            <div class="grid2">
+              <button id="copy" class="btn primary">复制</button>
+            </div>
+            <p class="hint" id="exportHint"></p>
+          </section>
+
+          <section class="block">
+            <div class="blockHead"><h3>导入</h3></div>
+            <textarea id="inp" spellcheck="false"
+              placeholder="粘贴 JSON / TOML strokes / 本工具导出的 G-code，再点「解析并导入」"></textarea>
+            <div class="grid2">
+              <button id="importText" class="btn accent">解析并导入</button>
+              <button id="importFileBtn" class="btn">选择文件…</button>
+            </div>
+            <input type="file" id="importFile" accept=".json,.toml,.txt,.gcode,.nc,.gco" style="display:none">
+            <p class="hint" id="importHint">导入会替换当前线条（可用「撤销」退回）。文件支持 .json / .toml / .txt / .gcode。</p>
+          </section>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+// 阶梯：线 i 位置 = 刻度基准 + (i-5)*0.2（Precise：-1.0 ~ +1.0，中间第 6 条 0 对齐）
+const CALI_STEP = 0.2, LINE_N = 11, LINE_SPACING = 4.0;
+const S = {
+  lines: [], sel: new Set(), drag: null,
+  view: 'top', mode: 'ease', model: 'ease1', zScale: 6,
+  opt: {roundTrip:true,rightAngle:true,noDwell:true,showPath:true,
+        strokeSpeed:0,travelSpeed:150,firstLayer:0.2,strokeZ:0,liftZ:3,dwell:3,order:'seq'},
+  code: 'gcode', playT: null, undo: [], redo: []
+};
+const svg = document.getElementById('board');
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs={}, parent=svg) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  parent.appendChild(n); return n;
+};
+const round1 = v => Math.round(v*100)/100;
+
+// 从 MESHES[model] 解出尺寸与按高度分层的水平顶面三角形（顶视底图）
+const GEO_CACHE = {};
+function modelGeo(key){
+  if(GEO_CACHE[key]) return GEO_CACHE[key];
+  const m = window.MESHES[key], v = m.v, idx = m.i;
+  let xmin=1e9,xmax=-1e9,ymin=1e9,ymax=-1e9,zmax=-1e9;
+  for(let k=0;k<v.length;k+=3){
+    xmin=Math.min(xmin,v[k]/1000);xmax=Math.max(xmax,v[k]/1000);
+    ymin=Math.min(ymin,v[k+1]/1000);ymax=Math.max(ymax,v[k+1]/1000);
+    zmax=Math.max(zmax,v[k+2]/1000);
+  }
+  // 水平三角形按 z 分层
+  const layers = new Map();
+  for(let k=0;k<idx.length;k+=3){
+    const a=idx[k]*3,b=idx[k+1]*3,c=idx[k+2]*3;
+    const z1=v[a+2],z2=v[b+2],z3=v[c+2];
+    if(Math.abs(z1-z2)<5&&Math.abs(z2-z3)<5){ // 顶点已 ×1000，<0.005mm 视为水平
+      const z=(z1/1000).toFixed(3);
+      if(!layers.has(z)) layers.set(z,[]);
+      layers.get(z).push([[v[a]/1000,v[a+1]/1000],[v[b]/1000,v[b+1]/1000],[v[c]/1000,v[c+1]/1000]]);
+    }
+  }
+  const zs=[...layers.keys()].sort((a,b)=>parseFloat(a)-parseFloat(b));
+  const g={W:xmax-xmin,H:ymax-ymin,xmin,ymin,zmax,zs,layers};
+  GEO_CACHE[key]=g; return g;
+}
+let GEO = modelGeo(S.model);
+let W = GEO.W, H = GEO.H;
+const PAD = 3;
+const sx = x => x - GEO.xmin, sy = y => H - (y - GEO.ymin);
+const round2 = v => Math.round(v*100)/100;
+// 取主题变量：SVG 直接吃 var(--ed-*)，Three 需要 '#rrggbb' 字符串
+const cssColor = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '#888888';
+
+// 每块板的刻度基准（STL 原始 mm，由各自几何量出；与真实 G-code 一致）：
+// gridY/gridX 为刻度中线（“0 对齐”的格子），线 i 再叠加 (i-5)*0.2 的阶梯
+const MODEL_SPEC = {
+  // Precise EASE1：横齿 11 根(13.93..53.93)，竖齿只有 9 根(21.3..53.3)
+  // ⇒ gridX 取「以中间齿 37.3 为中心、两侧每格 4」的 11 格基准(17.3..57.3)：
+  //    索引 1..9 落在 9 根竖齿上，索引 0/10(17.3/57.3) 处没有齿，属正常
+  ease1: {
+    gridY: Array.from({length:LINE_N},(_,i)=>round2(13.93+i*LINE_SPACING)),
+    gridX: Array.from({length:LINE_N},(_,i)=>round2(37.3+(i-5)*LINE_SPACING)),
+    hx: [7.55, 18.25], vy: [8.2, 19.4]
+  },
+  oldA: {   // 校准模型-Precise Calibration.stl（用户 G-code 的那块）
+    gridY: Array.from({length:LINE_N},(_,i)=>round2(13.93+i*LINE_SPACING)),
+    gridX: Array.from({length:LINE_N},(_,i)=>round2(13.31+i*LINE_SPACING)),
+    hx: [3.31, 13.31], vy: [3.93, 13.93]
+  },
+  oldB: {   // 校准模型-Precise Calibration.001.stl
+    gridY: Array.from({length:LINE_N},(_,i)=>round2(13.88+i*LINE_SPACING)),
+    gridX: Array.from({length:LINE_N},(_,i)=>round2(13.26+i*LINE_SPACING)),
+    hx: [3.26, 13.26], vy: [3.88, 13.88]
+  }
+};
+function slots(){
+  const s=MODEL_SPEC[S.model];
+  return {slotY:s.gridY, slotX:s.gridX, hx:s.hx, vy:s.vy};
+}
+
+function defaultLines(){
+  const s=MODEL_SPEC[S.model], L=[];
+  for(let i=0;i<LINE_N;i++){
+    const y=round2(s.gridY[i]+(i-5)*CALI_STEP);
+    L.push({x1:s.hx[0],y1:y,x2:s.hx[1],y2:y});
+  }
+  for(let i=0;i<LINE_N;i++){
+    const x=round2(s.gridX[i]+(i-5)*CALI_STEP);
+    L.push({x1:x,y1:s.vy[0],x2:x,y2:s.vy[1]});
+  }
+  return L;
+}
+S.lines=defaultLines();
+
+// ============ 撤销 / 重做 ============
+const HIST_MAX = 200;
+const lineLen = l => Math.hypot(l.x2-l.x1, l.y2-l.y1);
+function snapLines(){ return S.lines.map(l=>({x1:l.x1,y1:l.y1,x2:l.x2,y2:l.y2})); }
+function pushHist(snap){
+  S.undo.push(snap || snapLines());
+  if(S.undo.length>HIST_MAX) S.undo.shift();
+  S.redo.length=0;
+  updateHistBtns();
+}
+function restoreLines(snap){ S.lines=snap.map(l=>({...l})); }
+function pruneSel(){ const n=S.lines.length; for(const i of [...S.sel]) if(i<0||i>=n) S.sel.delete(i); }
+function doUndo(){
+  if(!S.undo.length) return;
+  S.redo.push(snapLines());
+  restoreLines(S.undo.pop());
+  pruneSel(); render();
+}
+function doRedo(){
+  if(!S.redo.length) return;
+  S.undo.push(snapLines());
+  restoreLines(S.redo.pop());
+  pruneSel(); render();
+}
+function updateHistBtns(){
+  const u=document.getElementById('undo'), r=document.getElementById('redo');
+  if(u) u.disabled=!S.undo.length;
+  if(r) r.disabled=!S.redo.length;
+}
+
+// ============ 选中线的坐标 / 长度 ============
+function updateSelPanel(){
+  const sum=document.getElementById('selSummary'), fields=document.getElementById('selFields');
+  if(!sum||!fields) return;
+  if(S.sel.size===1){
+    const i=[...S.sel][0], l=S.lines[i];
+    if(!l){ fields.style.display='none'; sum.textContent='未选中线条'; return; }
+    fields.style.display='block';
+    sum.textContent=`选中 #${i+1} · 长 ${lineLen(l).toFixed(2)} mm`;
+    const setv=(id,v)=>{const e=document.getElementById(id); if(e&&document.activeElement!==e) e.value=v;};
+    setv('sx1',l.x1); setv('sy1',l.y1); setv('sx2',l.x2); setv('sy2',l.y2); setv('slen',round1(lineLen(l)));
+  } else {
+    fields.style.display='none';
+    if(S.sel.size>1){
+      let tot=0; for(const i of S.sel){const l=S.lines[i]; if(l) tot+=lineLen(l);}
+      sum.textContent=`选中 ${S.sel.size} 条 · 总长 ${tot.toFixed(2)} mm`;
+    } else sum.textContent='未选中线条';
+  }
+}
+function editSel(fn){
+  if(S.sel.size!==1) return;
+  const i=[...S.sel][0], l=S.lines[i]; if(!l) return;
+  pushHist(); fn(l); render();
+}
+['sx1','sy1','sx2','sy2','slen'].forEach(id=>{
+  const inp=document.getElementById(id);
+  inp.onchange=()=>{
+    if(S.sel.size!==1) return;
+    const cur=S.lines[[...S.sel][0]]; if(!cur) return;
+    const v=parseFloat(inp.value);
+    if(!isFinite(v)){ render(); return; }
+    const same=id==='sx1'?Math.abs(cur.x1-v)<0.005
+      :id==='sy1'?Math.abs(cur.y1-v)<0.005
+      :id==='sx2'?Math.abs(cur.x2-v)<0.005
+      :id==='sy2'?Math.abs(cur.y2-v)<0.005
+      :Math.abs(lineLen(cur)-v)<0.005;
+    if(same){ updateSelPanel(); return; }
+    editSel(l=>{
+      if(id==='sx1') l.x1=round1(v);
+      else if(id==='sy1') l.y1=round1(v);
+      else if(id==='sx2') l.x2=round1(v);
+      else if(id==='sy2') l.y2=round1(v);
+      else { // 改长度：以起点为锚，沿当前方向伸缩终点
+        const len=lineLen(l), L=Math.max(0.1,v);
+        if(len<1e-9){ l.x2=round1(l.x1+L); return; }
+        const ux=(l.x2-l.x1)/len, uy=(l.y2-l.y1)/len;
+        l.x2=round1(l.x1+ux*L); l.y2=round1(l.y1+uy*L);
+      }
+    });
+  };
+});
+document.getElementById('undo').onclick=doUndo;
+document.getElementById('redo').onclick=doRedo;
+
+function orderedLines(){
+  let L=S.lines.slice(); const isH=l=>Math.abs(l.y2-l.y1)<=Math.abs(l.x2-l.x1);
+  if(S.opt.order==='hfirst') L.sort((a,b)=>(isH(b)?1:0)-(isH(a)?1:0));
+  if(S.opt.order==='vfirst') L.sort((a,b)=>(isH(a)?1:0)-(isH(b)?1:0));
+  return L;
+}
+// 展开走法（带 3D 高度 z）
+function expand(l,prev,kind){
+  const o=S.opt, gz=o.firstLayer+o.strokeZ, lz=o.firstLayer+o.liftZ, steps=[];
+  const startFrom=prev||{x:GEO.xmin+W+2,y:GEO.ymin+H+2,z:lz};
+  steps.push({k:'travel',x:l.x1,y:l.y1,z:lz,from:startFrom});
+  if(kind==='legacy'){
+    steps.push({k:'up',x:l.x1,y:l.y1,z:lz,from:{x:l.x1,y:l.y1,z:startFrom.z}});
+    steps.push({k:'slant',x:l.x2,y:l.y2,z:gz,from:{x:l.x1,y:l.y1,z:lz}});
+    steps.push({k:'dwell',x:l.x2,y:l.y2,z:gz});
+    steps.push({k:'up',x:l.x2,y:l.y2,z:lz,from:{x:l.x2,y:l.y2,z:gz}});
+  } else {
+    if(o.rightAngle) steps.push({k:'down',x:l.x1,y:l.y1,z:gz,from:{x:l.x1,y:l.y1,z:lz}});
+    steps.push({k:'glue',x:l.x2,y:l.y2,z:gz,from:{x:l.x1,y:l.y1,z:gz}});
+    if(o.roundTrip) steps.push({k:'glue',x:l.x1,y:l.y1,z:gz,from:{x:l.x2,y:l.y2,z:gz}});
+    steps.push({k:'up',x:o.roundTrip?l.x1:l.x2,y:o.roundTrip?l.y1:l.y2,z:lz,
+                from:{x:o.roundTrip?l.x1:l.x2,y:o.roundTrip?l.y1:l.y2,z:gz}});
+  }
+  return steps;
+}
+function allSteps(kind){
+  const L=orderedLines(),out=[];let prev=null;
+  for(const l of L){const st=expand(l,prev,kind);out.push(...st);prev={x:o_end(l,kind),y:o_end_y(l,kind),z:S.opt.firstLayer+S.opt.liftZ};}
+  return out;
+}
+function o_end(l,kind){return kind!=='legacy'&&S.opt.roundTrip?l.x1:l.x2}
+function o_end_y(l,kind){return kind!=='legacy'&&S.opt.roundTrip?l.y1:l.y2}
+function activeKinds(){return S.mode==='both'?['legacy','ease']:[S.mode==='legacy'?'legacy':'ease'];}
+
+// ============ 顶视 SVG ============
+function renderTop(){
+  svg.innerHTML='';
+  svg.setAttribute('viewBox',`${-PAD} ${-PAD} ${W+2*PAD} ${H+2*PAD}`);
+  if(document.getElementById('showGrid').checked){
+    const g=el('g',{stroke:'var(--ed-grid)','stroke-width':0.06});
+    for(let x=0;x<=W;x+=1) el('line',{x1:sx(GEO.xmin+x),y1:sy(GEO.ymin),x2:sx(GEO.xmin+x),y2:sy(GEO.ymin+H)},g);
+    for(let y=0;y<=H;y+=1) el('line',{x1:sx(GEO.xmin),y1:sy(GEO.ymin+y),x2:sx(GEO.xmin+W),y2:sy(GEO.ymin+y)},g);
+  }
+  // 水平顶面按 z 分层着色（低=底灰，高=刻度绿）
+  const zs=GEO.zs, showTeeth=document.getElementById('showTeeth').checked, showBase=document.getElementById('showBase').checked;
+  zs.forEach((z,i)=>{
+    if(i===zs.length-1&&!showTeeth) return;
+    if(i<zs.length-1&&!showBase) return;
+    const frac=zs.length>1?i/(zs.length-1):1;
+    const col=i===zs.length-1?'var(--ed-teeth)':(frac>0.5?'var(--ed-base-2)':'var(--ed-base-1)');
+    const edge=i===zs.length-1?'var(--ed-teeth-line)':col;
+    const d=GEO.layers.get(z).map(t=>`M${sx(t[0][0])} ${sy(t[0][1])}L${sx(t[1][0])} ${sy(t[1][1])}L${sx(t[2][0])} ${sy(t[2][1])}Z`).join('');
+    el('path',{d,fill:col,stroke:edge,'stroke-width':0.04,'stroke-opacity':0.75},svg);
+  });
+  const SL=slots();
+  if(document.getElementById('showSlot').checked){
+    const g=el('g',{stroke:'var(--ed-ref)','stroke-width':0.12,'stroke-dasharray':'0.6 0.4',opacity:.85});
+    for(const y of SL.slotY) el('line',{x1:sx(SL.hx[0]),y1:sy(y),x2:sx(SL.hx[1]),y2:sy(y)},g);
+    for(const x of SL.slotX) el('line',{x1:sx(x),y1:sy(SL.vy[0]),x2:sx(x),y2:sy(SL.vy[1])},g);
+    const g2=el('g',{fill:'var(--ed-ref)','font-size':0.85});
+    SL.slotY.forEach((y,i)=>{const t=el('text',{x:sx(SL.hx[0]-0.4),y:sy(y)+0.3,'text-anchor':'end'},g2);t.textContent='S'+(i+1)});
+    SL.slotX.forEach((x,i)=>{const t=el('text',{x:sx(x),y:sy(SL.vy[0])-0.4,'text-anchor':'middle'},g2);t.textContent='T'+(i+1)});
+  }
+  if(S.opt.showPath){
+    for(const kind of activeKinds()){
+      const glueColor=kind==='legacy'?'var(--ed-legacy)':'var(--ed-glue)';
+      const sw=S.mode==='both'?0.22:0.2;
+      const gp=el('g',{fill:'none',opacity:S.mode==='both'?0.75:0.55});
+      for(const s of allSteps(kind)){
+        if(s.k==='travel') el('line',{x1:sx(s.from.x),y1:sy(s.from.y),x2:sx(s.x),y2:sy(s.y),'stroke-width':sw,stroke:'var(--ed-travel)','stroke-dasharray':'0.6 0.5'},gp);
+        else if(s.k==='glue'||s.k==='slant') el('line',{x1:sx(s.from.x),y1:sy(s.from.y),x2:sx(s.x),y2:sy(s.y),'stroke-width':sw*1.5,stroke:glueColor},gp);
+      }
+    }
+  }
+  S.lines.forEach((l,i)=>{
+    const sel=S.sel.has(i),g=el('g',{});
+    el('line',{x1:sx(l.x1),y1:sy(l.y1),x2:sx(l.x2),y2:sy(l.y2),
+      stroke:sel?'var(--ed-sel)':'var(--ed-glue)','stroke-width':sel?0.46:0.36,'stroke-linecap':'round'},g);
+    for(const [k,x,y] of [['a',l.x1,l.y1],['b',l.x2,l.y2]])
+      el('circle',{cx:sx(x),cy:sy(y),r:sel?0.55:0.36,fill:sel?'var(--ed-sel)':'var(--surface-solid)',
+        stroke:sel?'var(--ed-sel)':'var(--ed-glue)','stroke-width':0.1,'data-i':i,'data-end':k,style:'cursor:move'},g);
+    if(sel&&S.sel.size<=3){
+      const t=el('text',{x:sx((l.x1+l.x2)/2),y:sy((l.y1+l.y2)/2)-0.5,fill:'var(--ed-sel)','font-size':0.85,'text-anchor':'middle'},g);
+      t.textContent='#'+(i+1)+` (${l.x1.toFixed(2)},${l.y1.toFixed(2)})→(${l.x2.toFixed(2)},${l.y2.toFixed(2)}) 长${lineLen(l).toFixed(2)}`;
+    }
+  });
+  drawPlayhead2D();
+  document.getElementById('statN').textContent=S.lines.length;
+  document.getElementById('statSel').textContent=S.sel.size;
+  refreshExport();
+}
+function drawPlayhead2D(){
+  const s=S.playHead; if(!s) return;
+  const g=el('g',{});
+  el('circle',{cx:sx(s.x),cy:sy(s.y),r:1.1,fill:s.k==='slant'?'var(--ed-legacy)':s.k==='glue'?'var(--ed-glue)':s.k==='travel'?'var(--ed-travel)':'var(--ed-sel)',stroke:'#fff','stroke-width':0.25},g);
+}
+
+// ============ 3D 视图（Three.js） ============
+let THREE_OK = typeof THREE!=='undefined';
+let renderer,scene,camera,threeRoot,camState={theta:0.7,phi:0.95,dist:105,tx:0,ty:0,tz:0};
+function init3D(){
+  if(!THREE_OK) return;
+  const box=document.getElementById('canvas3d');
+  renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(window.devicePixelRatio||1);
+  renderer.setSize(box.clientWidth,box.clientHeight);
+  box.appendChild(renderer.domElement);
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color(cssColor('--ed-3d-bg'));
+  scene.add(new THREE.AmbientLight(0xffffff,0.85));
+  const d=new THREE.DirectionalLight(0xffffff,1.1); d.position.set(60,90,40); scene.add(d);
+  const d2=new THREE.DirectionalLight(0x88bbff,0.4); d2.position.set(-50,40,-60); scene.add(d2);
+  camera=new THREE.PerspectiveCamera(42,box.clientWidth/box.clientHeight,0.1,2000);
+  threeRoot=new THREE.Group(); scene.add(threeRoot);
+  bindOrbit(renderer.domElement);
+  window.addEventListener('resize',()=>{
+    if(S.view!=='iso'||!renderer) return;
+    renderer.setSize(box.clientWidth,box.clientHeight);
+    camera.aspect=box.clientWidth/box.clientHeight; camera.updateProjectionMatrix();
+    updateCam();
+    renderFrame();
+  });
+}
+// STL (x,y,z) -> Three：板子中心在原点，平躺在 XZ 平面，高度朝 +Y
+const to3=(x,y,z)=>new THREE.Vector3(x-GEO.xmin-W/2, (z||0)*S.zScale, -(y-GEO.ymin)+H/2);
+function updateCam(){
+  const {theta,phi,dist,tx,ty,tz}=camState;
+  camera.position.set(tx+dist*Math.sin(phi)*Math.cos(theta), ty+dist*Math.cos(phi), tz+dist*Math.sin(phi)*Math.sin(theta));
+  camera.lookAt(tx,ty,tz);
+}
+function renderFrame(){ if(renderer&&camera) renderer.render(scene,camera); }
+function bindOrbit(dom){
+  let drag=null;
+  dom.addEventListener('contextmenu',e=>e.preventDefault());
+  dom.addEventListener('pointerdown',e=>{
+    // 左键=旋转，右键（或 Shift+左键）=平移
+    const btn=(e.button===2||e.shiftKey)?2:0;
+    drag={b:btn,x:e.clientX,y:e.clientY};
+    dom.setPointerCapture(e.pointerId);
+  });
+  dom.addEventListener('pointermove',e=>{
+    if(!drag)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;
+    if(drag.b===2){ // 平移
+      const k=camState.dist*0.0015;
+      camState.tx-=dx*k*Math.cos(camState.theta); camState.tz+=dx*k*Math.sin(camState.theta);
+      camState.ty+=dy*k;
+    } else {
+      camState.theta-=dx*0.008; camState.phi=Math.max(0.08,Math.min(Math.PI-0.08,camState.phi-dy*0.008));
+    }
+    updateCam();
+    renderFrame();
+  });
+  dom.addEventListener('pointerup',()=>drag=null);
+  dom.addEventListener('wheel',e=>{
+    e.preventDefault();
+    camState.dist=Math.max(12,Math.min(400,camState.dist*(1+Math.sign(e.deltaY)*0.1)));
+    updateCam();
+    renderFrame();
+  },{passive:false});
+}
+function clear3D(){
+  while(threeRoot.children.length){
+    const o=threeRoot.children.pop();
+    o.traverse?.(c=>{c.geometry?.dispose?.();c.material?.dispose?.();});
+  }
+}
+function addTube(points,color,radius=0.16,opacity=1){
+  if(points.length<2) return;
+  const geo=new THREE.BufferGeometry().setFromPoints(points);
+  const mat=new THREE.LineBasicMaterial({color,transparent:opacity<1,opacity});
+  threeRoot.add(new THREE.Line(geo,mat));
+  // 加粗：用细管让路径在 3D 里更醒目
+  const curve=new THREE.CatmullRomCurve3(points,false,'catmullrom',0);
+  const tube=new THREE.TubeGeometry(curve,Math.max(2,points.length*2),radius,5,false);
+  threeRoot.add(new THREE.Mesh(tube,new THREE.MeshBasicMaterial({color,transparent:opacity<1,opacity})));
+}
+function render3D(){
+  if(!THREE_OK) return;
+  clear3D();
+  const m=window.MESHES[S.model], v=m.v, idx=m.i;
+  const pos=new Float32Array(idx.length*3);
+  for(let k=0;k<idx.length;k++){
+    const o=idx[k]*3;
+    pos[k*3]  =v[o]/1000-GEO.xmin-W/2;
+    pos[k*3+1]=v[o+2]/1000*S.zScale;
+    pos[k*3+2]=-(v[o+1]/1000-GEO.ymin)+H/2;
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  geo.computeVertexNormals();
+  const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:new THREE.Color(cssColor('--ed-3d-board')),roughness:0.85,metalness:0.02,side:THREE.DoubleSide}));
+  threeRoot.add(mesh);
+  // 路径
+  if(S.opt.showPath){
+    const cLegacy=cssColor('--ed-legacy'), cGlue=cssColor('--ed-glue'), cTravel=cssColor('--ed-3d-travel'), cDown=cssColor('--ed-down');
+    for(const kind of activeKinds()){
+      const col=kind==='legacy'?cLegacy:cGlue;
+      for(const s of allSteps(kind)){
+        if(!s.from) continue;
+        const a=to3(s.from.x,s.from.y,s.from.z||0), b=to3(s.x,s.y,s.z||0);
+        if(s.k==='travel') addTube([a,b],cTravel,0.05,0.45);
+        else if(s.k==='glue'||s.k==='slant') addTube([a,b],col,kind==='legacy'?0.1:0.09,0.95);
+        else if(s.k==='down') addTube([a,b],cDown,0.07,0.8);
+      }
+    }
+  }
+  if(S.playHead){const p=to3(S.playHead.x,S.playHead.y,S.playHead.z||0);
+    const dot=new THREE.Mesh(new THREE.SphereGeometry(0.6,12,12),new THREE.MeshBasicMaterial({color:0xffffff}));
+    dot.position.copy(p);threeRoot.add(dot);}
+  renderer.render(scene,camera);
+}
+function resetCam(){camState={theta:0.7,phi:0.9,dist:Math.max(W,H)*1.7,tx:0,ty:1,tz:0};updateCam();}
+
+function render(){
+  if(S.view==='iso'){render3D();refreshExport();} else renderTop();
+  updateSelPanel(); updateHistBtns();
+}
+
+// ============ 顶视交互 ============
+function pt(e){
+  const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;
+  const loc=p.matrixTransform(svg.getScreenCTM().inverse());
+  return {x:loc.x+GEO.xmin, y:GEO.ymin+H-loc.y};
+}
+svg.addEventListener('pointerdown',e=>{
+  if(S.view==='iso'){return;}
+  const end=e.target.getAttribute?.('data-end'), i=e.target.getAttribute?.('data-i');
+  if(end!==null&&end!==undefined){
+    S.sel.add(+i);
+    S.drag={type:'end',i:+i,end,start:pt(e),orig:{...S.lines[+i]},before:snapLines()};
+  } else {
+    const p=pt(e);let hit=-1,best=0.9;
+    S.lines.forEach((l,idx)=>{const d=distSeg(p,l);if(d<best){best=d;hit=idx;}});
+    if(hit>=0){
+      if(!e.ctrlKey&&!e.shiftKey&&!S.sel.has(hit)) S.sel.clear();
+      S.sel.add(hit);
+      S.drag={type:'move',ids:[...S.sel],start:p,orig:S.lines.map(l=>({...l})),before:snapLines()};
+    } else {S.sel.clear();S.drag={type:'box',start:p,cur:p};}
+  }
+  svg.setPointerCapture(e.pointerId);renderTop();
+});
+svg.addEventListener('pointermove',e=>{
+  if(!S.drag)return;
+  const p=pt(e),d=S.drag,snapOn=document.getElementById('snapDrag').checked;
+  if(d.type==='end'){
+    const l=S.lines[d.i];let nx=round1(p.x),ny=round1(p.y);
+    if(snapOn){const s=nearestSlot(nx,ny,Math.abs(l.y2-l.y1)<=Math.abs(l.x2-l.x1));nx=s.x;ny=s.y;}
+    if(d.end==='a'){ l.x1=nx; l.y1=ny; } else { l.x2=nx; l.y2=ny; }
+  } else if(d.type==='move'){
+    const dx=p.x-d.start.x,dy=p.y-d.start.y;
+    for(const i of d.ids){
+      let x1=round1(d.orig[i].x1+dx),y1=round1(d.orig[i].y1+dy),x2=round1(d.orig[i].x2+dx),y2=round1(d.orig[i].y2+dy);
+      if(snapOn){
+        const isH=Math.abs(y2-y1)<=Math.abs(x2-x1);
+        const s=nearestSlot((x1+x2)/2,(y1+y2)/2,isH);
+        const ox=s.x-(x1+x2)/2,oy=s.y-(y1+y2)/2;
+        x1=round1(x1+ox);y1=round1(y1+oy);x2=round1(x2+ox);y2=round1(y2+oy);
+      }
+      S.lines[i]={...d.orig[i],x1,y1,x2,y2};
+    }
+  } else if(d.type==='box'){
+    d.cur=p;document.getElementById('statusL').textContent=`框选 ${Math.abs(p.x-d.start.x).toFixed(1)}×${Math.abs(p.y-d.start.y).toFixed(1)} mm`;
+  }
+  renderTop();
+});
+svg.addEventListener('pointerup',e=>{
+  const d=S.drag;
+  if(d&&d.type==='box'){
+    const{start,cur}=d,x0=Math.min(start.x,cur.x),x1=Math.max(start.x,cur.x),y0=Math.min(start.y,cur.y),y1=Math.max(start.y,cur.y);
+    S.lines.forEach((l,i)=>{const mx=(l.x1+l.x2)/2,my=(l.y1+l.y2)/2;if(mx>=x0&&mx<=x1&&my>=y0&&my<=y1)S.sel.add(i);});
+  }
+  if(d&&d.before && JSON.stringify(d.before)!==JSON.stringify(snapLines())){
+    pushHist(d.before); // 拖动结束才记一步撤销
+  }
+  S.drag=null;render();
+});
+function distSeg(p,l){
+  const dx=l.x2-l.x1,dy=l.y2-l.y1,len=dx*dx+dy*dy;
+  let t=len?((p.x-l.x1)*dx+(p.y-l.y1)*dy)/len:0;t=Math.max(0,Math.min(1,t));
+  return Math.hypot(p.x-(l.x1+t*dx),p.y-(l.y1+t*dy));
+}
+
+// ============ 工具栏 ============
+const addLine=(x1,y1,x2,y2)=>{pushHist();S.lines.push({x1,y1,x2,y2});S.sel=new Set([S.lines.length-1]);render();};
+document.getElementById('addH').onclick=()=>{
+  const ref=S.lines[S.lines.length-1],y=ref?ref.y1+4:GEO.ymin+16,x=ref?ref.x1:GEO.xmin+10,len=ref?Math.abs(ref.x2-ref.x1):10;
+  addLine(round1(x),round1(y),round1(x+len),round1(y));
+};
+document.getElementById('addV').onclick=()=>{
+  const ref=S.lines[S.lines.length-1],x=ref?ref.x1+4:GEO.xmin+22,y=ref?ref.y1:GEO.ymin+10,len=ref?Math.abs(ref.y2-ref.y1):10;
+  addLine(round1(x),round1(y),round1(x),round1(y+len));
+};
+document.getElementById('addAny').onclick=()=>addLine(GEO.xmin+20,GEO.ymin+20,GEO.xmin+30,GEO.ymin+30);
+document.getElementById('del').onclick=()=>{pushHist();S.lines=S.lines.filter((_,i)=>!S.sel.has(i));S.sel.clear();render();};
+document.getElementById('dup').onclick=()=>{
+  pushHist();
+  const add=[...S.sel].map(i=>({...S.lines[i],y1:round1(S.lines[i].y1+4),y2:round1(S.lines[i].y2+4)}));
+  S.sel=new Set();for(const l of add){S.lines.push(l);S.sel.add(S.lines.length-1);}render();
+};
+const isHLine=l=>Math.abs(l.y2-l.y1)<=Math.abs(l.x2-l.x1);
+document.getElementById('selAll').onclick=()=>{S.sel=new Set(S.lines.map((_,i)=>i));render();};
+document.getElementById('selNone').onclick=()=>{S.sel.clear();render();};
+document.getElementById('selH').onclick=()=>{S.sel=new Set(S.lines.map((l,i)=>isHLine(l)?i:-1).filter(i=>i>=0));render();};
+document.getElementById('selV').onclick=()=>{S.sel=new Set(S.lines.map((l,i)=>isHLine(l)?-1:i).filter(i=>i>=0));render();};
+document.getElementById('selInvert').onclick=()=>{S.sel=new Set(S.lines.map((_,i)=>i).filter(i=>!S.sel.has(i)));render();};
+document.getElementById('flipH').onclick=()=>nudgeSel(l=>({...l,x1:round1(2*GEO.xmin+W-l.x1),x2:round1(2*GEO.xmin+W-l.x2)}));
+document.getElementById('flipV').onclick=()=>nudgeSel(l=>({...l,y1:round1(2*GEO.ymin+H-l.y1),y2:round1(2*GEO.ymin+H-l.y2)}));
+function nudgeSel(fn){pushHist();for(const i of S.sel)S.lines[i]=fn(S.lines[i]);render();}
+function nudgeXY(dx,dy){nudgeSel(l=>({...l,x1:round1(l.x1+dx),y1:round1(l.y1+dy),x2:round1(l.x2+dx),y2:round1(l.y2+dy)}));}
+document.querySelectorAll('[data-nudge]').forEach(b=>b.onclick=()=>{
+  const v=b.getAttribute('data-nudge');
+  if(v==='snap')snapSel();else{const[dx,dy]=v.split(',').map(Number);nudgeXY(dx,dy);}
+});
+function nearestSlot(x,y,isH,thr=1.2){
+  const SL=slots(),arr=isH?SL.slotY:SL.slotX,cur=isH?y:x;
+  let best=arr[0];for(const a of arr)if(Math.abs(a-cur)<Math.abs(best-cur))best=a;
+  if(Math.abs(best-cur)>thr)return{x,y};
+  return isH?{x,y:best}:{x:best,y};
+}
+function snapSel(){
+  pushHist();
+  for(const i of S.sel){
+    const l=S.lines[i],isH=isHLine(l),SL=slots(),arr=isH?SL.slotY:SL.slotX,cur=isH?(l.y1+l.y2)/2:(l.x1+l.x2)/2;
+    let best=arr[0];for(const a of arr)if(Math.abs(a-cur)<Math.abs(best-cur))best=a;
+    const d=best-cur;
+    if(isH){l.y1=round1(l.y1+d);l.y2=round1(l.y2+d);}else{l.x1=round1(l.x1+d);l.x2=round1(l.x2+d);}
+  }
+  render();
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA')return;
+  const mod=e.ctrlKey||e.metaKey, k=e.key.toLowerCase();
+  const step=e.shiftKey?0.5:0.1;
+  if(mod&&k==='z'){e.preventDefault(); if(e.shiftKey)doRedo(); else doUndo();}
+  else if(mod&&k==='y'){e.preventDefault(); doRedo();}
+  else if(e.key==='Delete'||e.key==='Backspace'){document.getElementById('del').click();}
+  else if(e.key==='ArrowLeft'){nudgeXY(-step,0);e.preventDefault();}
+  else if(e.key==='ArrowRight'){nudgeXY(step,0);e.preventDefault();}
+  else if(e.key==='ArrowUp'){nudgeXY(0,step);e.preventDefault();}
+  else if(e.key==='ArrowDown'){nudgeXY(0,-step);e.preventDefault();}
+  else if(mod&&k==='a'){document.getElementById('selAll').click();e.preventDefault();}
+});
+
+// ============ 开关 / 切换 ============
+['showBase','showL','showTeeth','showSlot','showGrid','snapDrag'].forEach(id=>{
+  const b=document.getElementById(id); if(b) b.onchange=render;
+});
+document.querySelectorAll('#viewSeg button').forEach(b=>b.onclick=()=>{
+  S.view=b.dataset.view;
+  document.querySelectorAll('#viewSeg button').forEach(x=>x.classList.toggle('on',x===b));
+  document.getElementById('board').style.display=S.view==='top'?'':'none';
+  document.getElementById('canvas3d').style.display=S.view==='iso'?'':'none';
+  document.getElementById('isoCtrls').style.display=S.view==='iso'?'inline-flex':'none';
+  if(S.view==='iso'){ if(!renderer) init3D(); resetCam(); }
+  render();
+});
+document.getElementById('zScale').oninput=()=>{S.zScale=parseFloat(document.getElementById('zScale').value)||6;if(S.view==='iso')render3D();};
+document.getElementById('resetCam').onclick=()=>{resetCam();render3D();};
+const MODE_DESC={
+  ease:'新路径：起点竖直落到胶面 → 水平画 → 画回（一个来回）→ 抬笔；无 G4 等待。',
+  legacy:'原 XY 校准：高位空驶到起点 → X/Y 与 Z 同时插值斜降到胶面（斜楔形）→ G4 等待 → 抬笔；单程。',
+  both:'两套同画：紫色=原 XY 斜降+等待，红色=新路径直落+来回。切「3D 视图」对比高度最直观。'
+};
+function setMode(m){
+  S.mode=m;
+  document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('on',x.dataset.mode===m));
+  document.getElementById('modeDesc').textContent=MODE_DESC[m];
+  render();
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+function setModel(key){
+  S.model=key;
+  document.querySelectorAll('[data-model]').forEach(x=>x.classList.toggle('on',x.dataset.model===key));
+  GEO=modelGeo(key); W=GEO.W; H=GEO.H;
+  S.lines=defaultLines(); S.sel.clear();
+  S.undo=[]; S.redo=[];
+  document.getElementById('statusL').textContent=`当前板：${key} · ${W.toFixed(2)}×${H.toFixed(2)} mm · 顶层高 ${GEO.zmax.toFixed(2)} mm`;
+  if(S.view==='iso') resetCam();
+  render();
+}
+document.querySelectorAll('[data-model]').forEach(b=>b.onclick=()=>setModel(b.dataset.model));
+['roundTrip','rightAngle','noDwell','showPath'].forEach(id=>
+  document.getElementById(id).onchange=()=>{Object.assign(S.opt,{[id]:document.getElementById(id).checked});render();});
+['strokeSpeed','travelSpeed','firstLayer','strokeZ','liftZ','dwell'].forEach(id=>
+  document.getElementById(id).oninput=()=>{S.opt[id]=parseFloat(document.getElementById(id).value)||0;render();});
+document.getElementById('order').onchange=()=>{S.opt.order=document.getElementById('order').value;render();};
+document.getElementById('resetDefault').onclick=()=>{pushHist();S.lines=defaultLines();S.sel.clear();render();};
+
+// ============ 播放动画 ============
+document.getElementById('play').onclick=()=>{
+  if(S.playT){clearInterval(S.playT);S.playT=null;S.playHead=null;document.getElementById('play').textContent='▶ 播放当前走法动画';render();return;}
+  const steps=allSteps(S.mode==='legacy'?'legacy':'ease');let k=0;
+  document.getElementById('play').textContent='■ 停止';
+  S.playT=setInterval(()=>{
+    S.playHead=steps[k]||null;
+    if(!steps[k]){clearInterval(S.playT);S.playT=null;S.playHead=null;document.getElementById('play').textContent='▶ 播放当前走法动画';render();return;}
+    const s=steps[k];
+    document.getElementById('statusR').textContent=`步 ${k+1}/${steps.length} · ${s.k} Z=${(s.z||0).toFixed(2)} (${s.x.toFixed(2)}, ${s.y.toFixed(2)})`;
+    render();k++;
+  },110);
+};
+
+// ============ 导出 ============
+document.querySelectorAll('.tab[data-pane]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab[data-pane]').forEach(x=>x.classList.remove('on'));
+  document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');document.getElementById('pane-'+b.dataset.pane).classList.add('on');refreshExport();
+});
+document.querySelectorAll('.tab[data-code]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab[data-code]').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');S.code=b.dataset.code;refreshExport();
+});
+document.getElementById('copy').onclick=()=>{
+  const t=document.getElementById('out');t.focus();t.select();
+  let ok=false;try{ok=document.execCommand('copy');}catch(e){}
+  if(navigator.clipboard?.writeText) navigator.clipboard.writeText(t.value).catch(()=>{});
+  const btn=document.getElementById('copy');btn.textContent=ok?'✓ 已复制':'已选中，按 Ctrl+C';
+  setTimeout(()=>btn.textContent='复制',1400);
+};
+function genGcode(){
+  const o=S.opt,f=s=>s.toFixed(3).replace(/\.?0+$/,'')||'0';
+  const gz=o.firstLayer+o.strokeZ,lz=o.firstLayer+o.liftZ;
+  const fs=o.strokeSpeed>0?`G1 F${f(o.strokeSpeed*60)}`:'G1 F300',ft=`G1 F${f(o.travelSpeed*60)}`;
+  const kind=S.mode==='legacy'?'legacy':'ease';
+  const out=['; XY 偏移校准 · 可视化编辑器导出',`; 板=${S.model} · 坐标相对 STL 左下角 (mm)`,
+             `; 走法=${kind==='legacy'?'原 XY（斜降·单程·等待）':'新路径（直落·来回·无等待）'} · ${S.lines.length} 条线`];
+  let lastF=null;
+  const putF=(want)=>{ if(want!==lastF){ out.push(want); lastF=want; } };
+  for(const s of allSteps(kind)){
+    if(s.k==='travel'){ putF(ft); out.push(`G1 X${f(s.x)} Y${f(s.y)}`); }
+    else if(s.k==='up') out.push(`G1 Z${f(lz)}`);
+    else if(s.k==='down'){ putF(fs); out.push(`G1 Z${f(gz)}`); }
+    else if(s.k==='slant'){ putF(fs); out.push(`G1 X${f(s.x)} Y${f(s.y)} Z${f(gz)}`); }
+    else if(s.k==='glue'){ putF(fs); out.push(`G1 X${f(s.x)} Y${f(s.y)}`); }
+    else if(s.k==='dwell') out.push(`G4 P${f(o.dwell*1000)}`);
+  }
+  return out.join('\n');
+}
+function genToml(){
+  const o=S.opt,L=orderedLines().map(l=>`  { x1 = ${l.x1.toFixed(2)}, y1 = ${l.y1.toFixed(2)}, x2 = ${l.x2.toFixed(2)}, y2 = ${l.y2.toFixed(2)} },`).join('\n');
+  return `# 线路清单草稿 · 板=${S.model} · 坐标 STL 原始 mm（相对模型左下角）
+roundTrip = ${o.roundTrip}
+plungeRightAngle = ${o.rightAngle}
+strokeSpeedMmS = ${o.strokeSpeed}
+strokeZOffset = ${o.strokeZ}
+noDwell = ${o.noDwell}
+strokes = [
+${L}
+]`;
+}
+function genJson(){return JSON.stringify({origin:'STL 左下角',model:S.model,size:[W,H],opt:S.opt,lines:orderedLines()},null,2);}
+function refreshExport(){
+  const t=document.getElementById('out');
+  t.value=S.code==='gcode'?genGcode():S.code==='toml'?genToml():genJson();
+  document.getElementById('exportHint').innerHTML=S.code==='toml'
+    ? '把导出的坐标发给我，我按它改 Rust 侧读 strokes 并同步两份档表。'
+    : S.code==='gcode'?'G-code 片段用于核对走法与坐标，实际生效需写回档表与后处理。':'留档 / 分享给助手用。';
+}
+
+// ============ 导入 ============
+function normLine(o){
+  const a=Array.isArray(o)?{x1:o[0],y1:o[1],x2:o[2],y2:o[3]}:o;
+  if(!a) return null;
+  const n=[a.x1,a.y1,a.x2,a.y2].map(Number);
+  if(!n.every(Number.isFinite)) return null;
+  return {x1:round1(n[0]),y1:round1(n[1]),x2:round1(n[2]),y2:round1(n[3])};
+}
+function parseGcodeStrokes(t){
+  const out=[]; let x=null,y=null,z=1e9,plunging=false,drawn=false,xs=null,ys=null;
+  for(const raw of t.split(/\r?\n/)){
+    const line=raw.split(';')[0].trim();
+    if(!/^G1\b/i.test(line)) continue;
+    const num=k=>{const m=line.match(new RegExp('\\b'+k+'(-?[\\d.]+)')); return m?parseFloat(m[1]):null;};
+    const nx=num('X'), ny=num('Y'), nz=num('Z');
+    if(nx!==null)x=nx; if(ny!==null)y=ny;
+    if(nz!==null){
+      if(nz<z-1e-6){ plunging=true; drawn=false; xs=x; ys=y; }
+      else if(nz>z+1e-6){ plunging=false; drawn=false; }
+      z=nz;
+    }
+    if(plunging&&!drawn&&xs!==null&&(nx!==null||ny!==null)&&(x!==xs||y!==ys)){
+      out.push({x1:round1(xs),y1:round1(ys),x2:round1(x),y2:round1(y)});
+      drawn=true;
+    }
+  }
+  return out;
+}
+function parseImportText(t){
+  t=(t||'').trim(); if(!t) throw new Error('导入内容为空');
+  const board=t.match(/板\s*=\s*([A-Za-z0-9_-]+)/), boardKey=board?board[1]:null;
+  if(t[0]==='{'||t[0]==='['){
+    let j; try{ j=JSON.parse(t); }catch(e){ throw new Error('JSON 解析失败：'+e.message); }
+    const arr=Array.isArray(j)?j:(Array.isArray(j?.lines)?j.lines:(Array.isArray(j?.strokes)?j.strokes:null));
+    if(arr){
+      const lines=arr.map(normLine).filter(Boolean);
+      if(lines.length) return {model:(j&&!Array.isArray(j)&&j.model)||boardKey, lines};
+    }
+    throw new Error('JSON 里没找到 lines / strokes');
+  }
+  if(/x1\s*=\s*-?[\d.]/.test(t)){
+    const L=[];
+    for(const b of (t.match(/\{[^{}]*\}/g)||[])){
+      const g=k=>{const m=b.match(new RegExp('\\b'+k+'\\s*=\\s*(-?[\\d.]+)')); return m?parseFloat(m[1]):NaN;};
+      const l=normLine({x1:g('x1'),y1:g('y1'),x2:g('x2'),y2:g('y2')});
+      if(l) L.push(l);
+    }
+    if(L.length) return {model:boardKey, lines:L};
+  }
+  const G=parseGcodeStrokes(t);
+  if(G.length) return {model:boardKey, lines:G};
+  throw new Error('识别不出：支持 JSON、TOML strokes 或本工具导出的 G-code');
+}
+function applyImport(text){
+  const r=parseImportText(text);
+  let switched=null;
+  if(r.model && r.model!==S.model && MODEL_SPEC[r.model]){ setModel(r.model); switched=r.model; }
+  pushHist(); // 导入前快照，可 Ctrl+Z 撤销
+  S.lines=r.lines.map(l=>({...l}));
+  S.sel=new Set(); render();
+  return {n:r.lines.length, model:switched};
+}
+const impHint=document.getElementById('importHint');
+function setImpHint(msg,cls){ impHint.textContent=msg; impHint.style.color=cls==='err'?'#ff7b72':cls==='ok'?'#3fb950':''; }
+document.getElementById('importText').onclick=()=>{
+  try{ const r=applyImport(document.getElementById('inp').value); setImpHint(`已导入 ${r.n} 条线${r.model?`（并切到板 ${r.model}）`:''}，可 Ctrl+Z 撤销`,'ok'); }
+  catch(err){ setImpHint('导入失败：'+err.message,'err'); }
+};
+const impFile=document.getElementById('importFile');
+document.getElementById('importFileBtn').onclick=()=>impFile.click();
+impFile.onchange=()=>{
+  const f=impFile.files&&impFile.files[0]; if(!f) return;
+  const fr=new FileReader();
+  fr.onload=()=>{
+    try{ const r=applyImport(String(fr.result||'')); setImpHint(`已导入 ${f.name}：${r.n} 条线`,'ok'); }
+    catch(err){ setImpHint('导入失败：'+err.message,'err'); }
+    impFile.value='';
+  };
+  fr.onerror=()=>{ setImpHint('读取文件失败','err'); impFile.value=''; };
+  fr.readAsText(f);
+};
+
+// ============ 主题：浅色默认（同软件），可切深色；变量全部来自 src/styles/tokens.css ============
+(function initTheme(){
+  const KEY='calib-editor-theme';
+  let t='light'; try{ t=localStorage.getItem(KEY)||'light'; }catch(e){}
+  if(t!=='dark') t='light';
+  document.documentElement.setAttribute('data-theme',t);
+  const btn=document.getElementById('themeBtn');
+  const sync=()=>{ btn.textContent=document.documentElement.getAttribute('data-theme')==='dark'?'浅色':'深色'; };
+  btn.onclick=()=>{
+    const next=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';
+    document.documentElement.setAttribute('data-theme',next);
+    try{ localStorage.setItem(KEY,next); }catch(e){}
+    sync();
+    if(renderer&&scene) scene.background=new THREE.Color(cssColor('--ed-3d-bg'));
+    render();
+  };
+  sync();
+})();
+
+setMode('ease');
+setModel('ease1');
+</script>
+</body>
+</html>

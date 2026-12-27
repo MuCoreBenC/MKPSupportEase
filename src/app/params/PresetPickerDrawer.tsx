@@ -28,6 +28,8 @@
  */
 
 import { useEffect, useRef } from 'react'
+import { FocusScope } from '@radix-ui/react-focus-scope'
+import { hasVisibleModal } from '../../components/modal/modalSession'
 import { useT } from '../../i18n'
 import type { DrawerWidth } from '../shared/useDrawerWidth'
 import s from './PresetPickerDrawer.module.css'
@@ -106,7 +108,9 @@ export default function PresetPickerDrawer({
   useEffect(() => {
     if (!open) return
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') onClose()
+      if (ev.key !== 'Escape') return
+      if (hasVisibleModal()) return
+      onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -135,13 +139,19 @@ export default function PresetPickerDrawer({
       {/* 遮罩：点一下关掉。它在抽屉之下（z-index 见 css） */}
       <button type="button" className={s.scrim} aria-label={tr('params.picker.close')} onClick={onClose} />
 
-      <div
+      <FocusScope
         className={s.drawer}
         data-side={side}
         data-dragging={drag.dragging}
         ref={panelRef}
         role="dialog"
+        aria-modal="true"
         aria-label={tr('params.picker.title')}
+        tabIndex={-1}
+        trapped
+        loop
+        onMountAutoFocus={(e) => e.preventDefault()}
+        onUnmountAutoFocus={(e) => e.preventDefault()}
         style={{ width: `${drag.width}px` }}
       >
         {/* 拖宽热区：贴边一条透明带（全仓抽屉同一套，见 `shared/useDrawerWidth`） */}
@@ -224,7 +234,7 @@ export default function PresetPickerDrawer({
             </div>
           ))}
         </div>
-      </div>
+      </FocusScope>
     </>
   )
 }

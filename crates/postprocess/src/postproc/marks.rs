@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 use crate::diag::PostprocError;
 use crate::gcode::format_z;
+use crate::pipeline::origin::{LineMeta, OutLines};
 
 /// 协议版本。加 kind / 加 key 都不动它，只有语法本身变了才 +1。
 pub const VERSION: i64 = 1;
@@ -67,35 +68,136 @@ pub fn paint_begin(ev: i64, z: f64) -> String {
     format!("{BEGIN_PREFIX}paint ev={ev} z={}", format_z(z))
 }
 
+/// 从 `;MKP_BEGIN paint ev=<ev> z=<z>` 取涂胶层的层顶；不是这一行 ⇒ `None`。
+///
+/// 塔停在哪一层要靠它（见 `tower::plan::prints_at_layer`）。
+pub fn paint_z(trimmed: &str) -> Option<f64> {
+    let rest = trimmed.strip_prefix(BEGIN_PREFIX)?.strip_prefix("paint ")?;
+    rest.split_whitespace()
+        .find_map(|tok| tok.strip_prefix("z="))
+        .and_then(|v| v.parse::<f64>().ok())
+}
+
 /// `;MKP_END <kind>`。
 pub fn end(kind: &str) -> String {
     format!("{END_PREFIX}{kind}")
+}
+
+/// `;MKP_GROUP_BEGIN v=1 id=<id> occ=<n> of=<total> run=<a>-<b> len=<mm> feed=<mm/min> wait_ms=<n>`。
+///
+/// 这是**涂胶组事务协议 v1**，与 `;MKP_STAGE: GlueGroup` 并存：后者给人读，
+/// 这行给后处理读。`id` 是逻辑组号，`occ` 是这一组在发射顺序里的第几次出现 ——
+/// 同一个组可能被别的组插开，于是同一个 `id` 会有多个 `occ` 区间。
+#[allow(clippy::too_many_arguments)]
+pub fn group_begin(
+    id: usize,
+    occ: usize,
+    total: usize,
+    run_start: usize,
+    run_end: usize,
+    length_mm: f64,
+    feed_mm_min: f64,
+    wait_ms: i64,
+) -> String {
+    group_begin_with_face(
+        id,
+        occ,
+        total,
+        run_start,
+        run_end,
+        length_mm,
+        feed_mm_min,
+        wait_ms,
+        None,
+    )
+}
+
+/// 同 [`group_begin`]，面片对照开启时追加向后兼容的可选 ` face=<id>`（整组同属一张
+/// 支撑面面片时才有；旧 reader 忽略该键）。
+#[allow(clippy::too_many_arguments)]
+pub fn group_begin_with_face(
+    id: usize,
+    occ: usize,
+    total: usize,
+    run_start: usize,
+    run_end: usize,
+    length_mm: f64,
+    feed_mm_min: f64,
+    wait_ms: i64,
+    face: Option<usize>,
+) -> String {
+    let base = format!(
+        ";MKP_GROUP_BEGIN v=1 id={id} occ={occ} of={total} run={run_start}-{run_end} len={length_mm:.3} feed={feed_mm_min:.3} wait_ms={wait_ms}"
+    );
+    match face {
+        Some(f) => format!("{base} face={f}"),
+        None => base,
+    }
+}
+
+/// `;MKP_GROUP_END v=1 id=<id> occ=<n>`。
+pub fn group_end(id: usize, occ: usize) -> String {
+    format!(";MKP_GROUP_END v=1 id={id} occ={occ}")
 }
 
 /// 落盘前的收尾。**必须是最后一道行变换** —— STATS 数的就是落盘的那份，
 /// `STATS_MATCH` 靠这个保证。
 ///
 /// `preset` 写进 `;MKP_INFO preset=`（一般是机型串）；为空则该键省略。
-pub fn finalize(mut lines: Vec<String>, preset: &str) -> Result<Finalized, PostprocError> {
+pub fn finalize(lines: Vec<String>, preset: &str) -> Result<Finalized, PostprocError> {
+    let (out, summary) = finalize_tracked(OutLines::from_slicer(lines), preset)?;
+    Ok(Finalized {
+        lines: out.into_lines(),
+        layers: summary.layers,
+        header_added: summary.header_added,
+        scarf_flattened: summary.scarf_flattened,
+    })
+}
+
+/// `finalize` 的摘要（不带走成品行，由调用方自己留着带来源的序列）。
+#[derive(Debug)]
+pub(crate) struct FinalizedSummary {
+    pub layers: i64,
+    pub header_added: bool,
+    pub scarf_flattened: bool,
+}
+
+/// 带来源的 [`finalize`]：`;MKP_INFO` / `;MKP_STATS` / 补写的层数声明标 `Generated`，
+/// 其余行原位改写并保留原来源。
+pub(crate) fn finalize_tracked(
+    out: OutLines,
+    preset: &str,
+) -> Result<(OutLines, FinalizedSummary), PostprocError> {
+    let (mut lines, mut meta) = out.into_parts();
     let counts = scan_and_renumber(&mut lines);
     let declared = reconcile_layer_declarations(&mut lines)?;
 
+    if let Some(idx) = declared.header_index {
+        meta.insert(idx, LineMeta::Generated);
+    }
+
     let info = info_line(preset);
-    match lines
+    let info_idx = match lines
         .iter()
         .position(|l| l.trim_start().starts_with(';') && l.contains(CONFIG_BLOCK_END))
     {
-        Some(idx) => lines.insert(idx + 1, info),
-        None => lines.insert(0, info),
-    }
+        Some(idx) => idx + 1,
+        None => 0,
+    };
+    lines.insert(info_idx, info);
+    meta.insert(info_idx, LineMeta::Generated);
 
     lines.push(counts.stats_line());
-    Ok(Finalized {
-        lines,
-        layers: declared.layers as i64,
-        header_added: declared.header_added,
-        scarf_flattened: declared.scarf_flattened,
-    })
+    meta.push(LineMeta::Generated);
+
+    Ok((
+        OutLines::from_parts(lines, meta),
+        FinalizedSummary {
+            layers: declared.layers as i64,
+            header_added: declared.header_added,
+            scarf_flattened: declared.scarf_flattened,
+        },
+    ))
 }
 
 /// `finalize` 的产物：要落盘的行 + 实测层数的对账结果。
@@ -177,6 +279,8 @@ struct Declared {
     layers: usize,
     header_added: bool,
     scarf_flattened: bool,
+    /// 补写层数声明时插在第几行（没补写为 `None`）；来源列跟着插一行。
+    header_index: Option<usize>,
 }
 
 /// 把层数声明改成与文件内容一致。
@@ -212,6 +316,7 @@ fn reconcile_layer_declarations(lines: &mut Vec<String>) -> Result<Declared, Pos
             layers: 0,
             header_added: false,
             scarf_flattened,
+            header_index: None,
         });
     }
 
@@ -241,66 +346,53 @@ fn reconcile_layer_declarations(lines: &mut Vec<String>) -> Result<Declared, Pos
     let header_added = !lines
         .iter()
         .any(|l| l.trim_start().starts_with(TOTAL_LAYER_PREFIX));
+    let mut header_index = None;
     if header_added {
         let header = format!("{TOTAL_LAYER_PREFIX} {layers}");
-        match lines
+        let idx = lines
             .iter()
             .position(|l| l.trim_start().starts_with(';') && l.contains(HEADER_BLOCK_END))
-        {
-            Some(idx) => lines.insert(idx, header),
-            None => lines.insert(0, header),
-        }
+            .unwrap_or(0);
+        lines.insert(idx, header);
+        header_index = Some(idx);
     }
 
     Ok(Declared {
         layers,
         header_added,
         scarf_flattened,
+        header_index,
     })
 }
 
-/// 塔片的 Z 必须**从下往上、且不越过本层层顶**；每层最后一片必须落在层顶。
+/// 塔片的 Z 必须**从下往上**，且不得越过本层层顶太多；**涂胶层**必定出片。
 ///
-/// 为什么非要管：Bambu Studio 的层表只认「挤出移动的 Z」——
-/// 无斜接缝按 Z 平台段数层（`AdvancedRenderer.cpp:947-960`，容差 `1e-4`），
-/// 有斜接缝取每层挤出 Z 的最大值（`GCodeProcessor.cpp:4409-4421`）。
-/// 塔原来按自己的记账高度推进（比模型层低 0.04~0.47mm、且不落在层顶），于是
-/// 每层多出一个假层（627 层被显示成 1215 层）。
+/// 平滑档里相邻涂胶层可能只隔 0.04mm，一层里压不出一片不低于喷嘴下限的塔片，
+/// 这时允许塔顶略高于当前层顶（以当前层顶为基准，常态 1mm 级），靠后面的大层
+/// 自然消化。之所以敢放宽：塔是独立的一摞料，高出去只是比模型多长一点，不会
+/// 把喷嘴塞进未打的材料；硬压成薄片或干脆不出片才会缺料、断掉擦嘴链路。
 ///
-/// 允许层内补片（一片比喷嘴的层高上限还厚的模型层要拆开打），所以不再要求
-/// "每一片都等于层顶"；但补片只能在层内，且那层收尾必须落回层顶 ——
-/// 否则上一层的高度就没人报，行序与层表会错位。
+/// 为什么不再要求「每层收尾都落在层顶」：快速档的塔会把没有涂胶的几层合成一片
+/// （见 `tower::plan::plan_converge`），中间那些片的 Z 本来就落在两层之间。
+/// Bambu Studio 的层表只认「挤出移动的 Z」（`AdvancedRenderer.cpp:947-960`，
+/// 层表按 Z 平台段数数与斜接缝无关；有斜接缝取每层挤出 Z 的最大值
+/// `GCodeProcessor.cpp:4409-4421`），所以这些中间 Z 会在预览里多出几行 ——
+/// 换来的是塔片变粗、收口对得齐。旧口径（每层都落层顶）是塔按自己的记账高度
+/// 推进、每层偏 0.04~0.47mm 时的补丁，那时的偏差是**每层都有**，627 层被显示成
+/// 1215 层；现在只出现在没有涂胶的那几层之间，且每个涂胶层都重新对齐。
 ///
 /// 认的是塔自己写的两条注释：`G1 Z<x>;Tower Z` 与 `G1 Z<x> ;Print Z`。
-/// 容差见 [`TOWER_LAYER_Z_TOLERANCE`] —— 只容忍注释精度。
+/// 上探上限见 [`TOWER_LAYER_Z_OVERSHOOT_MAX`]。
 fn check_tower_prints_at_layer_z(lines: &[String]) -> Result<(), PostprocError> {
     let mut layer_z: Option<f64> = None;
     let mut layer_no: usize = 0;
     let mut prev_tower: Option<f64> = None;
-    let mut last_in_layer: Option<f64> = None;
-
-    let close = |no: usize, top: Option<f64>, last: Option<f64>| -> Result<(), PostprocError> {
-        let (Some(top), Some(last)) = (top, last) else {
-            return Ok(());
-        };
-        if (last - top).abs() > TOWER_LAYER_Z_TOLERANCE {
-            return Err(PostprocError::Processing {
-                message: format!(
-                    "第 {no} 层的塔最后一片打在 Z={last}，而本层是 {top}                     （允许差 {TOWER_LAYER_Z_TOLERANCE}）—— 每层收尾必须落在模型层顶，\
-                     否则预览的层表会与内容错位。"
-                ),
-            });
-        }
-        Ok(())
-    };
 
     for line in lines {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix(Z_HEIGHT_PREFIX) {
-            close(layer_no, layer_z, last_in_layer)?;
             layer_z = rest.trim().parse::<f64>().ok();
             layer_no += 1;
-            last_in_layer = None;
             continue;
         }
         let Some(top) = layer_z else {
@@ -319,10 +411,13 @@ fn check_tower_prints_at_layer_z(lines: &[String]) -> Result<(), PostprocError> 
         else {
             continue;
         };
-        if z > top + TOWER_LAYER_Z_TOLERANCE {
+        // 允许塔顶高于当前层顶：平滑档涂胶密集时一层压不出一片，靠上探解决。
+        // 但高出超过 1mm 就是规划跑飞了，仍按错误处理。
+        if z > top + TOWER_LAYER_Z_OVERSHOOT_MAX {
             return Err(PostprocError::Processing {
                 message: format!(
-                    "第 {layer_no} 层的塔打到了 Z={z}，比本层层顶 {top} 还高                     （允许差 {TOWER_LAYER_Z_TOLERANCE}）—— 塔片不能越过模型层。"
+                    "第 {layer_no} 层的塔打到了 Z={z}，比本层层顶 {top} 还高超过 \
+                     {TOWER_LAYER_Z_OVERSHOOT_MAX}mm —— 塔片上探超出兜底上限。"
                 ),
             });
         }
@@ -336,18 +431,15 @@ fn check_tower_prints_at_layer_z(lines: &[String]) -> Result<(), PostprocError> 
             });
         }
         prev_tower = Some(z);
-        last_in_layer = Some(z);
     }
-    close(layer_no, layer_z, last_in_layer)?;
     Ok(())
 }
 
-/// 塔 Z 与本层 Z 之间允许的差：**0.01mm**。
+/// 平滑档塔顶允许高于当前层顶的**上限**：1mm。
 ///
-/// 两边夹出来的数：`; Z_HEIGHT:` 只印 4~5 位小数、塔那几行印 3 位，
-/// 同一层本来就可能差到 `5e-4`（实测 `1.07273` vs `1.073`）；而真正"各打各的"至少偏
-/// 一整个安全高度（实测 0.04~0.47mm）。0.01 落在这两段之间，离两边各有一个数量级。
-const TOWER_LAYER_Z_TOLERANCE: f64 = 1e-2;
+/// 这是兜底闸门，不是目标：常态上探只有 0.04~0.14mm（一片的厚度），
+/// 密集涂胶才可能累积。超过 1mm 说明规划跑飞了，仍按错误处理。
+const TOWER_LAYER_Z_OVERSHOOT_MAX: f64 = 1.0;
 
 /// 观看端「别名表」里的塔区间：**它认现有的成对注释，所以本仓一行没为它改过**。
 /// 这里只是为了把条数报进 `;MKP_STATS` 与它对账。
@@ -485,6 +577,14 @@ mod tests {
         );
         assert_eq!(paint_begin(3, 2.6), ";MKP_BEGIN paint ev=3 z=2.6");
         assert_eq!(end("swap"), ";MKP_END swap");
+    }
+
+    #[test]
+    fn paint_z_reads_only_paint_begins() {
+        assert_eq!(paint_z(";MKP_BEGIN paint ev=24 z=6.52"), Some(6.52));
+        assert_eq!(paint_z(";MKP_BEGIN swap ev=24 to=print z=6.52"), None);
+        assert_eq!(paint_z(";MKP_END paint"), None);
+        assert_eq!(paint_z(";MKP_BEGIN paint ev=1"), None);
     }
 
     #[test]
@@ -745,31 +845,63 @@ mod tests {
         assert_eq!(out.lines[end - 1], "; total layer number: 1");
     }
 
-    /// 塔按自己的记账高度打（比本层低一截）⇒ 界面上每层多一个假层，必须失败。
-    /// 这条正是「627 层被显示成 1215 层」那个回归的护栏。
+    /// 涂胶层允许塔顶略高于层顶（平滑档压不出一片时上探），不再是错误。
     #[test]
-    fn a_tower_that_prints_off_the_layer_z_is_an_error() {
-        let err = finalize(
+    fn a_glue_layer_may_print_above_the_layer_top() {
+        finalize(
             v(&[
                 "; total layer number: 2",
                 "; CHANGE_LAYER",
                 "; Z_HEIGHT: 0.6",
                 "G1 Z0.6",
                 "G1 X1 Y1 E1",
+                ";MKP_BEGIN paint ev=1 z=0.6",
                 ";Tower_Layer_Gcode",
-                "G1 Z0.48;Tower Z", // 塔的记账高度，不是本层 0.6
+                "G1 Z0.68;Tower Z", // 上探 0.08，在 1mm 兜底内
                 "G1 X2 Y2 E1",
             ]),
             "",
         )
-        .expect_err("塔不在本层 Z 上必须失败");
+        .expect("涂胶层薄层上探不该被拦");
+    }
+
+    /// 没有涂胶的层允许塔顶低于层顶：快速档会把几层合成一片
+    /// （见 `tower::plan::plan_converge`），中间那些片本来就落在两层之间。
+    #[test]
+    fn a_non_glue_layer_may_print_below_the_layer_top() {
+        finalize(
+            v(&[
+                "; CHANGE_LAYER",
+                "; Z_HEIGHT: 0.6",
+                "G1 Z0.6",
+                "G1 X1 Y1 E1",
+                ";Tower_Layer_Gcode",
+                "G1 Z0.48;Tower Z",
+                "G1 X2 Y2 E1",
+            ]),
+            "",
+        )
+        .expect("没有涂胶的层不该被这条拦");
+    }
+
+    /// 上探超过 1mm 兜底上限仍是错（规划跑飞）。
+    #[test]
+    fn a_tower_above_the_layer_top_by_over_a_mm_is_an_error() {
+        let err = finalize(
+            v(&[
+                "; CHANGE_LAYER",
+                "; Z_HEIGHT: 0.6",
+                "G1 Z0.6",
+                "G1 X1 Y1 E1",
+                ";Tower_Layer_Gcode",
+                "G1 Z1.61;Tower Z", // 高出 1.01mm
+                "G1 X2 Y2 E1",
+            ]),
+            "",
+        )
+        .expect_err("塔顶上探超过 1mm 必须失败");
         assert_eq!(err.code(), "E_GCODE_FAILED_001");
-        let text = err.body();
-        assert!(
-            text.contains("0.48") && text.contains("0.6"),
-            "要带两个 Z：{text}"
-        );
-        assert!(text.contains("第 1 层"), "要带层号：{text}");
+        assert!(err.body().contains("1mm"), "要说明上限：{}", err.body());
     }
 
     /// 注释精度造成的同层小差（`; Z_HEIGHT: 1.07273` vs 塔那行 `Z1.073`）不算错。

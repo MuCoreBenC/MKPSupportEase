@@ -12,9 +12,9 @@
  * （`npm run tauri dev` 也吃它）。
  *
  * 输入口径（作者 2026-10-02 定死的产品契约）：**只填仓库地址就够** ——
- * GitHub 仓库地址 / `.git` 克隆地址都会被后端补成 `main/presets/delivery/source.json`
+ * GitHub 仓库地址 / `.git` 克隆地址都会被后端补成 `main/preset-data/production/delivery/source.json`
  * 的 raw 直链；blob 页按人指的转；raw / 自建源原样。用户不必知道
- * `raw.githubusercontent.com` / `blob` / `presets/delivery` / `source.json` 里的任何一个。
+ * `raw.githubusercontent.com` / `blob` / `preset-data/production/delivery` / `source.json` 里的任何一个。
  *
  * # 「重新读取」（2026-10-02）
  *
@@ -75,14 +75,6 @@ interface Props {
 }
 
 export default function SettingsPage({ boot }: Props) {
-  /* 云端源那两格：初值来自 boot；保存成功后本地回显（真值在 workbench/bootstrap.json，
-     下次 wb_boot 会带回同一份）。GitHub 是主源；Gitee 是镜像（空 = 没配/清除） */
-  const [bootstrap, setBootstrap] = useState(boot.bootstrapUrl ?? '')
-  const [saved, setSaved] = useState<string | null>(boot.bootstrapUrl)
-  const [giteeBootstrap, setGiteeBootstrap] = useState(boot.giteeBootstrapUrl ?? '')
-  const [giteeSaved, setGiteeSaved] = useState<string | null>(boot.giteeBootstrapUrl)
-  const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null)
 
   /*
    * **发布账户**（第三刀下半）：GitHub / Gitee 对称，每平台三格 —— 仓库地址 / 用户名（配置）
@@ -546,60 +538,6 @@ export default function SettingsPage({ boot }: Props) {
     }
   }
 
-  const save = async () => {
-    if (busy) return
-    setBusy(true)
-    setNote(null)
-    try {
-      /* 两格一笔写全：gitee 空着就是清除（null），不是"不动它" —— */
-      const stored = await wb.setBootstrap(
-        bootstrap.trim(),
-        giteeBootstrap.trim() === '' ? null : giteeBootstrap.trim(),
-      )
-      setSaved(stored.bootstrapUrl)
-      setBootstrap(stored.bootstrapUrl)
-      setGiteeSaved(stored.giteeBootstrapUrl ?? null)
-      setGiteeBootstrap(stored.giteeBootstrapUrl ?? '')
-      setNote({ text: '已保存，重启客户端后生效。', bad: false })
-    } catch (e) {
-      setNote({
-        text: isAppError(e) ? e.message : e instanceof Error ? e.message : String(e),
-        bad: true,
-      })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  /**
-   * 从**磁盘**重读（`wb.reload()` 重开一次后端会话）。
-   * 拿回来的就是 `workbench/bootstrap.json` 的真值 —— 不管它是谁写的、什么时候改的。
-   * 界面上那些还没保存的输入会被磁盘那份**覆盖**（那正是"看到真相"的含义）。
-   */
-  const reread = async () => {
-    if (busy) return
-    setBusy(true)
-    setNote(null)
-    try {
-      const fresh = await wb.reload()
-      setSaved(fresh.bootstrapUrl)
-      setBootstrap(fresh.bootstrapUrl ?? '')
-      setGiteeSaved(fresh.giteeBootstrapUrl)
-      setGiteeBootstrap(fresh.giteeBootstrapUrl ?? '')
-      setNote({
-        text: '已重新读取。',
-        bad: false,
-      })
-    } catch (e) {
-      setNote({
-        text: isAppError(e) ? e.message : e instanceof Error ? e.message : String(e),
-        bad: true,
-      })
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
     <div className={s.flow} style={{ padding: 12 }}>
       {/* ——— 外观：深浅两套配色（2026-10-16，与客户端同一套取值） ——— */}
@@ -849,104 +787,6 @@ export default function SettingsPage({ boot }: Props) {
               {acctNote.text}
             </p>
           )}
-        </div>
-      </div>
-
-      <div className={s.card}>
-        <div className={s.cardHead}>
-          <b>云端源（Bootstrap）</b>
-          <span className={s.cardNote}>发布产物发到哪 —— 工作台唯一一处；客户端构建时编进去</span>
-        </div>
-        <div className={s.cardBody}>
-          <div className={s.vfield}>
-            <p className={s.vhelp}>
-              发布出去的 <span className={s.mono}>presets/delivery/</span> 推到哪里 —— 客户端拿它那口
-              <span className={s.mono}> source.json </span>找回目录与文件。
-              <b>填仓库地址即可。</b>
-              我们会自动补成发布入口的 raw 直链（GitHub / Gitee 是同一座桥）。
-              GitHub 是<b>主源</b>；Gitee 是<b>镜像</b>（国内直连），空着 = 不提供这一档。
-              也收：指向 <span className={s.mono}>source.json</span> 的 blob / raw 直链、
-              自建源（<span className={s.mono}>http://…</span> 原样）。
-              入库（<span className={s.mono}>workbench/bootstrap.json</span>）：换机器、CI 拿的都是同一份。
-            </p>
-            <div className={s.vrow}>
-              <label className={s.vlabel} htmlFor="bootstrap-gh">
-                GitHub
-              </label>
-              <input
-                id="bootstrap-gh"
-                className={s.inp}
-                value={bootstrap}
-                onChange={(e) => setBootstrap(e.target.value)}
-                /* 中性示例（`<owner>/<repo>`），**不是"默认值"** ——
-                   空着就是"还没配"，别让占位符看起来像已经填好了 */
-                placeholder="https://github.com/<owner>/<repo>（主源）"
-                aria-label="云端源（GitHub 主源）地址"
-              />
-            </div>
-            <div className={s.vrow}>
-              <label className={s.vlabel} htmlFor="bootstrap-gitee">
-                Gitee
-              </label>
-              <input
-                id="bootstrap-gitee"
-                className={s.inp}
-                value={giteeBootstrap}
-                onChange={(e) => setGiteeBootstrap(e.target.value)}
-                placeholder="https://gitee.com/<owner>/<repo>（镜像，空 = 不提供）"
-                aria-label="云端源（Gitee 镜像）地址"
-              />
-            </div>
-            <div className={s.vrow}>
-              <span className={s.grow} />
-              <button
-                type="button"
-                className={`${s.btn} ${s.btnPrimary}`}
-                disabled={
-                  busy ||
-                  bootstrap.trim() === '' ||
-                  (bootstrap.trim() === (saved ?? '') &&
-                    giteeBootstrap.trim() === (giteeSaved ?? ''))
-                }
-                onClick={() => void save()}
-              >
-                {busy ? '保存中……' : '保存'}
-              </button>
-              {/* 从磁盘重读 —— 界面之外改过这份配置时，用它看真相（见页头） */}
-              <button
-                type="button"
-                className={s.btn}
-                disabled={busy}
-                title="丢掉输入框里没保存的内容，重新从 workbench/bootstrap.json 读一遍"
-                onClick={() => void reread()}
-              >
-                重新读取
-              </button>
-            </div>
-            <p className={s.vhelp}>
-              当前（磁盘 <span className={s.mono}>workbench/bootstrap.json</span> 里的那份）：
-              {saved === null ? (
-                '还没配 GitHub，客户端构建时不会带默认源。'
-              ) : (
-                <span className={s.mono}>{saved}</span>
-              )}
-              ；Gitee：
-              {giteeSaved === null ? (
-                '没配，客户端不显示 Gitee。'
-              ) : (
-                <span className={s.mono}>{giteeSaved}</span>
-              )}
-            </p>
-            <p className={s.vhelp}>
-              两个「Gitee」是两回事：这里的 Gitee 是<b>预设数据从哪读</b>（客户端里的镜像源档）；
-              上面「发布账户」的 Gitee 是<b>软件版本 Release 发到哪</b>（安装包附件）。
-            </p>
-            {note && (
-              <p className={s.vhelp} style={note.bad ? { color: 'var(--danger)' } : undefined}>
-                {note.text}
-              </p>
-            )}
-          </div>
         </div>
       </div>
 
@@ -1368,7 +1208,7 @@ export default function SettingsPage({ boot }: Props) {
             </div>
             <p className={s.vhelp}>
               「生成与发布」写出的那一批：人维护 <span className={s.mono}>presets/*.toml</span>，
-              机器生成 <span className={s.mono}>presets/delivery/*</span>。
+              机器生成 <span className={s.mono}>preset-data/production/delivery/*</span>。
             </p>
             <div className={s.vrow}>
               <span className={`${s.vstatic} ${s.mono}`}>{boot.roots.delivery}</span>

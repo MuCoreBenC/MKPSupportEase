@@ -43,6 +43,7 @@ import type {
 } from '../../api/contract'
 import Icon from '../../components/Icon'
 import { HeadNote, Modal } from '../../components/modal'
+import AutoHeight from '../../components/motion/AutoHeight'
 import { useT, type StringKey } from '../../i18n'
 import { Btn } from '../ui/Controls'
 import s from './PlacementsModal.module.css'
@@ -283,8 +284,11 @@ export default function PlacementsModal({
         </>
       }
     >
+      {/* loading ↔ 分组列表：组数不定，交给 AutoHeight 平滑换高 */}
+      <AutoHeight open>
       {note !== null && <HeadNote text={note.text} tone={note.tone} />}
       {body}
+      </AutoHeight>
     </Modal>
   )
 }

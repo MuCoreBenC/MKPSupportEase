@@ -12,7 +12,7 @@ pub mod error;
 pub mod messages;
 
 pub use cancel::CancelToken;
-pub use error::PostprocError;
+pub use error::{BoundaryLimit, BoundarySubject, PostprocError};
 
 /// 诊断信息（警告级）：对应原口径 `errdiag.Diagnostic` 的最小投影。
 ///

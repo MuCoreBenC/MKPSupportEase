@@ -309,6 +309,24 @@ pub struct PostprocPrefs {
     /// **跳过震动补偿校准检测**（G-code 里的 M970/M974），省掉打印准备时间。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip_vibration_calibration: Option<bool>,
+    /// **屏蔽收尾退料**（AMS / AMS lite / BMCU）：出厂开 —— 收尾的退料与切丝段整段不写。
+    ///
+    /// 退料那一段要在热态喷嘴下才走得完；校准件为了不让喷嘴滴料会先降到 30 °C，
+    /// 留着它机器会卡在加热等待上。关掉这一档时校准块会被挪到退料之后、趁热先退料。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suppress_ams_unload: Option<bool>,
+    /// **直接校准不装料**：出厂开 —— 那一趟不打模型，起始段的 AMS 装料整段不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_skip_load: Option<bool>,
+    /// **直接校准跳过调平**：出厂开 —— 删掉起始段的 `;===== bed leveling =====`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_skip_bed_leveling: Option<bool>,
+    /// **收尾再收一次笔**：AMS 退料段之后把笔送回笔架。
+    ///
+    /// 复用开头那一块的机型表，区别是**不归零、不碰 Z** —— 收尾开头切片器已经
+    /// 抬到最高层之上，这里再动 Z 就是往下撞。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_stage_retract_enabled: Option<bool>,
     /// **开始阶段收笔**：在原版抬 Z 段之后插入收笔序列（补抬 Z、归零 X、收笔）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub begin_stage_retract_enabled: Option<bool>,
@@ -388,6 +406,15 @@ pub struct PostprocPrefs {
     /// 热床涂胶是**只涂擦料塔位置**（`false`，出厂）还是**所有模型首层都涂**（`true`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed_glue_all_models: Option<bool>,
+    /// 热床预涂胶走笔速度（mm/s，量程 5–100、出厂 30），始终生效。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bed_glue_speed_mm_s: Option<f64>,
+    /// 涂胶前热床预热温度（°C，量程 1–70、出厂 30），始终生效。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bed_glue_preheat_temp_c: Option<f64>,
+    /// 预涂胶完成后等待多久再开始第一层（秒）；0 = 不等待。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bed_glue_wait_seconds: Option<f64>,
     /// **强制校准模式**（2026-11-12）：不看 3MF 里那条身份，只按模型实测外形认校准件。
     ///
     /// 用途是"手上只有模型文件、不是从我们这里下的"那一类 —— 3MF 里没有
@@ -425,6 +452,10 @@ pub struct PostprocPrefs {
         deserialize_with = "de_tower_mode"
     )]
     pub auto_tower_position: Option<TowerRelocateMode>,
+    /// **校准打擦料塔**：中途插入式一次性校准（`insertBeforeZ` 档）是否照普通模型
+    /// 从第一层起生成擦料塔（塔底 + 各层塔片）。`None` = 出厂（开）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration_tower_wipe_enabled: Option<bool>,
 }
 
 /// 「模型与擦料塔相撞时怎么办」三档（2026-11-04 把原来的 `bool` 换成它）。
@@ -537,6 +568,14 @@ impl PostprocPrefs {
             skip_vibration_calibration: self
                 .skip_vibration_calibration
                 .unwrap_or(d.skip_vibration_calibration),
+            suppress_ams_unload: self.suppress_ams_unload.unwrap_or(d.suppress_ams_unload),
+            direct_skip_load: self.direct_skip_load.unwrap_or(d.direct_skip_load),
+            direct_skip_bed_leveling: self
+                .direct_skip_bed_leveling
+                .unwrap_or(d.direct_skip_bed_leveling),
+            end_stage_retract_enabled: self
+                .end_stage_retract_enabled
+                .unwrap_or(d.end_stage_retract_enabled),
             begin_stage_retract_enabled: self
                 .begin_stage_retract_enabled
                 .unwrap_or(d.begin_stage_retract_enabled),
@@ -586,6 +625,18 @@ impl PostprocPrefs {
                 .clamp(XY_DWELL_MIN, XY_DWELL_MAX),
             bed_glue_enabled: self.bed_glue_enabled.unwrap_or(d.bed_glue_enabled),
             bed_glue_all_models: self.bed_glue_all_models.unwrap_or(d.bed_glue_all_models),
+            bed_glue_speed_mm_s: self
+                .bed_glue_speed_mm_s
+                .unwrap_or(d.bed_glue_speed_mm_s)
+                .clamp(BED_GLUE_SPEED_MM_S_MIN, BED_GLUE_SPEED_MM_S_MAX),
+            bed_glue_preheat_temp_c: self
+                .bed_glue_preheat_temp_c
+                .unwrap_or(d.bed_glue_preheat_temp_c)
+                .clamp(BED_GLUE_PREHEAT_TEMP_C_MIN, BED_GLUE_PREHEAT_TEMP_C_MAX),
+            bed_glue_wait_seconds: self
+                .bed_glue_wait_seconds
+                .unwrap_or(d.bed_glue_wait_seconds)
+                .clamp(BED_GLUE_WAIT_SECONDS_MIN, BED_GLUE_WAIT_SECONDS_MAX),
             force_calibration_mode: self
                 .force_calibration_mode
                 .unwrap_or(c.force_calibration_mode),
@@ -597,6 +648,9 @@ impl PostprocPrefs {
                     postprocess::ir::TowerRelocateModeIr::Auto => TowerRelocateMode::Auto,
                     postprocess::ir::TowerRelocateModeIr::Ask => TowerRelocateMode::Ask,
                 }),
+            calibration_tower_wipe_enabled: self
+                .calibration_tower_wipe_enabled
+                .unwrap_or(d.calibration_tower_wipe_enabled),
         }
     }
 }
@@ -659,6 +713,19 @@ pub const UNDER_SUPPORT_MM_DEFAULT: f64 = 0.5;
 pub const UNDER_SUPPORT_MM_MIN: f64 = 0.0;
 pub const UNDER_SUPPORT_MM_MAX: f64 = 2.0;
 
+/// 热床预涂胶走笔速度的出厂镜像与量程（mm/s，5–100，出厂 30），始终生效。
+pub const BED_GLUE_SPEED_MM_S_DEFAULT: f64 = 30.0;
+pub const BED_GLUE_SPEED_MM_S_MIN: f64 = 5.0;
+pub const BED_GLUE_SPEED_MM_S_MAX: f64 = 100.0;
+/// 涂胶前热床预热温度的出厂镜像与量程（°C，1–70，出厂 30），始终生效。
+pub const BED_GLUE_PREHEAT_TEMP_C_DEFAULT: f64 = 30.0;
+pub const BED_GLUE_PREHEAT_TEMP_C_MIN: f64 = 1.0;
+pub const BED_GLUE_PREHEAT_TEMP_C_MAX: f64 = 70.0;
+/// 预涂胶后等待时间（秒）：0 表示不等待，是真实数值。
+pub const BED_GLUE_WAIT_SECONDS_DEFAULT: f64 = 0.0;
+pub const BED_GLUE_WAIT_SECONDS_MIN: f64 = 0.0;
+pub const BED_GLUE_WAIT_SECONDS_MAX: f64 = 300.0;
+
 /// 开始阶段收笔在原版抬 Z 之上再补抬的相对高度（mm）的**出厂值镜像**与量程。
 ///
 /// ★ 量程必须与内核那一份（`postprocess::pipeline::hooks::BEGIN_STAGE_RETRACT_Z_LIFT_*_MM`）
@@ -714,6 +781,14 @@ pub struct ResolvedPostprocPrefs {
     /// 余量阈值（mm），量程 `UNDER_SUPPORT_MM_*`
     pub under_support_mm: f64,
     pub skip_vibration_calibration: bool,
+    /// 是否屏蔽收尾退料（AMS / AMS lite / BMCU）
+    pub suppress_ams_unload: bool,
+    /// 直接校准是否跳过 AMS 装料
+    pub direct_skip_load: bool,
+    /// 直接校准是否跳过热床调平
+    pub direct_skip_bed_leveling: bool,
+    /// 收尾是否再收一次笔（只动笔架，不归零、不碰 Z）
+    pub end_stage_retract_enabled: bool,
     pub begin_stage_retract_enabled: bool,
     pub begin_stage_retract_z_lift_mm: i64,
     /// 校准「切笔」的安全抬升量（mm），量程 `CALIBRATION_SAFE_LIFT_MM_*`
@@ -747,24 +822,17 @@ pub struct ResolvedPostprocPrefs {
     pub xy_calibration_dwell_sec: i64,
     pub bed_glue_enabled: bool,
     pub bed_glue_all_models: bool,
+    /// 预涂胶走笔速度（mm/s，5–100、出厂 30），始终生效
+    pub bed_glue_speed_mm_s: f64,
+    /// 涂胶前热床预热温度（°C，1–70、出厂 30），始终生效
+    pub bed_glue_preheat_temp_c: f64,
+    pub bed_glue_wait_seconds: f64,
     /// **强制校准模式**：只看外形认校准件（见 [`PostprocPrefs::force_calibration_mode`]）
     pub force_calibration_mode: bool,
     /// 撞塔三档（见 [`TowerRelocateMode`]）：`Off` / `Auto` / `Ask`
     pub auto_tower_position: TowerRelocateMode,
-}
-
-/// **上一次由我们拉起来的切片器窗口**（2026-11-12）。
-///
-/// 为什么要记 PID 而不是按名字找：用户可能同时开着几个切片器，按名字激活会拉到
-/// 别人的那一个。只在"我们启的那个还活着"时才有意义 —— 它关掉之后这一格清掉，
-/// 下次照常启动。
-///
-/// ★ 只记**我们启的**：用户自己从程序坞开的那个不进这一格（那正是作者要求的
-///   「如果是用户自己手动从其他地方打开的，我们就不要拿其他那个新的」）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SlicerWindow {
-    pub pid: u32,
+    /// **校准打擦料塔**：中途插入式一次性校准照普通模型从第一层起生成擦料塔
+    pub calibration_tower_wipe_enabled: bool,
 }
 
 /// 一次窗口几何（**逻辑点**，左上角 + 宽高）：`run/app-state.json` 的 `lastWindowBox` 格。
@@ -915,11 +983,6 @@ pub struct AppStateFile {
     /// 读它的只有"退出窄窗"那一下。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_window_box: Option<WindowBox>,
-    /// 上一次由**我们**拉起来的切片器窗口（见 [`SlicerWindow`]）。
-    ///
-    /// 只用来回答一件事："点打开模型时，要不要把那个窗口拉到前台（而不是重新打开文件）"。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub slicer_window: Option<SlicerWindow>,
     /// **进窄窗之前用户自己选的那一档置顶**（2026-10-17）。
     ///
     /// 窄窗会替用户打开置顶（作者：「点击窄窗的时候自动置顶」），退出时要把置顶
@@ -962,7 +1025,6 @@ impl Default for AppStateFile {
             pin: None,
             compact: None,
             last_window_box: None,
-            slicer_window: None,
             pin_before_compact: None,
             postproc: None,
             presets: None,
@@ -1245,8 +1307,6 @@ fn legacy_snapshot(root: &Path) -> Result<AppStateFile, AppError> {
         pin: None,
         compact: None,
         last_window_box: None,
-        /* 切片器窗口这一格是 2026-11-12 才有的：旧档里本来就没有它（没记过 = None） */
-        slicer_window: None,
         pin_before_compact: None,
         /* 后处理偏好这一格是 2026-10-17 才有的：旧档里本来就没有它（没动过 = 出厂档） */
         postproc: None,
@@ -1355,6 +1415,8 @@ pub fn set_active_preset(root: &Path, file: &CatalogFile) -> Result<ActivePreset
             file_name: file.file_name.clone(),
             sha256,
             path: None,
+            content_id: None,
+            identity_id: None,
         };
         state.active_preset = Some(active.clone());
         Ok(active)
@@ -1363,7 +1425,23 @@ pub fn set_active_preset(root: &Path, file: &CatalogFile) -> Result<ActivePreset
 
 /// 记下"用我自己那一份"（`presets-local/…`）。`rel` 是相对用户根的路径，
 /// `sha256` 是应用那一刻它的字节摘要（用户后来自己改它就是"漂了"—— 对用户线是正常事）。
-pub fn set_active_local(root: &Path, rel: &str, sha256: &str) -> Result<ActivePreset, AppError> {
+pub fn set_active_local(
+    root: &Path,
+    rel: &str,
+    sha256: &str,
+    content_id: Option<&str>,
+) -> Result<ActivePreset, AppError> {
+    set_active_local_with_identity(root, rel, sha256, content_id, None)
+}
+
+/// 带稳定身份的「使用」落指针（历史接口保留旧签名，新写路径走它）。
+pub fn set_active_local_with_identity(
+    root: &Path,
+    rel: &str,
+    sha256: &str,
+    content_id: Option<&str>,
+    identity_id: Option<&str>,
+) -> Result<ActivePreset, AppError> {
     let file_name = Path::new(rel)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1375,6 +1453,8 @@ pub fn set_active_local(root: &Path, rel: &str, sha256: &str) -> Result<ActivePr
             file_name,
             sha256: sha256.to_owned(),
             path: Some(rel.to_owned()),
+            content_id: content_id.map(str::to_owned),
+            identity_id: identity_id.map(str::to_owned),
         };
         state.active_preset = Some(active.clone());
         Ok(active)
@@ -1409,6 +1489,7 @@ pub fn set_draft(
             origin: subject.origin,
             source_file_name: subject.file_name.clone(),
             path: subject.path.clone(),
+            content_id: subject.content_id.clone(),
             source_sha256: source_sha256.to_owned(),
             text: text.to_owned(),
             updated_unix: now_unix(),
@@ -1808,21 +1889,6 @@ pub fn set_postproc_prefs(root: &Path, prefs: PostprocPrefs) -> Result<PostprocP
     })
 }
 
-/* ---------- 切片器窗口：我们启的那一个（2026-11-12） ---------- */
-
-/// 上一次由我们拉起来的切片器 PID（`None` = 没记过）。
-pub fn slicer_window_pid(root: &Path) -> Result<Option<u32>, AppError> {
-    Ok(load(root)?.slicer_window.map(|w| w.pid))
-}
-
-/// 记下 / 清掉那个 PID（整份状态原子替换，别的格一个不动）。
-pub fn set_slicer_window_pid(root: &Path, pid: Option<u32>) -> Result<(), AppError> {
-    with_state(root, |state| {
-        state.slicer_window = pid.map(|pid| SlicerWindow { pid });
-        Ok(())
-    })
-}
-
 /* ---------- presets：预设这一页的偏好（2026-10-20） ---------- */
 
 /// 读预设页偏好。整格 `None` = 一项都没动过 ⇒ [`PresetPrefs::default`]（全出厂档）。
@@ -1972,6 +2038,7 @@ mod tests {
             version_id: "STANDARD".to_owned(),
             sha256: Some(hex(&Sha256::digest(content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         }
     }
 
@@ -2012,7 +2079,7 @@ mod tests {
             root,
             crate::runtime::source::make_source(
                 crate::runtime::source::SourceMode::Custom,
-                Some("https://example.com/presets/delivery"),
+                Some("https://example.com/preset-data/production/delivery"),
                 crate::runtime::source::CustomShape::Unset,
             )
             .unwrap(),
@@ -2098,7 +2165,6 @@ mod tests {
             "paramOrigins",
             "pendingUpdate",
             "lastWindowBox",
-            "slicerWindow",
             "pinBeforeCompact",
             "postproc",
             "presets",
@@ -2549,9 +2615,9 @@ mod tests {
     #[test]
     fn repoint_local_follows_only_the_matching_entries() {
         let d = tempfile::tempdir().unwrap();
-        set_active_local(d.path(), "presets-local/A1.toml", "sha").unwrap();
+        set_active_local(d.path(), "presets-local/A1.toml", "sha", None).unwrap();
         set_active_preset(d.path(), &entry("A1-standard.toml", b"a")).unwrap(); // 这一下把指针换成云端了
-        set_active_local(d.path(), "presets-local/A1.toml", "sha").unwrap(); // 换回本地
+        set_active_local(d.path(), "presets-local/A1.toml", "sha", None).unwrap(); // 换回本地
         set_draft(
             d.path(),
             &DraftSubject::local("A1.toml", "presets-local/A1.toml"),
@@ -2916,7 +2982,7 @@ mod tests {
         std::fs::create_dir_all(d.path().join("run")).unwrap();
         atomic_write(
             &d.path().join(paths::SOURCE_FILE),
-            br#"{"sourceSchema":1,"baseUrl":"https://example.com/presets/delivery/"}"#,
+            br#"{"sourceSchema":1,"baseUrl":"https://example.com/preset-data/production/delivery/"}"#,
         )
         .unwrap();
         let source = preset_source(d.path()).unwrap().expect("老档该读得出来");

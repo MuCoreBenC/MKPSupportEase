@@ -5,13 +5,21 @@
  * 同一件事在两扇框里长得不同。现在收成一件：**整条是显示、只有右边那颗能点**
  * （路径正文还能拖选，误点一下不会弹系统框）。
  *
- * 三条口径：
+ * 四条口径：
  *
  * 1. **前段自己收省略号、尾两段钉住不缩** —— "往哪个文件夹 / 哪个包里"永远看得见；
- * 2. **只显示、不点**：整条不是按钮，改位置只有右边那一颗；
- * 3. **成了就地换字**（`opened`）：同一格、同一尺寸，配色换强调色 —— 那一刻最该点的是它。
+ * 2. **只显示、不点**：整条不是按钮，能点的只有右边那一两颗；
+ * 3. **成了就地换字**（`opened`）：同一格、同一尺寸，配色换强调色 —— 那一刻最该点的是它；
+ * 4. **落点还没建出来时可以多一颗「打开位置」**（`openUp`，2026-12-05）：
+ *    它钉在主按钮左边、开的是**上一级**（保存目录本身）—— 主按钮那一格因此永远是
+ *    "这一趟的落点"，不会被挤走。
+ *
+ *    ★ 它是**一枚 ↗ 图标钮**，不是第二颗文字按钮（作者当天定的）：框只有 480 宽，
+ *    两颗 4 字按钮会把尾巴挤掉八个字，而一枚 32px 的图标钮只吃掉三四个字。
+ *    字形用 `external`（↗ = 这一下在系统窗口里发生，与预设详情那颗同义）。
  */
 
+import Icon from '../../components/Icon'
 import css from './PathPill.module.css'
 import { splitPillPath } from './pathPillText'
 
@@ -35,6 +43,16 @@ export type PathPillProps =
       /** 右侧那颗按钮的字（「更改位置」/「打开位置」…） */
       action: string
       onAction: () => void
+      /**
+       * 主按钮**左边**那颗「打开位置」：开的是这个落点的**上一级**。
+       *
+       * 落点那一层目录要等用户点了「确认导出」才建出来；在那之前"去这个位置看看"
+       * 能看的只有保存目录本身。给了就画一枚 ↗ 图标钮（高度跟着主按钮走、不吃高度），
+       * 没给就不画 —— 日志导出 / 已经导出过的那一档都不需要它。
+       *
+       * `label` 是它的悬停提示，也是它唯一的读屏名。
+       */
+      openUp?: { label: string; onOpen: () => void }
     } & PathPillStyle)
 
 export default function PathPill(props: PathPillProps) {
@@ -50,7 +68,7 @@ export default function PathPill(props: PathPillProps) {
     )
   }
 
-  const { path, action, onAction, opened = false, folder = false } = props
+  const { path, action, onAction, opened = false, folder = false, openUp } = props
   const { head, tail } = splitPillPath(path, folder)
   return (
     <div className={css.pill} data-tip={path}>
@@ -70,6 +88,22 @@ export default function PathPill(props: PathPillProps) {
         {head !== '' && <span className={css.head}>{head}</span>}
         <span className={css.tail}>{tail}</span>
       </span>
+      {/* 上一级那颗在前、主按钮钉在最右边：主按钮那一格不为它挪位（见文件头第 4 条） */}
+      {openUp !== undefined && (
+        <button
+          type="button"
+          className={css.openUp}
+          aria-label={openUp.label}
+          /* 纯图标钮：屏幕上没有这行字可复述，所以这颗气泡要**恒定**弹
+             （`data-tip-always`）—— 否则 `TipLayer` 只在"被截断 / 禁用"时开口，
+             这一枚就只剩读屏名，鼠标用户猜不出它是干什么的。 */
+          data-tip={openUp.label}
+          data-tip-always=""
+          onClick={openUp.onOpen}
+        >
+          <Icon name="external" size={14} />
+        </button>
+      )}
       <button
         type="button"
         className={css.edit}

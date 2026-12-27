@@ -7,7 +7,7 @@
 //! 索引只回答两件事：
 //!
 //! - 这台机器**手上**是哪一版（`files[path].sha256`）；
-//! - 当前目录是哪一代（`revision / catalogId / publishSerial / publishedAt`）。
+//! - 当前目录是哪一代（`revision / catalogId / 正式 Tag / publishedAt`）。
 //!
 //! 字节本身在 [`super::content`] 里按 SHA 存一份；索引不存内容。
 //!
@@ -58,8 +58,6 @@ pub struct DeliveryIndex {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub publish_serial: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published_at: Option<String>,
     /// 这份索引是按**哪个数据源**建立的（[`super::source_identity`] 的 key）。
     ///
@@ -91,7 +89,7 @@ pub fn load(root: &Path) -> DeliveryIndex {
     })
 }
 
-fn save(root: &Path, index: &DeliveryIndex) -> Result<(), AppError> {
+pub(crate) fn save(root: &Path, index: &DeliveryIndex) -> Result<(), AppError> {
     let bytes = serde_json::to_vec_pretty(index).map_err(|e| {
         AppError::io(messages::text("ui.storage.index_write_failed", &[]))
             .with_detail(e.to_string())
@@ -106,22 +104,58 @@ pub fn entry(root: &Path, path: &str) -> Option<Entry> {
 
 /// 记下"这一 path 手上是这一版"。目录身份由 [`sync`] 单独刷新
 /// （下载管道只拿得到 `CatalogFile`，拿不到整份目录）。
-pub fn record_file(
+///
+/// 写入口按资产种类收口：只有内容型资产能产生索引条目，固定资产从这里写不进去。
+pub fn record_content(
     root: &Path,
+    kind: &str,
     path: &str,
     sha256: &str,
     size: Option<u64>,
 ) -> Result<(), AppError> {
-    let _guard = write_lock();
-    let mut index = load(root);
-    index.files.insert(
-        path.to_owned(),
-        Entry {
+    tx_set_content_entry(
+        root,
+        super::catalog::storage_policy(kind),
+        path,
+        Some(&Entry {
             sha256: sha256.to_ascii_lowercase(),
             size,
             at: now_secs(),
-        },
-    );
+        }),
+    )
+}
+
+/// 内容型资产的事务索引写入。`None` 只用于清条目，不要求资产种类。
+pub(crate) fn tx_set_content_entry(
+    root: &Path,
+    policy: super::catalog::StoragePolicy,
+    path: &str,
+    entry: Option<&Entry>,
+) -> Result<(), AppError> {
+    if entry.is_some() && policy != super::catalog::StoragePolicy::Content {
+        return Err(AppError::invalid_argument(format!(
+            "这种资产不允许写入内容索引：{path}"
+        )));
+    }
+    tx_set_entry_unchecked(root, path, entry)
+}
+
+/// 清掉一个 path 的索引条目（固定资产换代时纠正旧记录用）。
+pub(crate) fn tx_clear_entry(root: &Path, path: &str) -> Result<(), AppError> {
+    tx_set_entry_unchecked(root, path, None)
+}
+
+fn tx_set_entry_unchecked(root: &Path, path: &str, entry: Option<&Entry>) -> Result<(), AppError> {
+    let _guard = write_lock();
+    let mut index = load(root);
+    match entry {
+        Some(e) => {
+            index.files.insert(path.to_owned(), e.clone());
+        }
+        None => {
+            index.files.remove(path);
+        }
+    }
     save(root, &index)
 }
 
@@ -156,8 +190,10 @@ fn write_lock() -> std::sync::MutexGuard<'static, ()> {
 /// 认不出来（开发构建没注入地址 / 老状态文件）= `None`：那种情况拿不出反证，
 /// [`sync_for_source`] 按"同一条线"处理。
 fn current_source(root: &Path) -> Option<String> {
-    let source = super::app_state::preset_source(root).ok().flatten()?;
-    super::source_identity::identity_of(&source).map(|i| i.key())
+    super::source::current_identity(root)
+        .ok()
+        .flatten()
+        .map(|i| i.key())
 }
 
 /// 按**当前目录**收口索引：更新身份四格、补上内容已在的条目（**只在同一条线同一代**，
@@ -201,11 +237,24 @@ pub fn sync_for_source(
     }
 
     let in_catalog: HashSet<&str> = catalog.files.iter().map(|f| f.path.as_str()).collect();
-    index
+    /* 内容仓库只收预设正文。固定资产（模型 / 图标 / 引导图 / BBS 配置）按 path 落盘，
+    旧版本曾把它们误写进 content + index；换代时从这里清掉，避免把二进制当文本读。 */
+    let content_backed: HashSet<&str> = catalog
         .files
-        .retain(|path, _| in_catalog.contains(path.as_str()));
+        .iter()
+        .filter(|f| {
+            super::catalog::storage_policy(&f.kind) == super::catalog::StoragePolicy::Content
+        })
+        .map(|f| f.path.as_str())
+        .collect();
+    index.files.retain(|path, _| {
+        in_catalog.contains(path.as_str()) && content_backed.contains(path.as_str())
+    });
 
     for file in &catalog.files {
+        if super::catalog::storage_policy(&file.kind) != super::catalog::StoragePolicy::Content {
+            continue;
+        }
         let Some(sha) = file.expected_sha() else {
             /* 随包 bootstrap 目录不登记 SHA：保留已有条目，不凭内容猜 */
             continue;
@@ -237,12 +286,10 @@ pub fn sync_for_source(
 
     let generation_changed = index.revision != catalog.revision
         || index.catalog_id != catalog.catalog_id
-        || index.publish_serial != catalog.publish_serial
         || index.published_at != catalog.published_at;
 
     index.revision = catalog.revision.clone();
     index.catalog_id = catalog.catalog_id.clone();
-    index.publish_serial = catalog.publish_serial;
     index.published_at = catalog.published_at.clone();
     /* 认不出源就**别拿 None 盖掉**记着的那条线：那会让下一趟又放开认领 */
     if source.is_some() {
@@ -290,6 +337,7 @@ mod tests {
             version_id: "FAST".to_owned(),
             sha256: Some(super::super::catalog::hex(&Sha256::digest(text.as_bytes()))),
             size: Some(text.len() as u64),
+            ..Default::default()
         }
     }
 
@@ -299,6 +347,18 @@ mod tests {
             files,
             ..Catalog::default()
         }
+    }
+
+    #[test]
+    fn fixed_assets_are_never_indexed_as_content() {
+        let d = tempfile::tempdir().unwrap();
+        let mut f = file("models/fixed.3mf", "binary");
+        f.kind = super::super::catalog::kind::MODEL.to_owned();
+        let sha = f.expected_sha().unwrap().to_owned();
+        content::ensure(d.path(), &sha, b"binary").unwrap();
+        sync(d.path(), &catalog(vec![f], "r1")).unwrap();
+        assert!(entry(d.path(), "models/fixed.3mf").is_none());
+        assert!(content::exists(d.path(), &sha), "清索引不删内容");
     }
 
     #[test]
@@ -414,10 +474,26 @@ mod tests {
     }
 
     #[test]
+    fn fixed_assets_cannot_be_recorded_as_content() {
+        let d = tempfile::tempdir().unwrap();
+        let err = record_content(
+            d.path(),
+            crate::runtime::catalog::kind::MODEL,
+            "assets/models/fixed.3mf",
+            &"a".repeat(64),
+            Some(1),
+        )
+        .unwrap_err();
+        assert!(err.message.contains("不允许写入内容索引"), "{err:?}");
+        assert!(entry(d.path(), "assets/models/fixed.3mf").is_none());
+    }
+
+    #[test]
     fn recording_a_download_updates_its_sha() {
         let d = tempfile::tempdir().unwrap();
-        record_file(
+        record_content(
             d.path(),
+            crate::runtime::catalog::kind::PRESET,
             "delivery/mkp/presets/A1.toml",
             &"a".repeat(64),
             Some(1),

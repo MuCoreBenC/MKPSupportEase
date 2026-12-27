@@ -37,6 +37,9 @@ const SCREENS = [
   /* 开了热床预涂胶那一屏：同一套"警告 ↔ 信息"，框高也不许变 */
   { name: 'glue', query: '?pp=glue', title: '后处理结果' },
   { name: 'relocate', query: '?pp=relocate', title: '后处理进度' },
+  { name: 'compact-ask', query: '?pp=compact-ask', title: '后处理进度' },
+  { name: 'compact-fail', query: '?pp=compact-fail', title: '后处理结果' },
+  { name: 'compact-moved', query: '?pp=compact-moved', title: '后处理结果' },
   { name: 'mismatch', query: '?pp=mismatch', title: '后处理进度' },
 ]
 
@@ -89,11 +92,10 @@ for (const env of THEMES) {
     const dragHit = await page.evaluate(() => {
       const x = Math.round(window.innerWidth / 2)
       const el = document.elementFromPoint(x, 10)
-      /* 两种合法把手：标题栏本身（`<header>`，`useTitlebarDrag` 挂在它上面），
-         或「跑着 / 问句」那一态接管标题栏的 `data-drag-handle` 拖窗带 */
+      /* 唯一把手：标题栏本身（`<header>`，`useTitlebarDrag` 挂在它上面）。
+         它现在是 99999，任何层都不许盖住它 */
       const inHeader = el?.closest('header') != null
-      const inShield = el?.closest('[data-drag-handle="true"]') != null
-      return { tag: el?.tagName ?? null, dragOk: inHeader || inShield }
+      return { tag: el?.tagName ?? null, dragOk: inHeader }
     })
     drags.push({ env: env.name, name: s.name, ...dragHit })
     await page.screenshot({ path: `${SHOTS}/pp-${env.name}-${s.name}.png` })
@@ -104,13 +106,21 @@ for (const env of THEMES) {
      * 槽高必须等于两栏事实的自然高度（多出来那截就是作者说的"留空太多"）。
      */
     if (s.name === 'relocate' || s.name === 'warn' || s.name === 'glue') {
+      /*
+       * 只对**当前页真有两栏事实表**的屏比对：挪塔询问屏默认页是「说明」页
+       * （`.relocateNote`，没有 `.groups`）—— 旧判据把「说明页槽高 - 0」当成留空
+       * 报 140px 假失败。当前页没挂 `.groups` 就跳过这一项（框高仍由上面的主判据管）。
+       */
       const slot = await page.evaluate(() => {
         const box = document.querySelector('[class*="relocateSlot"]')
         const groups = box?.querySelector('[class*="groups"]')
+        if (box == null || groups == null) return null
         const h = (el) => (el === null || el === undefined ? 0 : el.getBoundingClientRect().height)
         return { slot: Math.round(h(box)), groups: Math.round(h(groups)) }
       })
-      extras.push({ env: env.name, name: `${s.name}-slot-vs-facts`, gap: slot.slot - slot.groups })
+      if (slot !== null) {
+        extras.push({ env: env.name, name: `${s.name}-slot-vs-facts`, gap: slot.slot - slot.groups })
+      }
     }
 
     /*

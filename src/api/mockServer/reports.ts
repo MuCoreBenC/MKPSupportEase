@@ -14,11 +14,16 @@
  */
 import { t } from '../../i18n'
 import type {
+  CompactTowerCollisionFacts,
+  CompactTowerRecord,
+  CompactTowerRelocation,
   ReportDetail,
   ReportExportKind,
   ReportExportPlan,
   ReportPipelineStep,
   ReportSummary,
+  TowerTxnCollision,
+  TowerTxnRecord,
 } from '../contract'
 
 /** 真机上的用户数据根（路径也照真机写，排查时才像真的） */
@@ -65,10 +70,144 @@ interface FixtureRow {
    * 页面那时只显示 G-code 名，不编名字。夹具里两态都留着，预览里能一眼看出区别。
    */
   modelName?: string
+  /**
+   * **无稀疏层碰撞演示**（2026-12-23）：给这几行挂上我们最近做的压缩塔事务记录，
+   * 报告页就能直接翻到「无稀疏层」分组、三视角图与挪塔失败原因，不依赖真机夹具。
+   */
+  compact?: 'timeout' | 'moved' | 'unavailable' | 'still'
+  /** 失败原因（不填就用 `cancelledError()`） */
+  error?: string
+}
+
+/** A1 256² 板上一份压缩塔碰撞事实（与后处理弹窗 `?pp=compact-*` 同一套几何） */
+const COMPACT_FACTS: CompactTowerCollisionFacts = {
+  towerBbox: { xMin: 20, xMax: 54.08, yMin: 20, yMax: 54.08 },
+  towerHull: [[17.57, 17.57], [56.51, 17.57], [56.51, 56.51], [17.57, 56.51]],
+  nozzleRing: [[15.67, 15.67], [58.41, 15.67], [58.41, 58.41], [15.67, 58.41]],
+  bodyRing: [[-11.43, -22.93], [84.01, -22.93], [84.01, 127.51], [-11.43, 127.51]],
+  rodBand: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 },
+  headLayers: [
+    { id: 'hotend', part: 'nozzle', fromZ: 1.9, sweep: { xMin: 13.07, xMax: 61.01, yMin: 13.07, yMax: 66.01 } },
+    { id: 'shroud', part: 'toolhead', fromZ: 4.0, sweep: { xMin: -11.43, xMax: 84.01, yMin: -22.93, yMax: 127.51 } },
+    { id: 'body', part: 'toolhead', fromZ: 23.6, sweep: { xMin: -10.33, xMax: 82.21, yMin: -21.03, yMax: 121.21 } },
+    { id: 'beam', part: 'rod', fromZ: 20, sweep: { xMin: 0, xMax: 256, yMin: 52.77, yMax: 113.61 } },
+  ],
+  frontProfile: [[0, 0], [34, 0], [40, 74], [52, 104], [64, 141], [80, 141], [92, 122], [104, 100], [110, 0], [256, 0]],
+  sideProfile: [[0, 0], [26, 0], [32, 58], [44, 96], [58, 141], [74, 141], [88, 112], [100, 82], [108, 0], [256, 0]],
+  towerShape: { outerStructure: 'rib', bodyMm: 19.58, ribWidth: 8, ribExtraLength: 0, ribFilletWall: true, sheathBaseExpand: 5 },
+  printable: { xMin: 0, xMax: 256, yMin: 0, yMax: 256 },
+  clearance: {
+    nozzleConeRadius: 4, bodyRadius: 73, rodHeight: 20, rodDistance: 56.5, lidHeight: 256,
+    nozzleHeight: 4.76, spiralReach: 2.434, zHop: 0.4, frontExtra: 23, collisionMargin: 5,
+    penOffsetX: -1, penOffsetY: 23, penOffsetZ: 4,
+  },
+  collisionMargin: 5,
+  modelRaster: {
+    xMin: 26, yMin: 24, cellMm: 1, width: 84, height: 78,
+    pngBase64:
+      'iVBORw0KGgoAAAANSUhEUgAAAFQAAABOCAYAAAC+JjE8AAAA3klEQVR42u3auw2DMABFUTZlA2rEVEzDPEDhBoFkvjb2uZJLIuUkL0WgaSRJkiSFhnFqw6Hxni3j/xsvr92tp7a9P2Uc/LbHdzHu2iO/Uj2/ME7tGfuZ3jin3uvONXeuLdHzDaez15bqmYWxvdu7vdu7vdu7vdu7vdu7vdu7vdu7vdu7vdv7lb1/9P94sXtPdL+hy/Bc/l1MfS86U88oY3fbPR/h+R6pit30qQ5Pnjx58uTJkydPnjx58uTJkydPnjx58uTJkydPnjx58uTJkydPnjzr9pQkSZIkSc81A8W7V+83vaR9AAAAAElFTkSuQmCC',
+  },
+  frontRaster: {
+    xMin: 34, yMin: 0, cellMm: 0.5, width: 153, height: 283,
+    pngBase64:
+      'iVBORw0KGgoAAAANSUhEUgAAAJkAAAEbCAYAAADJUybdAAAGHElEQVR42u3dQU7dQBCEYU78rsENss6GfY7BsbLJIkFIBHC1p2a+kqKoJBKN7e6/222PeXo6Sz9+/nq9+88TnRBjz3/9ebnBi7ON4+uTP/+48ue+ug7aN8ZOWQtF6uTL3fVSnGEYllFpr/+eF2c4hmX039dxIXZhGYZZI41cv8/Ovb76b8TYNnVytfr4jxdnZ9bJSY7hWf3MYtVe/z0vxg7q9b/RW2GZGLNuSvT7TfVSzcQCx0CNvT6WYYDjoPc49rwBy7ybLfcdjxj7zv/zuPPfi7OKOvm8Ub10D7BhXbmCQ1im12/y4gzHsEx8OU7S63ufUX47VvG19N4j7zPKa8dNn+nFsIzksuN3jjOzrYcYq66TJ9VH7zNuVCcaOIZnYzOLZywTY6dzDMvEl/NCev2PvRiTr85NHcOwy14meeoc7cIx7MIy+elcOW/Ds6z0nEyMXVYn1UN7marzcgeOiTG9vj3mONb8/+OZc+T8rXuO1D/v/8tD57CcYVhkj7n8cy6bZxZYpC+Te86n87Hg/Gp6TibOPuz31Tv1EsdKOIZlev0JL87uPf7hdyOwzPE7z/vWSfXNdwzklvO9C8ewBsvklPPeyjCswTL55Nw7xqKZ1Z1zstNiTP3yHQMc25dju/PMvhAsOyl3bnyvC8sck3vM/jqpXvkmi5zBsuZ5BZb4JotcwbId5q7YgWVyBMusvXxGtdKMrD3OzPXNMU7NCxzbi2NY4RkmhuFYK8fcT7o/0+vzze/7YxiO6fX55u9JYRiWDTEMG3wXG8Oo8hquvL5VZlKrzsaaYkz98Y7PwfGPY/21SK9f7leOMQzDMfeTtEOMqTeeWWIYtV5Pvb5nlhhGzddUH2YGi2PUfE2L3jUyGyuOMfXF3iQMW4sbDRxb5fr63blYhmM41nx93Uu6t9Tr882/HxrDcMxcn29/ZoljODY4r5DrnlliGFVd68LvUj2sqS/G1A9zfhxbmxc4ZubK37dvRC92FsOmr7l7SfeVwzMx9US9xDGquvZ6fd9TxDBqvv5mrvxEjMlkHBNjPTOotvlYOga8w8Onn1liGIYl48DMlU/PLlp7fRzr4xhRMsbUCz45H8MxGuKYXOZxjHbox+Qy/4ph1May5hgzH+uJMfWBT876cQzHpmqlXOZTc1gcwzE9P23U86sXvJ6fdphdyGVez09msLxnlhhGg3FhNmY+NhVj6gOfmvPjGI5NcEzu8sl9IziGY+nYcF9JUzGmPvCpeoljNMExucu/9foxKuSY3OUjzywxjNLx0R5jDfOn02f95hZ8+pkljlnjBMfkKp+cweKYNer5aZNaqT7wsb1JOEaDHJO7fIRlOEbpGLGvkk9/6w7HKBkjZmPWORFj6gGffGaJY9Y5VSvlKp96Zolj1qnnp416fvWAj+xNwjEa4pjc5WN7k3CMzGB5M1jCsb3jy3ysI8bUA/4j/9U4wzHrTMeLuQWf/v1cOGadExxzx0QTMaYe8Km9SThGQz2/XOVje5NwjIY5Jnf5y59Z4hgl42WX+DIfWz/G8J9P7U3CMeuc4Jjc5JMzWByzTj0/bVYr1QP+8n2WOEZplnk/kU/vs8QxGuKY3ORj+0ZwjCY4ZjZmrakYM7fg088szfitdYJjf/6Wm3zkmSWOWesUx4gGen785yNzfhyj4dmF3OQv35uEY2QGy7ezDMcozTLzMWtNxph9lXz6e4o71UkcW5djcpNPPrPEMWud6seIBnp+/OcjzyxxjIZ6frnIx+b8OEaDswu5yUf2jeAYmV2YjzXHmLkFn57z71YncayCY3KTv/Rbd3ox602zzD0lTcQY3vPJ3wGHYzRVK+Uin3pmiWM02I/JRT6ybwTHyOzCfGyTWon3fOSZpWeV1pvmmLkFn943gmPWPMUxomSM4TufnPPjGA1xTC7ysd8Bh2OUZpl3x/j0PkscowmOmY9Z81CtxHv+8r1JO9ZJHFuLY+YWfPqZJY5Z8wTH3AXRRIzhO596ZoljNNTzyz0+NufHMRrmmFzkL983gmNkdnHGnGm3+dibmYU5Px+rl2b81p3mmH2VfPpbdzhm3VMcI0rGGL7zyWeWOEZqJbXH2G/KQ4rlHQsVYQAAAABJRU5ErkJggg==',
+  },
+  sideRaster: {
+    xMin: 26, yMin: 0, cellMm: 0.5, width: 165, height: 283,
+    pngBase64:
+      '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',
+  },
+  modelOutlines: [
+    [[36, 34], [70, 34], [70, 50], [100, 30], [108, 70], [84, 100], [40, 96]],
+    [[59, 39], [73, 38], [74, 56], [60, 57]],
+  ],
+  modelBoxes: [
+    { xMin: 36, xMax: 108, yMin: 30, yMax: 100 },
+    { xMin: 59, xMax: 74, yMin: 38, yMax: 57 },
+  ],
+  worst: { part: 'toolhead', layerIndex: 653, layerZ: 139.4, towerZ: 36.1, allowedRise: 4.0, maxRise: 103.3, excess: 99.3, cellCount: 14 },
+  offenders: [{ part: 'toolhead', layerIndex: 653, layerZ: 139.4, towerZ: 36.1, allowedRise: 4.0, maxRise: 103.3, excess: 99.3, cellCount: 14, outline: [[59, 39], [73, 38], [74, 56], [60, 57]] }],
+  modelPolygons: [[[36, 34], [100, 30], [108, 70], [84, 100], [40, 96]], [[59, 39], [73, 38], [74, 56], [60, 57]]],
+  conflictPoints: [[60.5, 40.5], [62.5, 45.5], [64.5, 50.5], [60.5, 52.5]],
+  totalLayers: 705, modelMaxZ: 141, compactedTopZ: 36.1,
+  layers: [
+    { layerIndex: 300, layerZ: 60, towerZ: 18.2, towerTopZ: 18.4, modelTopZ: 60, collided: false, maxRise: 41.6 },
+    { layerIndex: 653, layerZ: 139.4, towerZ: 36.1, towerTopZ: 36.3, modelTopZ: 139.4, collided: true, part: 'toolhead', allowedRise: 4.0, maxRise: 103.3 },
+  ],
+}
+
+function shiftFacts(f: CompactTowerCollisionFacts, dx: number, dy: number): CompactTowerCollisionFacts {
+  const pt = (p: [number, number]): [number, number] => [p[0] + dx, p[1] + dy]
+  const box = (b: { xMin?: number; xMax?: number; yMin?: number; yMax?: number }) => ({
+    ...b,
+    xMin: (b.xMin ?? 0) + dx,
+    xMax: (b.xMax ?? 0) + dx,
+    yMin: (b.yMin ?? 0) + dy,
+    yMax: (b.yMax ?? 0) + dy,
+  })
+  return {
+    ...f,
+    towerBbox: box(f.towerBbox),
+    towerHull: f.towerHull.map(pt),
+    nozzleRing: f.nozzleRing.map(pt),
+    bodyRing: f.bodyRing.map(pt),
+    rodBand: box(f.rodBand),
+    headLayers: (f.headLayers ?? []).map((l) => ({ ...l, sweep: l.sweep ? box(l.sweep) : l.sweep })),
+    offenders: [],
+    conflictPoints: [],
+  }
+}
+
+/** 按场景给一行拼出 `noSparseTower` + `towerTxn`（与弹窗 `?pp=compact-*` 同一套数据） */
+function compactOf(kind: NonNullable<FixtureRow['compact']>): {
+  noSparseTower: CompactTowerRecord
+  towerTxn: TowerTxnRecord
+} {
+  const before: TowerTxnCollision = {
+    mode: 'compact', compact: COMPACT_FACTS, legacy: null,
+    candidate: [180, 180], current: [20, 20], towerHeight: 36.1, conflictCount: 14,
+  }
+  const choice: Record<NonNullable<FixtureRow['compact']>, CompactTowerRelocation['choice']> = {
+    timeout: 'timeout', moved: 'auto', unavailable: 'unavailable', still: 'auto',
+  }
+  const to: [number, number] | null = kind === 'moved' || kind === 'still' ? [180, 180] : null
+  const verified = kind === 'moved' ? true : kind === 'still' ? false : null
+  const rel: CompactTowerRelocation = {
+    choice: choice[kind], from: [20, 20], to,
+    movedMm: to !== null ? Math.hypot(160, 160) : 0,
+    verified, before: COMPACT_FACTS,
+    candidate: kind === 'unavailable' ? null : [180, 180],
+  }
+  const finalFacts =
+    kind === 'moved' ? shiftFacts(COMPACT_FACTS, 160, 160) : null
+  const noSparseTower: CompactTowerRecord = {
+    enabled: true, applied: true, compression: true, skipReason: null,
+    layersTotal: 705, layersRetained: 180, layersSkipped: 524, firstLayerZ: 0.2, compactedTopZ: 36.1,
+    layers: COMPACT_FACTS.layers,
+    collision: finalFacts ?? COMPACT_FACTS,
+    relocation: rel,
+    finalFacts,
+    verified,
+  }
+  const towerTxn: TowerTxnRecord = {
+    enabled: true, applied: true, compression: true, skipReason: null,
+    layersTotal: 705, layersRetained: 180, layersSkipped: 524, skippedTowerLayers: 0,
+    firstLayerZ: 0.2, compactedTopZ: 36.1, layers: COMPACT_FACTS.layers,
+    collision: before,
+    relocation: { ...rel, before },
+    finalFacts,
+    finalCollision: null,
+    verified,
+  }
+  return { noSparseTower, towerTxn }
 }
 
 const rows: FixtureRow[] = [
   { startedAt: '11:17:11', gcode: '.37392.1.gcode', preset: 'A1_MINI-fastv3.3.toml', machine: 'A1_MINI', elapsedMs: 19000, ok: true, seq: 456, modelName: 'Calibration_Combined' },
+  { startedAt: '12:28:14', gcode: '.51968.14-LVXW.gcode', preset: 'A1-fast.toml', machine: 'A1', elapsedMs: 71000, ok: true, seq: 520, compact: 'moved' },
+  { startedAt: '12:21:03', gcode: '.51967.8-QKML.gcode', preset: 'A1-fast.toml', machine: 'A1', elapsedMs: 118000, ok: false, seq: 519, compact: 'timeout', error: '等待选择塔位超时，未调整擦料塔位置：已停止本趟处理（详见报告页图示）' },
+  { startedAt: '12:14:52', gcode: '.51966.3-RJPD.gcode', preset: 'A1-fast.toml', machine: 'A1', elapsedMs: 42000, ok: false, seq: 518, compact: 'unavailable', error: '无稀疏层压缩后的擦料塔撞了模型，且板上找不到安全的新塔位：已停止（详见报告页图示）' },
+  { startedAt: '12:08:40', gcode: '.51965.2-TYZA.gcode', preset: 'A1-fast.toml', machine: 'A1', elapsedMs: 64000, ok: false, seq: 517, compact: 'still', error: '挪到建议塔位后复检仍有碰撞：已停止本趟处理（详见报告页图示）' },
   { startedAt: '11:04:48', gcode: '.42952.0.gcode', preset: 'A1_MINI-fastv3.3.toml', machine: 'A1_MINI', elapsedMs: 238, ok: true, seq: 448, modelName: '帕姆' },
   { startedAt: '11:02:33', gcode: '.26212.1.gcode', preset: 'A1_MINI-fastv3.3.toml', machine: 'A1_MINI', elapsedMs: 524, ok: true, seq: 441, modelName: 'deepfish' },
   { startedAt: '11:02:12', gcode: '.26212.0.gcode', preset: 'A1_MINI-fastv3.3.toml', machine: 'A1_MINI', elapsedMs: 244, ok: true, seq: 439 },
@@ -117,7 +256,7 @@ function toSummary(r: FixtureRow): ReportSummary {
     gcodeName: r.gcode,
     modelName: r.modelName ?? null,
     ok: r.ok,
-    error: r.ok ? null : cancelledError(),
+    error: r.ok ? null : (r.error ?? cancelledError()),
     warningCount: 0,
   }
 }
@@ -136,8 +275,10 @@ const EXPORT_SUFFIX: Record<ReportExportKind, string> = {
   original: '_original.gcode',
   processed: '.gcode',
   meta: '_meta.json',
+  kernelSrc: '_kernel-src.tar.gz',
+  diag: '_diag.json',
 }
-const EXPORT_KINDS: ReportExportKind[] = ['original', 'processed', 'meta']
+const EXPORT_KINDS: ReportExportKind[] = ['original', 'processed', 'meta', 'kernelSrc', 'diag']
 
 /** 归档里那一天的目录（真机上是 `<数据根>/gcode_history/<日>/`） */
 function archiveDay(): string {
@@ -390,6 +531,12 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
 
   return {
     summary,
+    /* 内核三格（2026-12-06）：写记录那一刻定格 —— 报告页标题下那一行读它 */
+    kernel: {
+      version: '0.0.19-preview.2',
+      commit: '3f9a1c2',
+      builtAt: '2026-10-10 09:58:12 +08:00',
+    },
     inputFile: {
       path: inputPath,
       sizeBytes: Math.round(27.3 * 1024 * 1024),
@@ -484,6 +631,23 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
         detailLines: stepLinesOf('write', r, 1241690, 27.3),
       },
     ],
+    diagnostics: {
+      schemaVersion: 1,
+      status: 'ok',
+      file: '42952.1_20261010_111711_diag.json',
+      sha256: '9b2f5c1e0a7d4b3f8c6e1a9d0b7c5e2f4a8d1c3b6e9f0a2d5c7b8e1f3a4c6d8',
+      blocks: 4,
+      moves: 186,
+    },
+    ironing: {
+      blocks: 4,
+      removed: 0,
+      maxESum: 6.42,
+      layersIroning: 18,
+      layersMoisture: 2,
+      layersFallback: 0,
+      minCoverage: 35,
+    },
     glue: {
       glueTotalLength: 9350.845588078173,
       gluePenSwitches: 30,
@@ -499,6 +663,29 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
       primeTriggerLayers: 30,
       primeTotalLength: 102.4131416821871,
     },
+    /* 2026-12-24 涂胶 Z 下限保护演示：Z 被钳到 0.1mm 的几格 */
+    zClamp: {
+      floorMm: 0.1,
+      clampedLines: 6,
+      lowestBeforeMm: -0.5,
+      lowestAfterMm: 0.1,
+      valuesBeforeMm: [-0.5, -0.4, -0.3, -0.2, -0.1, 0.0],
+    },
+    /* 上一次同预设后处理的笔偏移：这次 Z 从 3.6 → 4，页面标绿 +（上一次 3.6 mm） */
+    previousOffsets: { x: -0.9, y: 23, z: 3.6 },
+    /* 校准档表来源演示：OTA 最新份生效 */
+    calibrationTable: {
+      source: 'ota',
+      sha256: '9e1532177909295e7bf9b1e4760bd3dd9d23c4c009418800e429833060bdc21c',
+      fallbackReason: null,
+      poolCount: 3,
+      matched: {
+        source: 'ota-latest',
+        sha256: '9e1532177909295e7bf9b1e4760bd3dd9d23c4c009418800e429833060bdc21c',
+        dateLabel: '2026-12-24 08:30:00',
+        isLatest: true,
+      },
+    },
     tower: {
       towerLayers: 38,
       towerHeight: 6.46,
@@ -513,6 +700,16 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
       machinePresetName: 'Bambu Lab A1 mini 0.4 nozzle',
       processPresetName: '0.20mm Standard @BBL A1M',
       filamentType: 'PETG',
+      materialFacts: {
+        slots: [
+          { slot: 1, materialType: 'PLA', profileName: 'Bambu PLA Matte @BBL A1M' },
+          { slot: 8, materialType: 'PETG', profileName: 'Bambu PETG Basic @BBL A1M' },
+        ],
+        bodySlot: 1,
+        interfaceSlot: 8,
+        effectiveMaterial: 'PLA',
+        notice: 'RaftMismatch',
+      },
       nozzleDiameter: 0.4,
       slicerIroningEnabled: true,
       ironingMode: 'auto',
@@ -567,6 +764,11 @@ function genericDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
 
   return {
     summary,
+    kernel: {
+      version: '0.0.19-preview.2',
+      commit: '3f9a1c2',
+      builtAt: '2026-10-10 09:58:12 +08:00',
+    },
     inputFile: {
       path: inputPath,
       sizeBytes: Math.round(inputMb * 1024 * 1024),
@@ -653,6 +855,34 @@ function genericDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
     modelMap: r.ok ? MOCK_MODEL_MAP : null,
     /* 参数快照：成功那几趟有（失败记录照真机不写这一格） */
     snapshot: r.ok ? mockSnapshot() : null,
+    /* 涂胶 Z 下限保护：新记录才有（未触发也给未触发提示），旧记录缺键不摆 */
+    zClamp: r.ok
+      ? {
+          floorMm: 0.1,
+          clampedLines: 0,
+          lowestBeforeMm: null,
+          lowestAfterMm: null,
+          valuesBeforeMm: [],
+        }
+      : null,
+    /* 上一次同预设后处理的笔偏移：同值 ⇒ 不高亮、不给括号 */
+    previousOffsets: r.ok ? { x: -0.9, y: 23, z: 4 } : null,
+    calibrationTable: r.ok
+      ? {
+          source: 'bundled',
+          sha256: '9e1532177909295e7bf9b1e4760bd3dd9d23c4c009418800e429833060bdc21c',
+          fallbackReason: 'OTA 校准档表还没下载或内容库缺失',
+          poolCount: 1,
+          matched: {
+            source: 'bundled',
+            sha256: '9e1532177909295e7bf9b1e4760bd3dd9d23c4c009418800e429833060bdc21c',
+            dateLabel: null,
+            isLatest: false,
+          },
+        }
+      : null,
+    /* 无稀疏层演示（2026-12-23）：这几行挂上压缩塔记录，报告页能直接翻到新分组与三视角图 */
+    ...(r.compact !== undefined ? compactOf(r.compact) : {}),
     warnings: [],
     invocation: {
       exe: '/Users/wzy/projects/MKPSupportEase/target/debug/mkp-support-ease',

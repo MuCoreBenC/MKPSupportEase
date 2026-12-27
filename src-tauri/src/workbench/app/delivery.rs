@@ -1,4 +1,4 @@
-//! 交付层（b05 Task 12）：`presets/delivery/` 的**目录类 JSON** 与资产复制。
+//! 交付层（b05 Task 12）：`preset-data/production/delivery/` 的**目录类 JSON** 与资产复制。
 //!
 //! # catalog.json 归生成管，不归发布管
 //!
@@ -18,7 +18,7 @@
 //! `数据源地址 + catalog 里登记的那个相对位置`：
 //!
 //! ```text
-//! presets/delivery/                       ← 数据源地址指向的根
+//! preset-data/production/delivery/                       ← 数据源地址指向的根
 //! ├── catalog.json                    **两端共用契约**（与客户端 runtime::Catalog 同
 //! │                                   schema；客户端按 join_url(base,"catalog.json") 取）
 //! ├── manifest.json                   发布账：本次发了哪些文件、SHA、大小（最后写）
@@ -106,12 +106,12 @@ use crate::workbench::presets::{Asset, AssetKind};
 /// 这里 re-export 保持原引用不断。
 pub use crate::workbench::paths::{MKP_DIR, MKP_PRESETS_DIR};
 /// 目录类 JSON 的子目录
-/// **交付根相对发布根的位置**（`presets/delivery`）。
+/// **交付根相对发布根的位置**（`preset-data/production/delivery`）。
 ///
 /// 单独具名是因为它不只用于"拼路径"：git 那一层要按它判断
-/// 「HEAD 这笔动过交付目录没有」（幂等恢复）与「上一代是哪一笔」（账本 `commit_sha`）。
+/// 「HEAD 这笔动过交付目录没有」（幂等恢复）与「本次发布基于哪一笔源码提交」（账本 `commit_sha`）。
 /// 两处各写一遍字面量就迟早会有一处漏改。
-pub const DELIVERY_DIR_REL: &str = "presets/delivery";
+pub const DELIVERY_DIR_REL: &str = crate::workbench::paths::DELIVERY_DIR_REL;
 
 pub const CONTENT_DIR: &str = "content";
 /// manifest 的固定文件名
@@ -123,6 +123,36 @@ pub const NEW_CATALOG_FILE: &str = crate::runtime::source::CATALOG_FILE;
 /// 云端源入口文件（Source Manifest）的固定名。客户端拿它解析寻址规则
 /// （见 `runtime::source` / `runtime::resolver`）——第十七刀起它是发布产物的一部分
 pub const SOURCE_FILE: &str = "source.json";
+
+/// 从交付根反查预设源根（新布局 `<repo>/presets`，测试夹具 `<publish_root>`）。
+pub fn presets_root_of(delivery_root: &Path) -> PathBuf {
+    crate::workbench::paths::presets_root_of_delivery(delivery_root)
+}
+
+/// catalog 单条文件条目在仓库里的实际落点（只读核对用）。
+///
+/// - `remoteRoot = "repo"` 的共享资产：唯一源在 `<repo>/presets/assets/...`（remotePath = `presets/assets/...`），
+///   测试夹具里没有这棵树时退回 `publish_root + path`；
+/// - 其余：`delivery_root.parent() + path`（新布局 = `preset-data/production/` + `delivery/mkp/presets/...`，
+///   夹具 = `publish_root/` + `delivery/...`）。
+pub fn catalog_file_on_disk(
+    delivery_root: &Path,
+    f: &crate::runtime::catalog::CatalogFile,
+) -> PathBuf {
+    let parent = delivery_root.parent().unwrap_or(delivery_root);
+    if f.remote_root.as_deref() == Some("repo") {
+        if let Some(remote) = &f.remote_path {
+            let presets_root = presets_root_of(delivery_root);
+            if let Some(repo) = presets_root.parent() {
+                let p = repo.join(remote);
+                if p.is_file() {
+                    return p;
+                }
+            }
+        }
+    }
+    parent.join(&f.path)
+}
 
 /// **Source Manifest v2** 的正文：寻址规则声明（`runtime::resolver`）——
 /// catalog / manifest / release / content / filesRoot，**全部相对引用**。
@@ -141,6 +171,10 @@ pub fn bootstrap_json() -> serde_json::Value {
          * 老客户端的二进制里没有解析分支，永远不会读这份 —— 结构上就不会被预览版打扰。
          * 只由用户主动点「重新检查」时读。 */
         "releasePreview": crate::runtime::source::RELEASE_PREVIEW_FILE,
+        /* 每平台一份独立清单（各自版本 + 分离 .sig）：Windows 端只读这两格，
+         * 不回退到 macOS 的 release.json；老客户端不认识这两格，行为不变。 */
+        "releaseWindows": crate::runtime::source::RELEASE_WINDOWS_FILE,
+        "releaseWindowsPreview": crate::runtime::source::RELEASE_WINDOWS_PREVIEW_FILE,
         "content": format!("{CONTENT_DIR}/"),
         "filesRoot": "..",
     })
@@ -150,11 +184,11 @@ pub fn bootstrap_json() -> serde_json::Value {
 /// （`source.json` 在交付根里，见模块头）。
 ///
 /// 这是**产品契约的一半**："我有一个仓库" → 系统自己去 `main` 的交付目录找 Bootstrap。
-/// 用户不必知道 `raw.githubusercontent.com` / `blob` / `presets/delivery` / `source.json`
+/// 用户不必知道 `raw.githubusercontent.com` / `blob` / `preset-data/production/delivery` / `source.json`
 /// 中的任何一个 —— 那正是 Bootstrap 作为内部机制的意义。
 const DEFAULT_REF: &str = "main";
-/// 交付根相对仓库根的路径（`presets/delivery`），与 `paths::delivery_root()` 同一处布局
-const DELIVERY_REL_PATH: &str = "presets/delivery";
+/// 交付根相对仓库根的路径（`preset-data/production/delivery`），与 `paths::delivery_root()` 同一处布局
+const DELIVERY_REL_PATH: &str = "preset-data/production/delivery";
 
 /// 云端源（Bootstrap）地址的**规范化** —— 工作台输入侧的唯一一处。
 ///
@@ -162,7 +196,7 @@ const DELIVERY_REL_PATH: &str = "presets/delivery";
 ///
 /// | 输入 | 结果 |
 /// | --- | --- |
-/// | GitHub 仓库地址 `https://github.com/<o>/<r>` | ✅ 补成 `main/presets/delivery/source.json` 的 raw |
+/// | GitHub 仓库地址 `https://github.com/<o>/<r>` | ✅ 补成 `main/preset-data/production/delivery/source.json` 的 raw |
 /// | GitHub `.git` 克隆地址 `https://github.com/<o>/<r>.git` | ✅ 同上（`.git` 只是写法，去掉即可） |
 /// | GitHub blob 页 `…/blob/<ref>/<path>` | ✅ 按人指的那份转 raw（尊重他显式的选择） |
 /// | 已是 raw / 别的 http(s)（自建源） | ✅ 原样（只收拾空白与尾斜杠） |
@@ -607,10 +641,7 @@ fn check_content(delivery_root: &Path, book: &Book<'_>) -> Result<DistContent, A
         let Some(rel) = crate::runtime::catalog::dest_of_asset(a) else {
             continue;
         };
-        let Some(publish_root) = delivery_root.parent() else {
-            continue;
-        };
-        if !publish_root.join(&rel).is_file() {
+        if !presets_root_of(delivery_root).join(&rel).is_file() {
             missing.push(rel);
         }
     }
@@ -653,23 +684,26 @@ pub fn delivery_expected_set(book: &Book<'_>) -> BTreeSet<String> {
     set.insert(NEW_CATALOG_FILE.to_owned());
     set.insert(SOURCE_FILE.to_owned());
     set.extend(expected_products(book));
-    /*
-     * ★ **发布账本也住交付根**（2026-10-28，`presets/delivery/publish-serial.json`）：
-     * 序号与发布线身份。不把它算进应有集合，第二次发布就会被自己的残留扫描拦下
-     * （"交付目录里有 1 个不在本次交付集合内的残留文件"）—— 而它是**应该在那**的。
-     */
-    set.insert(super::publish_book::BOOK_FILE.to_owned());
+    /* 发布账本已迁到 production 根（交付目录之外），不在交付集合里。 */
     // ★ `release.json` 也住交付根（M6，2026-10-05 起）：它是**软件发布链**的信息源
     //   （客户端按 Source Manifest 的 `release` 声明取它），与预设产物同目录、不同链。
     //   不把它算进应有集合，发布闸的残留审计会永远拦着预设发布 —— 而且点「清理残留」
     //   会把客户端检查软件更新要用的那份扔进回收站（真机踩过，2026-10-06）。
-    set.insert(crate::runtime::source::RELEASE_FILE.to_owned());
-    /* ★ 预览清单也住交付根（2026-11-05 双通道）。同样必须算进应有集合：
-     * 不然发布闸的残留审计会把它当多余文件、点「清理残留」会把它扔进回收站，
-     * 客户端主动检查预览版就会扑空。它是软件发布链，与预设产物不同链。 */
-    set.insert(crate::runtime::source::RELEASE_PREVIEW_FILE.to_owned());
+    set.extend(SOFTWARE_RELEASE_FILES.iter().map(|s| (*s).to_owned()));
+    //   分离签名与清单同批落交付根，属于软件发布链；与 `is_frozen` / `stage_of` 同一口径，
+    //   不进预设生成事务，也不算残留。
+    set.extend(SOFTWARE_RELEASE_FILES.iter().map(|s| format!("{s}.sig")));
     set
 }
+
+/// 软件发布链的全部清单（每平台 × 每通道一份）—— 都住交付根，不进预设生成事务。
+/// 前缀一致的 `.sig` 也随清单同批，见 `is_frozen` / `stage_of`。
+pub const SOFTWARE_RELEASE_FILES: &[&str] = &[
+    crate::runtime::source::RELEASE_FILE,
+    crate::runtime::source::RELEASE_PREVIEW_FILE,
+    crate::runtime::source::RELEASE_WINDOWS_FILE,
+    crate::runtime::source::RELEASE_WINDOWS_PREVIEW_FILE,
+];
 
 /// 交付目录里**该有产物**的那些版本 —— 「谁该有产物」的唯一出处。
 ///
@@ -756,9 +790,10 @@ pub fn is_managed(rel: &str) -> bool {
 fn is_frozen(rel: &str) -> bool {
     rel == MANIFEST_FILE
         || rel == SOURCE_FILE
-        || rel == super::publish_book::BOOK_FILE
-        || rel == crate::runtime::source::RELEASE_FILE
-        || rel == crate::runtime::source::RELEASE_PREVIEW_FILE
+        || SOFTWARE_RELEASE_FILES.contains(&rel)
+        || SOFTWARE_RELEASE_FILES
+            .iter()
+            .any(|f| rel.strip_prefix(f).is_some_and(|rest| rest == ".sig"))
 }
 
 fn group_of(rel: &str) -> &'static str {
@@ -852,13 +887,29 @@ fn catalog_from_artifacts(
 ) -> Result<crate::runtime::catalog::Catalog, AppError> {
     let mut catalog =
         crate::runtime::catalog::Catalog::build_from_presets_lenient(book.presets, artifacts);
-    if let Some(publish_root) = delivery_root.parent() {
-        let rules = crate::runtime::structure::RuleTable::load(publish_root)?;
-        catalog.apply_min_client(&rules);
-    }
+    let rules = crate::runtime::structure::RuleTable::load(&presets_root_of(delivery_root))?;
+    catalog.apply_min_client(&rules);
+    /* 正式交付面的空间身份由生成规则固定写出，不再由迁移/同步脚本手填。 */
+    catalog.source_channel = Some("official".to_owned());
     catalog.published_at = published_at.map(str::to_owned);
     catalog.catalog_id = identity.catalog_id.clone();
-    catalog.publish_serial = identity.serial;
+    /* 交付面按旧端字段表投影；源台账的 variants 仍留在 presets/assets.toml 里。 */
+    catalog.project_for_delivery();
+    /* 发布索引唯一真源是 `preset-data/production/release-index.jsonl`（管理台账）：
+    生成只读 jsonl 并派生 `assetReleases`，不再从盘上旧 catalog 沿用。
+    账本记过历史而真源缺失/为空/损坏 ⇒ 直接失败（不生成"看似正常"的快照）；
+    修复走 `presets rebuild-index`，随后重新 generate。 */
+    let ledger = super::publish_book::load(delivery_root)?;
+    catalog.asset_releases = super::release_index_file::load_derived(
+        delivery_root,
+        ledger.as_ref(),
+        super::release_index::E_RELEASE_INDEX_LOST_001,
+        "生成失败：发布索引真源缺失或不完整；先运行 presets rebuild-index --check",
+    )?;
+    /* ★ `project_for_delivery()` 会清掉 assets[].variants 等指纹输入；必须在这里重算，
+     * 否则生成候选的 revision 停留在投影前，而发布定稿的 `set_asset_releases()` 算的是
+     * 投影后 —— 两边同一份源却永远差一个 revision，工作台一直报 catalog.json 待更新。 */
+    catalog.refresh_revision();
     Ok(catalog)
 }
 
@@ -1029,9 +1080,10 @@ pub fn delivery_diffs(
     for rel in [
         MANIFEST_FILE,
         SOURCE_FILE,
-        super::publish_book::BOOK_FILE,
         crate::runtime::source::RELEASE_FILE,
         crate::runtime::source::RELEASE_PREVIEW_FILE,
+        crate::runtime::source::RELEASE_WINDOWS_FILE,
+        crate::runtime::source::RELEASE_WINDOWS_PREVIEW_FILE,
     ] {
         let path = delivery_root.join(rel);
         let size = std::fs::metadata(&path).ok().map(|m| m.len());
@@ -1231,8 +1283,10 @@ pub struct DeliveryStatus {
 fn stage_of(rel: &str) -> DeliveryStage {
     if rel == MANIFEST_FILE || rel == SOURCE_FILE {
         DeliveryStage::Publish
-    } else if rel == crate::runtime::source::RELEASE_FILE
-        || rel == crate::runtime::source::RELEASE_PREVIEW_FILE
+    } else if SOFTWARE_RELEASE_FILES.contains(&rel)
+        || SOFTWARE_RELEASE_FILES
+            .iter()
+            .any(|f| rel.strip_prefix(f).is_some_and(|rest| rest == ".sig"))
     {
         DeliveryStage::Software
     } else {
@@ -1263,12 +1317,12 @@ pub fn delivery_status(delivery_root: &Path, book: &Book<'_>) -> Result<Delivery
             ),
         },
     };
-    let drift: Vec<DeliveryDrift> = match (catalog.as_ref(), delivery_root.parent()) {
-        (Some(c), Some(publish_root)) => drift_of(c, publish_root)
+    let drift: Vec<DeliveryDrift> = match catalog.as_ref() {
+        Some(c) => drift_of(c, delivery_root)
             .into_iter()
             .map(|(d, _)| d)
             .collect(),
-        _ => Vec::new(),
+        None => Vec::new(),
     };
 
     // 产物名 → 版本 uid，供生成队列反查
@@ -1377,11 +1431,11 @@ fn mtime_of(path: &Path) -> Option<String> {
 /// 结构给 [`delivery_status`]（生成页的提示）。判据只有这一处。
 fn drift_of(
     catalog: &crate::runtime::catalog::Catalog,
-    publish_root: &Path,
+    delivery_root: &Path,
 ) -> Vec<(DeliveryDrift, String)> {
     let mut out = Vec::new();
     for f in catalog.files.iter() {
-        let on_disk = publish_root.join(&f.path);
+        let on_disk = catalog_file_on_disk(delivery_root, f);
         let Some(size) = f.expected_size() else {
             out.push((
                 DeliveryDrift {
@@ -1558,9 +1612,6 @@ pub fn manifest_drift(delivery_root: &Path) -> Result<Vec<ManifestDrift>, AppErr
             "manifest.json 没有 assets[]，无法核对发布凭据",
         ));
     };
-    let publish_root = delivery_root.parent().ok_or_else(|| {
-        AppError::invalid_argument("交付根没有父目录（发布根），核对不了发布凭据")
-    })?;
     /* 这一代目录登记了哪些 path —— 用来认「manifest 还多登着一条」。
     读不出来就只做字节核对（不拿"读不到目录"去判人多了几条）。 */
     let registered: Option<std::collections::BTreeSet<String>> =
@@ -1579,7 +1630,11 @@ pub fn manifest_drift(delivery_root: &Path) -> Result<Vec<ManifestDrift>, AppErr
                 "manifest.assets[] 有一条缺 relativePath / sha256 / size，无法核对",
             ));
         };
-        let full = publish_root.join(rel);
+        let full = if rel.starts_with("delivery/") {
+            delivery_root.parent().unwrap_or(delivery_root).join(rel)
+        } else {
+            presets_root_of(delivery_root).join(rel)
+        };
         let kind = match std::fs::read(&full) {
             Err(_) => ManifestDriftKind::Missing,
             Ok(bytes) if bytes.len() as u64 != size => ManifestDriftKind::Size {
@@ -1893,16 +1948,17 @@ pub struct PublishMeta {
     pub stamp: String,
     pub channel: String,
     pub version: String,
-    /// **这一代分到的发布身份**（`catalogId` + `publishSerial`）。
+    /// **这一代分到的发布身份**（`catalogId` + 正式 Tag）。
     ///
     /// `None` = 沿用盘上那一份（"重算目录"这类非发布场景）；正式发布由
     /// `publish_tx` 从账本取了号再填进来。传进来的是**已经分配好的**号，
     /// 交付层不自己数数 —— 分配只有一处（见 `publish_book` 文件头）。
     pub identity: Option<PublishIdentity>,
-    /// **上一代**目录落库的那一笔提交（`git log -1 -- presets/delivery/catalog.json`）。
+    /// **sourceCommit**：本次发布所基于的源码提交（发布开始时 HEAD，完整 SHA）。
     ///
-    /// 只写进账本、只做事后对账 —— 幂等恢复**不读它**（读 `head_touches` + `InSync`），
-    /// 所以它滞后一代、缺失、甚至写错，都不会让发布判据误判。
+    /// 发布事务随后会在它之上创建发布提交（publishCommit），因此这里记录的是发布提交的父提交。
+    /// 只写进目录索引 / 账本，只做事后追溯 —— 幂等恢复**不读它**（读 `head_touches` + `InSync`），
+    /// 所以它缺失、甚至写错，都不会让发布判据误判。
     /// `None` = 第一次发布 / 读不出 git（都照实留空，不编一个 sha）。
     pub commit_sha: Option<String>,
 }
@@ -1951,7 +2007,7 @@ pub fn publish_into(
 ///   各说一代的来源）。
 #[derive(Debug, Clone)]
 pub struct PublishPlan {
-    /// 这一代的目录（已带 `catalogId` / `publishSerial` / `publishedAt`）。
+    /// 这一代的目录（已带 `catalogId` / 正式 Tag / `publishedAt`）。
     pub catalog: crate::runtime::catalog::Catalog,
     /// 这一代的清单（`manifest.json`）。
     pub manifest: serde_json::Value,
@@ -1965,40 +2021,52 @@ pub struct PublishPlan {
     pub files: usize,
     /// 这一代的目录内容指纹（= `catalog.revision` 的快照，方便回执与账本同源取用）。
     pub revision: String,
-    /// **上一代**（不是这一代）目录落库的那一笔提交 —— 账本只记这个，见
+    /// **sourceCommit**：本次发布所基于的源码提交 —— 见
     /// [`PublishMeta::commit_sha`] 与 `publish_book::Book::commit_sha`。
     pub commit_sha: Option<String>,
+    /// 本批待追加到 `release-index.jsonl` 的一行（真源按批追加）。
+    pub index_batch: super::release_index::IndexLine,
 }
 
 impl PublishPlan {
-    /// **落地**：manifest → catalog → source → 账本，四份都是原子写。
+    /// **落地**：`release-index.jsonl` 追加 → manifest → catalog → source → 账本，全部原子写。
     ///
-    /// 顺序有讲究（[`crate::workbench::app::publish_book`] 文件头有完整恢复规则）：
+    /// 顺序有讲究：
     ///
-    /// - catalog 在账本**之前**：catalog 是权威，账本只做"我发到几号了"的记忆；
+    /// - jsonl 真源先追加（只保留旧字节 + 补新行）：失败即停，后续一份都不写；
+    /// - catalog 由含新批次的真源派生结果构造，重算 revision 后写；
     /// - 账本**最后**：它写成功 = 这一代整代落地。
     ///
     /// 但**四份不构成一次原子提交** —— 中途断掉时盘上是"新 catalog + 旧账本"，
     /// 下次发布靠 [`crate::workbench::app::publish_book::Book::next_after`] 取最大值
     /// 继续往上编号，不会重号。真正的"同一次提交"由 git 那一层保证：这四份都在
-    /// `presets/delivery/` 下，`STAGE_ALLOWLIST` 会把它们一起加进**同一笔** commit。
+    /// `preset-data/production/delivery/` 下，`STAGE_ALLOWLIST` 会把它们一起加进**同一笔** commit。
     pub fn write(self, delivery_root: &Path) -> Result<PublishOutcome, AppError> {
+        /* 真源先追加：旧文件字节保持不变，只在其后补这一行；失败即停（后续一份都不写）。 */
+        super::release_index_file::append_batch(delivery_root, &self.index_batch)?;
         crate::fsx::atomic::atomic_write_json(&delivery_root.join(MANIFEST_FILE), &self.manifest)?;
         let text = self.catalog.to_pretty_json()?;
         crate::fsx::atomic::atomic_write(&delivery_root.join(NEW_CATALOG_FILE), text.as_bytes())?;
         /* Bootstrap：客户端"云端内置地址"指向的就是它（`resolve_source` 解析它拿两个地址） */
         crate::fsx::atomic::atomic_write_json(&delivery_root.join(SOURCE_FILE), &bootstrap_json())?;
-        /* ★ 账本最后写；且**必须在 git stage 之前** —— 这样它与 catalog 进同一笔 commit */
-        if let (Some(line), Some(serial)) = (&self.identity.catalog_id, self.identity.serial) {
-            let ledger = crate::workbench::app::publish_book::Book {
-                serial_schema: crate::workbench::app::publish_book::BOOK_SCHEMA,
-                catalog_id: line.clone(),
-                serial,
-                revision: self.revision.clone(),
-                catalog_hash: crate::workbench::app::publish_book::sha256_hex(text.as_bytes()),
-                /* 上一代的那一笔（滞后一代是设计，见 `Book::commit_sha` 的注释） */
-                commit_sha: self.commit_sha.clone(),
-            };
+        /* ★ 账本最后写；且**必须在 git stage 之前** —— 这样它与 catalog 进同一笔 commit。
+        身份是 Tag，完整性是 catalog 全文 SHA；同 Tag 异摘要在此拒绝。 */
+        if let Some(line) = &self.identity.catalog_id {
+            let mut ledger = crate::workbench::app::publish_book::load(delivery_root)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| {
+                    crate::workbench::app::publish_book::Book::new_line(line.clone())
+                });
+            ledger.catalog_hash = crate::workbench::app::publish_book::sha256_hex(text.as_bytes());
+            ledger.commit_sha = self.commit_sha.clone();
+            let stamp = self.catalog.published_at.clone().unwrap_or_default();
+            if let Some(tag) = &self.identity.tag {
+                ledger.record(tag.clone(), ledger.catalog_hash.clone(), stamp)?;
+            } else {
+                /* 资源类发布：不占预设批次号，只记一条资源修订摘要。 */
+                ledger.record_resource_revision(ledger.catalog_hash.clone(), stamp);
+            }
             crate::workbench::app::publish_book::save(delivery_root, &ledger)?;
         }
         Ok(PublishOutcome {
@@ -2107,10 +2175,8 @@ pub fn plan_publish(
         });
     }
 
-    // 发布根（`presets/`）—— `catalog.path` 的基准，也是结构规则表的家
-    let publish_root = delivery_root
-        .parent()
-        .expect("delivery 必有父目录（发布根 presets/）");
+    // 结构规则表的家（`presets/`）—— 与交付根解耦，不再靠 delivery.parent()
+    let presets_root = presets_root_of(delivery_root);
 
     // **新世界的目录**（两端共用契约）：与客户端 `runtime::Catalog` 同一个类型、
     // 同一个 schema、同一套指纹。工作台发布的是"远端那份"，客户端检查/应用更新
@@ -2123,16 +2189,30 @@ pub fn plan_publish(
     );
 
     /*
-     * ★ **发布身份在这一刻盖章**（2026-10-28）：`catalogId` + `publishSerial` 进了
+     * ★ **发布身份在这一刻盖章**（2026-10-28）：`catalogId` + 正式 Tag 进了
      * `new_catalog` 之后，下面每一条核对、以及最后写出来的 catalog.json 都带着它。
      *
      * 与之配套的一条铁律：**它与 manifest / 账本进的是同一笔 commit**（都在
-     * `presets/delivery/` 下，`STAGE_ALLOWLIST` 一次 stage 全收），所以"目录说 43 号、
+     * `preset-data/production/delivery/` 下，`STAGE_ALLOWLIST` 一次 stage 全收），所以"目录说 43 号、
      * 账本说 42 号"这种半截状态要么根本没提交，要么被 `publish/identity` 闸拦住。
      */
     new_catalog.catalog_id = identity.catalog_id.clone();
-    new_catalog.publish_serial = identity.serial;
     new_catalog.published_at = Some(meta.stamp.clone());
+    /* 正式交付面的空间身份由生成/发布规则统一写出（与 catalog_from_artifacts 同口径）。 */
+    new_catalog.source_channel = Some("official".to_owned());
+    /*
+     * **发布索引只追加、不丢历史**：旧条目由真源 `release-index.jsonl` 派生带入，
+     * 再由 build_releases_for_publish 追加本代批次。起步前先校验：账本有历史而真源
+     * 缺失/为空/损坏 ⇒ 拒绝发布（否则从空起步会永久丢历史）。
+     */
+    let ledger = super::publish_book::load(delivery_root)?;
+    let old_releases = super::release_index_file::load_derived(
+        delivery_root,
+        ledger.as_ref(),
+        super::release_index::E_PUBLISH_INDEX_LOST_002,
+        "发布失败：发布索引真源缺失或不完整，拒绝从空索引出发（会永久丢失发布历史）；先运行 presets rebuild-index --check",
+    )?;
+    new_catalog.asset_releases = old_releases;
 
     /*
      * **最低客户端版本只有一个来源**：结构规则表（`presets/structure-signatures.toml`）
@@ -2144,9 +2224,116 @@ pub fn plan_publish(
      *
      * 查不到就留空串（不猜）。真出得来这种情况，说明有人绕过了闸 —— 那正是要看见的。
      */
-    let rules = crate::runtime::structure::RuleTable::load(publish_root)?;
+    let rules = crate::runtime::structure::RuleTable::load(&presets_root)?;
     new_catalog.apply_min_client(&rules);
+    /* 规则填完后再走旧端兼容投影：与生成器 catalog_from_artifacts 的顺序一致，候选集逐字节稳定。 */
+    new_catalog.project_for_delivery();
+    /* 正式发布索引：在 revision 快照进 PublishPlan 之前填入，索引进 revision_of，
+    写盘的 catalog 与账本记的是同一代。commitSha 用 sourceCommit（发布提交的父提交，即发布开始时 HEAD）。 */
+    let old_releases = new_catalog.asset_releases.clone();
+    let releases = crate::runtime::asset_release::build_releases_for_publish_with_tag(
+        &new_catalog,
+        meta.commit_sha.as_deref().unwrap_or_default(),
+        &meta.stamp,
+        identity.tag.as_deref(),
+    );
+    /* 发布闸：新追加的 MKP 批次必须使用发布事务分配的 Tag，且不得与任何旧条目同 Tag 异内容。 */
+    if releases.len() > old_releases.len() {
+        for r in &releases[old_releases.len()..] {
+            if r.asset_kind != crate::runtime::catalog::AssetKind::Mkp {
+                continue;
+            }
+            if let Some(tag) = identity.tag.as_deref() {
+                if r.tag != tag {
+                    return Err(AppError::invalid_argument(format!(
+                        "发布批次 Tag 不一致：账本/事务分配 {tag}，目录算出 {}（拒绝写入不同代）",
+                        r.tag
+                    )));
+                }
+            }
+            if let Some(old) = crate::runtime::asset_release::tag_content_conflict(&old_releases, r)
+            {
+                return Err(AppError::invalid_argument(format!(
+                    "发布身份冲突：Tag {} 已登记过 {} 的不同内容，禁止覆盖（旧 sha {} / 新 sha {}）",
+                    r.tag,
+                    old.asset_key,
+                    &old.sha256[..old.sha256.len().min(12)],
+                    &r.sha256[..r.sha256.len().min(12)]
+                )));
+            }
+        }
+    }
+    /*
+     * 资源类发布（没有新预设批次 Tag）不得顺手盖出新的 MKP 批次条目 ——
+     * 分类由 release_state 统一派生；这条是交付层的防御性核对。
+     */
+    if identity.tag.is_none() {
+        if let Some(r) = releases.iter().find(|r| {
+            r.asset_kind == crate::runtime::catalog::AssetKind::Mkp
+                && !old_releases.iter().any(|o| o == *r)
+        }) {
+            return Err(AppError::internal(format!(
+                "无新预设批次 Tag 的发布产生了 MKP 批次条目（{} {}）；参数类变更必须分配新号",
+                r.asset_key, r.tag
+            )));
+        }
+    }
+    /* 发布定稿收尾：新索引必须完整保留发布前的索引（同身份同 SHA），不得变短。 */
+    let mut shrink: Vec<String> = Vec::new();
+    for old in old_releases
+        .iter()
+        .filter(|r| super::release_index::is_kept_release(r))
+    {
+        match releases
+            .iter()
+            .find(|r| r.tag == old.tag && r.asset_key == old.asset_key)
+        {
+            None => shrink.push(format!(
+                "丢失 {}",
+                super::release_index::identity_label(old)
+            )),
+            Some(new) if new.sha256 != old.sha256 => shrink.push(format!(
+                "{} 的 SHA 被改",
+                super::release_index::identity_label(old)
+            )),
+            Some(_) => {}
+        }
+        if shrink.len() >= 10 {
+            break;
+        }
+    }
+    if !shrink.is_empty() {
+        return Err(AppError::invalid_argument(
+            "发布定稿后的索引比发布前少了条目或改了 SHA，拒绝写入",
+        )
+        .with_message_code(super::release_index::E_PUBLISH_INDEX_LOST_003)
+        .with_detail(shrink.join("；")));
+    }
+    /* 真源追加行只含本批新增条目；既有条目必须是派生结果的前缀（纯追加，不改写旧条目）。 */
+    if releases.len() < old_releases.len() || releases[..old_releases.len()] != old_releases[..] {
+        return Err(AppError::internal(
+            "发布索引生成结果改写了既有条目（真源只允许追加）",
+        ));
+    }
+    let added: Vec<_> = releases[old_releases.len()..].to_vec();
+    let index_batch = super::release_index::IndexLine {
+        schema: super::release_index::INDEX_LINE_SCHEMA,
+        kind: if identity.tag.is_some() {
+            "params"
+        } else {
+            "resources"
+        }
+        .to_owned(),
+        tag: identity.tag.clone(),
+        published_at: meta.stamp.clone(),
+        commit_sha: meta.commit_sha.clone().unwrap_or_default(),
+        releases: added,
+    };
+    new_catalog.set_asset_releases(releases);
     let minimum_client = new_catalog.min_client_version.clone().unwrap_or_default();
+    /* manifest 与 catalog 必须逐条对应（单一生成器同一口径）：不再只登记「可达子集」。 */
+    let manifest_assets = manifest_assets_from_catalog(&new_catalog);
+    let _ = &assets;
 
     let manifest = serde_json::json!({
         "manifestVersion": 3,
@@ -2154,7 +2341,7 @@ pub fn plan_publish(
         "updated": meta.stamp,
         "minimumClient": minimum_client,
         "version": meta.version,
-        "assets": assets,
+        "assets": manifest_assets,
     });
 
     // **收尾核对**（2026-10-02）：本次发出去的每一份文件，说明书里都登记了、字节也对得上。
@@ -2192,7 +2379,7 @@ pub fn plan_publish(
         if f.kind == crate::runtime::catalog::kind::PRESET {
             continue; // B 类下面单独核（它的 SHA 由生成侧写进目录，见 write_catalog_json）
         }
-        let on_disk = publish_root.join(&f.path);
+        let on_disk = catalog_file_on_disk(delivery_root, f);
         let bytes = std::fs::read(&on_disk).map_err(|e| {
             AppError::internal(format!("目录登记了 {}，发布根里却没有这份文件", f.path))
                 .with_detail(format!(
@@ -2275,9 +2462,92 @@ pub fn plan_publish(
         catalog: new_catalog,
         assets_copied: content.assets_checked,
         presets: presets_count,
-        files: assets.len(),
+        files: manifest_assets.len(),
         commit_sha: meta.commit_sha.clone(),
+        index_batch,
     })
+}
+
+/// 从目录构造 manifest.assets（mkp 产物 + 共享资产），保证 manifest 与 catalog 一一对应。
+pub fn manifest_assets_from_catalog(catalog: &crate::runtime::catalog::Catalog) -> Vec<DistAsset> {
+    let mut out = Vec::new();
+    for f in &catalog.files {
+        let id = if f.kind == crate::runtime::catalog::kind::PRESET {
+            f.file_name.clone()
+        } else {
+            catalog
+                .assets
+                .iter()
+                .find(|a| {
+                    crate::runtime::catalog::dest_of_asset(a).as_deref() == Some(f.path.as_str())
+                })
+                .map(|a| a.id.clone())
+                .unwrap_or_else(|| f.file_name.clone())
+        };
+        out.push(DistAsset {
+            id,
+            resource_type: f.kind.clone(),
+            machine_id: f.machine_id.clone(),
+            file_name: f.file_name.clone(),
+            relative_path: f.path.clone(),
+            sha256: f.sha256.clone().unwrap_or_default(),
+            size: f.size.unwrap_or(0),
+        });
+    }
+    out
+}
+
+/// **单一生成器收尾**：把与当前 catalog 同一代的 `manifest.json`、`source.json` 一次写出。
+///
+/// 生成（不是发布）不盖新时间、不推进发布身份；发布事务随后会带着戳与身份覆盖这两份。
+pub fn write_generated_meta(delivery_root: &Path, book: &Book<'_>) -> Result<(), AppError> {
+    let identity = PublishIdentity::inherit_from(delivery_root);
+    let catalog = built_catalog(
+        delivery_root,
+        book,
+        published_at_of(delivery_root).as_deref(),
+        &identity,
+    )?;
+    let manifest = serde_json::json!({
+        "manifestVersion": 3,
+        "channel": "production",
+        "updated": serde_json::Value::Null,
+        "minimumClient": catalog.min_client_version.clone().unwrap_or_default(),
+        "version": "",
+        "assets": manifest_assets_from_catalog(&catalog),
+    });
+    crate::fsx::atomic::atomic_write_json(&delivery_root.join(MANIFEST_FILE), &manifest)?;
+    crate::fsx::atomic::atomic_write_json(&delivery_root.join(SOURCE_FILE), &bootstrap_json())?;
+    Ok(())
+}
+
+/// **普通同步快照的发布索引校验**：生成 / 普通同步不写发布索引 ——
+/// 正式版本只由 publish 事务封版、把新批次行追加进 `release-index.jsonl` 并同批写账本。
+/// 这里只做只读校验：真源缺失/坏/冲突按 `E_RELEASE_INDEX_LOST_001` 失败；目录
+/// `assetReleases` 必须等于由 jsonl 派生的结果。返回 0（从不写入条目）。
+pub fn reconcile_asset_releases(delivery_root: &Path) -> Result<usize, AppError> {
+    let path = delivery_root.join(NEW_CATALOG_FILE);
+    if !path.exists() {
+        return Ok(0);
+    }
+    let bytes = std::fs::read(&path)?;
+    let catalog = crate::runtime::Catalog::parse(&bytes)?;
+    let ledger = super::publish_book::load(delivery_root)?;
+    let derived = super::release_index_file::load_derived(
+        delivery_root,
+        ledger.as_ref(),
+        super::release_index::E_RELEASE_INDEX_LOST_001,
+        "发布索引真源缺失或不完整；先运行 presets rebuild-index --check",
+    )?;
+    let current = super::release_index::canonical_releases(&catalog.asset_releases);
+    if let Some(diff) = super::release_index::derived_diff_detail(&derived, &current) {
+        return Err(AppError::invalid_argument(
+            "目录的 assetReleases 与 release-index.jsonl 派生结果不一致",
+        )
+        .with_message_code(super::release_index::E_RELEASE_INDEX_LOST_001)
+        .with_detail(format!("{diff}；运行 presets generate 重算")));
+    }
+    Ok(0)
 }
 
 /// **只重算 catalog.json**（不动 manifest / source）—— [`publish_into`] 的目录那一半。
@@ -2301,7 +2571,7 @@ pub fn plan_publish(
 /// 口径）—— 所以调用方要先把引用资产补进交付根（`write_content`），否则就是
 /// 「目录登记了，文件不在」。
 ///
-/// ★ **发布身份（`catalogId` / `publishSerial`）在这里一律沿用盘上那一份**
+/// ★ **发布身份（`catalogId` / 正式 Tag）在这里一律沿用盘上那一份**
 /// （2026-10-28）：生成重算目录**不是发布事件**，序号与发布线一分不动。
 /// 只有 [`publish_into`] 才会带着新的 `PublishIdentity` 覆盖它。
 pub fn write_catalog_json(
@@ -2327,38 +2597,49 @@ pub fn published_at_of(delivery_root: &Path) -> Option<String> {
         .published_at
 }
 
-/// **目录里的发布身份**（`catalogId` + `publishSerial`）。
-///
-/// 三个来源，按优先级：发布事务分配 ⇒ 盘上那份沿用 ⇒ 都没有（`None` = 不知道）。
-/// 「谁分配」只有一处（[`publish_into`]），这里是它的传递载体。
+/// **目录里的发布身份**（`catalogId` + 正式 Tag）。Tag 是唯一身份，没有序号。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PublishIdentity {
     pub catalog_id: Option<String>,
-    pub serial: Option<u64>,
+    pub tag: Option<String>,
 }
 
 impl PublishIdentity {
-    /// **沿用盘上那一份**（生成 / 重算目录用）：发布重心算目录不是发布事件。
-    ///
-    /// 读不出来 = 不知道（两格都 `None`），不猜一个 —— 与 `publishedAt` 同一套保守口径。
+    /// 沿用盘上那一份（生成 / 重算用）：身份从 Tag 账本读，读不出来 = 不知道。
     pub fn inherit_from(delivery_root: &Path) -> Self {
-        let Ok(raw) = std::fs::read(delivery_root.join(NEW_CATALOG_FILE)) else {
-            return Self::default();
+        /* 发布身份只来自发布账本；没有账本 = 还没发布过，不沿用目录里可能残留的旧身份。 */
+        let Some(book) = crate::workbench::app::publish_book::load(delivery_root)
+            .ok()
+            .flatten()
+        else {
+            return Self {
+                catalog_id: None,
+                tag: None,
+            };
         };
-        let Ok(catalog) = crate::runtime::catalog::Catalog::parse(&raw) else {
-            return Self::default();
-        };
+        let catalog_id = std::fs::read(delivery_root.join(NEW_CATALOG_FILE))
+            .ok()
+            .and_then(|raw| crate::runtime::Catalog::parse(&raw).ok())
+            .and_then(|c| c.catalog_id)
+            .or(Some(book.catalog_id));
         Self {
-            catalog_id: catalog.catalog_id.clone(),
-            serial: catalog.publish_serial,
+            catalog_id,
+            tag: book.latest_tag,
         }
     }
 
-    /// 一个正式发布事务分到的那一代。
-    pub fn new_line(catalog_id: impl Into<String>, serial: u64) -> Self {
+    pub fn new_line(catalog_id: impl Into<String>, tag: impl Into<String>) -> Self {
         Self {
             catalog_id: Some(catalog_id.into()),
-            serial: Some(serial),
+            tag: Some(tag.into()),
+        }
+    }
+
+    /// 资源类发布：有发布线身份，但不分配新的预设批次 Tag。
+    pub fn new_resource(catalog_id: impl Into<String>) -> Self {
+        Self {
+            catalog_id: Some(catalog_id.into()),
+            tag: None,
         }
     }
 }
@@ -2388,7 +2669,7 @@ pub fn built_catalog(
 ///
 /// ★ **2026-10-04 起口径改成「登记面 == 实体面」**（裁决 C/甲）：不再"只查交付集合"。
 /// 现在**catalog 登记的每一条**都要在 `发布根 + catalog.path` 处真能取到 ——
-/// A 类查 `presets/`（原地交付），B 类查 `presets/delivery/`（渲染产物）。
+/// A 类查 `presets/`（原地交付），B 类查 `preset-data/production/delivery/`（渲染产物）。
 ///
 /// 旧的"登记面刻意比交付面宽"那句话作废了：那是"复制进 delivery"时代的说法，
 /// 也正是 0.2mm 那 4 份登记了却取不到的根源（`PUBLISH-ARCHITECTURE.md` §3）。
@@ -2400,11 +2681,6 @@ pub fn audit_catalog(delivery_root: &Path, book: &Book<'_>) -> Result<(), String
     };
     let catalog: crate::runtime::catalog::Catalog = serde_json::from_slice(&bytes)
         .map_err(|e| format!("catalog.json 读不出来（{e}）—— 客户端按它做下载校验，坏了要重算"))?;
-
-    let publish_root = match delivery_root.parent() {
-        Some(p) => p,
-        None => return Err("交付根没有父目录（发布根）—— 布局不对".to_owned()),
-    };
 
     // 自产：content 三份 + catalog.json（生成与发布都会写）—— 只查在不在 delivery 里
     let self_made: std::collections::BTreeSet<&str> = CONTENT_FILES
@@ -2423,9 +2699,13 @@ pub fn audit_catalog(delivery_root: &Path, book: &Book<'_>) -> Result<(), String
             bad.push(format!("{rel}（该发的自产文件不在）"));
         }
     }
-    // ② **登记的每一条**：按 `发布根 + path` 定位（A 类在 presets/，B 类在 presets/delivery/）
+    // ② **登记的每一条**：按 `发布根 + path` 定位（A 类在 presets/，B 类在 preset-data/production/delivery/）
     //    判据在 `drift_of` —— 生成页的漂移提示与这里同一条，不养第二套
-    bad.extend(drift_of(&catalog, publish_root).into_iter().map(|(_, m)| m));
+    bad.extend(
+        drift_of(&catalog, delivery_root)
+            .into_iter()
+            .map(|(_, m)| m),
+    );
     // ③ delivery 残留：`delivery/` 里有、本次发布会发的东西里没有的（delivery 面，不含 A 类）
     for rel in scan_strays(delivery_root, &delivery_expected_set(book)) {
         if publish_only.contains(rel.as_str()) {
@@ -2828,7 +3108,7 @@ mod tests {
     /// ★ **登记面 == 实体面**（2026-10-04 裁决 C/甲的核心判据）。
     ///
     /// 旧口径是"只查交付集合"（登记面刻意比交付面宽）；现在**每一条登记都要取得到**，
-    /// 判据面是 **发布根 + `catalog.path`**：A 类查 `presets/`、B 类查 `presets/delivery/`。
+    /// 判据面是 **发布根 + `catalog.path`**：A 类查 `presets/`、B 类查 `preset-data/production/delivery/`。
     #[test]
     fn audit_requires_every_registered_path_to_exist() {
         let mut f = Fixture::load();
@@ -2916,6 +3196,7 @@ mod tests {
             version_id: String::new(),
             sha256: sha,
             size,
+            ..Default::default()
         };
         let catalog = Catalog {
             files: vec![
@@ -2932,7 +3213,7 @@ mod tests {
         crate::fsx::atomic::atomic_write(&root.path().join("assets/bytes.bin"), b"diff").unwrap();
         crate::fsx::atomic::atomic_write(&root.path().join("assets/noexp.bin"), b"x").unwrap();
 
-        let got = drift_of(&catalog, root.path());
+        let got = drift_of(&catalog, &root.path().join("delivery"));
         let reason = |path: &str| {
             got.iter()
                 .find(|(d, _)| d.path == path)
@@ -3208,11 +3489,9 @@ mod tests {
         let expected = delivery_expected_set(&book);
         assert_eq!(
             expected.len(),
-            12,
-            "content 3 + manifest 1 + catalog.json 1 + source.json 1 + **release.json 1（M6 起\
-             住交付根）** + **release-preview.json 1（2026-11-05 双通道）**\
-             + **publish-serial.json 1（2026-10-28 起发布账本也住交付根）**\
-             + mkp 产物 3 = 12（A 类不在 delivery 面：它原地住在发布根的 assets/ 下）"
+            17,
+            "content 3 + manifest 1 + catalog.json 1 + source.json 1 + **4 份平台清单** \
+             + **4 份清单分离签名** + mkp 产物 3 = 17（发布账本已移到 production 根，A 类资产原地交付不进 delivery）"
         );
         assert!(expected.contains("mkp/presets/A1-standard.toml"));
         assert!(
@@ -3258,7 +3537,10 @@ mod tests {
             stamp: "2026-09-24T00:00:00Z".to_owned(),
             channel: "stable".to_owned(),
             version: String::new(),
-            identity: Some(PublishIdentity::new_line("support-ease", 1)),
+            identity: Some(PublishIdentity::new_line(
+                "support-ease",
+                "preset-v0.0.20.0",
+            )),
             commit_sha: None,
         };
         let err = publish_into(&delivery, asset_root.path(), &book, &meta)
@@ -3471,7 +3753,10 @@ mod tests {
             stamp: "2026-11-07T00:00:00Z".to_owned(),
             channel: "stable".to_owned(),
             version: String::new(),
-            identity: Some(PublishIdentity::new_line("support-ease", 1)),
+            identity: Some(PublishIdentity::new_line(
+                "support-ease",
+                "preset-v0.0.20.0",
+            )),
             commit_sha: None,
         };
         let out = publish_into(&delivery, asset_root.path(), &book, &meta)
@@ -3533,7 +3818,7 @@ mod tests {
         let expected = delivery_expected_set(&book);
         // 反空转锚点（2026-10-04 改口径后）：content 3 + manifest 1 + catalog.json 1
         // + source.json 1 + **release.json 1（M6 起软件发布信息也住交付根）**
-        // + **publish-serial.json 1（2026-10-28 起发布账本也住交付根）** + mkp 9
+        // + **publish-tag.json 1（2026-10-28 起发布账本也住交付根）** + mkp 9
         // + **release-preview.json 1（2026-11-05 双通道）**
         // （五台机型全部有套餐）—— **A 类资产不在 delivery 面**
         assert!(
@@ -3545,6 +3830,12 @@ mod tests {
             "release.json 是交付根的合法住客（M6 软件发布链），不算残留 —— \
              少了它发布闸永远拦着预设发布，「清理残留」还会把客户端更新要用的文件扔进回收站"
         );
+        for manifest in SOFTWARE_RELEASE_FILES {
+            assert!(
+                expected.contains(&format!("{manifest}.sig")),
+                "{manifest}.sig 是软件清单的分离签名，与清单同链同批 —— 不算预设残留"
+            );
+        }
         // **9 份 MKP 产物名单独立锚定**：命名函数逐版算出（wb_generate 将写的名单），
         // 与交付集合必须一致 —— 这是发布集合在真数据下的目标形状
         let mkp_names: std::collections::BTreeSet<String> = real
@@ -3704,12 +3995,12 @@ mod tests {
 
     /* ---------- 第十七刀：Bootstrap（规范化 / 生成 / 两端形状） ---------- */
 
-    /// **仓库地址** → 默认 `main/presets/delivery/source.json` 的 raw ——
+    /// **仓库地址** → 默认 `main/preset-data/production/delivery/source.json` 的 raw ——
     /// 用户只表达"我有一个仓库"，ref 与交付路径由系统补（Bootstrap 是内部机制）。
     /// `.git` 只是克隆地址的一种写法，不是产品语义，去掉即可。
     #[test]
     fn repo_urls_get_the_default_delivery_entry() {
-        let want = "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/source.json";
+        let want = "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/source.json";
         for input in [
             "https://github.com/MuCoreBenC/MKPSupportEase",
             "https://github.com/MuCoreBenC/MKPSupportEase/",
@@ -3730,10 +4021,10 @@ mod tests {
     fn blob_urls_turn_into_raw_urls() {
         assert_eq!(
             normalize_bootstrap_url(
-                "https://github.com/MuCoreBenC/MKPSupportEase/blob/main/presets/delivery/source.json"
+                "https://github.com/MuCoreBenC/MKPSupportEase/blob/main/preset-data/production/delivery/source.json"
             )
             .expect("blob 页该转成 raw"),
-            "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/source.json"
+            "https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/source.json"
         );
         /* 人指了别的路径也照办 —— 不因为"默认是 A"就把显式的 B 改掉 */
         assert_eq!(
@@ -3756,12 +4047,12 @@ mod tests {
 
     /// **Gitee 是同一座桥**：仓库地址 / `.git` 补默认入口、blob 转 raw、
     /// **raw 与网页同域所以"已经是 raw"要认出来原样吐回**、目录页拒。
-    /// 最后一例是入库配置里的真值（`workbench/bootstrap.json` 的 giteeBootstrapUrl）——
+    /// 最后一例是入库配置里的真值（`workbench/data-spaces.json` 的 gitee 身份）——
     /// 保存时走一遍规范化必须原样通过，不能被改写。
     #[test]
     fn gitee_urls_follow_the_same_bridge() {
         let want =
-            "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/presets/delivery/source.json";
+            "https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery/source.json";
         for input in [
             "https://gitee.com/MuCoreBenC/MKPSupportEase",
             "https://gitee.com/MuCoreBenC/MKPSupportEase/",
@@ -3831,6 +4122,15 @@ mod tests {
             crate::runtime::source::RELEASE_PREVIEW_FILE,
             "双通道：预览清单也在寻址声明里（相对引用，不写绝对 URL）"
         );
+        assert_eq!(
+            v["releaseWindows"],
+            crate::runtime::source::RELEASE_WINDOWS_FILE,
+            "每平台一份清单：Windows 正式版有自己的声明格"
+        );
+        assert_eq!(
+            v["releaseWindowsPreview"],
+            crate::runtime::source::RELEASE_WINDOWS_PREVIEW_FILE
+        );
         assert_eq!(v["filesRoot"], "..");
         let text = v.to_string();
         assert!(
@@ -3870,9 +4170,9 @@ mod tests {
         presets.set_asset_root(&repo.join(crate::runtime::catalog::REPO_ASSET_ROOT));
         let c = Committed::default();
         let d = crate::workbench::domain::patch::Draft::default();
-        let book = Book::new(&presets, &c, &d);
+        let _book = Book::new(&presets, &c, &d);
 
-        let delivery_root = presets_root.join("delivery");
+        let delivery_root = crate::workbench::paths::delivery_root_at(&presets_root);
         let manifest: serde_json::Value = serde_json::from_slice(
             &std::fs::read(delivery_root.join(MANIFEST_FILE)).expect("入库的 manifest.json 在"),
         )
@@ -3882,64 +4182,38 @@ mod tests {
         )
         .expect("catalog 该解析得动");
 
-        // 期望交付集的两半：资产半 = 有落点的可达资产；B 类半 = catalog 登记的全部产物
-        //（真仓库里 9 份产物都已生成并入库 —— build_state 属于工作台会话态，
-        //  这条真数据判据以盘上交付面与登记面为准）
-        let expected_assets: std::collections::BTreeSet<String> = referenced_assets(&book)
-            .iter()
-            .filter_map(crate::runtime::catalog::dest_of_asset)
-            .collect();
-
-        let manifest_paths: std::collections::BTreeSet<String> = manifest["assets"]
+        let manifest_entries = manifest["assets"]
             .as_array()
-            .expect("manifest.assets 是数组")
+            .expect("manifest.assets 是数组");
+        let manifest_paths: std::collections::BTreeSet<String> = manifest_entries
             .iter()
             .map(|a| a["relativePath"].as_str().expect("relativePath").to_owned())
             .collect();
         let catalog_paths: std::collections::BTreeSet<String> =
             catalog.files.iter().map(|f| f.path.clone()).collect();
 
-        // ① 资产半：manifest 的资产条目**恰好等于**有落点的可达资产
-        let manifest_assets: std::collections::BTreeSet<String> = manifest_paths
-            .iter()
-            .filter(|p| !p.starts_with("delivery/"))
-            .cloned()
-            .collect();
+        /* 单一生成器的规则：manifest 与 catalog 必须逐条对应，SHA / size 也必须同源。 */
         assert_eq!(
-            manifest_assets, expected_assets,
-            "manifest 的资产半必须恰好等于可达有落点集 —— 多了（登记了没发）或少了（发了没登记）都红"
+            manifest_paths, catalog_paths,
+            "manifest 与 catalog 必须逐条对应（少了=漏发，多了=登记了不存在的资源）"
         );
-        // ② B 类半：catalog 登记的每一条产物都在 manifest 里（登记了产物却没发 = 漏发）
-        let catalog_b: std::collections::BTreeSet<String> = catalog_paths
-            .iter()
-            .filter(|p| p.starts_with("delivery/"))
-            .cloned()
-            .collect();
-        let manifest_b: std::collections::BTreeSet<String> = manifest_paths
-            .iter()
-            .filter(|p| p.starts_with("delivery/"))
-            .cloned()
-            .collect();
-        assert_eq!(catalog_b, manifest_b, "B 类登记面 == 交付面");
-        // ③ 不变式：manifest ⊆ catalog
-        assert!(
-            manifest_paths.is_subset(&catalog_paths),
-            "manifest ⊆ catalog（说明书不许登记目录里没有的资源）"
-        );
-        // ④ 差集的每一条都必须"不在可达有落点集合"里 —— 即纯登记、当前无人引用
         for f in &catalog.files {
-            if !manifest_paths.contains(&f.path) {
-                assert!(
-                    !expected_assets.contains(&f.path),
-                    "差集条目 {} 在可达交付集里却没进 manifest —— 那才是漏发",
-                    f.path
-                );
-            }
+            let m = manifest_entries
+                .iter()
+                .find(|a| a["relativePath"].as_str() == Some(f.path.as_str()))
+                .unwrap_or_else(|| panic!("manifest 缺 {}", f.path));
+            assert_eq!(
+                m["sha256"].as_str(),
+                f.sha256.as_deref(),
+                "{} SHA 对齐",
+                f.path
+            );
+            assert_eq!(m["size"].as_u64(), f.size, "{} size 对齐", f.path);
         }
     }
 
     /// **交付面 catalog 与重建一致**（`RESOURCE-ADDRESSING-ROADMAP.md` §6.2；
-    /// CLI 出口 `gen-catalog` 的交付重算与工作台 `write_catalog_json` 同一条构建内核 ——
+    /// CLI 出口 单一生成器 的交付重算与工作台 `write_catalog_json` 同一条构建内核 ——
     /// 这条判据盯"入库的那份没有未经审阅的变化"，与 `embedded_matches_rebuild` 同思路）。
     ///
     /// ★ `publishedAt` **不参与这条比对**（2026-10-06）：它是**事件事实**（这一次发布的
@@ -3958,16 +4232,17 @@ mod tests {
 
         let mut rebuilt = crate::runtime::catalog::Catalog::build_from_presets_lenient(
             &presets,
-            &repo.join("presets/delivery/mkp/presets"),
+            &repo.join("preset-data/production/delivery/mkp/presets"),
         );
         let rules = crate::runtime::structure::RuleTable::load(&presets_root).expect("规则表在");
         rebuilt.apply_min_client(&rules);
 
-        let committed = std::fs::read_to_string(repo.join("presets/delivery/catalog.json"))
-            .expect("入库的交付面 catalog 在（2026-10-05 起入库）");
+        let committed =
+            std::fs::read_to_string(repo.join("preset-data/production/delivery/catalog.json"))
+                .expect("入库的交付面 catalog 在（2026-10-05 起入库）");
         /*
          * 戳与**发布身份**都从入库那份里取、补到重建结果上：它们是发布事件的痕迹，
-         * 不来自源（2026-10-28 加了 `catalogId` / `publishSerial` 之后同一条道理 ——
+         * 不来自源（2026-10-28 加了 `catalogId` / 正式 Tag 之后同一条道理 ——
          * 重建永远算不出"第几号"，那不算不一致）。
          *
          * ★ 这两格与 `published_at` 一起**不进 `revision_of`**：所以就算这里补错了，
@@ -3976,13 +4251,33 @@ mod tests {
          */
         let on_disk = crate::runtime::catalog::Catalog::parse(committed.as_bytes())
             .expect("入库的交付面 catalog 读得出来");
-        rebuilt.published_at = on_disk.published_at.clone();
-        rebuilt.catalog_id = on_disk.catalog_id.clone();
-        rebuilt.publish_serial = on_disk.publish_serial;
+        rebuilt.source_channel = Some("official".to_owned());
+        /* 交付面还要走同一道旧端兼容投影，否则测的是"未投影的重建"，与入库产物必差。 */
+        rebuilt.project_for_delivery();
+        /* 只比较**源可推导**的语义内容：事件时间、发布身份、git 快照、生成时刻不进一致性判据
+        （这些字段变化不是数据错误，不应冻结动态数据）。 */
+        fn semantic(mut c: crate::runtime::catalog::Catalog) -> serde_json::Value {
+            c.revision.clear();
+            c.published_at = None;
+            c.catalog_id = None;
+            c.publish_serial = None;
+            c.development_revision = None;
+            c.asset_releases.clear();
+            c.asset_source_snapshots.clear();
+            c.source_updated_at = None;
+            c.source_updated_commit = None;
+            c.generated_at_by_file.clear();
+            serde_json::to_value(c).expect("序列化")
+        }
         assert_eq!(
-            committed.trim(),
-            rebuilt.to_pretty_json().expect("该序列化得出").trim(),
-            "交付面 catalog 与重建不一致 —— 改了源/产物后重跑 `cargo run --bin gen-catalog`"
+            on_disk.source_channel.as_deref(),
+            Some("official"),
+            "正式交付面必须由生成规则写出 sourceChannel=official"
+        );
+        assert_eq!(
+            semantic(on_disk),
+            semantic(rebuilt),
+            "交付面 catalog 的源推导内容与重建不一致 —— 重跑单一生成器，不要手改 catalog"
         );
     }
 
@@ -4065,6 +4360,44 @@ mod tests {
         assert!(
             candidate_set(&env.delivery, &book).is_ok(),
             "确定性硬闸放行"
+        );
+    }
+
+    /// 生成候选与发布定稿必须算出同一个 revision：投影前后各算一次会让
+    /// 工作台永远报 `catalog.json` 待更新（revision 差一位，其它字节全一样）。
+    #[test]
+    fn candidate_catalog_revision_matches_publish_finalization() {
+        let env = CandidateEnv::new();
+        generate_transaction(
+            &env.delivery,
+            &env.trash,
+            &env.asset_root,
+            &env.book(),
+            "baseline",
+            None,
+            false,
+        )
+        .expect("首次生成");
+
+        let on_disk = crate::runtime::Catalog::parse(
+            &std::fs::read(env.delivery.join(NEW_CATALOG_FILE)).unwrap(),
+        )
+        .unwrap();
+        let meta = PublishMeta {
+            stamp: "2026-12-19T00:00:00Z".to_owned(),
+            channel: "stable".to_owned(),
+            version: String::new(),
+            identity: Some(PublishIdentity::new_line(
+                "support-ease",
+                "preset-v0.0.20.0",
+            )),
+            commit_sha: Some("c".to_owned()),
+        };
+        let plan = plan_publish(&env.delivery, &env.asset_root, &env.book(), &meta)
+            .expect("发布定稿算得出");
+        assert_eq!(
+            plan.catalog.revision, on_disk.revision,
+            "生成候选与发布定稿必须同一指纹，否则工作台会一直显示 catalog.json 待更新"
         );
     }
 
@@ -4502,5 +4835,56 @@ mod tests {
             "比较不了就该报错，不能当成已生成"
         );
         assert!(delivery_status(&env.delivery, &env.book()).is_err());
+    }
+
+    #[test]
+    fn reconcile_never_invents_unpublished_release_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let old = crate::runtime::asset_release::make_release(
+            crate::runtime::catalog::AssetKind::Mkp,
+            "A1/FAST",
+            "0.0.6.5",
+            "preset-v0.0.6.5",
+            "old",
+            "sha-a",
+            "2026-12-18T00:00:00Z",
+            Some("0.0.6".to_owned()),
+            None,
+        );
+        let file = crate::runtime::catalog::CatalogFile {
+            kind: crate::runtime::catalog::kind::PRESET.to_owned(),
+            file_name: "A1-fast.toml".to_owned(),
+            path: "delivery/mkp/presets/A1-fast.toml".to_owned(),
+            machine_id: "A1".to_owned(),
+            version_id: "FAST".to_owned(),
+            sha256: Some("sha-new".to_owned()),
+            size: Some(10),
+            ..Default::default()
+        };
+        let catalog = crate::runtime::Catalog {
+            catalog_schema: crate::runtime::catalog::CATALOG_SCHEMA,
+            revision: "r1".to_owned(),
+            published_at: Some("2026-12-18T00:00:00Z".to_owned()),
+            files: vec![file],
+            asset_releases: vec![old.clone()],
+            ..Default::default()
+        };
+        let before = catalog.to_pretty_json().unwrap();
+        crate::fsx::atomic::atomic_write(&root.join("catalog.json"), before.as_bytes()).unwrap();
+        /* 新真源语义：catalog 的 assetReleases 必须由 release-index.jsonl 派生。 */
+        let lines = crate::workbench::app::release_index::seed_index_lines_from_releases(
+            std::slice::from_ref(&old),
+        );
+        crate::workbench::app::release_index_file::write_lines(root, &lines).unwrap();
+        assert_eq!(
+            super::reconcile_asset_releases(root).unwrap(),
+            0,
+            "生成/reconcile 不得新增未发布的正式版本条目"
+        );
+        let after =
+            crate::runtime::Catalog::parse(&std::fs::read(root.join("catalog.json")).unwrap())
+                .unwrap();
+        assert_eq!(after.asset_releases, vec![old]);
     }
 }

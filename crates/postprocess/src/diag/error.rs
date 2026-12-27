@@ -41,6 +41,25 @@ use std::io;
 use crate::diag::messages;
 use crate::postproc::disk::collision::CollisionFacts;
 
+/// 越界判的是哪条路径。**事实，不是文案**：界面据此决定要不要画笔尖那一层。
+///
+/// - `Model`：早检在原文模型上判的，Pass1 还没跑，没有涂胶路径；
+/// - `Glue`：逐行闸在后处理生成的涂胶 / 塔路径上判的，带笔尖偏移。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundarySubject {
+    Model,
+    Glue,
+}
+
+/// 越界时用的允许范围是哪一个。**结构化事实**，上层不许再按错误码猜。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundaryLimit {
+    /// 机型打印范围（`min/max x/y`）。
+    Machine,
+    /// 涂胶范围（`glue_min/max x/y`）。
+    Glue,
+}
+
 /// 后处理错误。每个变体都必须能给出 `E_*_NNN` 形式的稳定错误码。
 ///
 /// **变体字段是"事实"，不是"句子"**：`message` / `path` 这些是渲染参数（表里的
@@ -84,6 +103,17 @@ pub enum PostprocError {
     /// `large_enum_variant` / `result_large_err` 当场红）。装箱之后变体回到指针大小。
     Collision { facts: Box<CollisionFacts> },
 
+    /// 无稀疏层：G-code 头部缺少必需的净空参数（`E_NO_SPARSE_TOWER_001`）。
+    NoSparseHeader { missing: String },
+
+    /// 无稀疏层碰撞 / 挪塔失败（`E_NO_SPARSE_TOWER_002` 撞了 / `E_NO_SPARSE_TOWER_003`
+    /// 板上无可挪位置或挪完仍撞）。`record` 带完整归档事实（含图示几何）。
+    NoSparseCollision {
+        code: &'static str,
+        message: String,
+        record: Box<crate::postproc::compact_tower::CompactTowerRecord>,
+    },
+
     /// 校准生成/插入失败，`E_CAL_FAILED_001`。
     Calibration { message: String },
 
@@ -123,6 +153,38 @@ pub enum PostprocError {
         code: &'static str,
         /// 已拼好的从句串（表里 `["E_GCODE_BOUNDARY_00x"]` 的 `{sides}`）。
         sides: String,
+        /// 判的是原文模型还是生成的涂胶路径；上层据此决定 `pen` 要不要带出来。
+        subject: BoundarySubject,
+        /// 这次判用的是哪一份允许范围；上层据此取框，不按错误码猜。
+        limit: BoundaryLimit,
+        /// 真正越界的那一点（判据坐标系）。逐行闸有；早检只有全文极值，给 `None`。
+        point: Option<(f64, f64)>,
+    },
+
+    /// 调试驻点超出可打印区，`E_CFG_DEBUG_ANCHOR_001`。
+    ///
+    /// 与 [`Self::Boundary`] 分开：那一支说的是模型路径越界，这一支是用户在设置页
+    /// 填的驻点。`min` / `max` 是**已经留过边距**的范围，用户照着改就行。
+    DebugAnchor { x: f64, min: f64, max: f64 },
+
+    /// 收尾抬 Z 之后又下潜，`E_GCODE_FINAL_DIVE_001`。
+    ///
+    /// 写盘前硬闸命中：成品里切片器抬 Z 锚点之后出现低于锚点的 Z，继续落盘会让
+    /// 喷嘴带着笔扎回已打印的模型。`line_no` 是**成品**里的 1-based 行号。
+    FinalDive {
+        anchor_z: f64,
+        actual_z: f64,
+        line_no: usize,
+    },
+
+    /// 我们自己的收尾抬高之后又下潜，`E_GCODE_FINAL_DIVE_002`。
+    ///
+    /// 闸 B：成品里最后一条 `TailRaise`（校准块抬到 Z100 / 低模型收尾补的抬 Z）
+    /// 之后出现低于该高度的 Z。校准块内部的低位动作在锚点之前，不算。
+    FinalDiveAfterOwnTail {
+        anchor_z: f64,
+        actual_z: f64,
+        line_no: usize,
     },
 }
 
@@ -145,12 +207,17 @@ impl PostprocError {
             Self::MissingMachine { .. } => "E_CFG_PARSE_001",
             Self::InvalidConfig { .. } => "E_CFG_INVALID_001",
             Self::Collision { .. } => "E_GCODE_COLLISION_001",
+            Self::NoSparseHeader { .. } => "E_NO_SPARSE_TOWER_001",
+            Self::NoSparseCollision { code, .. } => code,
             Self::Calibration { .. } => "E_CAL_FAILED_001",
             Self::CalibrationMismatch { code, .. } => code,
             Self::Processing { .. } => "E_GCODE_FAILED_001",
             Self::Write { .. } => "E_FILE_READ_001",
             Self::Cancelled { .. } => "E_SYS_CANCELLED_001",
             Self::Boundary { code, .. } => code,
+            Self::DebugAnchor { .. } => "E_CFG_DEBUG_ANCHOR_001",
+            Self::FinalDive { .. } => "E_GCODE_FINAL_DIVE_001",
+            Self::FinalDiveAfterOwnTail { .. } => "E_GCODE_FINAL_DIVE_002",
         }
     }
 
@@ -173,6 +240,8 @@ impl PostprocError {
             Self::MissingMachine { path } => vec![("path", path.clone())],
             Self::InvalidConfig { message } => vec![("detail", message.clone())],
             Self::Collision { .. } => Vec::new(),
+            Self::NoSparseHeader { missing } => vec![("missing", missing.clone())],
+            Self::NoSparseCollision { message, .. } => vec![("detail", message.clone())],
             Self::Calibration { message } => vec![("detail", message.clone())],
             Self::CalibrationMismatch { message, .. } => vec![("diagnostics", message.clone())],
             Self::Processing { message } => vec![("detail", message.clone())],
@@ -181,6 +250,25 @@ impl PostprocError {
             }
             Self::Cancelled { message } => vec![("detail", message.clone())],
             Self::Boundary { sides, .. } => vec![("sides", sides.clone())],
+            Self::DebugAnchor { x, min, max } => vec![
+                ("x", format!("{x:.1}")),
+                ("min", format!("{min:.1}")),
+                ("max", format!("{max:.1}")),
+            ],
+            Self::FinalDive {
+                anchor_z,
+                actual_z,
+                line_no,
+            }
+            | Self::FinalDiveAfterOwnTail {
+                anchor_z,
+                actual_z,
+                line_no,
+            } => vec![
+                ("line_no", line_no.to_string()),
+                ("anchor_z", format!("{anchor_z:.3}")),
+                ("actual_z", format!("{actual_z:.3}")),
+            ],
         }
     }
 
@@ -198,6 +286,14 @@ impl PostprocError {
     pub fn collision_facts(&self) -> Option<&CollisionFacts> {
         match self {
             Self::Collision { facts } => Some(facts.as_ref()),
+            _ => None,
+        }
+    }
+
+    /// 无稀疏层这一趟的归档记录（只有 `NoSparseCollision` 会带）。
+    pub fn no_sparse_record(&self) -> Option<&crate::postproc::compact_tower::CompactTowerRecord> {
+        match self {
+            Self::NoSparseCollision { record, .. } => Some(record.as_ref()),
             _ => None,
         }
     }
@@ -252,6 +348,14 @@ mod tests {
             PostprocError::Collision {
                 facts: Box::new(CollisionFacts::default()),
             },
+            PostprocError::NoSparseHeader {
+                missing: "nozzle_height".into(),
+            },
+            PostprocError::NoSparseCollision {
+                code: "E_NO_SPARSE_TOWER_002",
+                message: "toolhead@12.3".into(),
+                record: Box::new(crate::postproc::compact_tower::CompactTowerRecord::default()),
+            },
             PostprocError::Calibration {
                 message: "cal".into(),
             },
@@ -276,10 +380,31 @@ mod tests {
             PostprocError::Boundary {
                 code: "E_GCODE_BOUNDARY_001",
                 sides: "当前Y：181.4mm，允许范围：≤180.0mm".into(),
+                subject: crate::diag::BoundarySubject::Model,
+                limit: crate::diag::BoundaryLimit::Machine,
+                point: None,
             },
             PostprocError::Boundary {
                 code: "E_GCODE_BOUNDARY_002",
                 sides: "当前X：10.0mm，允许范围：≥20.0mm".into(),
+                subject: crate::diag::BoundarySubject::Glue,
+                limit: crate::diag::BoundaryLimit::Glue,
+                point: Some((10.0, 100.0)),
+            },
+            PostprocError::DebugAnchor {
+                x: 180.0,
+                min: 10.0,
+                max: 170.0,
+            },
+            PostprocError::FinalDive {
+                anchor_z: 141.4,
+                actual_z: 14.2,
+                line_no: 430660,
+            },
+            PostprocError::FinalDiveAfterOwnTail {
+                anchor_z: 100.0,
+                actual_z: 14.2,
+                line_no: 3690,
             },
         ]
     }
@@ -419,6 +544,9 @@ mod tests {
         let boundary = PostprocError::Boundary {
             code: "E_GCODE_BOUNDARY_001",
             sides: "当前X：185.9mm，允许范围：≤180.0mm".into(),
+            subject: BoundarySubject::Model,
+            limit: crate::diag::BoundaryLimit::Machine,
+            point: None,
         };
         assert_eq!(boundary.code(), "E_GCODE_BOUNDARY_001");
         let body = boundary.body();

@@ -50,7 +50,7 @@ use tauri::AppHandle;
 
 use crate::error::AppError;
 use crate::fsx::paths::internal_root;
-use crate::presetdata::registry::{Scope, VariantMode};
+use crate::presetdata::registry::{Scope, VariantMode, ZeroSemantics};
 use crate::presetdata::resolve::{effective_of, visible_keys_of, Overrides};
 use crate::presetdata::{Asset, AssetKind, Dimensions, ShowOp, UiComponent, ValueType};
 use crate::runtime;
@@ -500,6 +500,207 @@ pub async fn get_version_files(
     })
 }
 
+/// 统一资产解析的跨端结果。单独下载与套餐下载共用这一条命令，
+/// 页面上不再各自比较版本（Spec §5.4）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetResolutionDto {
+    pub asset_kind: String,
+    pub asset_key: String,
+    /// 选中的版本号；无兼容候选时为 `null`
+    pub version: Option<String>,
+    /// Tag 身份；无候选时为 `null`
+    pub tag: Option<String>,
+    /// 内容身份：资产 + 发布 + 字节；同路径换发布后不继承旧账
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
+    /// 五类发布身份稳定词；无候选时为 `null`
+    pub identity: Option<String>,
+    /// 资产 Tag 的实际发布时间；开发快照无发布时间 ⇒ `null`，不拿生成时间顶替
+    pub published_at: Option<String>,
+    pub sha256: Option<String>,
+    pub compat: String,
+    /// 字段级兼容：`Compatible` / `CapabilityLimited` / `Incompatible` / `Unknown`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_compat: Option<String>,
+    /// 字段级判定理由（工作台/诊断用）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_reason: Option<String>,
+    /// 当前版本看不到、需要更新客户端才能查看/编辑的能力字段
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub field_capability: Vec<String>,
+    /// 能看到这些能力字段的建议客户端版本
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_suggested_client: Option<String>,
+    /// 版本发现层：候选里最新的发布版本（不管是否兼容）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_version: Option<String>,
+    /// 兼容性层：当前客户端最后可用的兼容版本（= `version`，显式给出避免前端猜）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_compatible_version: Option<String>,
+    /// 最新版的兼容结果（`Compatible` / `OutOfClientRange` / ...）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_compat: Option<String>,
+    /// 最新版不可用的原因（人读）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_reason: Option<String>,
+    /// 最新版声明的客户端版本范围下界
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_min_client: Option<String>,
+    /// 最新版声明的客户端版本范围上界（不含）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_max_client_exclusive: Option<String>,
+    /// 最新版声明的目标客户端名单
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub latest_targets: Vec<String>,
+    /// 实际命中的预设发布版本
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_release_version: Option<String>,
+    /// 从哪个更高版本回落
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_from_version: Option<String>,
+    /// 回落原因
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
+    /// 内容变化类型
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub content_kind: String,
+    /// 当前发布自己的字段清单路径
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub field_manifest_paths: Vec<String>,
+}
+
+/// 解析请求（前端只传资产身份，不传版本）。
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetRequestDto {
+    pub asset_kind: String,
+    pub asset_key: String,
+}
+
+/// 客户端能力声明（构建侧维护，前端只读传入）。
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientCapabilitiesDto {
+    pub supported_schema_versions: Vec<u32>,
+    pub capabilities: Vec<String>,
+}
+
+#[tauri::command]
+pub fn resolve_asset_versions(
+    app: AppHandle,
+    requests: Vec<AssetRequestDto>,
+    client: ClientCapabilitiesDto,
+) -> Result<Vec<AssetResolutionDto>, AppError> {
+    use crate::runtime::asset_resolver::{self, AssetRequest, ClientCapabilities, ResolveInput};
+    use crate::runtime::catalog::AssetKind;
+
+    traced("resolveAssetVersions", |_| {
+        let catalog = load_presets(&app)?;
+        /* 切片器只有一条资产线，前端套餐清单不携带它的 assetKey（历史传 'bbs'）。
+        按目录里实际登记的 Slicer 资产键纠正，避免"索引通了却永远 NoCandidate"。
+        MKP 的 key 由前端给（machineId/versionId），照原样用。 */
+        let slicer_key = catalog
+            .asset_releases
+            .iter()
+            .find(|r| r.asset_kind == AssetKind::Slicer)
+            .map(|r| r.asset_key.clone());
+        let mut seen = std::collections::BTreeSet::new();
+        let reqs: Vec<AssetRequest> = requests
+            .into_iter()
+            .filter_map(|r| {
+                let kind = match r.asset_kind.as_str() {
+                    "mkp" => AssetKind::Mkp,
+                    "slicer" => AssetKind::Slicer,
+                    _ => return None,
+                };
+                let key = if kind == AssetKind::Slicer {
+                    slicer_key.clone().unwrap_or(r.asset_key)
+                } else {
+                    r.asset_key
+                };
+                /* 重复资产只解析一次 —— 套餐清单里同一资产出现两次不该得到两份 Resolution。 */
+                if !seen.insert((r.asset_kind.clone(), key.clone())) {
+                    return None;
+                }
+                Some(AssetRequest {
+                    asset_kind: kind,
+                    asset_key: key,
+                })
+            })
+            .collect();
+        let caps = ClientCapabilities {
+            supported_schema_versions: client.supported_schema_versions,
+            capabilities: client.capabilities,
+            client_version: Some(crate::runtime::structure::APP_VERSION.to_owned()),
+        };
+        let out = asset_resolver::resolve_assets(&ResolveInput {
+            releases: &catalog.asset_releases,
+            rules: &catalog.compatibility_rules,
+            channel: catalog.source_channel.as_deref(),
+            client: &caps,
+            requests: &reqs,
+            field_manifest: catalog.field_manifest.as_ref(),
+        });
+        Ok(out
+            .into_iter()
+            .map(|r| AssetResolutionDto {
+                asset_kind: match r.asset_kind {
+                    AssetKind::Mkp => "mkp".to_owned(),
+                    AssetKind::Slicer => "slicer".to_owned(),
+                },
+                asset_key: r.asset_key.clone(),
+                version: r.chosen.as_ref().map(|c| c.version.clone()),
+                tag: r.chosen.as_ref().map(|c| c.tag.clone()),
+                content_id: r.chosen.as_ref().map(|c| {
+                    crate::runtime::asset_release::content_id(
+                        r.asset_kind,
+                        &r.asset_key,
+                        &c.tag,
+                        &c.sha256,
+                    )
+                }),
+                identity: r.identity,
+                published_at: r.chosen.as_ref().and_then(|c| {
+                    crate::runtime::asset_release::parse_identity(&c.tag)
+                        .filter(|id| id.has_published_at())
+                        .map(|_| c.published_at.clone())
+                }),
+                sha256: r.chosen.as_ref().map(|c| c.sha256.clone()),
+                compat: format!("{:?}", r.compat),
+                field_compat: r.field_verdict.as_ref().map(|v| v.verdict.to_owned()),
+                field_reason: r.field_verdict.as_ref().map(|v| v.reason.clone()),
+                field_capability: r
+                    .field_verdict
+                    .as_ref()
+                    .map(|v| v.capability_fields.clone())
+                    .unwrap_or_default(),
+                field_suggested_client: r
+                    .field_verdict
+                    .as_ref()
+                    .and_then(|v| v.suggested_client.clone()),
+                latest_version: r.latest_version,
+                last_compatible_version: r.chosen.as_ref().map(|c| c.version.clone()),
+                latest_compat: r.latest_compat.map(|c| format!("{c:?}")),
+                latest_reason: r.latest_reason,
+                latest_min_client: r.latest_min_client,
+                latest_max_client_exclusive: r.latest_max_client_exclusive,
+                latest_targets: r.latest_targets,
+                matched_release_version: r.matched_release_version,
+                fallback_from_version: r.fallback_from_version,
+                fallback_reason: r.fallback_reason,
+                content_kind: r.content_kind,
+                field_manifest_paths: r
+                    .chosen
+                    .as_ref()
+                    .and_then(|c| c.field_manifest.as_ref())
+                    .map(|m| m.fields.iter().map(|f| f.path.clone()).collect())
+                    .unwrap_or_default(),
+            })
+            .collect())
+    })
+}
+
 /* ---------- getPresetFiles / getMenu ---------- */
 
 #[derive(Debug, Clone, Serialize)]
@@ -671,6 +872,9 @@ pub struct ParamMetaDto {
     pub pinned: bool,
     #[serde(skip_serializing_if = "is_false")]
     pub deprecated: bool,
+    /// 客户端从哪个版本起能查看/编辑这一项；空 = 所有版本
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub requires_client_version: String,
     /// **只在这些机型上**弃用（与 `deprecated` 叠加，空/缺省 = 不按机型弃用）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deprecated_machines: Option<Vec<String>>,
@@ -684,6 +888,9 @@ pub struct ParamMetaDto {
     /// 「那个自动值怎么算」（注册表 `autoValue`）。缺省 = 算不出数，只说「自动」
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_value: Option<AutoValueDto>,
+    /// 零值语义（注册表 `zeroSemantics`）。缺省 = 未登记，界面照旧显示数字。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zero_semantics: Option<String>,
 }
 
 /// 全部参数的元信息。**不过滤** —— 界面要能看到废弃的参数为什么不显示
@@ -708,6 +915,7 @@ fn param_meta_dto(catalog: &runtime::Catalog) -> Vec<ParamMetaDto> {
             merge_group: p.merge_group.as_deref().and_then(non_empty),
             pinned: p.pinned,
             deprecated: p.deprecated,
+            requires_client_version: p.requires_client_version.clone(),
             deprecated_machines: (!p.deprecated_machines.is_empty())
                 .then(|| p.deprecated_machines.clone()),
             machine_filter: (!p.machine_filter.is_empty()).then(|| p.machine_filter.clone()),
@@ -722,6 +930,10 @@ fn param_meta_dto(catalog: &runtime::Catalog) -> Vec<ParamMetaDto> {
                 abs: a.abs,
                 offset: a.offset,
             }),
+            zero_semantics: p
+                .zero_semantics
+                .map(ZeroSemantics::as_str)
+                .map(str::to_owned),
         })
         .collect()
 }
@@ -837,14 +1049,18 @@ fn machine_params_dto(
             &[("machine_id", machine_id)],
         ))
     })?;
-    if let Some(v) = version_id {
-        if !machine.versions.iter().any(|x| x.id == v) {
-            return Err(AppError::not_found(messages::text(
-                "ui.ipc.presets.117",
-                &[("machine_id", machine_id), ("v", v)],
-            )));
-        }
-    }
+    /*
+     * 归属是用户文件自己的属性，版本允许他自己写（见 `runtime::local::owner_of`）。
+     * 目录里没有这一版时按机型层取值 —— 自定义版本没有版本层覆盖，但参数表照样要能打开。
+     * 机型认不出才是真错误：那只返回空表等于骗人。
+     */
+    let version = version_id.and_then(|v| {
+        machine
+            .versions
+            .iter()
+            .find(|x| x.id.eq_ignore_ascii_case(v))
+            .map(|x| x.id.as_str())
+    });
 
     // 两张稀疏表：裸键是机型层，`机型:版本` 是版本层（与 `resolve` 的模型同源）
     let mut base = Overrides::new();
@@ -854,7 +1070,7 @@ fn machine_params_dto(
             base.insert(p.key.clone(), v.clone());
         }
         if let Some(v) =
-            version_id.and_then(|vid| p.machine_variants.get(&format!("{machine_id}:{vid}")))
+            version.and_then(|vid| p.machine_variants.get(&format!("{machine_id}:{vid}")))
         {
             over.insert(p.key.clone(), v.clone());
         }
@@ -950,7 +1166,7 @@ pub fn reveal_delivered_file(app: AppHandle, file_name: String) -> Result<(), Ap
                 &[("file_name", &file_name.to_string())],
             )));
         }
-        reveal_in_explorer(&app, &target)
+        super::reveal::reveal_file(&app, &target)
     })
 }
 
@@ -1023,25 +1239,10 @@ pub fn reveal_slicer_file(
         };
         let target = dir.join(&file.file_name);
         if target.is_file() {
-            return reveal_in_explorer(&app, &target);
+            return super::reveal::reveal_file(&app, &target);
         }
         /* 这一行还没放入：打开那个账号目录本身（框里那颗「打开文件夹」在这个状态也点得动） */
-        use tauri_plugin_opener::OpenerExt as _;
-        app.opener()
-            .open_path(dir.display().to_string(), None::<&str>)
-            .map_err(|e| {
-                AppError::io(messages::text("ui.ipc.presets.124", &[])).with_detail(e.to_string())
-            })
-    })
-}
-
-/// 打开系统文件管理器并选中这一份（两条 reveal 共用）。
-///
-/// 打开的是**系统**的文件管理器，不是我们的界面 —— 之后复制 / 压缩 / 发人随用户。
-fn reveal_in_explorer(app: &AppHandle, target: &std::path::Path) -> Result<(), AppError> {
-    use tauri_plugin_opener::OpenerExt as _;
-    app.opener().reveal_item_in_dir(target).map_err(|e| {
-        AppError::io(messages::text("ui.ipc.presets.124", &[])).with_detail(e.to_string())
+        super::reveal::open_dir(&app, &dir)
     })
 }
 
@@ -1489,33 +1690,26 @@ pub(crate) fn replace_placed_copies(slicer: &str, file_name: &str, bytes: &[u8])
 ///
 /// 写失败**只记日志、不拦调用方**：下载本身已经成功了，用户可以再点「放入」重来
 /// （那条路会把失败原样说给用户听）。
-pub(crate) fn place_copies(slicer: &str, file_name: &str, bytes: &[u8]) {
-    let Some(dirs) = process_dirs_of(slicer) else {
-        return;
-    };
-    let written = place_in(&dirs, file_name, bytes);
-    if written > 0 {
-        tracing::info!(file = %file_name, targets = written, "下载完已放进切片器");
+pub(crate) fn place_copies(
+    slicer: &str,
+    file_name: &str,
+    bytes: &[u8],
+) -> Option<crate::runtime::install::InstallReceipt> {
+    let dirs = process_dirs_of(slicer)?;
+    let targets: Vec<(String, PathBuf)> = dirs
+        .iter()
+        .map(|dir| (account_of(dir), dir.clone()))
+        .collect();
+    let receipt = crate::runtime::install::install_into(&targets, file_name, bytes);
+    if receipt.written > 0 {
+        tracing::info!(
+            file = %file_name,
+            targets = receipt.written,
+            failed = receipt.failed.len(),
+            "下载完已放进切片器"
+        );
     }
-}
-
-/// [`place_copies`] 的判据本体：**每个目录都写**（缺的新建，已有的换成这一版）。
-///
-/// 目录从外面递进来（真机上由 `process_dirs_of` 枚举），判据因此能被单测钉住。
-fn place_in(dirs: &[PathBuf], file_name: &str, bytes: &[u8]) -> usize {
-    let mut written = 0usize;
-    for dir in dirs {
-        match crate::fsx::atomic::atomic_write(&dir.join(file_name), bytes) {
-            Ok(()) => written += 1,
-            Err(e) => tracing::warn!(
-                file = %file_name,
-                at = %dir.display(),
-                "下载完没能放进切片器：{}",
-                e.message
-            ),
-        }
-    }
-    written
+    Some(receipt)
 }
 
 /// [`replace_placed_copies`] 的判据本体：**只换已经存在的那几份，一份都不新建**。
@@ -1825,9 +2019,14 @@ mod tests {
             "bundled 档不进客户端菜单"
         );
 
-        // —— 参数元信息：全部 96 条，含废弃 ——
+        // —— 参数元信息：与目录参数逐条对应（不硬编码条数）——
         let meta = param_meta_dto(&catalog);
-        assert_eq!(meta.len(), 98, "实测 98 条字段定义，一条不少");
+        assert_eq!(
+            meta.len(),
+            catalog.params().len(),
+            "参数元信息必须与目录参数一一对应"
+        );
+        assert!(!meta.is_empty(), "字段定义不能为空");
         let offset_x = meta
             .iter()
             .find(|p| p.key == "toolhead.offset.x")
@@ -1881,6 +2080,20 @@ mod tests {
             .expect("偏移 X 在配方里");
         assert_eq!(vx.origin, "variant", "{vm}/{vv} 这一版在版本层覆盖了它");
         assert!(!vx.value.is_empty(), "值来自那一层");
+
+        /*
+         * 用户自己写的版本不在目录里 ⇒ 按机型层读，不能拿"读不到参数数据"挡住编辑。
+         * 判据：与同一台机的机型层逐项同值、同来源层。
+         */
+        let custom = machine_params_dto(&catalog, &sample.machine_id, Some("MY-OWN-VERSION"))
+            .expect("自定义版本照样能打开");
+        let base = machine_params_dto(&catalog, &sample.machine_id, None).expect("机型层");
+        assert_eq!(custom.len(), base.len());
+        for (a, b) in custom.iter().zip(base.iter()) {
+            assert_eq!(a.key, b.key);
+            assert_eq!(a.value, b.value, "{} 没有版本层覆盖，取机型值", a.key);
+            assert_eq!(a.origin, b.origin);
+        }
 
         // 机型不存在的报错要说出是谁
         let err = machine_params_dto(&catalog, "NOPE", None).unwrap_err();
@@ -2032,9 +2245,14 @@ mod tests {
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(old.join("A.json"), b"old").unwrap();
 
-        let written = place_in(&[fresh.clone(), old.clone()], "A.json", b"new");
+        let targets = vec![
+            ("default".to_owned(), fresh.clone()),
+            ("BBL".to_owned(), old.clone()),
+        ];
+        let receipt = crate::runtime::install::install_into(&targets, "A.json", b"new");
 
-        assert_eq!(written, 2);
+        assert_eq!(receipt.written, 2);
+        assert!(receipt.replaced, "old 里已有同名那份");
         assert_eq!(std::fs::read(fresh.join("A.json")).unwrap(), b"new");
         assert_eq!(std::fs::read(old.join("A.json")).unwrap(), b"new");
     }

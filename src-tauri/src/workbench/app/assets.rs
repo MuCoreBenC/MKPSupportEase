@@ -34,6 +34,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::error::AppError;
 use crate::ipc::traced;
+use crate::workbench::app::Ctx;
 use crate::workbench::domain::wording::{AssetIdentity, BuildState};
 use crate::workbench::domain::Visibility;
 use crate::workbench::load_session_presets;
@@ -105,6 +106,9 @@ pub struct AssetView {
     pub group_name: Option<String>,
     /// 它在这个组里演什么（`light` / `dark` / …）。没进组或没写角色 ⇒ `null`
     pub role: Option<String>,
+    /// **同族的其它版本**（2026-12-02）：加投影 / 标注派生出来的那几张，
+    /// 相对资产根。`path` 是当前选用的那张；切换只是对调，不动文件。
+    pub variants: Vec<String>,
     /// **校准身份状态**（2026-10-19）。只有 `type = 'model'` 且有 `calibration` 预期、
     /// 或文件里确实带标记时才有；其余资产（图 / 图标 / 切片器预设…）恒 `null`。
     ///
@@ -213,9 +217,9 @@ pub struct AssetUsageView {
 /// 作者改了 3MF 之后问的那件事：「注册表里记的哈希和盘上这份现在一样吗？」
 /// —— 不一样不是错误，是"文件改过了、目录还是旧的"这个事实，下一步是重新生成 / 发布。
 ///
-/// 登记值的**唯一来源**是交付目录 `presets/delivery/catalog.json` 的 `files[]`
-/// （发布 / 生成时对真字节算的那一份）。台账 `presets/assets.toml` 刻意不存哈希
-/// （那是交付物的属性，见文件头），所以这里不去第二处找。
+/// 登记值的**唯一来源**是目录的 `files[]`（按真字节算），不再让台账 `assets.toml`
+/// 存哈希（那是交付物的属性，见文件头）。当前构建的数据空间目录优先；
+/// 没有新空间产物时才退回旧 `preset-data/production/delivery/catalog.json`，供历史工作区兼容。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HashCheck {
@@ -258,7 +262,7 @@ pub struct AssetInspectView {
     /// 格式（小写扩展名：`webp` / `svg` / `3mf` / `json` / `toml`…）。
     /// 没有扩展名时 `None`
     pub format: Option<String>,
-    /// 产物**相对仓库根**的一段（仅 `mkPreset`）：`presets/delivery/mkp/presets/<产物名>`。
+    /// 产物**相对仓库根**的一段（仅 `mkPreset`）：`preset-data/production/delivery/mkp/presets/<产物名>`。
     /// 绝对的那一份在 [`Self::abs_path`]
     pub product_path: Option<String>,
     /// **校准身份**（2026-10-19）：`3MF` 才有，其余 `null`。
@@ -270,12 +274,36 @@ pub struct AssetInspectView {
     pub created: Option<String>,
     /// 文件**最后修改时间**（同上）。改了文件这一格会变，`sha256` 也跟着变
     pub modified: Option<String>,
-    /// 交付目录（`presets/delivery/catalog.json`）登记的那份 SHA-256。没登记 = `None`
+    /// 交付目录（`preset-data/production/delivery/catalog.json`）登记的那份 SHA-256。没登记 = `None`
     pub registered_sha256: Option<String>,
     /// 同上：登记的大小（字节）
     pub registered_size: Option<u64>,
     /// 盘上字节与登记值的核对结果（见 [`HashCheck`]）
     pub hash_check: HashCheck,
+    /// 生成时的 Git 来源快照（仓库 / 平台 / ref / 完整提交 / 仓库内路径 / 字节摘要）。
+    /// 工作区有未提交修改或不在 git 仓库时如实留空 / 标脏，不拿旧提交冒充。
+    pub source_snapshot: Option<crate::runtime::source_snapshot::AssetSourceSnapshot>,
+    /// **校准档表 ↔ 3MF 只读关联**（2026-12-24）：3MF 详情卡列出配套档表（sha / 日期），
+    /// 档表详情卡反向列出配套 3MF。由档表里 `[[models]].asset` 与外形特征自动算出，不可手动改。
+    pub calibration_table_links: Vec<CalibTableLink>,
+}
+
+/// 一条「3MF ↔ 校准档表」关联（只读展示，详情卡用）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibTableLink {
+    /// 对面那条资产 id。
+    pub asset_id: String,
+    /// 对面那条资产的名字。
+    pub name: String,
+    /// 对面这份的 sha256（源档表 / 3MF 盘上字节；历史 OTA 份用内容库 sha）。
+    pub sha256: Option<String>,
+    /// 日期时间标签（档表取回时间 / 3MF 修改时间；无则 `None`）。
+    pub date_label: Option<String>,
+    /// 关联依据（`asset 字段` / `OTA 历史池` / `外形匹配`），给人看的一句话。
+    pub via: String,
+    /// 是不是「当前源档表」（区别于历史 OTA 份）。
+    pub is_current: bool,
 }
 
 /// 切片器三根轴之二三（C14 `derive.slicerMetaOf` 同一条判据，搬进后端）：
@@ -532,6 +560,7 @@ fn list_of(
                     })
                     .map(|m| m.role.clone())
                     .filter(|r| !r.trim().is_empty()),
+                variants: a.variants.clone(),
                 calibration: calibration_status_of(presets, a),
             }
         })
@@ -637,27 +666,151 @@ pub fn wb_set_group(
     id: String,
     name: String,
     members: Vec<GroupMemberInput>,
+    /* 这一组排第几位（0 起）。不给 = 改写留在原位、新建接末尾 */
+    order: Option<usize>,
 ) -> Result<AssetList, AppError> {
     traced("wb_set_group", |_| {
         with_struct_ctx(
             "group",
             |_| vec!["assets.toml".to_owned()],
             |ctx| {
-                ctx.presets.set_group(crate::presetdata::Group {
-                    id,
-                    name,
-                    members: members
-                        .into_iter()
-                        .map(|m| crate::presetdata::GroupMember {
-                            asset: m.asset,
-                            role: m.role,
-                        })
-                        .collect(),
-                })?;
+                /*
+                 * ★ 记「改了什么」：改前那一份要**在写之前**读走（写完之后锁的是新的）。
+                 *   没有这一笔，界面那扇「改了什么」永远是"没有字段级改动"——
+                 *   作者 2026-12-07 的截图就是这句。
+                 */
+                let before = ctx.presets.assets.group_by_id(&id).cloned();
+                let before_at = ctx
+                    .presets
+                    .assets
+                    .groups()
+                    .iter()
+                    .position(|g| g.id.eq_ignore_ascii_case(id.trim()));
+                ctx.presets.set_group(
+                    crate::presetdata::Group {
+                        id: id.clone(),
+                        name,
+                        members: members
+                            .into_iter()
+                            .map(|m| crate::presetdata::GroupMember {
+                                asset: m.asset,
+                                role: m.role,
+                            })
+                            .collect(),
+                    },
+                    order,
+                )?;
+                let after = ctx.presets.assets.group_by_id(&id).cloned();
+                let after_at = ctx
+                    .presets
+                    .assets
+                    .groups()
+                    .iter()
+                    .position(|g| g.id.eq_ignore_ascii_case(id.trim()));
+                ctx.pending_fields = group_change_fields(
+                    &ctx.presets,
+                    id.trim(),
+                    before.as_ref(),
+                    before_at,
+                    after.as_ref(),
+                    after_at,
+                );
                 list_now(ctx)
             },
         )
     })
+}
+
+/// 分组这一步改了什么（给外壳那扇「改了什么」）。
+///
+/// 分组改动是**结构编辑**（没有"层"）：所以一条一条按人话记 —— 新建 / 组名 / 序号 /
+/// 成员（含增删与换位）/ 每张图的角色。`before` 为 `None` = 这一组是刚建的。
+fn group_change_fields(
+    presets: &crate::presetdata::Presets,
+    id: &str,
+    before: Option<&crate::presetdata::Group>,
+    before_at: Option<usize>,
+    after: Option<&crate::presetdata::Group>,
+    after_at: Option<usize>,
+) -> Vec<crate::workbench::domain::txn::FieldEntry> {
+    use crate::workbench::domain::txn::FieldEntry;
+    let mut out: Vec<FieldEntry> = Vec::new();
+    let Some(a) = after else {
+        return out;
+    };
+    let name_of = |aid: &str| {
+        presets
+            .assets
+            .get(aid)
+            .map(|x| display_name(presets, x))
+            .unwrap_or_else(|| aid.to_owned())
+    };
+    let field = |key: &str, label: String, b: Option<String>, aft: Option<String>| {
+        super::one_field(id.to_owned(), key, label, b, aft)
+    };
+    let seq = |g: &crate::presetdata::Group| {
+        g.members
+            .iter()
+            .map(|m| name_of(&m.asset))
+            .collect::<Vec<_>>()
+            .join(" → ")
+    };
+
+    match before {
+        None => out.push(field(
+            "new",
+            "新建分组".to_owned(),
+            None,
+            Some(format!("{} 张", a.members.len())),
+        )),
+        Some(b) => {
+            if b.name != a.name {
+                out.push(field(
+                    "name",
+                    "组名".to_owned(),
+                    Some(b.name.clone()),
+                    Some(a.name.clone()),
+                ));
+            }
+            let (was, now) = (seq(b), seq(a));
+            if was != now {
+                out.push(field("members", "成员".to_owned(), Some(was), Some(now)));
+            }
+            let show_role = |r: &str| {
+                if r.trim().is_empty() {
+                    "—".to_owned()
+                } else {
+                    r.to_owned()
+                }
+            };
+            for m in &a.members {
+                let was = b
+                    .members
+                    .iter()
+                    .find(|x| x.asset.eq_ignore_ascii_case(&m.asset))
+                    .map(|x| x.role.clone());
+                if was.as_deref().map(show_role) != Some(show_role(&m.role)) {
+                    out.push(field(
+                        &format!("role:{}", m.asset),
+                        format!("角色 · {}", name_of(&m.asset)),
+                        was.map(|r| show_role(&r)),
+                        Some(show_role(&m.role)),
+                    ));
+                }
+            }
+        }
+    }
+    if let (Some(x), Some(y)) = (before_at, after_at) {
+        if x != y {
+            out.push(field(
+                "order",
+                "序号".to_owned(),
+                Some((x + 1).to_string()),
+                Some((y + 1).to_string()),
+            ));
+        }
+    }
+    out
 }
 
 /// 删掉一个分组。**成员原地变回"未分组"** —— 资产一条不动
@@ -668,7 +821,17 @@ pub fn wb_remove_group(id: String) -> Result<AssetList, AppError> {
             "",
             |_| vec!["assets.toml".to_owned()],
             |ctx| {
+                let before = ctx.presets.assets.group_by_id(&id).cloned();
                 ctx.presets.remove_group(&id)?;
+                if let Some(b) = before {
+                    ctx.pending_fields = vec![super::one_field(
+                        b.id.clone(),
+                        "removed",
+                        "删除分组".to_owned(),
+                        Some(format!("{} · {} 张", b.name, b.members.len())),
+                        None,
+                    )];
+                }
                 list_now(ctx)
             },
         )
@@ -833,6 +996,883 @@ pub fn wb_set_asset_delivery(asset_id: String, delivery: String) -> Result<Asset
     })
 }
 
+/// **加投影的预览**：算出带圆角 / 留白 / 阴影的那张图，只回字节，一个盘都不写。
+///
+/// 与 `wb_anno_render`（"拍照不存相册"）同一档：前端拿去做 `blob:` 预览，
+/// 确认了再走 [`wb_frame_apply`]。
+#[tauri::command(async)]
+pub fn wb_frame_preview(
+    app: tauri::AppHandle,
+    asset_id: String,
+    params: super::frame::FrameParams,
+    max_dim: Option<u32>,
+) -> Result<super::frame::FramePreview, AppError> {
+    use tauri::Emitter as _;
+    let cap = max_dim
+        .unwrap_or(super::frame::PREVIEW_MAX_DIM)
+        .clamp(200, 4096);
+    let mut report = |step: &'static str, fraction: f32| {
+        let _ = app.emit(
+            super::frame::FRAME_PROGRESS_EVENT,
+            super::frame::FrameProgress { step, fraction },
+        );
+    };
+    traced("wb_frame_preview", |_| {
+        /* 台账那一段只借一下（读完就放锁）—— 渲染要几百毫秒，攥着全局锁会把
+        界面上那些 800ms 一次的轮询一起堵住，看着就像"点了没反应" */
+        let (root, rel) = with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根，读不到图"))?
+                .to_path_buf();
+            let rel = {
+                let asset = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
+                asset.path.trim().to_string()
+            };
+            Ok((root, rel))
+        })?;
+        if rel.is_empty() {
+            return Err(AppError::invalid_argument("这条资产没有文件，加不了投影"));
+        }
+        let src = std::fs::read(root.join(&rel))
+            .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+        report("decode", 0.06);
+        let img = image::load_from_memory(&src)
+            .map_err(|e| {
+                AppError::invalid_argument("原图解不出来（只认 PNG / WebP 这类）")
+                    .with_detail(e.to_string())
+            })?
+            .to_rgba8();
+        report("decode", 0.10);
+        let (out, layout) = super::frame::frame_image_preview(&img, &params, cap, &mut report);
+        report("encode", 0.96);
+        let bytes = super::frame::encode_webp(&out)?;
+        report("done", 1.0);
+        Ok(super::frame::FramePreview {
+            image: crate::workbench::app::annotation::b64(&bytes),
+            layout,
+        })
+    })
+}
+
+/// **加投影预览（任意字节）**：调参台用 —— 图不必是台账里的资产，
+/// 可以是从本地挑的一张。`data` 是 base64 的原图字节。
+///
+/// `max_dim` 是给调参台"拖动时实时"用的（`None` = 1400）：拖滑块时 720 的长边
+/// 一张图少一半像素，往返才跟得上手；松手后弹窗那边仍是 1400。
+#[tauri::command(async)]
+pub fn wb_frame_preview_bytes(
+    app: tauri::AppHandle,
+    data: String,
+    params: super::frame::FrameParams,
+    max_dim: Option<u32>,
+) -> Result<super::frame::FramePreview, AppError> {
+    let cap = max_dim
+        .unwrap_or(super::frame::PREVIEW_MAX_DIM)
+        .clamp(200, 4096);
+    use tauri::Emitter as _;
+    let mut report = |step: &'static str, fraction: f32| {
+        let _ = app.emit(
+            super::frame::FRAME_PROGRESS_EVENT,
+            super::frame::FrameProgress { step, fraction },
+        );
+    };
+    traced("wb_frame_preview_bytes", |_| {
+        let raw = super::frame::b64_decode(&data)?;
+        report("decode", 0.06);
+        let img = image::load_from_memory(&raw)
+            .map_err(|e| {
+                AppError::invalid_argument("这个文件解不出图（只认 PNG / JPEG / WebP）")
+                    .with_detail(e.to_string())
+            })?
+            .to_rgba8();
+        report("decode", 0.10);
+        let (out, layout) = super::frame::frame_image_preview(&img, &params, cap, &mut report);
+        report("encode", 0.96);
+        let bytes = super::frame::encode_webp(&out)?;
+        report("done", 1.0);
+        Ok(super::frame::FramePreview {
+            image: crate::workbench::app::annotation::b64(&bytes),
+            layout,
+        })
+    })
+}
+
+/// **量留白（任意字节）**：调参台用 —— 从一张已经带好留白的图反推四边边距。
+///
+/// 只量，不写盘、不改参数：四个像素 + 三个比例交回前端，由界面决定要不要套用。
+#[tauri::command(async)]
+pub fn wb_frame_measure_bytes(data: String) -> Result<super::frame::FrameMeasure, AppError> {
+    traced("wb_frame_measure_bytes", |_| {
+        let raw = super::frame::b64_decode(&data)?;
+        let img = image::load_from_memory(&raw)
+            .map_err(|e| {
+                AppError::invalid_argument("这个文件解不出图（只认 PNG / JPEG / WebP）")
+                    .with_detail(e.to_string())
+            })?
+            .to_rgba8();
+        Ok(super::frame::measure_insets(&img))
+    })
+}
+
+/// **量留白（台账里的资产）**：与 [`wb_frame_measure_bytes`] 同一把尺子，
+/// 只是图从台账的资产根读。
+#[tauri::command(async)]
+pub fn wb_frame_measure(asset_id: String) -> Result<super::frame::FrameMeasure, AppError> {
+    traced("wb_frame_measure", |_| {
+        let (root, rel) = with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根，读不到图"))?
+                .to_path_buf();
+            let rel = {
+                let asset = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
+                asset.path.trim().to_string()
+            };
+            Ok((root, rel))
+        })?;
+        if rel.is_empty() {
+            return Err(AppError::invalid_argument("这条资产没有文件，量不了留白"));
+        }
+        let src = std::fs::read(root.join(&rel))
+            .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+        let img = image::load_from_memory(&src)
+            .map_err(|e| {
+                AppError::invalid_argument("原图解不出来（只认 PNG / WebP 这类）")
+                    .with_detail(e.to_string())
+            })?
+            .to_rgba8();
+        Ok(super::frame::measure_insets(&img))
+    })
+}
+
+/// **加投影并采用**：写 `<干名>.frame.webp`，把旧 `path` 推进同族，`path` 指向新图。
+///
+/// 原图一个字节都不动；切换回原图只是把台账那一格对调（[`wb_set_asset_variant`]）。
+#[tauri::command(async)]
+pub fn wb_frame_apply(
+    app: tauri::AppHandle,
+    asset_id: String,
+    params: super::frame::FrameParams,
+) -> Result<AssetList, AppError> {
+    use tauri::Emitter as _;
+    let report = |step: &'static str, fraction: f32| {
+        let _ = app.emit(
+            super::frame::FRAME_PROGRESS_EVENT,
+            super::frame::FrameProgress { step, fraction },
+        );
+    };
+    traced("wb_frame_apply", |_| {
+        with_struct_ctx(
+            "frame",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| {
+                let root = ctx
+                    .presets
+                    .assets
+                    .asset_root()
+                    .ok_or_else(|| AppError::io("这一侧没有资产载荷根，写不了图"))?
+                    .to_path_buf();
+                let rel = {
+                    let asset = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                        AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                    })?;
+                    asset.path.trim().to_string()
+                };
+                if rel.is_empty() {
+                    return Err(AppError::invalid_argument("这条资产没有文件，加不了投影"));
+                }
+                let src = std::fs::read(root.join(&rel))
+                    .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+                report("decode", 0.06);
+                let img = image::load_from_memory(&src)
+                    .map_err(|e| {
+                        AppError::invalid_argument("原图解不出来（只认 PNG / WebP 这类）")
+                            .with_detail(e.to_string())
+                    })?
+                    .to_rgba8();
+                report("decode", 0.10);
+                /* 成品是**全尺寸**（预览限了最长边，落盘这一份不能限） */
+                let out = super::frame::frame_image_with_progress(
+                    &img,
+                    &params,
+                    &mut |step, fraction| report(step, fraction),
+                );
+                report("encode", 0.96);
+                let bytes = super::frame::encode_webp(&out)?;
+                let new_rel = super::frame::frame_rel_path(&rel);
+                let dst = root.join(&new_rel);
+                if let Some(dir) = dst.parent() {
+                    std::fs::create_dir_all(dir)
+                        .map_err(|e| AppError::io("新建目录失败").with_detail(e.to_string()))?;
+                }
+                crate::fsx::atomic::atomic_write(&dst, &bytes)
+                    .map_err(|e| AppError::io("新图写不进去").with_detail(e.to_string()))?;
+                ctx.presets.adopt_asset_path(&asset_id, &new_rel)?;
+                report("done", 1.0);
+                list_now(ctx)
+            },
+        )
+    })
+}
+
+/// **压缩/换格式的参数**（前端一份，预览与落盘共用同一套，保证"看到的就是写下去的"）
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CompressOptions {
+    /// `png` / `webp` / `jpg`（gif 不做：截图转 256 色会掉色）
+    pub format: String,
+    /// `keep` 不动尺寸 · `scale` 按长边 · `exact` 指定宽高
+    pub mode: String,
+    /// `scale` 档：长边上限
+    pub max_side: Option<u32>,
+    /// `exact` 档：目标宽高
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// `exact` 档：只给了宽或高时，按原图比例补另一个
+    pub lock_ratio: bool,
+    /// 有损编码的质量 1~100（jpg / webp）；无损格式不用
+    pub quality: Option<u8>,
+    /// **目标最大体积（KB）**；`None` = 不限
+    pub target_kb: Option<u32>,
+    /// **压到源文件的百分之几**（1~100）；与 `target_kb` 同时给时取更严的那个
+    pub target_percent: Option<u8>,
+}
+
+impl CompressOptions {
+    /// 落到 (宽, 高)。**`keep` 原样返回** —— "不动尺寸只换格式"就是这一档
+    fn target_size(&self, w: u32, h: u32) -> (u32, u32) {
+        match self.mode.as_str() {
+            "scale" => {
+                let side = self.max_side.unwrap_or(0).clamp(16, 8192);
+                let long = w.max(h);
+                if long == 0 || side == 0 || long <= side {
+                    (w, h)
+                } else {
+                    let k = side as f64 / long as f64;
+                    (
+                        ((w as f64 * k).round() as u32).max(1),
+                        ((h as f64 * k).round() as u32).max(1),
+                    )
+                }
+            }
+            "exact" => {
+                let tw = self.width.unwrap_or(0);
+                let th = self.height.unwrap_or(0);
+                if self.lock_ratio {
+                    /* 只填一边时按原比例补 */
+                    if tw > 0 && th == 0 && w > 0 {
+                        return (
+                            tw,
+                            ((h as f64 * tw as f64 / w as f64).round() as u32).max(1),
+                        );
+                    }
+                    if th > 0 && tw == 0 && h > 0 {
+                        return (
+                            ((w as f64 * th as f64 / h as f64).round() as u32).max(1),
+                            th,
+                        );
+                    }
+                }
+                (
+                    if tw == 0 { w } else { tw.clamp(16, 8192) },
+                    if th == 0 { h } else { th.clamp(16, 8192) },
+                )
+            }
+            _ => (w, h),
+        }
+    }
+}
+
+/// 按目标格式编码。**只认 png / webp / webp-lossless / jpg**（gif 不做）
+///
+/// `webp` = 有损（`quality` 生效，走 libwebp）；`webp-lossless` = 无损；
+/// 无损格式的 `quality` 不用。
+fn encode_as(img: &image::RgbaImage, format: &str, quality: u8) -> Result<Vec<u8>, AppError> {
+    use image::ImageEncoder;
+    let mut out = Vec::new();
+    match format {
+        "jpg" | "jpeg" => {
+            /* jpg 没有透明通道：先按 alpha 合成到白底，否则透明区会变黑 */
+            let (w, h) = (img.width(), img.height());
+            let mut rgb = image::RgbImage::from_pixel(w, h, image::Rgb([255, 255, 255]));
+            for (x, y, p) in img.enumerate_pixels() {
+                let a = p[3] as f64 / 255.0;
+                let mix = |c: u8| -> u8 { (c as f64 * a + 255.0 * (1.0 - a)).round() as u8 };
+                rgb.put_pixel(x, y, image::Rgb([mix(p[0]), mix(p[1]), mix(p[2])]));
+            }
+            let enc =
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100));
+            enc.write_image(rgb.as_raw(), w, h, image::ExtendedColorType::Rgb8)
+                .map_err(|e| AppError::io("jpg 编不出来").with_detail(e.to_string()))?;
+        }
+        "webp" => {
+            let enc = webp::Encoder::from_rgba(img.as_raw(), img.width(), img.height());
+            out = enc.encode(quality.clamp(1, 100) as f32).to_vec();
+        }
+        "webp-lossless" => {
+            let enc = webp::Encoder::from_rgba(img.as_raw(), img.width(), img.height());
+            out = enc.encode_lossless().to_vec();
+        }
+        _ => {
+            let enc = image::codecs::png::PngEncoder::new(&mut out);
+            enc.write_image(
+                img.as_raw(),
+                img.width(),
+                img.height(),
+                image::ExtendedColorType::Rgba8,
+            )
+            .map_err(|e| AppError::io("png 编不出来").with_detail(e.to_string()))?;
+        }
+    }
+    Ok(out)
+}
+
+/// 这一档能不能靠**质量**换体积（只有有损编码有这个旋钮）
+fn is_lossy(format: &str) -> bool {
+    matches!(format, "jpg" | "jpeg" | "webp")
+}
+
+/// 编完的一张图：实际字节 + 实际像素（界面上"压完多大"就说这一份，不靠前端猜）
+struct Encoded {
+    bytes: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+/// 缩到指定像素（同尺寸就不重采）
+fn fit(img: &image::RgbaImage, w: u32, h: u32) -> image::RgbaImage {
+    if (w, h) == (img.width(), img.height()) {
+        img.clone()
+    } else {
+        image::imageops::resize(img, w, h, image::imageops::FilterType::Lanczos3)
+    }
+}
+
+/// 质量能退到多低还看得清。**再往下就宁可缩尺寸** ——
+/// 截图上的文字在 q40 以下会糊成一团，1200px 的糊图比 800px 的清楚更难用
+const QUALITY_FLOOR: u8 = 60;
+
+/// 按选项出图；给了目标体积就**就地搜一档能塞进去的**。
+///
+/// 1. 有损格式（jpg / 有损 webp）先二分质量，能塞进去就**尺寸不动**；
+/// 2. 质量退到 [`QUALITY_FLOOR`] 还不够（以及 png / 无损 webp 根本没有质量档）：
+///    二分长边缩尺寸，每一档都从**原图**重采，不从上一档继续缩（累积重采会糊）。
+///
+/// `src_len` 是源文件字节数 —— 「原体积的百分之几」按它算。
+/// 缩到 16px 还超标就交这一张：界面如实显示"压完多大"，不假装达标。
+fn encode_with_target(
+    img: &image::RgbaImage,
+    opts: &CompressOptions,
+    src_len: u64,
+) -> Result<Encoded, AppError> {
+    let quality = opts.quality.unwrap_or(85).clamp(1, 100);
+    let (w, h) = (img.width(), img.height());
+    let (nw, nh) = opts.target_size(w, h);
+    let base = fit(img, nw, nh);
+    let first = encode_as(&base, &opts.format, quality)?;
+
+    let by_kb = opts
+        .target_kb
+        .filter(|kb| *kb > 0)
+        .map(|kb| kb as u64 * 1024);
+    let by_pct = opts
+        .target_percent
+        .filter(|p| *p > 0)
+        .map(|p| src_len * u64::from(p.min(100)) / 100);
+    let limit = match (by_kb, by_pct) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+    .unwrap_or(u64::MAX);
+
+    if first.len() as u64 <= limit {
+        return Ok(Encoded {
+            bytes: first,
+            width: nw,
+            height: nh,
+        });
+    }
+
+    if is_lossy(&opts.format) {
+        let (mut lo, mut hi) = (QUALITY_FLOOR.min(quality), quality);
+        let mut best: Option<Encoded> = None;
+        while lo <= hi {
+            let mid = lo + (hi - lo) / 2;
+            let bytes = encode_as(&base, &opts.format, mid)?;
+            if bytes.len() as u64 <= limit {
+                best = Some(Encoded {
+                    bytes,
+                    width: nw,
+                    height: nh,
+                });
+                if mid == hi {
+                    break;
+                }
+                lo = mid + 1;
+            } else if mid == lo {
+                break;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        if let Some(hit) = best {
+            return Ok(hit);
+        }
+    }
+
+    let long = nw.max(nh);
+    let (mut lo, mut hi) = (16u32, long.saturating_sub(1));
+    let mut best: Option<Encoded> = None;
+    let mut floor: Option<Encoded> = None;
+    let mut rounds = 0u8;
+    while lo <= hi && rounds < 14 {
+        rounds += 1;
+        let mid = lo + (hi - lo) / 2;
+        let k = mid as f64 / long as f64;
+        let tw = ((nw as f64 * k).round() as u32).max(16);
+        let th = ((nh as f64 * k).round() as u32).max(16);
+        let bytes = encode_as(&fit(img, tw, th), &opts.format, quality)?;
+        if bytes.len() as u64 <= limit {
+            best = Some(Encoded {
+                bytes,
+                width: tw,
+                height: th,
+            });
+            lo = mid.saturating_add(1);
+        } else {
+            floor = Some(Encoded {
+                bytes,
+                width: tw,
+                height: th,
+            });
+            if mid == 16 {
+                break;
+            }
+            hi = mid - 1;
+        }
+    }
+    Ok(best.or(floor).unwrap_or(Encoded {
+        bytes: first,
+        width: nw,
+        height: nh,
+    }))
+}
+
+/// 这一族里要压的那张：给了 `src_rel` 就用它；空的时候 `source/<干名>.png` 优先，
+/// 退回当前那张（预览与落盘走同一处，免得"看到的"和"写下去的"不是同一张）
+fn resolve_source(root: &std::path::Path, cur_rel: &str, src_rel: &str) -> std::path::PathBuf {
+    let pick = src_rel.trim();
+    if !pick.is_empty() {
+        return root.join(pick);
+    }
+    let p = std::path::Path::new(cur_rel);
+    let stem = p
+        .file_stem()
+        .map(|x| x.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let stem = crate::presetdata::assets::base_stem(&stem).to_owned();
+    let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+    let original = root.join(&dir).join("source").join(format!("{stem}.png"));
+    if original.is_file() {
+        original
+    } else {
+        root.join(cur_rel)
+    }
+}
+
+/// 压缩预览的结果：图 + 实际像素 + 实际体积（前端拿它显示"压完多大"）
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompressPreview {
+    /// base64 的图（前端拼 `data:` 用）
+    pub data: String,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+}
+
+/// **压缩预览**：调参时只出内存里的一份图，**一个字节都不写盘**。
+///
+/// 前端拿它做 `data:` 预览，关掉弹窗丢掉即可 —— 没有临时文件要回收。
+#[tauri::command(async)]
+pub fn wb_asset_compress_preview(
+    asset_id: String,
+    src_rel: String,
+    opts: CompressOptions,
+) -> Result<CompressPreview, AppError> {
+    traced("wb_asset_compress_preview", |_| {
+        with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根"))?
+                .to_path_buf();
+            let cur_rel = {
+                let a = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
+                a.path.trim().to_string()
+            };
+            let raw = std::fs::read(resolve_source(&root, &cur_rel, &src_rel))
+                .map_err(|e| AppError::io("源图读不到").with_detail(e.to_string()))?;
+            let img = image::load_from_memory(&raw)
+                .map_err(|e| AppError::invalid_argument("源图解不出来").with_detail(e.to_string()))?
+                .to_rgba8();
+            let out = encode_with_target(&img, &opts, raw.len() as u64)?;
+            Ok(CompressPreview {
+                data: crate::workbench::app::annotation::b64(&out.bytes),
+                width: out.width,
+                height: out.height,
+                bytes: out.bytes.len() as u64,
+            })
+        })
+    })
+}
+
+/// 一张图在磁盘上的客观事实（族员表与压缩前后对比都用它）
+#[derive(serde::Serialize)]
+pub struct FrameMeasure {
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+    /// `png` / `webp` / `jpg` / `gif` / 其它扩展名
+    pub format: String,
+    /// 落盘时间（Unix 毫秒）—— 族员表按时间排序、看"这张是什么时候生成的"用
+    pub modified: u64,
+}
+
+/// 读文件头拿尺寸、拿体积。读不出来就报错（族员表里宁可少一行，也不要瞎猜）
+fn measure_file(path: &std::path::Path) -> Result<FrameMeasure, AppError> {
+    let meta = std::fs::metadata(path)
+        .map_err(|e| AppError::io("文件读不到").with_detail(e.to_string()))?;
+    let bytes = meta.len();
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let img = image::open(path)
+        .map_err(|e| AppError::invalid_argument("文件解不出图").with_detail(e.to_string()))?;
+    let format = path
+        .extension()
+        .map(|x| x.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    Ok(FrameMeasure {
+        width: img.width(),
+        height: img.height(),
+        bytes,
+        format,
+        modified,
+    })
+}
+
+/// 族员表里的一行
+#[derive(serde::Serialize)]
+pub struct FamilyEntry {
+    /// 相对资产根的路径
+    pub rel: String,
+    /// 相对资产根的 URL（前端自己 encode）
+    pub url: String,
+    /// `原图` / `当前` / `派生`
+    pub tag: String,
+    #[serde(flatten)]
+    pub measure: FrameMeasure,
+}
+
+/// **这一族里有哪几张、各多大**。族员按文件名约定现算，不写台账。
+#[tauri::command(async)]
+pub fn wb_asset_family(asset_id: String) -> Result<Vec<FamilyEntry>, AppError> {
+    traced("wb_asset_family", |_| {
+        with_ctx(|ctx| {
+            let root = ctx
+                .presets
+                .assets
+                .asset_root()
+                .ok_or_else(|| AppError::io("这一侧没有资产载荷根"))?
+                .to_path_buf();
+            let (rel, variants) = {
+                let a = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                    AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                })?;
+                (a.path.trim().to_string(), a.variants.clone())
+            };
+            if rel.is_empty() {
+                return Ok(Vec::new());
+            }
+            let stem = {
+                let file_stem = std::path::Path::new(&rel)
+                    .file_stem()
+                    .map(|x| x.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                crate::presetdata::assets::base_stem(&file_stem).to_owned()
+            };
+            let dir = std::path::Path::new(&rel)
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            let original = if dir.is_empty() {
+                format!("source/{stem}.png")
+            } else {
+                format!("{dir}/source/{stem}.png")
+            };
+
+            /* 原图 + 当前 + 已知留档；同族里其它的（比如手放的 .jpg）按目录再扫一遍 */
+            let mut list: Vec<String> = vec![original.clone(), rel.clone()];
+            list.extend(variants);
+            let abs_dir = if dir.is_empty() {
+                root.clone()
+            } else {
+                root.join(&dir)
+            };
+            if let Ok(rd) = std::fs::read_dir(&abs_dir) {
+                for e in rd.flatten() {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let p = e.path();
+                    if p.is_dir() {
+                        continue;
+                    }
+                    let ext = p
+                        .extension()
+                        .map(|x| x.to_string_lossy().to_lowercase())
+                        .unwrap_or_default();
+                    if !matches!(ext.as_str(), "png" | "webp" | "jpg" | "jpeg" | "gif") {
+                        continue;
+                    }
+                    let fstem = name.rsplit_once('.').map(|(a, _)| a).unwrap_or(&name);
+                    if crate::presetdata::assets::base_stem(fstem) != stem {
+                        continue;
+                    }
+                    let cand = if dir.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{dir}/{name}")
+                    };
+                    if !list.contains(&cand) {
+                        list.push(cand);
+                    }
+                }
+            }
+
+            let mut out: Vec<FamilyEntry> = Vec::new();
+            let mut seen: Vec<String> = Vec::new();
+            for r in list {
+                let p = root.join(&r);
+                if !p.is_file() {
+                    continue;
+                }
+                let Ok(m) = measure_file(&p) else { continue };
+                /* 同一个相对路径只出一行：`variants` 与目录扫描可能给出同一条 */
+                let key = r.to_lowercase();
+                if seen.contains(&key) {
+                    continue;
+                }
+                seen.push(key);
+                let tag = if r == rel {
+                    "当前"
+                } else if r == original {
+                    "原图"
+                } else {
+                    "派生"
+                };
+                out.push(FamilyEntry {
+                    url: format!("/assets/{r}"),
+                    rel: r,
+                    tag: tag.to_owned(),
+                    measure: m,
+                });
+            }
+            /* 原图排头，当前其次，其余按体积降序 */
+            out.sort_by_key(|e| match e.tag.as_str() {
+                "原图" => 0,
+                "当前" => 1,
+                _ => 2,
+            });
+            Ok(out)
+        })
+    })
+}
+
+/// **压缩 / 换格式并落盘**。`src_rel` 为空时用当前 `path`（`source/` 原图优先）。
+///
+/// `use_after` 为真才把台账指过去；否则文件写进同族留档，等人挑。
+#[tauri::command(async)]
+pub fn wb_asset_compress(
+    asset_id: String,
+    src_rel: String,
+    opts: CompressOptions,
+    use_after: bool,
+) -> Result<AssetList, AppError> {
+    traced("wb_asset_compress", |_| {
+        with_struct_ctx(
+            "compress",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| {
+                let root = ctx
+                    .presets
+                    .assets
+                    .asset_root()
+                    .ok_or_else(|| AppError::io("这一侧没有资产载荷根，写不了图"))?
+                    .to_path_buf();
+                let (rel, stem) = {
+                    let a = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                        AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                    })?;
+                    let file_stem = std::path::Path::new(a.path.trim())
+                        .file_stem()
+                        .map(|x| x.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    (
+                        a.path.trim().to_string(),
+                        crate::presetdata::assets::base_stem(&file_stem).to_owned(),
+                    )
+                };
+                if rel.is_empty() {
+                    return Err(AppError::invalid_argument("这条资产没有文件，压不了"));
+                }
+                let dir = std::path::Path::new(&rel)
+                    .parent()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_default();
+                let src = resolve_source(&root, &rel, &src_rel);
+                let raw = std::fs::read(&src)
+                    .map_err(|e| AppError::io("源图读不到").with_detail(e.to_string()))?;
+                let img = image::load_from_memory(&raw)
+                    .map_err(|e| {
+                        AppError::invalid_argument("源图解不出来").with_detail(e.to_string())
+                    })?
+                    .to_rgba8();
+                let bytes = encode_with_target(&img, &opts, raw.len() as u64)?.bytes;
+
+                let ext = match opts.format.as_str() {
+                    "jpg" | "jpeg" => "jpg",
+                    "png" => "png",
+                    _ => "webp",
+                };
+                /* 同一干名下：换后缀就够，别再叠一层 .compressed（`base_stem` 也能折叠，
+                但文件名越短越好认） */
+                let name = format!("{stem}.compressed.{ext}");
+                let new_rel = if dir.as_os_str().is_empty() {
+                    name
+                } else {
+                    format!("{}/{name}", dir.to_string_lossy())
+                };
+                let dst = root.join(&new_rel);
+                if let Some(d) = dst.parent() {
+                    std::fs::create_dir_all(d)
+                        .map_err(|e| AppError::io("新建目录失败").with_detail(e.to_string()))?;
+                }
+                crate::fsx::atomic::atomic_write(&dst, &bytes)
+                    .map_err(|e| AppError::io("压缩图写不进去").with_detail(e.to_string()))?;
+                if use_after {
+                    ctx.presets.adopt_asset_path(&asset_id, &new_rel)?;
+                } else {
+                    ctx.presets.add_asset_variant(&asset_id, &new_rel)?;
+                }
+                list_now(ctx)
+            },
+        )
+    })
+}
+
+/// **删一个派生件**：原图与当前选用那张不给删。
+///
+/// 只删文件与留档里那一项，台账 `path` 不变 —— 所以不可能把正在用的那张删掉。
+#[tauri::command(async)]
+pub fn wb_asset_variant_delete(asset_id: String, rel: String) -> Result<AssetList, AppError> {
+    traced("wb_asset_variant_delete", |_| {
+        with_struct_ctx(
+            "variant_delete",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| {
+                let root = ctx
+                    .presets
+                    .assets
+                    .asset_root()
+                    .ok_or_else(|| AppError::io("这一侧没有资产载荷根"))?
+                    .to_path_buf();
+                let target = rel.trim().to_string();
+                {
+                    let a = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
+                        AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
+                    })?;
+                    if a.path.trim() == target {
+                        return Err(AppError::invalid_argument("这一张正在用，先切到别的再删"));
+                    }
+                    if target.contains("/source/") || target.starts_with("source/") {
+                        return Err(AppError::invalid_argument("原图不让删"));
+                    }
+                }
+                let p = root.join(&target);
+                if p.is_file() {
+                    std::fs::remove_file(&p)
+                        .map_err(|e| AppError::io("文件删不掉").with_detail(e.to_string()))?;
+                }
+                ctx.presets.drop_asset_variant(&asset_id, &target)?;
+                list_now(ctx)
+            },
+        )
+    })
+}
+
+/// **切换同族里当前选用的那张**：只把 `path` 与同族里的对应项对调，文件一个都不动。
+#[tauri::command]
+pub fn wb_set_asset_variant(asset_id: String, rel: String) -> Result<AssetList, AppError> {
+    traced("wb_set_asset_variant", |_| {
+        with_struct_ctx(
+            "variant",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| set_asset_variant_in(ctx, &asset_id, &rel),
+        )
+    })
+}
+
+/// [`wb_set_asset_variant`] 的命令体（抽出来便于测试跑同一条账）。
+pub(super) fn set_asset_variant_in(
+    ctx: &mut Ctx,
+    asset_id: &str,
+    rel: &str,
+) -> Result<AssetList, AppError> {
+    /* ★ 改之前那一格先抄下来：`switch_variant` 是就地改，改完就拿不到旧值了。
+    结构编辑也要进字段账 —— 否则「改了什么」里这一份永远是 0 处
+    （2026-12-05 作者：「这个改了什么没显示啊」）。 */
+    let before = ctx
+        .presets
+        .assets
+        .get(asset_id)
+        .map(|a| a.path.trim().to_owned())
+        .unwrap_or_default();
+    ctx.presets.switch_asset_variant(asset_id, rel)?;
+    let after = ctx
+        .presets
+        .assets
+        .get(asset_id)
+        .map(|a| a.path.trim().to_owned())
+        .unwrap_or_default();
+    if before != after {
+        /* **一次切换只记一格**（作者口径：页头那个数 +1 就够）——
+        `variants` 那半截在「代码对比」里看得到，不必占两行 */
+        ctx.pending_fields = vec![super::one_field(
+            asset_id.to_owned(),
+            "path",
+            "当前选用".to_owned(),
+            Some(before).filter(|s| !s.is_empty()),
+            Some(after),
+        )];
+    }
+    list_now(ctx)
+}
+
 /// 删一条资产。**反查守卫在数据层**：有人引用（机型 image/icon、套餐 assetRefs）
 /// 整次拒绝并说清是谁 —— 界面把它转成拦截页。即时落盘，回一份新的清单
 #[tauri::command]
@@ -897,37 +1937,6 @@ pub struct RenamePlanView {
     pub rows: Vec<RenameRowView>,
     /// 每一行都能改，且至少有一条真会变
     pub ok: bool,
-}
-
-/// 新名字会不会撞上**同一目录里某个分组 id**（`Assets::check_groups` 第 6 条）。
-///
-/// 未分组资产的干名就是它那份标注源稿的文件名；组 id 也是 ⇒ 撞上就是两份源稿抢
-/// 同一个文件。加载期与写盘前都拦，预览也得拦 —— 不然预览说"能改"、落盘才报。
-fn rename_hits_group_id(presets: &Presets, id: &str, new_path: &str) -> bool {
-    let assets = &presets.assets;
-    /* 进了组的资产按组 id 落源稿，不吃自己的干名 */
-    if assets.group_of(id).is_some() {
-        return false;
-    }
-    let dir_of = |p: &str| {
-        p.rsplit_once('/')
-            .map(|(d, _)| d.to_owned())
-            .unwrap_or_default()
-    };
-    let stem = slicer_stem(new_path);
-    let derived = crate::presetdata::assets::pair_stem(&stem);
-    if derived.trim().is_empty() {
-        return false;
-    }
-    let want_dir = dir_of(new_path);
-    assets.groups().iter().any(|g| {
-        g.id.eq_ignore_ascii_case(derived)
-            && g.members.iter().any(|m| {
-                assets
-                    .get(&m.asset)
-                    .is_some_and(|a| dir_of(&a.path) == want_dir)
-            })
-    })
 }
 
 /// 这一条的文件在不在（真仓库 / 影子树各看一次）—— 改名前要有一份可读的字节。
@@ -1035,10 +2044,6 @@ fn plan_renames(
                                 row.problem = Some(format!("台账里已经有一条登记在 {new_path}。"));
                             } else if rename_target_taken(presets, shadow, &new_path) {
                                 row.problem = Some("资产目录里已经有这个文件名。".to_owned());
-                            } else if rename_hits_group_id(presets, &a.id, &new_path) {
-                                row.problem = Some(
-                                    "与同一目录的分组 id 撞了，两份标注会抢同一个文件。".to_owned(),
-                                );
                             } else {
                                 row.changed = true;
                             }
@@ -1184,7 +2189,7 @@ fn move_asset_file(ctx: &super::Ctx, row: &RenameRowView) -> Result<(), AppError
             Err(e) => {
                 return Err(
                     AppError::io(format!("旧文件「{old_rel}」删不掉")).with_detail(e.to_string())
-                )
+                );
             }
         }
     }
@@ -1284,7 +2289,7 @@ fn target_of(
         let abs = paths::delivery_root_path()
             .join(paths::MKP_PRESETS_DIR)
             .join(&name);
-        // 相对那一段给界面看 / 给人复制：`presets/delivery/mkp/presets/<产物名>`
+        // 相对那一段给界面看 / 给人复制：`preset-data/production/delivery/mkp/presets/<产物名>`
         //
         // ★ **一律用 `/` 拼**：这一段是"仓库相对路径"，不是本机路径。
         // 直接 `PathBuf::join` + `display()` 的话，Windows 上会写出
@@ -1361,6 +2366,32 @@ fn inspect_of(
         .map(crate::workbench::clock::iso8601_of);
     let (registered_sha256, registered_size, hash_check) =
         registration_of(asset, &file_name, sha256.as_deref(), bytes);
+    let repo = paths::repo_root();
+    let repo_path = abs
+        .strip_prefix(&repo)
+        .ok()
+        .map(slash_path)
+        .or_else(|| product_path.clone());
+    let logical_key = if asset.kind == AssetKind::MkPreset {
+        match (
+            asset.machine_id.as_deref().map(str::trim),
+            asset.version_id.as_deref().map(str::trim),
+        ) {
+            (Some(m), Some(v)) if !m.is_empty() && !v.is_empty() => Some(format!("{m}/{v}")),
+            _ => None,
+        }
+    } else {
+        Some(asset.id.clone())
+    };
+    let source_snapshot = repo_path.map(|rel| {
+        crate::runtime::source_snapshot::asset_snapshot(
+            &repo,
+            &rel,
+            Some(asset.id.clone()),
+            logical_key,
+        )
+    });
+    let calibration_table_links = calib_table_links_of(presets, asset);
     Ok(AssetInspectView {
         id: asset.id.clone(),
         file_name,
@@ -1378,7 +2409,115 @@ fn inspect_of(
         registered_sha256,
         registered_size,
         hash_check,
+        source_snapshot,
+        calibration_table_links,
     })
+}
+
+/// 算一条资产与「校准档表 / 3MF」的只读关联（2026-12-24）。
+///
+/// 关联依据：**档表 `[[models]].asset` 字段**（指向它配套的 3MF 资产 id）+
+/// **OTA 历史池**（本机历次取回的档表 sha 与取回日期）。
+/// - 3MF 详情卡 ⇒ 列出配套档表（当前源档表 + 历史 OTA 份，带 sha / 日期）；
+/// - 档表详情卡 ⇒ 反向列出它 `asset` 指向的 3MF。
+///
+/// 全程只读、自动算出，不提供手动绑定。
+fn calib_table_links_of(
+    presets: &Presets,
+    asset: &crate::workbench::presets::Asset,
+) -> Vec<CalibTableLink> {
+    let Some(asset_root) = presets.assets.asset_root() else {
+        return Vec::new();
+    };
+
+    match asset.kind {
+        AssetKind::CalibrationTable => {
+            /* 档表 → 反向列出它 [[models]].asset 指向的 3MF */
+            let path = asset_root.join(&asset.path);
+            let Ok(bytes) = std::fs::read(&path) else {
+                return Vec::new();
+            };
+            let Ok(text) = std::str::from_utf8(&bytes) else {
+                return Vec::new();
+            };
+            let Ok(profiles) = postprocess::postproc::calib_models::parse(text, &asset.id) else {
+                return Vec::new();
+            };
+            let refs: std::collections::BTreeSet<String> = profiles
+                .iter()
+                .filter_map(|p| p.asset.as_deref())
+                .map(str::to_owned)
+                .collect();
+            refs.into_iter()
+                .filter_map(|id| {
+                    let target = presets.assets.get(&id)?;
+                    let target_path = asset_root.join(&target.path);
+                    let sha = std::fs::read(target_path).ok().map(|b| sha256_hex(&b));
+                    Some(CalibTableLink {
+                        asset_id: target.id.clone(),
+                        name: target.name.clone(),
+                        sha256: sha,
+                        date_label: None,
+                        via: "档表配套".to_string(),
+                        is_current: true,
+                    })
+                })
+                .collect()
+        }
+        AssetKind::Model => {
+            /* 3MF → 列出所有 asset 指向它的档表（当前源档表 + OTA 历史池） */
+            let mut out = Vec::new();
+            for a in presets.assets.items() {
+                if a.kind != AssetKind::CalibrationTable {
+                    continue;
+                }
+                let path = asset_root.join(&a.path);
+                let Ok(bytes) = std::fs::read(&path) else {
+                    continue;
+                };
+                let Ok(text) = std::str::from_utf8(&bytes) else {
+                    continue;
+                };
+                let Ok(profiles) = postprocess::postproc::calib_models::parse(text, &a.id) else {
+                    continue;
+                };
+                let references_me = profiles.iter().any(|p| {
+                    p.asset
+                        .as_deref()
+                        .is_some_and(|r| r.eq_ignore_ascii_case(&asset.id))
+                });
+                if !references_me {
+                    continue;
+                }
+                let date = std::fs::metadata(&path)
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .map(crate::workbench::clock::iso8601_of);
+                out.push(CalibTableLink {
+                    asset_id: a.id.clone(),
+                    name: a.name.clone(),
+                    sha256: Some(sha256_hex(&bytes)),
+                    date_label: date,
+                    via: "当前档表".to_string(),
+                    is_current: true,
+                });
+            }
+            if let Some(root) = crate::fsx::paths::internal_root_headless() {
+                for e in crate::runtime::calib_table::load_history(&root) {
+                    out.push(CalibTableLink {
+                        asset_id: "calibration-table-ota".to_string(),
+                        name: "云端校准档表".to_string(),
+                        sha256: Some(e.sha256),
+                        date_label: Some(e.date_label),
+                        via: "本地留存".to_string(),
+                        is_current: false,
+                    });
+                }
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// 一条资产在**交付目录**（`catalog.json` 的 `files[]`）里登记的那一份哈希，以及
@@ -1398,13 +2537,20 @@ fn registration_of(
     let Some(dest) = delivery_dest_of(asset, file_name) else {
         return (None, None, HashCheck::NotInDelivery);
     };
-    // 交付目录还没立起来 / 读不出 / 坏 JSON ⇒ 当"没登记"（不把一次读盘失败说成"一致"）
-    let Ok(raw) =
-        std::fs::read(paths::delivery_root_path().join(crate::runtime::source::CATALOG_FILE))
-    else {
-        return (None, None, HashCheck::NotRegistered);
-    };
-    let Ok(catalog) = serde_json::from_slice::<crate::runtime::catalog::Catalog>(&raw) else {
+    // 当前数据空间目录优先；没有新空间产物才退回旧交付目录（老工作区兼容）。
+    // 读不出 / 坏 JSON ⇒ 当"没登记"，不把一次读盘失败说成"一致"。
+    let candidates = [
+        paths::repo_root()
+            .join("preset-data")
+            .join(crate::runtime::data_space::SPACE)
+            .join("delivery")
+            .join(crate::runtime::source::CATALOG_FILE),
+        paths::delivery_root_path().join(crate::runtime::source::CATALOG_FILE),
+    ];
+    let Some(catalog) = candidates.iter().find_map(|p| {
+        let raw = std::fs::read(p).ok()?;
+        serde_json::from_slice::<crate::runtime::catalog::Catalog>(&raw).ok()
+    }) else {
         return (None, None, HashCheck::NotRegistered);
     };
     let Some(entry) = catalog.files.iter().find(|f| f.path == dest) else {
@@ -1592,6 +2738,24 @@ pub fn wb_reveal_asset(app: tauri::AppHandle, asset_id: String) -> Result<(), Ap
     })
 }
 
+/// 「这条资产的绝对路径」（2026-12-03）：「复制路径」用 —— 相对路径复制出去
+/// 粘到终端里还得自己拼源根，那不叫复制路径。
+///
+/// 与 [`wb_reveal_asset`] 同一条纪律：**前端只传 id**，路径由后端算。
+/// 与它唯一的区别是文件不在也照常返回（复制一个路径不该因为文件被挪走就失败）。
+#[tauri::command(async)]
+pub fn wb_asset_abs_path(asset_id: String) -> Result<String, AppError> {
+    traced("wb_asset_abs_path", |_| {
+        let presets = load_session_presets()?;
+        let asset = presets
+            .assets
+            .get(&asset_id)
+            .ok_or_else(|| AppError::not_found(format!("没有资产「{asset_id}」")))?;
+        let (_, target, _) = target_of(&presets, asset)?;
+        Ok(target.display().to_string())
+    })
+}
+
 fn parse_kind(s: &str) -> Option<AssetKind> {
     [
         AssetKind::Image,
@@ -1603,6 +2767,8 @@ fn parse_kind(s: &str) -> Option<AssetKind> {
         AssetKind::MkPreset,
         // 同一条道理（2026-10-16）：引导图那一档也要在这儿认领，不然筛它就等于不筛
         AssetKind::Guide,
+        // 2026-12-24：校准档表 OTA 份，漏了它筛这一档就等于不过滤
+        AssetKind::CalibrationTable,
     ]
     .into_iter()
     .find(|k| k.key() == s)
@@ -1732,6 +2898,7 @@ mod tests {
             AssetKind::SlicerProfile,
             AssetKind::MkPreset,
             AssetKind::Guide,
+            AssetKind::CalibrationTable,
         ];
         let mut sum = 0usize;
         for kind in kinds {
@@ -1883,12 +3050,12 @@ mod tests {
         assert_eq!(v.file_name, "A1-standard.toml", "产物名 = 命名规则算出来的");
         assert_eq!(
             v.product_path.as_deref(),
-            Some("presets/delivery/mkp/presets/A1-standard.toml"),
+            Some("preset-data/production/delivery/mkp/presets/A1-standard.toml"),
             "相对仓库根那一段是给人看的 / 复制的"
         );
         assert!(
             std::path::Path::new(&v.abs_path)
-                .ends_with("presets/delivery/mkp/presets/A1-standard.toml"),
+                .ends_with("preset-data/production/delivery/mkp/presets/A1-standard.toml"),
             "绝对路径：{}",
             v.abs_path
         );
@@ -2356,5 +3523,216 @@ mod tests {
             rewrite_preset_name("新名", Some("bbs"), bare).unwrap(),
             bare
         );
+    }
+
+    /* ---- 压缩：目标体积 ---- */
+
+    /// 造一张"截图那么难压"的图：满屏确定性的噪点（无损 webp 会很大）
+    fn noisy(w: u32, h: u32) -> image::RgbaImage {
+        let mut img = image::RgbaImage::new(w, h);
+        let mut seed = 0x2545_f491_u32;
+        for (_, _, p) in img.enumerate_pixels_mut() {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let b = (seed >> 24) as u8;
+            *p = image::Rgba([b, (b ^ 0x5a), b.wrapping_add(96), 255]);
+        }
+        img
+    }
+
+    fn opts(format: &str, target_kb: Option<u32>) -> CompressOptions {
+        CompressOptions {
+            format: format.to_owned(),
+            mode: "keep".to_owned(),
+            max_side: None,
+            width: None,
+            height: None,
+            lock_ratio: true,
+            quality: None,
+            target_kb,
+            target_percent: None,
+        }
+    }
+
+    /// 无损格式只有缩尺寸一条路：目标体积给了，就得真的落在目标以内、尺寸跟着变小
+    #[test]
+    fn target_size_shrinks_lossless_until_it_fits() {
+        let img = noisy(800, 600);
+        let plain = encode_with_target(&img, &opts("webp-lossless", None), 0).unwrap();
+        assert_eq!((plain.width, plain.height), (800, 600), "不限体积就原尺寸");
+
+        let fit = encode_with_target(&img, &opts("webp-lossless", Some(40)), 0).unwrap();
+        assert!(
+            fit.bytes.len() as u64 <= 40 * 1024,
+            "目标 40 KB，实际 {} KB",
+            fit.bytes.len() / 1024
+        );
+        assert!(fit.width < 800, "无损格式靠缩尺寸达标，宽应当变小");
+        assert!(fit.width >= 16 && fit.height >= 16, "缩到底也不出 0 尺寸");
+    }
+
+    /// jpg 先降质量：能靠质量塞进去时**不动尺寸**
+    #[test]
+    fn target_size_drops_jpeg_quality_before_pixels() {
+        /* 四块平色：低质量档足够小，用不着缩 */
+        let mut img = image::RgbaImage::from_pixel(600, 400, image::Rgba([250, 250, 250, 255]));
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            if (x < 300) == (y < 200) {
+                *p = image::Rgba([20, 40, 160, 255]);
+            }
+        }
+        let mut o = opts("jpg", Some(12));
+        o.quality = Some(99);
+        let out = encode_with_target(&img, &o, 0).unwrap();
+        assert_eq!(
+            (out.width, out.height),
+            (600, 400),
+            "质量档里能解决就不缩尺寸"
+        );
+        assert!(
+            out.bytes.len() as u64 <= 12 * 1024,
+            "目标 12 KB，实际 {} KB",
+            out.bytes.len() / 1024
+        );
+    }
+
+    /// 造一张"截图那样"的图：大块平色 + 细线 + 一小片渐变（有损压得动、无损也不小）
+    fn screenshotish(w: u32, h: u32) -> image::RgbaImage {
+        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba([245, 246, 248, 255]));
+        let put = |img: &mut image::RgbaImage, x: u32, y: u32, c: [u8; 4]| {
+            if x < img.width() && y < img.height() {
+                img.put_pixel(x, y, image::Rgba(c));
+            }
+        };
+        /* 左栏深色 + 右侧白面板 */
+        for y in 0..h {
+            for x in 0..w / 4 {
+                put(&mut img, x, y, [38, 40, 46, 255]);
+            }
+            for x in w / 4..w {
+                put(&mut img, x, y, [255, 255, 255, 255]);
+            }
+        }
+        /* 面板上的"文字行"：每 24px 一条 2px 灰线，长度交错 */
+        for i in 0..(h / 24) {
+            let y = 12 + i * 24;
+            let long = if i % 3 == 0 { w * 2 / 3 } else { w / 2 };
+            for x in w / 4 + 16..(w / 4 + 16 + long).min(w) {
+                put(&mut img, x, y, [120, 126, 138, 255]);
+                put(&mut img, x, y + 1, [150, 155, 165, 255]);
+            }
+        }
+        /* 一小片渐变（无损最难压的那类） */
+        for y in h / 2..h {
+            for x in w / 2..w {
+                let t = ((x - w / 2) * 255 / (w / 2).max(1)) as u8;
+                put(&mut img, x, y, [t / 2, 120, 255 - t / 2, 255]);
+            }
+        }
+        img
+    }
+
+    /// **有损 webp：只变体积不动尺寸** —— 「原图百分之五十的大小」就是这条
+    #[test]
+    fn target_percent_keeps_dimensions_with_lossy_webp() {
+        /* 源就是工作台里那种 PNG 截图 */
+        let img = screenshotish(800, 600);
+        let src = encode_as(&img, "png", 85).unwrap().len() as u64;
+        let mut o = opts("webp", None);
+        o.target_percent = Some(50);
+        let out = encode_with_target(&img, &o, src).unwrap();
+        assert_eq!(
+            (out.width, out.height),
+            (800, 600),
+            "有损格式靠质量达标，尺寸一个像素都不动"
+        );
+        assert!(
+            out.bytes.len() as u64 <= src / 2,
+            "目标 50%（{} KB），实际 {} KB",
+            src / 2048,
+            out.bytes.len() / 1024
+        );
+    }
+}
+
+#[cfg(test)]
+mod group_change_tests {
+    use super::*;
+    use crate::presetdata::{Group, GroupMember};
+    use crate::workbench::load_presets;
+
+    fn member(asset: &str, role: &str) -> GroupMember {
+        GroupMember {
+            asset: asset.into(),
+            role: role.into(),
+        }
+    }
+
+    /// 分组改动要能在「改了什么」里说清：新建 / 成员 / 角色 / 序号。
+    #[test]
+    fn a_group_edit_reports_what_changed() {
+        let presets = load_presets().expect("真 presets 读得通");
+
+        /* 合成一个"改前"，再换成"改后"：成员顺序换了、一张加了平台 */
+        let before = Group {
+            id: "postproc".into(),
+            name: "后处理脚本".into(),
+            members: vec![
+                member("guide-bambu-advanced", "light-mac"),
+                member("guide-bambu-script", "light-mac"),
+                member("guide-bambu-menu", "light-mac"),
+            ],
+        };
+        let after = Group {
+            name: "后处理脚本".into(),
+            members: vec![
+                member("guide-bambu-script", "light-mac"),
+                member("guide-bambu-advanced", "dark-mac"),
+                member("guide-bambu-menu", "light-mac"),
+            ],
+            ..before.clone()
+        };
+
+        let rows = group_change_fields(
+            &presets,
+            "postproc",
+            Some(&before),
+            Some(1),
+            Some(&after),
+            Some(1),
+        );
+        let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert!(labels.contains(&"成员"), "换了位次要有一条：{labels:?}");
+        assert!(
+            labels.iter().any(|l| l.starts_with("角色 · ")),
+            "角色改了要有一条：{labels:?}"
+        );
+        let order = rows.iter().find(|r| r.key == "order");
+        assert!(order.is_none(), "位次没变就不该出现序号那一条");
+
+        /* 挪了位次要报「序号 2 → 1」 */
+        let moved = group_change_fields(
+            &presets,
+            "postproc",
+            Some(&before),
+            Some(1),
+            Some(&before),
+            Some(0),
+        );
+        let order = moved
+            .iter()
+            .find(|r| r.key == "order")
+            .expect("挪位次要报序号");
+        assert_eq!(
+            (order.before.as_deref(), order.after.as_deref()),
+            (Some("2"), Some("1"))
+        );
+
+        /* 新建：一条「新建分组」，before 为空 */
+        let fresh = group_change_fields(&presets, "postproc", None, None, Some(&after), Some(0));
+        assert_eq!(fresh.len(), 1);
+        assert_eq!(fresh[0].label, "新建分组");
+        assert_eq!(fresh[0].before, None);
+        assert_eq!(fresh[0].after.as_deref(), Some("3 张"));
+        assert_eq!(fresh[0].why, "structural");
     }
 }

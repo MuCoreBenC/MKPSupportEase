@@ -118,6 +118,50 @@
   flex-direction: column;
 }
 
+/*
+ * 刷新过场（2026-12-06 第三版）：整块内容先淡出、再淡入一遍。
+ *
+ * 作者要的是「做一个虚假的动画，让这个页面真的看起来是刷新过一遍」——
+ * 本机读盘一两帧就回来，按钮变色 / 提示条都表达不出"刷过"这件事，只有内容自己走一遍。
+ * 旧出 120ms（`DETAIL_OUT_MS`）→ 新入 220ms（`REFRESH_IN_MS`），与换记录同一套节奏。
+ * 由 `PageReport` 的 `refreshFx` 推着走；`'in'` 结束后停在最后一帧（opacity 1）。
+ * ★ 两个时长与 tsx 里那两个常量一一对应，改一处要同时改另一处。
+ */
+.content[data-refresh='out'] {
+  animation: refresh-out 120ms ease-out both;
+}
+
+.content[data-refresh='in'] {
+  animation: refresh-in 220ms ease-out both;
+}
+
+@keyframes refresh-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes refresh-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content[data-refresh='out'],
+  .content[data-refresh='in'] {
+    animation: none;
+  }
+}
+
 /* ============ 左：悬浮面板（搜索 + 筛选 + 日期分组 + 两层行） ============ */
 
 /*
@@ -160,25 +204,32 @@
   padding: 0 clamp(16px, 2vw, 26px) 16px;
 
   /*
-   * 折/展的时长与曲线（2026-10-29 第三版）。
-   *
-   * 版本沿革，别再往回改：
-   *   ① 首页推卡那条 `(.32,.68,.12,1)`：前 110ms 走完 70%，后 150ms 只挪 30px ——
-   *      "猛一顿再慢慢爬"，作者两次都说卡。
-   *   ② 240ms + `(.4,0,.2,1)`：平稳了，但内容被挤的时间仍然太长（作者还是觉得卡）。
-   *   ③ 现在：180ms + `(.2,0,0,1)`。前段直接给速度、后段迅速收住 —— 侧栏折展
-   *      在真软件里本来就是"一下就到"的动作，拖长只会让它看起来吃力。
+   * 折/展的时长与曲线：两个方向都带一点回弹，收起更轻（脊只有 44，过冲多了会被裁窄）；
+   * 淡入淡出仍走 --fold-ease，免得 opacity 也过冲。
    */
-  --fold-ms: 180ms;
+  --fold-ms: 240ms;
   --fold-ease: cubic-bezier(0.2, 0, 0, 1);
+  --fold-open-ease: cubic-bezier(0.32, 1.2, 0.62, 1);
+  --fold-close-ease: cubic-bezier(0.3, 1.1, 0.6, 1);
   /*
    * `padding-left` 一起过渡：收起时它收到 0，那条 44px 的脊才贴得到窗口左缘 ——
    * 只收宽度、留着 22px 内衬的话，收起后就是页面里一块孤零零的小方块
-   * （2026-10-30 作者圈图：「不像一个整体」）。两者同一条时长曲线 ⇒ 一边收一边贴边。
+   * （2026-10-30 作者圈图：「不像一个整体」）。两者同一条时长 ⇒ 一边收一边贴边；
+   * 展开的曲线在下面那条规则里单独盖成回弹。
    */
   transition:
     --side-w var(--fold-ms) var(--fold-ease),
     padding-left var(--fold-ms) var(--fold-ease);
+}
+
+/*
+ * 展开那一下走回弹：transition 在新状态上计算，折叠时由下面那条换成收起曲线。
+ * 只盖 timing-function，时长 / 延迟 / reduced-motion 仍归基础规则管。
+ */
+.pane:not([data-peek='true']) {
+  transition-timing-function:
+    var(--fold-open-ease),
+    var(--fold-open-ease);
 }
 
 /*
@@ -335,11 +386,16 @@
   color: var(--text-3);
 }
 
-/* 筛选：几颗胶囊各带计数，当前那颗绿浅底。多一只「星标」不掉到栏外 —— 允许折行 */
+/*
+ * 筛选：几颗胶囊各带计数，当前那颗绿浅底；星标那颗也在同一行。
+ * 宽度按展开终态定死（面板 340 − 左右各 18）：折/展时外壳宽度每帧在变，
+ * 这里不跟着量，胶囊才不会在过程中换行、把工具区撑高一截。
+ */
 .filterBar {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+  width: 304px;
 }
 
 /* 四颗要挤进 304px（面板 340 − 左右各 18）：内衬比从前收窄 1px，字与码不变 */
@@ -455,6 +511,10 @@
 /*
  * 一行 = 两块（标星按钮 + 内容按钮）。底色 / 悬停 / 选中的色带挂在**这一层**，
  * 两块各自透明 —— 色带才是通长的那一条，不会在按钮接缝处断开。
+ *
+ * ★ 这一层自己也接点击（2026-12-06）：两圈内衬（上下 10 / 左右 18）与两钮之间的
+ *   11px 缝不属于任何按钮，原来悬停会亮、点下去却没反应（作者：「整一个列表那一行
+ *   都能点到」）。`cursor` 一并给上，让这圈空白读起来也是这一行的一部分。
  */
 .sideItem {
   display: flex;
@@ -462,6 +522,7 @@
   gap: 11px;
   padding: 10px 18px;
   border-bottom: 1px solid var(--hairline);
+  cursor: pointer;
 }
 
 .sideItem:hover {
@@ -682,6 +743,62 @@
   contain: layout paint;
 }
 
+/*
+ * 详情正文（页签 + 面板）换一条时怎么走（2026-12-06）。
+ *
+ * 本地读一份 `_meta.json` 只隔一两帧，骨架立不住、只会闪一下（作者：
+ * 「它闪这么快都不像骨架了」）。所以换一条记录**不塌成骨架 / 空态**：
+ *
+ *   ① 旧内容带 `data-stale` 先**淡出**（120ms，`DETAIL_OUT_MS` 那个数）；
+ *   ② 新的等它落到底才挂上来，再**淡入**（220ms）。
+ *
+ * 第一版只做了②、旧的同一帧被摘掉，看着还是「闪一下」（作者 2026-12-06 第二次点它：
+ * 「不是那种非常淡淡的消失，淡淡的出现」）。两段都走，中间没有硬换的那一帧。
+ *
+ * ★ 旧层的 `DETAIL_OUT_MS` 与 `PageReport.tsx` 里那个常量是同一个数，改一处要同时改另一处。
+ * ★ 淡出层 `pointer-events: none`：正在退场的内容不该再吃点击。
+ * ★ `key` 按记录 id 换（见 PageReport）；同一条的补读（打印时间回填 / 刷新）不重放。
+ */
+.detailBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: detail-in 220ms ease-out both;
+}
+
+.detailBody[data-stale='true'] {
+  animation: detail-out 120ms ease-out both;
+  pointer-events: none;
+}
+
+@keyframes detail-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes detail-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detailBody,
+  .detailBody[data-stale='true'] {
+    animation: none;
+  }
+}
+
 .mainHead {
   flex-shrink: 0;
   display: flex;
@@ -736,6 +853,21 @@
   margin-left: 0;
   font-size: var(--fs-label);
   color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * 内核：时间下面第三行 —— 这条记录是哪一个内核处理的（版本 + 编译时刻）。
+ * 比时间再淡一档：它是"追查用"的事实，不是一眼要看的结论；没有就整行不占位。
+ */
+.mainKernel {
+  order: 4;
+  flex-basis: 100%;
+  flex-shrink: 0;
+  margin-top: -2px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  opacity: 0.85;
   font-variant-numeric: tabular-nums;
 }
 
@@ -803,6 +935,11 @@
   margin-bottom: 0;
 }
 
+/* 折叠态：只留组头那一行，正文整块收起（点组头展开，见 `.grpToggle`） */
+.panel[data-collapsed='true'] > :not(.grpBar) {
+  display: none;
+}
+
 /*
  * 组分隔：**横线**（组名 + 摘要坐在一条线上）—— 不是气泡。
  *
@@ -829,6 +966,41 @@
    *   兄弟拿不到 ⇒ `var(--grp-ico)` 落在 `b` 上是未解析的，`line-height` 静默回落。
    */
   --grp-ico: 15px;
+}
+
+/* 组头可点折叠：图标 + 组名 + 摘要 + 箭头坐在一颗按钮里，右端那颗动作另摆 */
+.grpToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.grpToggle:focus {
+  outline: none;
+}
+
+.grpToggle:hover .grpChev,
+.grpToggle:focus-visible .grpChev {
+  color: var(--text-1);
+}
+
+.grpChev {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--text-3);
+  transition: transform 0.18s ease;
+}
+
+.panel[data-collapsed='true'] .grpChev {
+  transform: rotate(-90deg);
 }
 
 .grpBar b {
@@ -860,9 +1032,12 @@
 
 .grpSum {
   /* 摘要是小一号的字，行盒高度也锚到图标盒高：居中时与组名同一条中线 */
+  min-width: 0;
+  max-width: 100%;
   line-height: var(--grp-ico);
   font-size: var(--fs-label);
   color: var(--text-3);
+  overflow-wrap: anywhere;
 }
 
 .grpBar::after {
@@ -1000,6 +1175,48 @@
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+/* 耗材一行一个槽，保留内核给的那份换行 */
+/* 笔偏移相较上一次后处理变了：新值绿色、括号里的旧值保持白色（2026-12-24） */
+.offsetChanged {
+  color: var(--ask-ink);
+}
+
+.offsetPrev {
+  margin-left: 6px;
+  color: var(--text-1);
+}
+
+.materialCell {
+  white-space: pre-line;
+}
+
+/*
+ * 行尾那颗「打开位置」（2026-12-06，文件与校验那三行）：
+ * 只换颜色不画外圈 —— 与全站焦点/选中同一条；路径本身不截断，按钮跟在它后面。
+ */
+.rowReveal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  vertical-align: -3px;
+}
+
+.rowReveal:hover,
+.rowReveal:focus-visible {
+  color: var(--accent);
+  background: none;
+  outline: none;
 }
 
 /*
@@ -1242,6 +1459,10 @@
 .pane[data-peek='true'] {
   --side-w: 44px;
   padding-left: 0;
+  /* 收起也带一点回弹，比展开轻：44 的脊经不起大过冲 */
+  transition-timing-function:
+    var(--fold-close-ease),
+    var(--fold-close-ease);
 }
 
 /*
@@ -1415,6 +1636,10 @@
  * `@container (width < …)` 实测不生效（浏览器里同一份 CSS 却是对的），
  * 而**具名**查询两处都稳 —— 这条档位切不过来，用户看到的就是「浮层盖着、点了不切换」。
  */
+/*
+ * 报告页**单独**保留 880 这一道断点（2026-12-06 作者：「常驻双栏，但断点只在这一处」）：
+ * 宽窗列表常驻左边、可折成竖脊；窄窗才收成浮层抽屉。其它页面仍是一套固定版式。
+ */
 @container report (width < 880px) {
   .pane {
     /* 收起时露出 44px 的窄轨，主区整体让开这一条 */
@@ -1497,6 +1722,11 @@
 
   .side[data-open='true'] {
     width: min(340px, 82%);
+    /* 展开的 width / top 走回弹（与宽档同一条曲线）；第三条保持 box-shadow 的 linear */
+    transition-timing-function:
+      var(--fold-open-ease),
+      var(--fold-open-ease),
+      linear;
   }
 
   /*
@@ -1556,6 +1786,11 @@
    */
   .side:not([data-open='true']) {
     box-shadow: none;
+    /* 收起的 width / top 走轻回弹；第三条对应 box-shadow 的 linear */
+    transition-timing-function:
+      var(--fold-close-ease),
+      var(--fold-close-ease),
+      linear;
   }
 }
 
@@ -1572,77 +1807,45 @@
   }
 }
 
-/* ============ 参数快照（2026-10-21） ============ */
+/* ============ 参数快照（2026-12-06） ============ */
 
 /*
- * 参数快照那一组：顶部一条工具栏（搜索 + 计数 + 全展开），下面按 TOML 节折叠。
- * 默认全收起 —— 70 多项一次铺开会把这一屏顶到几屏高（作者要的是"不展开、能展开"）。
+ * 那一段现在只留三件东西：缺项红字（有才摆）、一颗「查看参数」、原始 JSON 折叠。
+ * 卡片那一套搬进了只读弹框（`SnapshotParamsModal`）—— 这里不再铺折叠列表。
  */
 .snap {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
 }
 
-.snapTools {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-bottom: 8px;
-}
-
-.snapSearch {
-  flex: 1;
-  min-width: 0;
+/* 「查看参数」：与全站次要动作同一张皮（1px 边、悬停只换色） */
+.snapOpen {
+  align-self: flex-start;
   height: 30px;
-  padding: 0 10px;
+  padding: 0 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   background: transparent;
   color: var(--text-1);
-  font-size: var(--fs-label);
-}
-
-/* 聚焦 = 那道 1px 边变绿（全站口径：不画外圈、不加粗） */
-.snapSearch:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-.snapCount {
-  flex: 0 0 auto;
-  font-size: var(--fs-label);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.snapToggle {
-  flex: 0 0 auto;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text-2);
+  font: inherit;
   font-size: var(--fs-label);
   cursor: pointer;
 }
 
-.snapToggle:hover {
-  color: var(--text-1);
-  border-color: var(--text-3);
+.snapOpen:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
-.snapEmpty {
-  margin: 0;
-  padding: 10px 2px;
-  font-size: var(--fs-label);
-  color: var(--text-3);
+.snapOpen:focus-visible {
+  outline: none;
+  border-color: var(--accent);
 }
 
 /* 这一盘有设置没读到（用了默认值）：红字，摆在参数快照最上面 */
 .snapBad {
-  margin: 0 0 8px;
+  margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--danger);
   border-radius: var(--r-md);
@@ -1650,62 +1853,6 @@
   color: var(--text-1);
   font-size: var(--fs-label);
   line-height: 1.65;
-}
-
-.snapSec {
-  border-top: 1px solid var(--line);
-}
-
-.snapSecHead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 2px;
-  border: 0;
-  background: transparent;
-  color: var(--text-1);
-  font-size: var(--fs-body);
-  text-align: left;
-  cursor: pointer;
-}
-
-.snapSecCount {
-  margin-left: auto;
-  font-size: var(--fs-label);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.snapRows {
-  display: grid;
-  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
-  column-gap: 18px;
-  row-gap: 5px;
-  margin: 0;
-  padding: 0 2px 10px 20px;
-}
-
-.snapRow {
-  display: contents;
-}
-
-.snapRow dt {
-  font-size: var(--fs-label);
-  color: var(--text-3);
-  overflow-wrap: anywhere;
-}
-
-.snapRow dd {
-  margin: 0;
-  font-size: var(--fs-label);
-  color: var(--text-1);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.snapIr {
-  margin-top: 12px;
 }
 
 .snapIr summary {
@@ -1772,4 +1919,9 @@
   margin-left: auto;
   display: inline-flex;
   align-items: center;
+}
+
+/* 无稀疏层碰撞两幅图（2026-12-21）：独立于旧碰撞位置那一块 */
+.noSparseBoards {
+  margin-top: 10px;
 }

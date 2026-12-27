@@ -1,49 +1,14 @@
-//! **发布账本** —— `presets/delivery/publish-serial.json`：这条发布线发到第几号了。
+//! **发布账本** —— `preset-data/production/delivery/publish-tag.json`：这条线发过哪些 Tag。
 //!
 //! ```text
-//! { "serialSchema": 1, "catalogId": "support-ease", "serial": 43,
-//!   "revision": "48a1517241b6da83", "catalogHash": "<catalog.json 全文 sha256>",
-//!   "commitSha": "<这一版提交进 git 的那一笔，没有就省掉>" }
+//! { "tagSchema": 2, "catalogId": "support-ease", "latestTag": "preset-v0.19.1.8",
+//!   "entries": [ { "tag": "...", "contentDigest": "<sha256>", "publishedAt": "..." } ],
+//!   "catalogHash": "<catalog.json 全文 sha256>",
+//!   "commitSha": "<本次发布所基于的源码提交（发布提交的父提交）>" }
 //! ```
 //!
-//! # 它解决的是哪一件事（作者 2026-10-28）
-//!
-//! `revision` 是**内容指纹**（SHA 前 16 位，不可比较大小），`publishedAt` 是**展示用时刻**，
-//! `release_time` 是配方的写作日期 —— 这三样都回答不了「发布有没有往前走」。
-//! 所以另立一个**只增不减的序号**，与**发布线身份**绑在一起：
-//!
-//! ```text
-//! catalogId  这条线是谁（本程序自己的交付线 `support-ease`；GitHub / Gitee 镜像
-//!            共享同一个值 —— 同一个仓库同一笔提交。**与厂商官方无关**）
-//! serial     这条线的第几次发布（只有正式发布事务能让它 +1）
-//! revision   那一次发布的内容指纹（回答"内容一样吗"，不回答"谁新"）
-//! ```
-//!
-//! # 谁写、谁只读
-//!
-//! | 入口 | 能做什么 |
-//! |---|---|
-//! | `delivery::publish_into`（正式发布事务） | **唯一**分配下一个序号并写这本账 |
-//! | `bin/gen-catalog` / 工作台「生成」 | **只读**，把上一次发布的值**沿用**进新目录 |
-//! | `publish_tx` / `audit` | 只读 + 校验 |
-//!
-//! ★ 生成即使把目录内容改了个遍，`serial` 也一分不动 —— 有没有正式发出去，是两件事。
-//!
-//! # 坏档 / 缺档
-//!
-//! 缺文件 = 这条线还**没发布过**（合法，`serial` 从 1 开始）。
-//! 坏 JSON / 代次认不出 = `CORRUPTED`，**不静默当 0** —— 当 0 的后果是下一次发布
-//! 复用已经发出去过的号，客户端就再也分不出新旧了。
-//!
-//! # 与 catalog 的关系：**catalog 是权威**
-//!
-//! 一次发布要写四份东西（manifest / catalog / source / 本账），它们不是一次原子提交。
-//! 所以规则只能是**单向**的：
-//!
-//! - 本账的 `serial` 落后于 `catalog.publishSerial` ⇒ 上次写到一半断了，按 catalog 校正
-//!   （[`Book::next_after`] 取两者最大值再加一）；
-//! - 本账的 `serial` **超前** catalog ⇒ 有人手工改过（或并行发了两次），`publish/identity`
-//!   闸直接拦下，不猜。
+//! 身份是 Tag，完整性是 SHA。**没有序号、没有兼容 getter、不读旧格式**。
+//! 同 Tag 同摘要 ⇒ 幂等跳过；同 Tag 异摘要 ⇒ 拒绝（Tag 不可复用）。
 
 use std::path::{Path, PathBuf};
 
@@ -54,108 +19,149 @@ use sha2::{Digest, Sha256};
 use crate::error::AppError;
 use crate::fsx::atomic::atomic_write;
 
-/// 账本文件名（在**交付根**里：`presets/delivery/publish-serial.json`）。
-pub const BOOK_FILE: &str = "publish-serial.json";
-
-/// 账本格式代次。加字段不升号、改语义才升（与 source / catalog / manifest 同一条）。
-pub const BOOK_SCHEMA: u32 = 1;
-
-/// **本仓这条线的身份**。GitHub / Gitee 镜像与随包 bootstrap 都是它 ——
-/// 因为它们来自**同一个仓库的同一笔提交**，不是一个"推出来的相同"。
-///
-/// # 它是什么、不是什么（作者 2026-10-28 纠正）
-///
-/// 它是**本程序自己的交付线名字**，取自产品名（`productName: SupportEase`），
-/// 只用来回答"这两份目录是不是同一条线的产品"。
-///
-/// ★ **它不代表任何官方身份**。这套预设是**第三方**整理与分发的，不是切片器厂商
-///   （MKP / Bambu 等）的官方目录 —— 所以这一格**绝不许**写成 `official` 之类，
-///   那是在替作者认领一个他没有的身份。往后要换名字只改这一行。
-///
-/// # 什么时候改、什么时候不许改
-///
-/// - **第一次正式发布之前**：随便改（还没有任何客户端读到过）；
-/// - **那之后**：一格都不能动 —— 客户端按它判"同线 / 不同线"，改了等于凭空换线，
-///   所有用户手上的副本会一次性变成 `elsewhere`（来源不同），不再提示更新。
-///
-/// 想做一条独立的测试线 / 实验线：**复制整个交付目录时把账本与 catalog 的 ID 一起改掉**，
-/// 让它是另一条线；共用同一个 ID 又发不同内容，会被 `publish/identity` 判成矛盾的目录。
+pub const BOOK_FILE: &str = "publish-tag.json";
+pub const BOOK_SCHEMA: u32 = 2;
 pub const DEFAULT_LINE: &str = "support-ease";
 
 fn default_schema() -> u32 {
     BOOK_SCHEMA
 }
 
-/// 账本本体。**写在交付根里 = 进 git = 两个镜像天然同号**（同一个 commit 推两个远端）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagEntry {
+    pub tag: String,
+    pub content_digest: String,
+    pub published_at: String,
+}
+
+/// 一次**资源类发布**的修订记录（不占预设批次号，只记目录全文摘要与时间）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceRevision {
+    pub content_digest: String,
+    pub published_at: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Book {
     #[serde(default = "default_schema")]
-    pub serial_schema: u32,
-    /// 发布线身份。第一次发布时写定，此后只读（换线 = 手工改，闸会拦）。
+    pub tag_schema: u32,
     pub catalog_id: String,
-    /// 这条线最近一次**正式发布**的序号。0 = 还没发布过。
-    pub serial: u64,
-    /// 那一次发布的内容指纹（`catalog.revision`）；还没发布过就是空串。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_tag: Option<String>,
     #[serde(default)]
-    pub revision: String,
-    /// 那一次发布的 `catalog.json` 全文 sha256 —— 回答"账本说的那一版是不是盘上这一份"。
+    pub entries: Vec<TagEntry>,
+    /// 资源类发布的修订历史（只追加；不改 `latestTag`，不占预设批次号）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resource_revisions: Vec<ResourceRevision>,
     #[serde(default)]
     pub catalog_hash: String,
-    /// **上一代**那一代目录落进 git 的那一笔提交（`git log -1 -- presets/delivery/catalog.json`）。
-    ///
-    /// # 为什么是"上一代"，为什么不是"本次"
-    ///
-    /// 账本与 catalog 必须是**同一笔 commit**（否则"目录说 43、账本说 42"那种半截状态
-    /// 就没人拦得住）。而记账本需要知道"这一笔的 sha"—— 那个 sha 只有 commit 之后才存在，
-    /// commit 之后再写账本就得再提交一次（amend 是仓库明令避免的）。
-    ///
-    /// 所以口径定为：**下一次**发布落盘时，把**上一次**那一代的提交号写进来。
-    /// 于是它永远滞后一代 —— 这不是缺陷，是"账本要跟目录同笔提交"的必然代价。
-    ///
-    /// # 它答什么、不答什么
-    ///
-    /// 答：**这一代目录是在哪一笔提交里落库的**（排障、追凶、跨机器对账）。
-    /// 不答：**推没推出去** —— 本地提交也可能没 push 成功。想要"推了没有"去问 git，
-    /// 不要拿这一格当"已发布到远端"的证据。
-    ///
-    /// 幂等恢复**不读它**（读的是 `head_touches` + [`State::InSync`]），所以它写错或
-    /// 缺失都不会让恢复逻辑误判 —— 这也正是它敢"滞后一代"的底气。
+    /// 本次发布所基于的源码提交（发布提交的父提交；功能分支干净工作区时为 HEAD）。
+    /// 不记录发布提交自身（自引用），发布提交见发布回执 / publish-history。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit_sha: Option<String>,
 }
 
 impl Book {
-    /// 一条新线（还没发布过）。
     pub fn new_line(catalog_id: impl Into<String>) -> Self {
         Self {
-            serial_schema: BOOK_SCHEMA,
+            tag_schema: BOOK_SCHEMA,
             catalog_id: catalog_id.into(),
-            serial: 0,
-            revision: String::new(),
+            latest_tag: None,
+            entries: Vec::new(),
+            resource_revisions: Vec::new(),
             catalog_hash: String::new(),
             commit_sha: None,
         }
     }
 
-    /// **下一次发布该用几号**：账本与盘上 catalog 两者的最大值 + 1。
-    ///
-    /// 为什么取 max 而不是账本 +1（作者 2026-10-28 的恢复规则）：
-    /// 上次可能写到 catalog 就断了（账本还是旧的），那一号**已经发出去了**
-    /// （目录已经带着它躺在盘上），复用就是重号。所以只认"谁更大"。
-    ///
-    /// `on_disk` = 盘上 catalog 的 `publishSerial`（读不出 / 没有就是 `None`）。
-    pub fn next_after(&self, on_disk: Option<u64>) -> u64 {
-        self.serial.max(on_disk.unwrap_or(0)) + 1
-    }
-
-    /// 账本与盘上目录**是不是同一代**（`catalogHash` 对得上）。
+    /// 账本与盘上目录是不是同一代（SHA 一致）。
     pub fn matches_catalog(&self, catalog_bytes: &[u8]) -> bool {
         !self.catalog_hash.is_empty() && self.catalog_hash == sha256_hex(catalog_bytes)
     }
+
+    pub fn entry_of(&self, tag: &str) -> Option<&TagEntry> {
+        self.entries.iter().find(|e| e.tag == tag)
+    }
+
+    /// 登记一条发布：同 Tag 同摘要幂等（false），同 Tag 异摘要拒绝。
+    pub fn record(
+        &mut self,
+        tag: impl Into<String>,
+        digest: impl Into<String>,
+        published_at: impl Into<String>,
+    ) -> Result<bool, AppError> {
+        let tag = tag.into();
+        let digest = digest.into();
+        if let Some(old) = self.entry_of(&tag) {
+            if old.content_digest == digest {
+                return Ok(false);
+            }
+            return Err(AppError::invalid_argument(format!(
+                "Tag {tag} 已发布过不同内容，拒绝复用"
+            ))
+            .with_message_code("E_PUBLISH_TAG_REUSE_001"));
+        }
+        self.entries.push(TagEntry {
+            tag: tag.clone(),
+            content_digest: digest,
+            published_at: published_at.into(),
+        });
+        self.latest_tag = Some(tag);
+        Ok(true)
+    }
+
+    /// 登记一次资源类发布：只记目录全文摘要与时间，**不动 `latestTag`、不占预设批次号**。
+    /// 同一摘要重复记录是幂等的（返回 `false`）。
+    pub fn record_resource_revision(
+        &mut self,
+        digest: impl Into<String>,
+        published_at: impl Into<String>,
+    ) -> bool {
+        let digest = digest.into();
+        if self
+            .resource_revisions
+            .last()
+            .is_some_and(|r| r.content_digest == digest)
+        {
+            return false;
+        }
+        self.resource_revisions.push(ResourceRevision {
+            content_digest: digest,
+            published_at: published_at.into(),
+        });
+        true
+    }
+
+    /// 最近一次发布的摘要（预设批次条目或资源修订，取时间上最后登记的那个）。
+    pub fn last_published_digest(&self) -> Option<&str> {
+        let tag_at = self.entries.last().map(|e| e.published_at.as_str());
+        let res_at = self
+            .resource_revisions
+            .last()
+            .map(|r| r.published_at.as_str());
+        match (tag_at, res_at) {
+            (Some(t), Some(r)) => {
+                if self.resource_revisions.last().is_some() && r >= t {
+                    self.resource_revisions
+                        .last()
+                        .map(|x| x.content_digest.as_str())
+                } else {
+                    self.entries.last().map(|x| x.content_digest.as_str())
+                }
+            }
+            (Some(_), None) => self.entries.last().map(|x| x.content_digest.as_str()),
+            (None, Some(_)) => self
+                .resource_revisions
+                .last()
+                .map(|x| x.content_digest.as_str()),
+            (None, None) => None,
+        }
+    }
 }
 
-/// catalog.json 全文的 sha256（小写 hex）。账本用它回答"盘上这一份是不是我说的那一版"。
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -163,15 +169,21 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// 账本落点：`<交付根>/publish-serial.json`。
 pub fn book_path(delivery_root: &Path) -> PathBuf {
-    delivery_root.join(BOOK_FILE)
+    /* 发布账本是管理台账，不是客户端交付物：真实布局放在交付根父目录（production 根）。
+    测试夹具可能直接把临时目录当交付根（目录名不是 `delivery`），那就放它自己里面。 */
+    let is_delivery_dir = delivery_root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == "delivery");
+    let base = if is_delivery_dir {
+        delivery_root.parent().unwrap_or(delivery_root)
+    } else {
+        delivery_root
+    };
+    base.join(BOOK_FILE)
 }
 
-/// 读账本。
-///
-/// 缺文件 = `Ok(None)`（这条线还没发布过，合法）；
-/// 坏 JSON / 代次认不出 = `CORRUPTED`（**不静默当 0**：那等于允许重号）。
 pub fn load(delivery_root: &Path) -> Result<Option<Book>, AppError> {
     let path = book_path(delivery_root);
     let bytes = match std::fs::read(&path) {
@@ -186,17 +198,16 @@ pub fn load(delivery_root: &Path) -> Result<Option<Book>, AppError> {
         AppError::corrupted(messages::text("ui.workbench.book.501", &[]))
             .with_detail(format!("{}：{e}", path.display()))
     })?;
-    if book.serial_schema != BOOK_SCHEMA {
+    if book.tag_schema != BOOK_SCHEMA {
         return Err(AppError::corrupted(messages::text(
             "ui.workbench.book.502",
             &[
-                ("v1", &book.serial_schema.to_string()),
+                ("v1", &book.tag_schema.to_string()),
                 ("v2", &BOOK_SCHEMA.to_string()),
             ],
         )));
     }
     if book.catalog_id.trim().is_empty() {
-        /* 没有身份的账本比没有账本更糟：它会让"哪条线"这件事看起来已经定了 */
         return Err(AppError::corrupted(messages::text(
             "ui.workbench.book.503",
             &[],
@@ -205,23 +216,13 @@ pub fn load(delivery_root: &Path) -> Result<Option<Book>, AppError> {
     Ok(Some(book))
 }
 
-/// 写账本（原子写）。**调用方负责顺序**：它必须和 catalog 在同一次发布里落地，
-/// 且在 `git stage` 之前（这样两样东西进的是**同一笔** commit）。
 pub fn save(delivery_root: &Path, book: &Book) -> Result<(), AppError> {
     let text = serde_json::to_string_pretty(book).map_err(|e| {
         AppError::internal(messages::text("ui.workbench.book.504", &[])).with_detail(e.to_string())
     })?;
-    let body = format!("{text}\n");
-    atomic_write(&book_path(delivery_root), body.as_bytes())
+    atomic_write(&book_path(delivery_root), format!("{text}\n").as_bytes())
 }
 
-/// 读出来的账本 + 盘上那份 `catalog.json` 的字节，一起回答「这一代到底算不算发布完成」。
-///
-/// | 情形 | 结论 |
-/// |---|---|
-/// | 没账本 | `NoBook`（这条线从没正式发布过 —— 生成 / 预演走到这里都正常） |
-/// | 账本 `catalogHash` == 盘上 catalog 的 sha | `InSync`（上一代发布完整落地了） |
-/// | 对不上 | `Stale`（写到一半断了；下一次发布用 [`Book::next_after`] 继续往上） |
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
     NoBook,
@@ -229,7 +230,6 @@ pub enum State {
     Stale(Book),
 }
 
-/// 只读地看一眼交付根的状态。**不写盘、不修盘**。
 pub fn inspect(delivery_root: &Path, catalog_file: &str) -> Result<State, AppError> {
     let Some(book) = load(delivery_root)? else {
         return Ok(State::NoBook);
@@ -242,6 +242,65 @@ pub fn inspect(delivery_root: &Path, catalog_file: &str) -> Result<State, AppErr
     })
 }
 
+/// 目录 JSON 里的最新 Tag —— 按**版本身份**（语义版本 > 旧日期版本）取最大，
+/// 不拿字符串字典序（`0.0.6.5` 字典序会压过 `0.0.20.0`）。
+pub fn tag_of_catalog(text: &str) -> Result<Option<String>, AppError> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| {
+        AppError::corrupted("目录 catalog.json 不是合法 JSON").with_detail(e.to_string())
+    })?;
+    Ok(value
+        .get("assetReleases")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|a| {
+            a.iter()
+                .filter_map(|r| {
+                    let tag = r.get("tag").and_then(serde_json::Value::as_str)?;
+                    if tag.is_empty() {
+                        return None;
+                    }
+                    let version = r
+                        .get("version")
+                        .and_then(serde_json::Value::as_str)
+                        .or_else(|| {
+                            tag.strip_prefix("preset-v")
+                                .or_else(|| tag.strip_prefix("slicer-"))
+                        })
+                        .unwrap_or(tag);
+                    Some((tag, version))
+                })
+                .max_by(|a, b| crate::runtime::asset_release::compare_versions_any(a.1, b.1))
+                .map(|(tag, _)| tag.to_owned())
+        }))
+}
+
+/// **下一次正式发布将写入的行级 Tag**：保留旧账本历史，新系列从当前客户端版本基准起
+/// 与目录资产批次版本对齐（`preset-v0.0.20.N`），不再回退旧的 `preset-v0.0.1.0`。
+///
+/// ★ 定号依据只有**当前分支盘上的账本 + 目录索引**，不依赖 `origin/main`
+/// （功能分支是正常发布分支，不需要先合并 main 才能定下一版本）。
+/// 无任何目录/账本信号时返回 `None`（真正未知，不编一个号）。
+pub fn next_publish_tag(delivery_root: &Path) -> Option<String> {
+    release_plan(delivery_root).and_then(|s| s.next_publish_tag)
+}
+
+/// **统一发布派生**（账本 + 盘上目录 → 变更分类 + 下一号）：发布事务 / 预演 / 审计
+/// 都从这里读，禁止各处自己判断「参数类还是资源类」。
+pub fn release_plan(delivery_root: &Path) -> Option<super::release_state::ReleaseState> {
+    let book = load(delivery_root).ok().flatten();
+    let raw = std::fs::read(delivery_root.join("catalog.json")).ok();
+    let catalog = raw
+        .as_deref()
+        .and_then(|b| crate::runtime::Catalog::parse(b).ok());
+    if book.is_none() && catalog.is_none() {
+        return None;
+    }
+    Some(super::release_state::derive(
+        book.as_ref(),
+        catalog.as_ref(),
+        raw.as_deref(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,127 +309,205 @@ mod tests {
         tempfile::tempdir().expect("临时目录")
     }
 
-    /// 缺文件 = 还没发布过（合法）；坏档 = `CORRUPTED`（不许当 0 —— 那会重号）。
     #[test]
-    fn a_missing_book_is_a_new_line_but_a_broken_one_is_never_zero() {
-        let dir = tmp();
-        assert!(load(dir.path()).unwrap().is_none(), "没发过就是没账本");
+    fn no_book_is_legal() {
+        assert_eq!(load(tmp().path()).unwrap(), None);
+    }
 
-        crate::fsx::atomic::atomic_write(&book_path(dir.path()), b"{ not json").unwrap();
+    #[test]
+    fn corrupt_book_is_rejected() {
+        let d = tmp();
+        crate::fsx::atomic::atomic_write(&book_path(d.path()), b"{not json").unwrap();
+        assert!(load(d.path()).is_err());
+    }
+
+    #[test]
+    fn same_tag_same_digest_is_idempotent() {
+        let mut b = Book::new_line(DEFAULT_LINE);
+        assert!(b.record("preset-v0.19.1.0", "abc", "t1").unwrap());
+        assert!(!b.record("preset-v0.19.1.0", "abc", "t2").unwrap());
+        assert_eq!(b.entries.len(), 1);
+    }
+
+    #[test]
+    fn same_tag_different_digest_is_rejected() {
+        let mut b = Book::new_line(DEFAULT_LINE);
+        b.record("preset-v0.19.1.0", "abc", "t1").unwrap();
+        assert!(b.record("preset-v0.19.1.0", "def", "t2").is_err());
+        assert_eq!(b.entries.len(), 1);
+    }
+
+    #[test]
+    fn resource_revision_keeps_latest_preset_tag_and_is_idempotent() {
+        let mut b = Book::new_line(DEFAULT_LINE);
+        b.record("preset-v0.0.20.9", "preset-digest", "t9").unwrap();
+        assert!(b.record_resource_revision("res-1", "t10"));
+        assert!(!b.record_resource_revision("res-1", "t11"), "同摘要幂等");
+        assert_eq!(b.latest_tag.as_deref(), Some("preset-v0.0.20.9"));
+        assert_eq!(b.resource_revisions.len(), 1);
+        let text = serde_json::to_string(&b).unwrap();
+        let back: Book = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, b);
+        /* 老账本（没有 resourceRevisions 字段）照常能读 */
+        let old: Book = serde_json::from_str(
+            r#"{"tagSchema":2,"catalogId":"support-ease","latestTag":"preset-v0.0.20.9","entries":[],"catalogHash":""}"#,
+        )
+        .unwrap();
+        assert!(old.resource_revisions.is_empty());
+    }
+
+    #[test]
+    fn catalog_hash_governs_insync() {
+        let d = tmp();
+        let mut b = Book::new_line(DEFAULT_LINE);
+        b.catalog_hash = sha256_hex(b"catalog bytes");
+        save(d.path(), &b).unwrap();
+        crate::fsx::atomic::atomic_write(&d.path().join("catalog.json"), b"catalog bytes").unwrap();
+        assert!(matches!(
+            inspect(d.path(), "catalog.json").unwrap(),
+            State::InSync(_)
+        ));
+        crate::fsx::atomic::atomic_write(&d.path().join("catalog.json"), b"changed").unwrap();
+        assert!(matches!(
+            inspect(d.path(), "catalog.json").unwrap(),
+            State::Stale(_)
+        ));
+    }
+
+    #[test]
+    fn tag_of_catalog_reads_asset_releases() {
+        let json = r#"{"assetReleases":[{"tag":"preset-v0.19.1.8"},{"tag":"preset-v0.21.1.0"}]}"#;
         assert_eq!(
-            load(dir.path()).unwrap_err().code,
-            crate::error::ErrorCode::Corrupted
+            tag_of_catalog(json).unwrap().as_deref(),
+            Some("preset-v0.21.1.0")
         );
+    }
 
-        /* 身份空着也是坏的：它让"哪条线"看起来已经定了 */
+    #[test]
+    fn tag_of_catalog_ranks_semver_above_old_and_date_tags() {
+        let json = r#"{"assetReleases":[
+            {"tag":"preset-v0.0.6.5","version":"0.0.6.5"},
+            {"tag":"slicer-20261219.2","version":"20261219.2"},
+            {"tag":"preset-v0.0.20.0","version":"0.0.20.0"},
+            {"tag":"slicer-20261218.9","version":"20261218.9"}
+        ]}"#;
+        assert_eq!(
+            tag_of_catalog(json).unwrap().as_deref(),
+            Some("preset-v0.0.20.0"),
+            "MKP 语义版本排在最前，不被旧 0.0.6 或日期串的字典序误导"
+        );
+    }
+
+    #[test]
+    fn next_publish_tag_preserves_old_history_and_starts_new_series() {
+        let d = tmp();
+        let mut book = Book::new_line(DEFAULT_LINE);
+        book.record("preset-v0.0.1.0", "old-digest", "2026-12-18T00:00:00Z")
+            .unwrap();
+        save(d.path(), &book).unwrap();
+
+        let next = next_publish_tag(d.path()).expect("有账本信号");
+        assert_eq!(next, "preset-v0.0.20.0", "旧系列不参与递增，新系列从 0 起");
+
+        book.catalog_hash = "h1".to_owned();
+        book.record(&next, "h1", "2026-12-19T00:00:00Z").unwrap();
+        save(d.path(), &book).unwrap();
+        let reloaded = load(d.path()).unwrap().unwrap();
+        assert!(
+            reloaded.entries.iter().any(|e| e.tag == "preset-v0.0.1.0"),
+            "旧账本条目保留"
+        );
+        assert!(reloaded.entries.iter().any(|e| e.tag == "preset-v0.0.20.0"));
+        assert_eq!(
+            next_publish_tag(d.path()).as_deref(),
+            Some("preset-v0.0.20.1"),
+            "同一新系列内继续递增"
+        );
+    }
+
+    #[test]
+    fn next_publish_tag_uses_existing_unbooked_catalog_batch() {
+        let d = tmp();
+        let mut book = Book::new_line(DEFAULT_LINE);
+        book.record("preset-v0.0.1.0", "old", "t1").unwrap();
+        save(d.path(), &book).unwrap();
+        let catalog = serde_json::json!({
+            "catalogSchema": 1,
+            "revision": "r1",
+            "catalogId": "support-ease",
+            "publishedAt": "2026-12-19T00:00:00Z",
+            "files": [],
+            "assetReleases": [{
+                "assetKind": "mkp",
+                "assetKey": "A1/FAST",
+                "tag": "preset-v0.0.20.0",
+                "version": "0.0.20.0",
+                "commitSha": "c",
+                "sha256": "s",
+                "publishedAt": "2026-12-19T00:00:00Z"
+            }]
+        });
         crate::fsx::atomic::atomic_write(
-            &book_path(dir.path()),
-            br#"{ "serialSchema": 1, "catalogId": "  ", "serial": 3 }"#,
+            &d.path().join("catalog.json"),
+            serde_json::to_vec(&catalog).unwrap().as_slice(),
         )
         .unwrap();
         assert_eq!(
-            load(dir.path()).unwrap_err().code,
-            crate::error::ErrorCode::Corrupted
+            next_publish_tag(d.path()).as_deref(),
+            Some("preset-v0.0.20.0"),
+            "同步快照已生成的新批次 Tag，账本尚未记上时发布这一号而不是跳号"
         );
     }
 
-    /// **下一次序号取两者最大值 +1**：上次写到 catalog 就断了，那一号已经发出去了。
     #[test]
-    fn the_next_serial_never_reuses_a_number_that_reached_the_catalog() {
-        let mut book = Book::new_line("support-ease");
-        book.serial = 42;
-
-        assert_eq!(book.next_after(None), 43, "盘上没有数字 ⇒ 账本 +1");
-        assert_eq!(book.next_after(Some(42)), 43, "两处一致 ⇒ 照样 +1");
-        assert_eq!(
-            book.next_after(Some(43)),
-            44,
-            "catalog 已经写了 43（上次写到一半）⇒ 44，绝不复用 43"
-        );
-        assert_eq!(
-            book.next_after(Some(10)),
-            43,
-            "盘上更旧 ⇒ 以账本为准（不倒退）"
-        );
+    fn next_publish_tag_is_unknown_without_any_signal() {
+        let d = tmp();
+        assert_eq!(next_publish_tag(d.path()), None);
     }
 
-    /// 账本与盘上目录是不是同一代，只认 `catalogHash`；空 hash 一律不算匹配。
     #[test]
-    fn only_the_catalog_hash_proves_the_same_generation() {
-        let dir = tmp();
-        let catalog = br#"{"catalogSchema":1,"revision":"abc","files":[]}"#;
-        crate::fsx::atomic::atomic_write(&dir.path().join("catalog.json"), catalog).unwrap();
-
-        let mut book = Book::new_line("support-ease");
-        book.serial = 1;
-        book.revision = "abc".to_owned();
-        save(dir.path(), &book).unwrap();
-
+    fn next_publish_tag_never_goes_backwards_when_catalog_lags() {
+        let d = tmp();
+        let base = crate::runtime::asset_release::current_release_base();
+        let mut book = Book::new_line(DEFAULT_LINE);
+        book.record(format!("preset-v{base}.1"), "h1", "t1")
+            .unwrap();
+        book.record(format!("preset-v{base}.5"), "h5", "t5")
+            .unwrap();
+        save(d.path(), &book).unwrap();
+        /* 目录索引停在 .1 且文件内容已变 ⇒ next_batch_version 会算出 .2（旧号） */
+        let catalog = serde_json::json!({
+            "catalogSchema": 1,
+            "revision": "r1",
+            "catalogId": "support-ease",
+            "publishedAt": "2026-12-20T00:00:00Z",
+            "files": [{
+                "kind": "mkp_preset",
+                "fileName": "A1-fast.toml",
+                "path": "delivery/mkp/presets/A1-fast.toml",
+                "machineId": "A1",
+                "versionId": "FAST",
+                "sha256": "m-new"
+            }],
+            "assetReleases": [{
+                "assetKind": "mkp",
+                "assetKey": "A1/FAST",
+                "tag": format!("preset-v{base}.1"),
+                "version": format!("{base}.1"),
+                "commitSha": "c",
+                "sha256": "m-old",
+                "publishedAt": "2026-12-20T00:00:00Z"
+            }]
+        });
+        crate::fsx::atomic::atomic_write(
+            &d.path().join("catalog.json"),
+            serde_json::to_vec(&catalog).unwrap().as_slice(),
+        )
+        .unwrap();
         assert_eq!(
-            inspect(dir.path(), "catalog.json").unwrap(),
-            State::Stale(book.clone()),
-            "空 catalogHash 不算匹配 —— 没写就说明上一代没写完"
+            next_publish_tag(d.path()).as_deref(),
+            Some(format!("preset-v{base}.6").as_str()),
+            "账本已到 .5 时目录算出的 .2 是旧号，必须继续递增到 .6，不能倒退回旧号"
         );
-
-        book.catalog_hash = sha256_hex(catalog);
-        save(dir.path(), &book).unwrap();
-        assert_eq!(
-            inspect(dir.path(), "catalog.json").unwrap(),
-            State::InSync(book)
-        );
-    }
-
-    /// **回填 `commit_sha` 不能把 `InSync` 弄坏**（2026-10-28）。
-    ///
-    /// `commit_sha` 是"上一代那一笔" —— 它永远是下一次发布才写进去的，也就是说
-    /// 账本**每次发布都会变一格**。如果 `matches_catalog` 把账本自身也算进指纹，
-    /// 那么"账本变了、catalog 没变"就会被判成 `Stale`，幂等恢复（只补 push）立刻失效，
-    /// 还会连带让 `verify` 报假警。
-    ///
-    /// 所以它只算 `catalog.json` 的字节。这一条把它钉死。
-    #[test]
-    fn refilling_the_commit_sha_does_not_break_in_sync() {
-        let dir = tmp();
-        let catalog = br#"{"catalogSchema":1,"revision":"abc","files":[]}"#;
-        atomic_write(&dir.path().join("catalog.json"), catalog).unwrap();
-
-        let mut book = Book::new_line("support-ease");
-        book.serial = 3;
-        book.revision = "abc".to_owned();
-        book.catalog_hash = sha256_hex(catalog);
-        save(dir.path(), &book).unwrap();
-        let before = inspect(dir.path(), "catalog.json").unwrap();
-        assert!(matches!(before, State::InSync(_)), "第一代：同代");
-
-        /* 下一次发布回填上一代的提交 */
-        book.commit_sha = Some("4f56320".to_owned());
-        save(dir.path(), &book).unwrap();
-        let after = inspect(dir.path(), "catalog.json").unwrap();
-        assert_eq!(
-            after,
-            State::InSync(book.clone()),
-            "只改 commit_sha ⇒ 仍是同一代（幂等恢复的判断不受影响）"
-        );
-    }
-
-    /// **内容没变就不改盘**：同一份账本存两次，字节完全一致（`atomic_write` 不比内容时会白写）。
-    ///
-    /// 这条咬的是"每次发布都必然产生账本 diff"那个隐患：如果序列化不稳定（键序、缩进、
-    /// 末尾换行），即使值一样也会让 `git has_staged` 非空，于是"产物无变化"那一支永远
-    /// 走不到 —— `serial` 就会被白白推进。
-    #[test]
-    fn saving_the_same_book_twice_writes_the_same_bytes() {
-        let dir = tmp();
-        let mut book = Book::new_line("support-ease");
-        book.serial = 9;
-        book.revision = "abc".to_owned();
-        book.catalog_hash = "0".repeat(64);
-        book.commit_sha = Some("4f56320".to_owned());
-
-        save(dir.path(), &book).unwrap();
-        let first = std::fs::read(book_path(dir.path())).unwrap();
-        save(dir.path(), &book).unwrap();
-        let second = std::fs::read(book_path(dir.path())).unwrap();
-        assert_eq!(first, second, "同一份账本两次写盘必须逐字节相同");
     }
 }

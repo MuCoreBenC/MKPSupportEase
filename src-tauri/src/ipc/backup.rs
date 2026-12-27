@@ -62,6 +62,9 @@ fn send_tick(on_tick: &Channel<BackupTick>, at: &Progress) {
 
 /// **打一份备份**：把这台机器的家当收进 zip，落在 `dest_dir` 里。
 ///
+/// `include_settings = false`：设置那一桶（`catalog.json` / `app-state` / 来源账等）不进包 ——
+/// 界面那一扇里的「连同设置一起备份」就是它。
+///
 /// `include_presets = false`：跟预设有关的那几棵（用户 toml / 修改历史 / 云端原文镜像 /
 /// 原文备份 / 回收站）不进包 —— 界面那一扇里的「连同预设一起备份」就是它。
 ///
@@ -73,6 +76,7 @@ fn send_tick(on_tick: &Channel<BackupTick>, at: &Progress) {
 pub async fn create_backup(
     app: AppHandle,
     dest_dir: String,
+    include_settings: bool,
     include_presets: bool,
     include_history: bool,
     on_tick: Channel<BackupTick>,
@@ -97,6 +101,7 @@ pub async fn create_backup(
             let sum = crate::runtime::backup::create(
                 &internal,
                 dest,
+                include_settings,
                 include_presets,
                 include_history,
                 &mut forward,
@@ -105,6 +110,7 @@ pub async fn create_backup(
                 path = %sum.path,
                 files = sum.files,
                 bytes = sum.bytes,
+                settings = include_settings,
                 presets = include_presets,
                 history = include_history,
                 "备份打好了"
@@ -166,6 +172,70 @@ pub async fn restore_backup(
     task.await.map_err(|e| {
         AppError::internal(messages::text("ui.ipc.backup.041", &[])).with_detail(e.to_string())
     })?
+}
+
+/// **按块恢复**：设置 / 预设 / 执行记录各自独立勾选（界面恢复页那三颗）。
+/// 只解选中的桶；包里当初没带的桶即使勾了也不动（说明书约束在 runtime 层）。
+#[tauri::command]
+pub async fn restore_backup_blocks(
+    app: AppHandle,
+    zip_path: String,
+    include_settings: bool,
+    include_presets: bool,
+    include_history: bool,
+    on_tick: Channel<BackupTick>,
+) -> Result<BackupSummary, AppError> {
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        crate::ipc::traced("restoreBackupBlocks", |_| {
+            let internal = crate::fsx::paths::internal_root(&app)?;
+            let at = std::path::Path::new(zip_path.trim());
+            if zip_path.trim().is_empty() || !at.is_file() {
+                return Err(AppError::not_found(messages::text(
+                    "ui.runtime.backup.359",
+                    &[],
+                )));
+            }
+            let mut forward = |tick: &Progress| send_tick(&on_tick, tick);
+            let sum = crate::runtime::backup::restore_blocks(
+                &internal,
+                at,
+                include_settings,
+                include_presets,
+                include_history,
+                &mut forward,
+            )?;
+            tracing::info!(
+                path = %sum.path,
+                files = sum.files,
+                settings = include_settings,
+                presets = include_presets,
+                history = include_history,
+                "按块恢复完了"
+            );
+            Ok(sum)
+        })
+    });
+    task.await.map_err(|e| {
+        AppError::internal(messages::text("ui.ipc.backup.041", &[])).with_detail(e.to_string())
+    })?
+}
+
+/// **只读解析一份备份**（用户一选文件就认，不等点「恢复」）。
+///
+/// 返回说明书摘要（含哪几桶 / 文件数 / 时间 / 客户端版本），界面照它显示；
+/// 不是我们的备份 / 代次读不懂 / 比当前客户端新 ⇒ 当场报错。
+#[tauri::command]
+pub fn inspect_backup(zip_path: String) -> Result<crate::runtime::backup::BackupInfo, AppError> {
+    crate::ipc::traced("inspectBackup", |_| {
+        let at = std::path::Path::new(zip_path.trim());
+        if zip_path.trim().is_empty() || !at.is_file() {
+            return Err(AppError::not_found(messages::text(
+                "ui.runtime.backup.359",
+                &[],
+            )));
+        }
+        crate::runtime::backup::inspect(at, crate::runtime::structure::APP_VERSION)
+    })
 }
 
 /// 备份的**默认落点**：桌面（2026-11-09 作者定的）。
@@ -230,9 +300,6 @@ pub async fn reveal_backup(app: AppHandle, path: String) -> Result<(), AppError>
                 &[("v1", &at.display().to_string())],
             )));
         }
-        let opener = tauri_plugin_opener::OpenerExt::opener(&app);
-        opener.reveal_item_in_dir(&at).map_err(|e| {
-            AppError::io(messages::text("ui.ipc.backup.045", &[])).with_detail(e.to_string())
-        })
+        crate::ipc::reveal::reveal_file(&app, &at)
     })
 }

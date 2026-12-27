@@ -60,6 +60,25 @@ export const GROUP_MKP: StringKey = 'bbs.group.mkp'
 export const MODEL_ALL = 'all'
 
 /**
+ * 抽屉里用户手动选的机型档位（绑定到当时选中的预设 key）。
+ * 它是**选择事实**，不是显示结果；显示用的 target 由 `resolveBbsTarget` 派生：
+ * 选了当前预设时记用户的选择，换预设 / 没选时跟着预设自己的 target 走。
+ */
+export interface BbsTargetPick {
+  key: string | null
+  target: string
+}
+
+export function resolveBbsTarget(
+  pick: BbsTargetPick | null,
+  currentKey: string | null,
+  presetTarget: string | null | undefined,
+): string {
+  if (pick !== null && typeof pick === 'object' && pick.key === currentKey) return pick.target
+  return presetTarget ?? MODEL_ALL
+}
+
+/**
  * catalog 的 `machineId` → BBS 里那台机的**全名**（`compatible_printers` 里的写法）。
  *
  * 只列目录里有 MKP 工艺档的那五台（见 `mockServer/catalogFiles.ts` / 真机

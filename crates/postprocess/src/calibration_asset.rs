@@ -806,9 +806,10 @@ mod tests {
     }
 
     #[test]
-    fn only_the_four_identities_are_valid() {
+    fn only_the_known_identities_are_valid() {
         for (raw, want) in [
             ("ZOffset", Some(Mode::ZOffset)),
+            ("XOffset", Some(Mode::XOffset)),
             ("Precise", Some(Mode::XyPrecise)),
             ("Rough", Some(Mode::XyRough)),
             ("Repetition", Some(Mode::Repetition)),

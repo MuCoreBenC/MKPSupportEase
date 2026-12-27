@@ -142,6 +142,13 @@ export function usePostprocPrefs(): PostprocPrefsApi {
           underSupportMm: wire.underSupportMm ?? before.resolved.underSupportMm,
           skipVibrationCalibration:
             wire.skipVibrationCalibration ?? before.resolved.skipVibrationCalibration,
+          suppressAmsUnload:
+            wire.suppressAmsUnload ?? before.resolved.suppressAmsUnload,
+          directSkipLoad: wire.directSkipLoad ?? before.resolved.directSkipLoad,
+          directSkipBedLeveling:
+            wire.directSkipBedLeveling ?? before.resolved.directSkipBedLeveling,
+          endStageRetractEnabled:
+            wire.endStageRetractEnabled ?? before.resolved.endStageRetractEnabled,
           beginStageRetractEnabled:
             wire.beginStageRetractEnabled ?? before.resolved.beginStageRetractEnabled,
           beginStageRetractZLiftMm:
@@ -194,9 +201,14 @@ export function usePostprocPrefs(): PostprocPrefsApi {
             wire.xyCalibrationDwellSec ?? before.resolved.xyCalibrationDwellSec,
           bedGlueEnabled: wire.bedGlueEnabled ?? before.resolved.bedGlueEnabled,
           bedGlueAllModels: wire.bedGlueAllModels ?? before.resolved.bedGlueAllModels,
+          bedGlueSpeedMmS: wire.bedGlueSpeedMmS ?? before.resolved.bedGlueSpeedMmS,
+          bedGluePreheatTempC: wire.bedGluePreheatTempC ?? before.resolved.bedGluePreheatTempC,
+          bedGlueWaitSeconds: wire.bedGlueWaitSeconds ?? before.resolved.bedGlueWaitSeconds,
           forceCalibrationMode:
             wire.forceCalibrationMode ?? before.resolved.forceCalibrationMode,
           autoTowerPosition: wire.autoTowerPosition ?? before.resolved.autoTowerPosition,
+          calibrationTowerWipeEnabled:
+            wire.calibrationTowerWipeEnabled ?? before.resolved.calibrationTowerWipeEnabled,
         },
       }
       publish(optimistic)

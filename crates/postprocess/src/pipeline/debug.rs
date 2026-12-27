@@ -1,9 +1,10 @@
 //! 调试模式：只产出「文件头 → 抬 Z 段 → 落笔/收笔动作 → 文件尾」的骨架 G-code。
 //!
 //! 不预热、不清嘴、不打印模型、不做 Z 归零 —— 目的是把笔装上/收回去，
-//! 让人在真机上试位置。回抽与真挤出一律不写；**收口之后补一条 E0.001 的虚拟挤出**
-//! （[`crate::gcode::virtual_extrude`]）—— BBS 判「这一盘能不能发打印」靠产物里的
-//! 挤出点合成路径包围盒，一条挤出都没有会被判成路径在床外，切片完成那一屏全灰。
+//! 让人在真机上试位置。回抽与真挤出一律不写；**动作之前补一条 E0.001 的虚拟挤出**
+//! （[`crate::gcode::virtual_extrude`]，不论动作来自内置块还是高级模式）——
+//! BBS 判「这一盘能不能发打印」靠产物里的挤出点合成路径包围盒，一条挤出都没有会被判成
+//! 路径在床外，切片完成那一屏全灰。
 //!
 //! # 为什么不能删太狠
 //!
@@ -18,6 +19,7 @@
 //! 所以头部**整段保留到原版抬 Z 段收尾**，只从中挑走温度指令；尾部同样整段保留。
 //! 中间那一大坨（预热、AMS 换料、模型层）才是被丢掉的。
 
+use crate::diag::PostprocError;
 use crate::ir::types::{DebugIr, Ir};
 
 /// 加热相关指令：调试不加热，全部剔掉。
@@ -97,6 +99,89 @@ fn dwell_line(d: &DebugIr) -> Option<String> {
     (sec > 0.0).then(|| format!("G4 S{}", num(sec)))
 }
 
+/// 驻点离可打印区边缘至少留这么多（mm）。
+///
+/// 虚拟挤出落在驻点外 0.1 mm：驻点贴着边缘时那一小段就落到床外，
+/// 整盘又会被切片器判「路径在床外」。留 10 mm 一并躲开边缘与夹爪。
+pub const ANCHOR_MARGIN_MM: f64 = 10.0;
+
+/// 驻点 X 必须落在可打印区两端各留 [`ANCHOR_MARGIN_MM`] 的范围内。
+///
+/// 床框读这一份 G-code 头里的 `; printable_area`（切片器说这一趟床多大）；
+/// 读不到退回机型行程。两者都没有才轮到别的层报错 —— 这里不猜。
+pub fn check_anchor(content: &[String], ir: &Ir, d: &DebugIr) -> Result<(), PostprocError> {
+    let (lo, hi) = match crate::postproc::disk::collision::printable_area_of(content) {
+        Some(b) => (b.x_min, b.x_max),
+        None => (ir.machine.min_x, ir.machine.max_x),
+    };
+    let (min, max) = (lo + ANCHOR_MARGIN_MM, hi - ANCHOR_MARGIN_MM);
+    if d.wait_x >= min && d.wait_x <= max {
+        return Ok(());
+    }
+    Err(PostprocError::DebugAnchor {
+        x: d.wait_x,
+        min,
+        max,
+    })
+}
+
+/// 动作前的固定骨架：归零、到驻点、一条撑住 BBS 包围盒的虚拟挤出。
+///
+/// **与动作从哪来无关**：内置动作块与高级模式的自定义 G-code 都先过它。
+/// BBS 建路径包围盒只认非 `erCustom` 的挤出（见 [`crate::gcode::virtual_extrude`]）——
+/// 少这一段，产物一条挤出都没有，整盘被判「路径在床外」。
+///
+/// 位置固定在驻点旁边 0.1 mm：那是用户自己填的合法位，不另挑坐标。
+/// `; CHANGE_LAYER` + `; LAYER_HEIGHT` 是 BBS 的保留标记（`GCodeProcessor::ReservedTags`）：
+/// 有了它们，这条挤出才算「某一层上的一条路径」，文件也能被拖进切片器打开。
+fn skeleton_block(d: &DebugIr) -> Vec<String> {
+    /* 到等待位 / 回驻点那一档：开了单独的驻点速度才换，否则与落笔同速 */
+    let travel = if d.use_travel_speed {
+        num(d.travel_speed)
+    } else {
+        num(d.speed)
+    };
+    let wait = At {
+        x: d.wait_x,
+        y: d.wait_y,
+    };
+    let at_wait = if d.move_y {
+        format!("G0 X{} Y{} F{}", num(wait.x), num(wait.y), travel)
+    } else {
+        format!("G0 X{} F{}", num(wait.x), travel)
+    };
+
+    let mut out = vec![";===== debug actions ==================".to_string()];
+    /*
+     * 归零 X 和 Y **总是都做**，哪怕动作行里不写 Y。
+     *
+     * 理由：`G28` 是定基准，不是"移动"。不归 Y 的话，Y 的物理位置是切片前的残留
+     * —— 那才是真正不可控的。归完 Y，不写 Y 的移动就停在 Y=0，位置是确定的。
+     *
+     * Z 不归：由原版 `G380` 段抬到床上方，这里碰了会撞。
+     */
+    out.push("G28 X".to_string());
+    out.push("G28 Y".to_string());
+    out.push(at_wait.clone());
+    /* `; FEATURE:` 一定要是**非 Custom** 的角色：切片器把 `erCustom` 的挤出从
+     * 路径包围盒里整个排除（`LegacyRenderer` / `BuildVolume::all_paths_inside` 的
+     * `role != erCustom`），于是包围盒是空的、这一盘按"路径在床外"被禁掉。
+     * 调试产物开头那段 `; FEATURE: Custom` 会让它后面所有移动都继承 erCustom，
+     * 所以这一行必须写在探针之前。 */
+    out.push("; FEATURE: Outer wall".to_string());
+    out.push("; CHANGE_LAYER".to_string());
+    out.push("; LAYER_HEIGHT: 0.2".to_string());
+    let probe_xy = if d.move_y {
+        format!("X{} Y{}", num(wait.x + 0.1), num(wait.y))
+    } else {
+        format!("X{}", num(wait.x + 0.1))
+    };
+    out.push(crate::gcode::virtual_extrude::line(&probe_xy, &travel));
+    out.push("; FEATURE: Custom".to_string());
+    out.push(at_wait);
+    out
+}
+
 /// 动作块：驻点位 →（落笔等待位 → 落笔位 → 落笔等待位 → 驻点位）
 /// →（收笔等待位 → 收笔位 → 收笔等待位 → 驻点位）。
 ///
@@ -137,52 +222,7 @@ fn action_block(d: &DebugIr) -> Vec<String> {
         y: d.unmount_y.unwrap_or(unmount_wait.y),
     };
 
-    let mut out = vec![";===== debug actions ==================".to_string()];
-    /*
-     * 归零 X 和 Y **总是都做**（2026-11-11 作者：「就算关 Y 也要加上 G28 Y」）。
-     *
-     * 理由：`G28` 是定基准，不是"移动"。不归 Y 的话，动作行里虽然不写 Y，
-     * 但 Y 的物理位置是切片前的残留 —— 那才是真正不可控的。
-     * 归完 Y，不写 Y 的移动就停在 Y=0，位置是确定的。
-     *
-     * Z 不归：由原版 `G380` 段抬到床上方，这里碰了会撞。
-     */
-    out.push("G28 X".to_string());
-    out.push("G28 Y".to_string());
-
-    /* ★ 2026-11-12 探针版：**先挤出，再走动作**（作者：「应该先有挤出，再有移动调试」）。
-     *
-     * 位置就在驻点旁边（往外 0.1 mm），不另挑坐标 —— 那是用户自己填的合法位。
-     * 顺序按涂胶锚点那套：到位 → 挤 0.1 mm → 回驻点，然后再跑动作块。
-     * `; CHANGE_LAYER` + `; LAYER_HEIGHT` 是 BBS 的保留标记（`GCodeProcessor::ReservedTags`）：
-     * 有了它们，这条挤出才算「某一层上的一条路径」，文件也能被拖进切片器打开。
-     * 测完就整体撤掉这一段。 */
-    out.push(if d.move_y {
-        format!("G0 X{} Y{} F{}", num(wait.x), num(wait.y), travel)
-    } else {
-        format!("G0 X{} F{}", num(wait.x), travel)
-    });
-    /* `; FEATURE:` 一定要是**非 Custom** 的角色：切片器把 `erCustom` 的挤出从
-     * 路径包围盒里整个排除（`LegacyRenderer` / `BuildVolume::all_paths_inside` 的
-     * `role != erCustom`），于是包围盒是空的、这一盘按"路径在床外"被禁掉。
-     * 调试产物开头那段 `; FEATURE: Custom` 会让它后面所有移动都继承 erCustom，
-     * 所以这一行必须写在探针之前。 */
-    out.push("; FEATURE: Outer wall".to_string());
-    out.push("; CHANGE_LAYER".to_string());
-    out.push("; LAYER_HEIGHT: 0.2".to_string());
-    let probe_xy = if d.move_y {
-        format!("X{} Y{}", num(wait.x + 0.1), num(wait.y))
-    } else {
-        format!("X{}", num(wait.x + 0.1))
-    };
-    out.push(crate::gcode::virtual_extrude::line(&probe_xy, &travel));
-    out.push("; FEATURE: Custom".to_string());
-    out.push(if d.move_y {
-        format!("G0 X{} Y{} F{}", num(wait.x), num(wait.y), travel)
-    } else {
-        format!("G0 X{} F{}", num(wait.x), travel)
-    });
-
+    let mut out: Vec<String> = Vec::new();
     let mut at: Option<At> = None;
     push_move(&mut out, d, &mut at, wait, &travel);
     /* 落笔、收笔各自的「去 → 回」整段按 `repeat` 跑几遍；每段回驻点收口 */
@@ -205,20 +245,14 @@ fn action_block(d: &DebugIr) -> Vec<String> {
     /* 收口：回到驻点位（上一段已经停在这里就不重复写） */
     push_move(&mut out, d, &mut at, wait, &travel);
 
-    /* 收口之后补一条**虚拟挤出**：在驻点往外走 0.1 mm（E0.001）再回来。
-     *
-     * 为什么调试产物也要它：BBS 判「这盘能不能发打印」靠产物里的挤出点合成路径
-     * 包围盒；一条挤出都没有的话盒子是空的，会被判成「路径在床外」，切片完成那一屏
-     * 的打印 / 发送全灰。补这一条撑住那个判据，真机几乎不出料。
-     * 位置就在驻点旁边 —— 那是用户自己填的合法位，不另挑坐标。
-     * 拼法见 `crate::gcode::virtual_extrude`（E 值与标记文本只有那一处）。 */
     out.push(";===== debug actions end ==============".to_string());
     out
 }
 
-/// 这一段动作去哪儿来：高级模式下用户写的那段，否则由字段生成。
+/// 这一段动作哪儿来：高级模式下用户写的那段，否则由字段生成。
 ///
-/// 全空行 / 只有空白 ⇒ 回落到生成那一条，不会产出一段空的动作块。
+/// 只返回**动作本身** —— 归零、到驻点、那条虚拟挤出在 [`skeleton_block`] 里，
+/// 两条来源都先过它。全空行 / 只有空白 ⇒ 回落到生成那一条，不会产出一段空的动作块。
 fn actions_of(d: &DebugIr) -> Vec<String> {
     if let Some(txt) = &d.custom_gcode {
         let lines: Vec<String> = txt
@@ -253,6 +287,8 @@ pub fn build_debug_gcode(lines: &[String], d: &DebugIr) -> Vec<String> {
         }
         out.push(line.clone());
     }
+    /* 骨架无条件写：动作来自内置块还是高级模式，归零与那条虚拟挤出都要有。 */
+    out.extend(skeleton_block(d));
     out.extend(actions_of(d));
     /* 进度推到 100：BBS 的进度条与缩略图都读它，缺了会显示成没打完。 */
     out.push("M73 P100 R0".to_string());
@@ -625,6 +661,77 @@ mod tests {
             crate::postproc::bbs_viewer::has_countable_extrude(&out),
             "产物里没有一条切片器认得的挤出（角色是 Custom？），会在切片器里被判路径越界：{out:?}"
         );
+    }
+
+    /// 高级模式的动作也过同一段骨架：换角色 + 一条虚拟挤出，而且排在动作之前。
+    #[test]
+    fn custom_actions_go_through_the_same_skeleton() {
+        let mut d = params();
+        d.custom_gcode = Some("G1 X30 F10000\nG1 X40 F10000".to_string());
+        let out = build_debug_gcode(&startup(), &d);
+
+        assert!(
+            crate::postproc::bbs_viewer::has_countable_extrude(&out),
+            "高级模式产物里没有切片器认得的挤出：{out:?}"
+        );
+
+        let i = out
+            .iter()
+            .position(|l| crate::gcode::virtual_extrude::is_tagged(l))
+            .expect("虚拟挤出");
+        let first_custom = out
+            .iter()
+            .position(|l| l == "G1 X30 F10000")
+            .expect("自定义动作第一行");
+        assert!(i < first_custom, "先挤出、再动作：{out:?}");
+        /* 探针落在驻点旁边，不是原点 */
+        assert_eq!(
+            out[i],
+            "G1 X256.1 E0.001 F10000 ; MKPSE: virtual extrusion for BBS G-code viewer compatibility"
+        );
+        assert_eq!(out[i + 1], "; FEATURE: Custom");
+        assert_eq!(out[i + 2], "G0 X256 F10000");
+        /* 自定义动作一行不少，归零也照样做 */
+        assert!(out.iter().any(|l| l == "G1 X40 F10000"));
+        assert!(out.iter().any(|l| l == "G28 X"));
+        assert!(out.iter().any(|l| l == "G28 Y"));
+    }
+
+    /// 驻点贴着右边界（A1 mini 的 X180）⇒ 留完边距放不下，报专用码。
+    #[test]
+    fn anchor_outside_the_margin_is_rejected() {
+        let mut ir = Ir::default();
+        ir.machine.min_x = 0.0;
+        ir.machine.max_x = 180.0;
+        let content = lines(&["; printable_area = 0x0,180x0,180x180,0x180"]);
+        let mut d = params();
+        d.wait_x = 180.0;
+        let err = check_anchor(&content, &ir, &d).expect_err("180 贴着右边界");
+        assert_eq!(err.code(), "E_CFG_DEBUG_ANCHOR_001");
+        let body = err.body();
+        assert!(body.contains("180.0"), "{body}");
+        assert!(
+            body.contains("10.0") && body.contains("170.0"),
+            "要报出留过边距的范围：{body}"
+        );
+    }
+
+    /// 10~170 之内放行；G-code 头没有 `printable_area` 时退回机型行程，同样留边。
+    #[test]
+    fn anchor_inside_the_margin_passes() {
+        let mut ir = Ir::default();
+        ir.machine.min_x = 0.0;
+        ir.machine.max_x = 180.0;
+        let mut d = params();
+        d.wait_x = 20.0;
+        let content = lines(&["; printable_area = 0x0,180x0,180x180,0x180"]);
+        assert!(check_anchor(&content, &ir, &d).is_ok());
+
+        /* `startup()` 没有 printable_area ⇒ 按机型行程算 */
+        d.wait_x = 170.0;
+        assert!(check_anchor(&startup(), &ir, &d).is_ok());
+        d.wait_x = 171.0;
+        assert!(check_anchor(&startup(), &ir, &d).is_err());
     }
 
     /// 进度推到 100，否则 BBS 显示成没打完。

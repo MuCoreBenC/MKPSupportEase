@@ -166,6 +166,11 @@ impl MachineTables {
     pub fn calibration_models(&self) -> Option<&[ModelProfile]> {
         self.calibration_models.as_deref()
     }
+
+    /// 整份替换校准档表（OTA 裁决后一次性装入，绝不逐档合并两份表）。
+    pub fn set_calibration_models(&mut self, profiles: Vec<ModelProfile>) {
+        self.calibration_models = Some(profiles);
+    }
 }
 
 /// 那份进程级的表。**只装一次**（见 [`install`]）。

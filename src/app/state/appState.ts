@@ -34,10 +34,13 @@ import { autoCopyOnUse } from '../postprocess/autoCopy'
  * 主题那一句（档位 + 系统深浅 ⇒ 是不是深色 ⇒ 落 `<html data-theme>`）住在
  * `./theme`：**引导窗口也要用同一句**，而它跑不起这一整个模块（见那个文件头）。
  */
-import { applyTheme, prefersDark } from './theme'
+import { catalogMutated, deliveryMutated } from './deliveryState'
+import { applyTheme, prefersDark, readStoredTheme, resolveDark } from './theme'
 
 /** 与 Rust 侧 `ipc::APP_STATE_EVENT` 同名（两边没有编译器，靠这里对齐） */
 const APP_STATE_EVENT = 'app-state-changed'
+/** 与 Rust 侧 `ipc::PRESET_CATALOG_EVENT` 同名：预设目录换了一代 */
+const PRESET_CATALOG_EVENT = 'preset-catalog-changed'
 
 /**
  * 快照：**这一份就是"应用现在的状态"在界面这一侧的影子** —— 两格一起读、
@@ -165,6 +168,10 @@ function subscribe(listener: () => void): () => void {
   if (inTauri && !eventBound) {
     eventBound = true
     void listen(APP_STATE_EVENT, () => appStateMutated())
+    void listen(PRESET_CATALOG_EVENT, () => {
+      catalogMutated()
+      deliveryMutated()
+    })
   }
   return () => {
     listeners.delete(listener)
@@ -266,9 +273,8 @@ function getSystemDark(): boolean {
 export function useIsDark(): boolean {
   const pref = useThemePref()
   const systemDark = useSyncExternalStore(subscribeSystemDark, getSystemDark)
-  if (pref === 'dark') return true
-  if (pref === 'light') return false
-  return systemDark
+  /* 读盘还没落地时与 `applyTheme(null)` 落地的底色同源：用首帧记下的那一档 */
+  return resolveDark(pref ?? readStoredTheme(), systemDark)
 }
 
 /**

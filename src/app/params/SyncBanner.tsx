@@ -6,6 +6,8 @@ import s from './SyncBanner.module.css'
 interface Props {
   /** 忽略这一条（只藏，不丢数据） */
   onDismiss: () => void
+  /** 等表态用警示色，已表态可保存用绿色 */
+  tone?: 'warn' | 'ok'
   children: ReactNode
 }
 
@@ -18,9 +20,9 @@ interface Props {
  * 这里只收外壳：底色、左边那条主色竖线、语义化的 `role="status"`、右侧的「忽略」。
  * 横幅说什么是调用方的事（两档文案不一样），所以正文走 `children`。
  */
-export default function SyncBanner({ onDismiss, children }: Props) {
+export default function SyncBanner({ onDismiss, tone = 'warn', children }: Props) {
   return (
-    <div className={s.bar} role="status">
+    <div className={s.bar} data-tone={tone} role="status">
       {children}
       <button type="button" className={s.dismiss} onClick={onDismiss}>
         {t('params.sync.dismiss')}

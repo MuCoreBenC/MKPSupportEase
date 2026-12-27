@@ -9,38 +9,48 @@
  * 行高 30px、字号 --fs-label，密集尺度。窄窗口不缩菜单 —— 它是浮层，
  * 缩了反而更难点；真放不下的时候翻边逻辑会把它挪到有地方的那一侧。
  *
- * 圆角（第二十八轮）：**不吃 --r-md** —— C14/C13 外壳把它压到 3px（全稿近直角），
- * 而菜单是浮层，作者要它像 iOS 那样圆（「不要太直角的，跟他一样圆角一点」，
- * 参考 X 上 corner-shape 那条帖）。支持 corner-shape 的浏览器走 16px + squircle
- * 的连续曲率；老浏览器回退 10px 普通圆角。
+ * 圆角：浮层要像 iOS 那样圆（「不要太直角的，跟他一样圆角一点」）。这里用普通
+ * `border-radius`（2026-12-21）：之前那圈 `corner-shape: squircle` 在新 WebView 里
+ * 会把圆角和投影一起弄没（作者截图看到的是直角、无投影的方框），所以不再用实验属性。
  */
 
 .pop {
-  position: absolute;
-  top: 0;
-  left: 0;
   min-width: 168px;
   /* 260 + 图标槽那 24px（16 宽 + 8 右距）= 给文字的余量与加图标之前**一模一样**，
      否则「显示切片器里的那份」这类长项会先撞到上限被截掉尾巴 */
   max-width: 284px;
-  padding: 4px;
-  border-radius: 10px;
+  /*
+   * 菜单完整展开：高度上限 = 整个内容区（由 `ContextMenu.tsx` 量好后写进
+   * `--ctx-menu-max-h`；没有这一格时退回整窗高度）。不再用 `--radix-popper-available-height`
+   * —— 那个是按鼠标锚点剩余空间算的，鼠标靠下时会把整张菜单压成一条滚动。
+   * 放不下时位置交给 Radix 的翻边 / `sticky="always"` 平移去避让（可以偏离鼠标锚点），
+   * 只有内容区本身比菜单还矮，才在这里滚动兜底。
+   */
+  max-height: var(--ctx-menu-max-h, calc(100vh - 16px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 12px;
   background: var(--surface-solid);
   box-shadow: var(--shadow-lift);
   pointer-events: auto;
+  outline: none;
 }
 
-@supports (corner-shape: squircle) {
-  .pop {
-    border-radius: 16px;
-    /* stylelint-disable-next-line property-no-unknown -- 新属性，stylelint 的属性库还没收录（Chrome 139+） */
-    corner-shape: squircle;
-  }
-}
-
-/* 量到位置之前不显形 —— 翻边要先知道自己多大 */
-.pop[data-ready='false'] {
-  visibility: hidden;
+/*
+ * 滚动容器单独一层（2026-12-21）：圆角 / 投影留在外框 `.pop` 上，滚动放在这里。
+ * WebKit 里同一个元素同时吃 `overflow-y:auto` + 圆角 + 投影、又装在 Radix 的
+ * `transform` 定位层里时，会偶发只画方角、不画投影（作者说「偶尔正确，大部分错误，
+ * 二级菜单没问题」）—— 拆开后外框不滚动，圆角与投影稳定绘制。
+ */
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
 }
 
 .list {
@@ -77,21 +87,23 @@
   color: var(--danger);
 }
 
-.item:hover,
-.item:focus-visible {
+/*
+ * 高亮认 Radix 的 data-highlighted（焦点）：鼠标移到某项、方向键走到某项都只移动焦点，
+ * 所以同一时刻只有一项高亮，鼠标悬停的旧项在键盘移动时自然失去焦点。
+ */
+.item[data-highlighted],
+.danger[data-highlighted] {
   outline: none;
   background: var(--accent-soft);
 }
 
-.danger:hover,
-.danger:focus-visible {
-  outline: none;
+.danger[data-highlighted] {
   background: var(--danger-soft);
 }
 
-/* 禁用项：灰下去，但**鼠标还能悬停看到原因**（title 要有机会显示） */
-.item:disabled,
-.danger:disabled {
+/* 禁用项：灰下去，但**鼠标还能悬停看到原因**（data-tip 要有机会显示） */
+.item[data-disabled],
+.danger[data-disabled] {
   background: transparent;
   color: var(--text-3);
   cursor: not-allowed;
@@ -130,8 +142,8 @@
 }
 
 /* 禁用项整行灰，图标也跟着灰（这里只是把透明度交还给颜色本身） */
-.item:disabled .ico,
-.danger:disabled .ico {
+.item[data-disabled] .ico,
+.danger[data-disabled] .ico {
   opacity: 0.55;
 }
 
@@ -140,6 +152,21 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.chev {
+  flex: none;
+  margin-left: 8px;
+  color: var(--text-3);
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* 二级子菜单：位置由 menuGeometry 算好后内联给，这里只管宽度与层级 */
+.sub {
+  min-width: 156px;
+  max-width: 284px;
+  z-index: 1;
 }
 
 .sep {

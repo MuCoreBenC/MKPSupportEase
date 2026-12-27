@@ -64,9 +64,11 @@
     "RibSpeedMode": "follow",
     "RibSpeedValue": 40,
     "CustomLayerHeight": "auto",
+    "LeaveWipeSpeed": 80.0,
     "WipeMode": "auto",
     "FirstLayerFlow": 1,
-    "LayerCount": 0
+    "LayerCount": 0,
+    "SmoothTransition": false
   },
   "Disk": {
     "StaggerMode": "off",

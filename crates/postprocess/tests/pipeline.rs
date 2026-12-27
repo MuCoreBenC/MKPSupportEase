@@ -271,3 +271,55 @@ fn unknown_machine_type_aborts_before_pass1() {
     assert!(!steps_seen.contains(&Step::Pass1), "失败后不得继续");
     assert!(!out_path.exists(), "失败时不得写输出");
 }
+
+/// 收尾下潜是硬错误：整批不提交，原文件逐字节不变，也不留 `.part`。
+#[test]
+fn final_dive_aborts_before_any_file_is_written() {
+    common::install_tables();
+    let input_path = std::env::temp_dir().join("mkpse-pp-final-dive-in.gcode");
+    let out_path = std::env::temp_dir().join("mkpse-pp-final-dive-out.gcode");
+    let part_path = std::env::temp_dir().join("mkpse-pp-final-dive-out.gcode.part");
+    let _ = std::fs::remove_file(&out_path);
+    let _ = std::fs::remove_file(&part_path);
+
+    let raw = std::fs::read_to_string(golden_input()).expect("golden 必须能读");
+    assert!(
+        raw.contains("G1 Z8.9 F900 ; lower z a little"),
+        "golden 的收尾锚点变了，这条判据要跟着改"
+    );
+    let poisoned = raw.replace(
+        "G1 Z8.9 F900 ; lower z a little",
+        "G1 Z141.4 F900 ; lower z a little\nG1 Z14.2 F1200",
+    );
+    std::fs::write(&input_path, &poisoned).expect("写临时输入");
+
+    let req = ProcessRequest {
+        gcode_path: input_path.clone(),
+        config_path: config_fixture(),
+        overrides: Vec::new(),
+        output_path: Some(out_path.clone()),
+    };
+    let mut steps_seen = Vec::new();
+    let err = match process(
+        req,
+        &mut |e: ProgressEvent| steps_seen.push(e.step),
+        &CancelToken::new(),
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("收尾下潜必须硬失败"),
+    };
+    assert_eq!(err.code(), "E_GCODE_FINAL_DIVE_001");
+    assert!(
+        !steps_seen.contains(&Step::PrintTime),
+        "硬闸命中后不该再跑 printtime"
+    );
+    assert!(!out_path.exists(), "硬闸命中不得写输出");
+    assert!(!part_path.exists(), "硬闸命中不得留 .part");
+    assert_eq!(
+        std::fs::read_to_string(&input_path).expect("原文件必须还在"),
+        poisoned,
+        "原文件逐字节未变"
+    );
+
+    let _ = std::fs::remove_file(&input_path);
+}

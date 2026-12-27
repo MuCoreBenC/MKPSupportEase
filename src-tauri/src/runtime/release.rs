@@ -120,6 +120,75 @@ pub fn ensure_released(root: &Path) -> Result<ReleaseReport, AppError> {
 ///
 /// 先验后写：解析不过的字节连盘都不碰（坏目录不许替换好目录）。
 /// 升级语义见模块头：盘上不同 → 旧份归档、新份生效。
+/// 盘上这一代 catalog 是哪条源释放进来的（`run/released-catalog-source.json`）。
+///
+/// 客户端没有别的地方回答「盘上的 catalog 是不是当前源这一支的」；缺记录按未知处理。
+const CATALOG_SOURCE_FILE: &str = "released-catalog-source.json";
+
+pub fn released_catalog_source(root: &Path) -> Option<String> {
+    let path = root.join("run").join(CATALOG_SOURCE_FILE);
+    let bytes = std::fs::read(path).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    value
+        .get("source")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+pub fn record_released_catalog_source(root: &Path, source: &str) -> Result<(), AppError> {
+    let dir = root.join("run");
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::io(e.to_string()))?;
+    let body = serde_json::json!({ "source": source }).to_string();
+    atomic_write(&dir.join(CATALOG_SOURCE_FILE), body.as_bytes())
+}
+
+/// 这一代 catalog 是否有资格写用户来源记录：发布线、发布时刻、发布索引（或开发快照）齐全。
+pub fn catalog_is_signed(catalog: &super::Catalog) -> bool {
+    let has_line = catalog
+        .catalog_id
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty());
+    let has_time = catalog.latest_release_published_at().is_some();
+    let has_index = !catalog.asset_tags().is_empty()
+        || catalog.development_revision.as_deref().is_some_and(|rev| {
+            super::asset_release::is_full_sha(
+                rev.strip_prefix(super::asset_release::DEV_REV_PREFIX)
+                    .unwrap_or(rev),
+            )
+        });
+    has_line && has_time && has_index
+}
+
+/// **按当前源释放一代远端 catalog**：解析 → 格式校验 → 可读性闸 → 释放 → 索引收口 → 记来源。
+///
+/// 任一步失败都不留下"半切换"：调用方在保存新源设置之前调用它。
+pub fn release_catalog_bytes(
+    root: &Path,
+    bytes: &[u8],
+    source_key: &str,
+) -> Result<ReleaseReport, AppError> {
+    let remote = super::Catalog::parse(bytes)?;
+    if super::asset_resolver::gate_catalog(&remote).is_err() {
+        return Err(
+            AppError::not_supported(messages::text("ui.ipc.catalog.catalogNotReady", &[]))
+                .with_message_code("E_CATALOG_NOT_READY_001"),
+        );
+    }
+    if !catalog_is_signed(&remote) {
+        return Err(
+            AppError::not_supported(messages::text("ui.ipc.catalog.catalogNotReady", &[]))
+                .with_message_code("E_CATALOG_NOT_READY_001"),
+        );
+    }
+    let report = release_bytes(root, bytes)?;
+    if let Err(e) = super::delivery_index::sync(root, &remote) {
+        tracing::warn!("目录索引收口失败（不影响这一次换代）：{e}");
+    }
+    record_released_catalog_source(root, source_key)?;
+    Ok(report)
+}
+
 pub fn release_bytes(root: &Path, bytes: &[u8]) -> Result<ReleaseReport, AppError> {
     // 先验后写的第一闸：格式不对的目录没有资格上盘
     super::Catalog::parse(bytes)?;

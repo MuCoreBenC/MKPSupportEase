@@ -14,4 +14,6 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   mkPreset: 'MKP 预设',
   /* 引导图（2026-10-16）：图片引导那套里的系统窗口截图（浅 / 深各一张） */
   guide: '引导图',
+  /* 校准档表 OTA 份（2026-12-24） */
+  calibrationTable: '校准档表',
 }

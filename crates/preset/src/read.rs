@@ -28,7 +28,7 @@ pub fn read_preset_from_bytes(raw: String) -> Result<PresetFile, PostprocError> 
     let body = crate::provenance::strip(&raw);
 
     let parsed: Result<TomlConfig, _> = toml::from_str(&body);
-    let config = match parsed {
+    let mut config = match parsed {
         Ok(cfg) => cfg,
         Err(first_err) => {
             let normalized = body.replace("\r\n", "\n").replace('\r', "\n");
@@ -43,6 +43,11 @@ pub fn read_preset_from_bytes(raw: String) -> Result<PresetFile, PostprocError> 
             }
         }
     };
+    // 旧预设把跳过塔回抽量存成正数；语义统一为负值回抽后按幅值归一到负值。
+    if config.wiping.tower_no_sparse_support_skip_retract > 0.0 {
+        config.wiping.tower_no_sparse_support_skip_retract =
+            -config.wiping.tower_no_sparse_support_skip_retract;
+    }
 
     let machine =
         parse_machine_from_content(&raw).ok_or_else(|| PostprocError::MissingMachine {
@@ -247,6 +252,20 @@ glue_z_compensation_enabled = false
     }
 
     #[test]
+    fn legacy_positive_skip_retract_normalizes_to_negative() {
+        let raw = MINIMAL.replacen(
+            "glue_z_compensation_enabled = false\n",
+            "glue_z_compensation_enabled = false\ntower_no_sparse_support_skip_retract = 0.5\n",
+            1,
+        );
+        let f = read_preset_from_bytes(raw).unwrap();
+        assert_eq!(
+            f.config.wiping.tower_no_sparse_support_skip_retract, -0.5,
+            "旧预设里的正数回抽量读入时应按幅值归一成负值"
+        );
+    }
+
+    #[test]
     fn missing_machine_is_hard_error() {
         let raw = MINIMAL.replacen("# machine: A1\n", "", 1);
         let err = read_preset_from_bytes(raw).unwrap_err();
@@ -353,7 +372,7 @@ glue_z_compensation_enabled = false
              file = \"mkp/presets/A1-fast.toml\"\nplatform = \"github\"\n\
              repo = \"owner/repo\"\nbranch = \"main\"\n\
              at = \"2026-10-31T00:00:00Z\"\nsha256 = \"{}\"\n\
-             catalog = \"support-ease\"\nserial = 5\nrevision = \"f09e\"\n",
+             catalog = \"support-ease\"\nrelease_tag = \"preset-v0.0.1.5\"\nrevision = \"f09e\"\n",
             "a".repeat(64)
         );
         let f = read_preset_from_bytes(with_block)
@@ -362,7 +381,7 @@ glue_z_compensation_enabled = false
         let origin = prov.origin.expect("有 origin");
         assert_eq!(origin.platform.as_deref(), Some("github"));
         assert_eq!(origin.branch.as_deref(), Some("main"));
-        assert_eq!(origin.serial, Some(5));
+        assert_eq!(origin.release_tag.as_deref(), Some("preset-v0.0.1.5"));
         assert!(origin.has_release_baseline(), "三样齐了才能判谁新");
         // 正文与头字段照旧
         assert_eq!(f.machine, "A1");

@@ -1,0 +1,124 @@
+/*
+ * 耗材对照面板的版面。颜色全部继承工艺页根节点的 `--bbs-*`，深浅不在这里另写一套。
+ * 表头与材料名列各自粘住，横向滚动时仍能对上行；不开 CSS 过渡（WKWebView 上不播）。
+ */
+
+.panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bbs-panel);
+}
+
+.head {
+  flex-shrink: 0;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--bbs-line);
+}
+
+.title {
+  margin: 0;
+  color: var(--bbs-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.intro {
+  margin: 6px 0 0;
+  color: var(--bbs-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: 1138px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  color: var(--bbs-text);
+  font-size: 12px;
+}
+
+.table th,
+.table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--bbs-line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.headRow th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bbs-panel-2);
+  color: var(--bbs-label);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nameCell {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--bbs-panel-2);
+  color: var(--bbs-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.headRow .nameCell {
+  z-index: 3;
+}
+
+.linkStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+
+.link:focus-visible {
+  color: var(--bbs-focus);
+  outline: none;
+}
+
+.sources {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--bbs-line);
+}
+
+.sourcesTitle {
+  color: var(--bbs-label);
+  font-weight: 600;
+}

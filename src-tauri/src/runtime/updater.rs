@@ -185,12 +185,15 @@ pub fn sha256_file(path: &Path) -> Result<String, AppError> {
         .collect())
 }
 
-/// 校验和**对不上**时报错（调用方给 `None` = 这一版没给校验和 → 不校验）。
+/// 校验和校验（**必需**）：清单经签名背书，缺 SHA-256 或对不上都拒装。
 pub fn verify_sha256(actual: &str, expected: Option<&str>) -> Result<(), AppError> {
-    let Some(want) = expected else {
-        return Ok(());
+    let Some(want) = expected.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(
+            AppError::corrupted(messages::text("ui.runtime.updater.496", &[]))
+                .with_message_code(messages::code_of("ui.runtime.updater.496").unwrap_or_default()),
+        );
     };
-    if !actual.eq_ignore_ascii_case(want.trim()) {
+    if !actual.eq_ignore_ascii_case(want) {
         return Err(AppError::corrupted(messages::text(
             "ui.runtime.updater.472",
             &[],
@@ -641,7 +644,7 @@ pub fn download(
     let part_path = dir.join(format!("{}.part", asset.name));
 
     let result = download_into(
-        asset, &part_path, &zip_path, &paused, &cancelled, emit, sess,
+        asset, version, &part_path, &zip_path, &paused, &cancelled, emit, sess,
     );
     if result.is_err() {
         let _ = std::fs::remove_file(&part_path);
@@ -698,6 +701,7 @@ pub fn download(
 #[allow(clippy::too_many_arguments)]
 fn download_into(
     asset: &ReleaseAsset,
+    version: &str,
     part: &Path,
     done: &Path,
     paused: &AtomicBool,
@@ -773,9 +777,28 @@ fn download_into(
     sess.set(UpdateState::Downloading { received, total });
     emit(sess.state());
 
-    verify_size(received, asset.size)?;
-    if let Some(want) = asset.expect_sha256() {
-        verify_sha256(&sha256_file(part)?, Some(&want))?;
+    let checked = verify_size(received, asset.size)
+        .and_then(|()| {
+            let want = asset.expect_sha256();
+            verify_sha256(&sha256_file(part)?, want.as_deref())
+        })
+        .and_then(|()| {
+            if !super::release_info::asset_version_matches(&asset.name, version) {
+                return Err(
+                    AppError::corrupted(messages::text("ui.runtime.updater.497", &[]))
+                        .with_message_code(
+                            messages::code_of("ui.runtime.updater.497").unwrap_or_default(),
+                        ),
+                );
+            }
+            Ok(())
+        });
+    if let Err(e) = checked {
+        sess.set(UpdateState::Failed {
+            reason: e.message.clone(),
+        });
+        emit(sess.state());
+        return Err(e);
     }
     std::fs::rename(part, done).map_err(|e| {
         AppError::io(messages::text("ui.runtime.updater.491", &[])).with_detail(e.to_string())
@@ -832,7 +855,7 @@ mod tests {
     }
 
     #[test]
-    fn sha256_is_checked_only_when_given() {
+    fn sha256_is_required_and_checked() {
         // ★ 用临时目录里的空文件，**不用 `/dev/null`** ——
         //   `/dev/null` 在 Windows 上不存在，这条判据在 rust-windows job 上真红过一次
         //   判据也守"跨平台"这一条。
@@ -841,7 +864,13 @@ mod tests {
         crate::fsx::atomic::atomic_write(&empty, b"").unwrap();
         let real = sha256_file(&empty).unwrap();
         assert_eq!(real.len(), 64, "SHA-256 是 32 字节 = 64 个十六进制字符");
-        assert!(verify_sha256(&real, None).is_ok(), "没给校验和就不校验");
+        let missing = verify_sha256(&real, None).unwrap_err();
+        assert_eq!(
+            missing.message_code.as_deref(),
+            Some("E_UPDATE_SHA_MISSING_001"),
+            "清单已签名背书，缺 sha256 即拒装"
+        );
+        assert!(verify_sha256(&real, Some("")).is_err(), "空串也等于没给");
         assert!(verify_sha256(&real, Some(&real)).is_ok());
         assert!(verify_sha256(&real, Some("deadbeef")).is_err());
     }

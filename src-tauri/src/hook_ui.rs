@@ -110,10 +110,14 @@ pub struct PrintTimeDto {
 /// 开发台的一条**界面指令**（[`DEV_PREVIEW_EVENT`]）：把哪一格界面显示出来。
 ///
 /// `scene` 是稳定串（`import-collision` / `rename` / … —— 前端 `DevScene` 那套 id 的下半截）。
+/// `error` 给要连一条真错一起摆出来的那一格（如 `open-model-sha-mismatch`）——
+/// 由客户端进程按真值代码造，于是标题与真机一字不差。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevPreviewDto {
     pub scene: String,
+    #[serde(default)]
+    pub error: Option<AppError>,
 }
 
 /// 一条**故障注入**指令（[`DEV_FAULT_EVENT`]）：把 `error` 装到 `method` 上。
@@ -275,14 +279,30 @@ pub(crate) fn complete_archive(
 ///   —— 要的是"开工时它出现在你面前"，不是"永远压在别人上面"；
 /// - 全是 `let _ =`：窗口可能已经被用户关掉（关掉不是错误，别 panic）。
 ///
-/// 代价如实登记：`set_focus` 是**请求**，macOS 给不给焦点取决于当时的前台应用与专注模式
-/// 等系统设置 —— 给不了也不重试、不循环。
+/// 代价如实登记：`set_focus` 是**请求**；Windows 撞前台锁时由 [`crate::focus`] 做一次
+/// 有界补救（不循环、不反复抢焦点），macOS 给不给焦点仍取决于前台应用与专注模式。
 fn raise_main_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    /* 整条抬窗链必须在**主窗口线程**顺序执行（真钩子的消息来自 `listener.serve`
+    的后台 IPC 线程，不是窗口线程）：
+    ① tao 的 `set_focus` 先看 `VISIBLE` 标志，`show()` 异步派到主线程还没落地时
+       它直接跳过 `force_window_active`；
+    ② Windows 前台锁的 `AttachThreadInput` / `SetForegroundWindow` 要拿窗口所属
+       线程，在后台线程取到的 `GetCurrentThreadId` 是错的，绕过锁基本失效。
+    这正对应「窗口置顶跳出来，但焦点还在切片器，按 Tab 还是控制切片器」。 */
+    let _ = win.clone().run_on_main_thread(move || {
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
-    }
+        /* Windows：置顶（always_on_top）不等于前台焦点，补一次前台锁解锁 */
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            let focused = crate::focus::force_foreground(hwnd.0);
+            tracing::debug!(focused, "抬窗后的前台焦点状态");
+        }
+    });
 }
 
 /// 这一条问句是不是**新的一问**（见 [`HookView::apply`] 的 `Question` 那一支）。
@@ -660,10 +680,16 @@ impl HookView {
         };
         let Some(mode) = mode else {
             tracing::info!(scene = %scene, "开发台：把这一格界面推给客户端");
+            /* 「打开模型 · 校验码对不上」那一格连真错一起带 —— 走 `devfault` 的真值代码，
+            于是摆出来的标题、错误码、琥珀块与真机一字不差（不另抄一份文案） */
+            let error = (scene == "open-model-sha-mismatch")
+                .then(|| crate::devfault::fault_error("open-model-stale"))
+                .flatten();
             let _ = app.emit(
                 DEV_PREVIEW_EVENT,
                 DevPreviewDto {
                     scene: scene.to_owned(),
+                    error,
                 },
             );
             return;
@@ -712,6 +738,7 @@ impl HookView {
                 DEV_PREVIEW_EVENT,
                 DevPreviewDto {
                     scene: scene.to_owned(),
+                    error: None,
                 },
             );
         }
@@ -1013,6 +1040,9 @@ impl HookView {
                 calib_choice: None,
                 /* 重置收场：没有挪塔这回事，也没有越界几何 */
                 relocation: None,
+                no_sparse_tower: None,
+                tower_txn: None,
+                calib_table_notice: None,
                 geo: None,
                 boundary: None,
             },
@@ -1149,6 +1179,7 @@ impl crate::devsim::Sink for PreviewSink {
                     .collect(),
                 geo: None, /* 开发台这两问没有画布几何（挪塔那一问才有） */
                 fields: Vec::new(),
+                compact: None,
             },
         )));
         let until = self.ask_wait.map(|w| std::time::Instant::now() + w);
@@ -1201,6 +1232,7 @@ impl crate::devsim::Sink for PreviewSink {
                 ],
                 geo: Some(geo),
                 fields: Vec::new(),
+                compact: None,
             },
         )));
         let until = self.ask_wait.map(|w| std::time::Instant::now() + w);
@@ -1235,6 +1267,7 @@ impl crate::devsim::Sink for PreviewSink {
                 choices: Vec::new(),
                 geo: None,
                 fields: Vec::new(),
+                compact: None,
             },
         )));
         let until = self.ask_wait.map(|w| std::time::Instant::now() + w);
@@ -1411,6 +1444,7 @@ mod tests {
                     choices: Vec::new(),
                     geo: None,
                     fields: Vec::new(),
+                    compact: None,
                 }),
                 finished: None,
                 preview: false,
@@ -1441,6 +1475,9 @@ mod tests {
             result: None,
             calib_choice: None,
             relocation: None,
+            no_sparse_tower: None,
+            tower_txn: None,
+            calib_table_notice: None,
             geo: None,
             /* 这一条只验结论存进快照；越界几何另有一条过线判据 */
             boundary: None,
@@ -1511,6 +1548,7 @@ mod tests {
                     gcode_machine: "A1".to_owned(),
                     preset_machine: "A1".to_owned(),
                     filament_type: "PLA".to_owned(),
+                    material_facts: Default::default(),
                     file_size_bytes: 1024,
                     nozzle_diameter: 0.4,
                     layer_height: 0.2,
@@ -1518,6 +1556,7 @@ mod tests {
                     slicer: None,
                     slicer_print_time_seconds: None,
                     debug: None,
+                    preset_path: None,
                 }),
                 progress: Some(ProgressPayload {
                     step: "pass1".to_owned(),
@@ -1531,6 +1570,7 @@ mod tests {
                     choices: Vec::new(),
                     geo: None,
                     fields: Vec::new(),
+                    compact: None,
                 }),
                 ..Shared::default()
             };
@@ -1558,6 +1598,7 @@ mod tests {
             choices: Vec::new(),
             geo: None,
             fields: Vec::new(),
+            compact: None,
         };
 
         let first = q("machine-mismatch", 1_763_000_000_000);

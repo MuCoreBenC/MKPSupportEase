@@ -60,6 +60,31 @@ const INTERNAL_DIRS: [&str; 6] = ["cloud", "archive", "logs", "run", "content", 
 /// 字面量只许有这一处
 pub const LOCAL_DIR: &str = "presets-local";
 
+/// 下载事务日志目录（应用内部控制状态，**不进** `INTERNAL_DIRS`，不随备份恢复）。
+/// 由事务引擎按需 create_dir_all，通用 ensure_dirs 不碰它（见 docs/m7a-transaction-design.md）。
+pub const DOWNLOAD_TX_DIR: &str = "run/download-tx";
+
+/// 事务日志与 staging 的绝对路径（都经 resolve_in 做防穿越校验）。
+pub fn download_tx_dir(internal_root: &std::path::Path) -> Result<std::path::PathBuf, AppError> {
+    resolve_in(internal_root, DOWNLOAD_TX_DIR)
+}
+pub fn download_tx_log(
+    internal_root: &std::path::Path,
+    txid: &str,
+) -> Result<std::path::PathBuf, AppError> {
+    resolve_in(internal_root, &format!("{DOWNLOAD_TX_DIR}/{txid}.json"))
+}
+pub fn download_tx_stage(
+    internal_root: &std::path::Path,
+    txid: &str,
+    idx: usize,
+) -> Result<std::path::PathBuf, AppError> {
+    resolve_in(
+        internal_root,
+        &format!("{DOWNLOAD_TX_DIR}/{txid}-{idx}.stage"),
+    )
+}
+
 /// 后处理执行归档的那棵树：`<用户根>/gcode_history`。
 ///
 /// 目录形状照成熟版（`mkpsupporte` 的 `gcode_history`）：
@@ -87,7 +112,7 @@ const USER_DIRS: [&str; 4] = [EXPORTS_DIR, "reports", LOCAL_DIR, GCODE_HISTORY_D
 ///
 /// ★ 它与内部根**并排**，不在内部根里再套一层 `user/…` 之外的东西 ——
 /// 两个根都是 `appDataDir` 的一级子树，谁也不会误把对方的文件当自己的。
-const USER_ROOT_DIR: &str = "user";
+pub const USER_ROOT_DIR: &str = "user";
 
 /// 应用标识符 —— **与 `tauri.conf.json` 里那个 `identifier` 必须一字不差**
 /// （判据 `the_identifier_matches_tauri_conf` 钉着；改配置不改这里，那条判据立刻红）。
@@ -145,11 +170,9 @@ pub fn is_portable_install() -> bool {
 /// **外加绿色版那一档**（见 [`portable_root_near`]）：exe 旁边有 `app-data` 就用它。
 ///
 /// 算不出来 / 建不出来 ⇒ `None`：钩子那侧**没有界面也不影响干活**，只是这次没人看进度。
-pub fn internal_root_headless() -> Option<PathBuf> {
+fn internal_root_headless_path() -> Option<PathBuf> {
     if let Some(over) = std::env::var_os(DATA_ROOT_ENV) {
-        let root = PathBuf::from(over);
-        ensure_dirs(&root, &INTERNAL_DIRS).ok()?;
-        return Some(root);
+        return Some(PathBuf::from(over));
     }
     /* 绿色版：与界面的 `appDirectoriesOverride` 走同一个根（端点 / 日志 / 归档都在这里） */
     if let Some(root) = std::env::current_exe()
@@ -157,7 +180,6 @@ pub fn internal_root_headless() -> Option<PathBuf> {
         .as_deref()
         .and_then(portable_root_near)
     {
-        ensure_dirs(&root, &INTERNAL_DIRS).ok()?;
         return Some(root);
     }
     let base = if cfg!(windows) {
@@ -173,9 +195,21 @@ pub fn internal_root_headless() -> Option<PathBuf> {
             None => PathBuf::from(std::env::var_os("HOME")?).join(".local/share"),
         }
     };
-    let root = base.join(APP_IDENTIFIER);
+    Some(base.join(APP_IDENTIFIER))
+}
+
+pub fn internal_root_headless() -> Option<PathBuf> {
+    let root = internal_root_headless_path()?;
     ensure_dirs(&root, &INTERNAL_DIRS).ok()?;
     Some(root)
+}
+
+/// **只读探测**内部根：与 [`internal_root_headless`] 同一套解析，但**不建目录、不落盘**。
+///
+/// 给工作台的状态查询 / 预演用 —— 它们口头上保证「一个字节都不写」，不该顺手建目录。
+/// 目录还不存在时返回 `None`（调用方按「拿不到本机数据目录」降级）。
+pub fn internal_root_existing() -> Option<PathBuf> {
+    internal_root_headless_path().filter(|root| root.is_dir())
 }
 
 pub fn internal_root(app: &AppHandle) -> Result<PathBuf, AppError> {
@@ -350,6 +384,36 @@ pub fn check_relative(rel: &str) -> Result<(), AppError> {
     }
 
     Ok(())
+}
+
+/// 下载锁用的**实际物理落点 key**（M7-A）。
+///
+/// 先走 resolve_in 三道安全闸，再把"已存在祖先 canonicalize + 剩余分量"拼成物理路径：
+/// 两个不同 root 经符号链接指向同一真实目录时，canonicalize 后落到同一路径 ⇒ 同一把锁。
+/// 分隔符统一为 `/`；仅在 Windows 折叠大小写（Unix 大小写敏感，绝不折叠）。
+pub fn physical_lock_key(root: &Path, rel: &str) -> Result<String, AppError> {
+    let joined = resolve_in(root, rel)?;
+    let anchor = deepest_existing(&joined);
+    let real = anchor.canonicalize().map_err(|e| {
+        AppError::io(messages::text("ui.fsx.paths.023", &[])).with_detail(e.to_string())
+    })?;
+    /* 剩余分量 = joined 中 anchor 之后的部分 */
+    let suffix: Vec<_> = joined
+        .strip_prefix(&anchor)
+        .map(|p| {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut key = real.to_string_lossy().replace('\\', "/");
+    for part in suffix {
+        key.push('/');
+        key.push_str(&part);
+    }
+    #[cfg(windows)]
+    let key = key.to_ascii_lowercase();
+    Ok(key)
 }
 
 /// 从 path 往上找第一个真实存在的祖先

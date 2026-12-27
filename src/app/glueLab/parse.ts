@@ -36,6 +36,13 @@ export interface LabMove {
   /** 出发时 G-code 里的 Z */
   z: number
   level: PenLevel
+  /**
+   * 这一条是空走（`M204 S10000` 之后、`M204 S6000` 之前的移动）。
+   * 段内短跳转也是空走，但它不抬 Z，光看 `level` 分不出来。
+   */
+  travel: boolean
+  /** 原始行是 G2/G3 圆弧（产物里 E 已剥，lab 只按端点弦长近似） */
+  arc?: boolean
 }
 
 export interface LabSegment {
@@ -62,6 +69,35 @@ export interface LabBlock {
   liftMm: number
   bbox: BBox | null
   note: string | null
+  /** 产物里内核写的组标记（`;MKP_STAGE: GlueGroup`）；旧产物没有就是空数组 */
+  groupMarks: GroupMark[]
+  /** 块内「小面积低位停留」G4 次数（只统计，不产生移动/分段） */
+  dwellCount: number
+}
+
+/** 内核在产物里打的组标记 */
+export interface GroupMark {
+  /** 0 基行号 */
+  line: number
+  kind: 'begin' | 'end'
+  /** 组序号（1 基）；end 记 0 */
+  index: number
+  /** 组总长（mm）；end 记 0 */
+  lengthMm: number
+  /** 这一组最后一条 `G1 F`（mm/min，涂胶速度）；旧产物没有就是 null */
+  feedMmMin: number | null
+  /** 组末 `G4 P` 的毫秒数；不等就是 0 */
+  waitMs: number
+  /** 来自机器可读的 `;MKP_GROUP_BEGIN/END`，不是旧的人读 `;MKP_STAGE` */
+  protocol: boolean
+  /** 这一组在发射顺序里的第几次出现（同一个 id 可能被插开多次） */
+  occ: number
+  /** 本层逻辑组总数；旧标记记 0 */
+  of: number
+  /** 本次 run 覆盖的内核段区间，例如 `3-5`；旧标记记 null */
+  run: string | null
+  /** 面片对照：整组同属一张支撑面面片时的面片 id（可选键 `face=`）；没有记 null */
+  face?: number | null
 }
 
 const BLOCK_BEGIN = ';MKP_BEGIN paint'
@@ -93,6 +129,8 @@ interface RawMove {
   from: Point
   to: Point
   z: number
+  travel: boolean
+  arc: boolean
 }
 
 /** 产物全文 → 涂胶块（没有 `;MKP_BEGIN paint` 时返回空数组） */
@@ -105,6 +143,7 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
   const blocks: LabBlock[] = []
   let beginLine = -1
   let raws: RawMove[] | null = null
+  let dwellCount = 0
   /*
    * 笔的位置跨块连续：一块结束时笔停在哪，下一块的段首空走就从哪起。
    * `hasPos` 为假时**不编造起点** —— 与内核 `collect_moves` 一致（第一处 XY 自己
@@ -116,6 +155,16 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
   let z = 0
   let hasPos = false
   let layerZ: number | null = null
+  /* 产物用加速度切换标出「这段是空走」：S10000 = 空走，S6000 = 涂胶 */
+  let travelMode = false
+  /* 旧的人读标记：只有 `;MKP_STAGE: GlueGroup` 的产物用 */
+  let humanMarks: GroupMark[] = []
+  /* 机器可读的事务协议：有它就优先，完全忽略人读标记 */
+  let protocolMarks: GroupMark[] = []
+  /* 正在累积的那一组：组末把它定稿（只用于旧人读标记） */
+  let currentGroup: GroupMark | null = null
+  /* 组内出现过的所有 `G1 F`：涂胶速度取最小值，travel 速度比涂胶快 */
+  let currentFeeds: number[] = []
 
   for (let i = 0; i < lines.length; i += 1) {
     const t = lines[i].trim()
@@ -124,11 +173,125 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
       const m = /\bz=(-?(?:\d+(?:\.\d*)?|\.\d+))/.exec(t)
       layerZ = m ? Number(m[1]) : null
       raws = []
+      humanMarks = []
+      protocolMarks = []
+      dwellCount = 0
+      /* 产物换笔 prep 里的 M204 S10000 不该漏进涂胶块：块首默认按涂胶（非空走）起步 */
+      travelMode = false
+      continue
+    }
+    if (raws && t.startsWith('G4 P') && t.includes('小面积低位停留')) {
+      dwellCount += 1
       continue
     }
     if (t.startsWith(BLOCK_END)) {
-      if (raws) blocks.push(finishBlock(blocks.length, beginLine, i, layerZ, raws))
+      if (raws) {
+        const marks = protocolMarks.length > 0 ? protocolMarks : humanMarks
+        blocks.push(finishBlock(blocks.length, beginLine, i, layerZ, raws, marks, dwellCount))
+      }
       raws = null
+      dwellCount = 0
+      continue
+    }
+    /* 机器可读事务协议：`;MKP_GROUP_BEGIN v=1 id=3 occ=1 of=4 …` */
+    if (raws && t.startsWith(';MKP_GROUP_BEGIN ')) {
+      const id = /id=(\d+)/.exec(t)
+      const occ = /occ=(\d+)/.exec(t)
+      const of = /of=(\d+)/.exec(t)
+      const len = /len=([\d.]+)/.exec(t)
+      const feed = /feed=([\d.]+)/.exec(t)
+      const wait = /wait_ms=(\d+)/.exec(t)
+      const face = /face=(\d+)/.exec(t)
+      protocolMarks.push({
+        line: i,
+        kind: 'begin',
+        index: id ? Number(id[1]) : 0,
+        lengthMm: len ? Number(len[1]) : 0,
+        feedMmMin: feed ? Number(feed[1]) : null,
+        waitMs: wait ? Number(wait[1]) : 0,
+        protocol: true,
+        occ: occ ? Number(occ[1]) : 1,
+        of: of ? Number(of[1]) : 0,
+        run: /run=(\d+-\d+)/.exec(t)?.[1] ?? null,
+        face: face ? Number(face[1]) : null,
+      })
+      continue
+    }
+    if (raws && t.startsWith(';MKP_GROUP_END ')) {
+      const id = /id=(\d+)/.exec(t)
+      const occ = /occ=(\d+)/.exec(t)
+      protocolMarks.push({
+        line: i,
+        kind: 'end',
+        index: id ? Number(id[1]) : 0,
+        lengthMm: 0,
+        feedMmMin: null,
+        waitMs: 0,
+        protocol: true,
+        occ: occ ? Number(occ[1]) : 1,
+        of: 0,
+        run: null,
+        face: null,
+      })
+      continue
+    }
+    /* 旧的人读标记：`;MKP_STAGE: GlueGroup ; 涂胶组开始 1/1 段1-1 长度20.59` */
+    if (raws && t.startsWith(';MKP_STAGE: GlueGroupEnd')) {
+      if (currentGroup !== null) currentGroup.feedMmMin = minOf(currentFeeds)
+      currentGroup = null
+      currentFeeds = []
+      humanMarks.push({
+        line: i,
+        kind: 'end',
+        index: 0,
+        lengthMm: 0,
+        feedMmMin: null,
+        waitMs: 0,
+        protocol: false,
+        occ: 1,
+        of: 0,
+        run: null,
+        face: null,
+      })
+      continue
+    }
+    if (raws && t.startsWith(';MKP_STAGE: GlueGroup ;')) {
+      const head = /涂胶组开始 (\d+)\/(\d+)/.exec(t)
+      const len = /长度([\d.]+)/.exec(t)
+      currentGroup = {
+        line: i,
+        kind: 'begin',
+        index: head ? Number(head[1]) : 0,
+        lengthMm: len ? Number(len[1]) : 0,
+        feedMmMin: null,
+        waitMs: 0,
+        protocol: false,
+        occ: 1,
+        of: head ? Number(head[2]) : 0,
+        run: null,
+        face: null,
+      }
+      currentFeeds = []
+      humanMarks.push(currentGroup)
+      continue
+    }
+    /* 组内所有 `G1 F`：涂胶那条出现次数最多，回位/抬笔只在首尾各一条 */
+    if (raws && currentGroup !== null && t.startsWith('G1 F')) {
+      const m = /^G1 F([\d.]+)/.exec(t)
+      if (m) currentFeeds.push(Number(m[1]))
+      continue
+    }
+    if (raws && currentGroup !== null && t.startsWith('G4 P')) {
+      const m = /^G4 P(\d+)/.exec(t)
+      if (m) currentGroup.waitMs = Number(m[1])
+      continue
+    }
+    if (t.startsWith('M204 S10000')) {
+      travelMode = true
+      continue
+    }
+    if (t.startsWith('M204 S6000')) {
+      travelMode = false
       continue
     }
     const isMoveCmd =
@@ -146,9 +309,16 @@ export function parseBlocksFromLines(lines: readonly string[]): LabBlock[] {
     if (nx !== null) x = nx
     if (ny !== null) y = ny
     hasPos = true
-    if (raws) raws.push({ line: i, from, to: { x, y }, z })
+    const arc = t.startsWith('G2 ') || t.startsWith('G3 ')
+    if (raws) raws.push({ line: i, from, to: { x, y }, z, travel: travelMode, arc })
   }
   return blocks
+}
+
+/** 一组里最小的 `G1 F`：涂胶速度必然低于回位/抬笔的 travel 速度 */
+function minOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null
+  return Math.min(...values)
 }
 
 function finishBlock(
@@ -157,6 +327,8 @@ function finishBlock(
   endLine: number,
   layerZ: number | null,
   raws: RawMove[],
+  groupMarks: GroupMark[],
+  dwellCount: number,
 ): LabBlock {
   const levels = [...new Set(raws.map((m) => m.z))].sort((a, b) => a - b)
   const normalZ = levels.length > 0 ? levels[0] : null
@@ -183,6 +355,8 @@ function finishBlock(
         : raisedZ !== null && Math.abs(m.z - raisedZ) < 1e-9
           ? 'raised'
           : 'up',
+    travel: m.travel,
+    arc: m.arc,
   }))
 
   const segments: LabSegment[] = []
@@ -205,6 +379,8 @@ function finishBlock(
     liftMm: raisedZ !== null && normalZ !== null ? raisedZ - normalZ : 0,
     bbox: landedBBox(moves),
     note,
+    groupMarks,
+    dwellCount,
   }
 }
 

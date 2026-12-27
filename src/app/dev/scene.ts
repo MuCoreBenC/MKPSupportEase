@@ -3,6 +3,8 @@
  * 与 `import/useFileImport.ts` 同一个拆法）。
  */
 
+import type { AppError } from '../../api/contract'
+
 /** Tauri 事件名 —— 与 Rust 侧 `hook_ui::DEV_PREVIEW_EVENT` **必须逐字一样** */
 export const DEV_PREVIEW_EVENT = 'dev-preview'
 
@@ -20,8 +22,8 @@ export const DEV_PREVIEW_EVENT = 'dev-preview'
  * 层级（与各 CSS 里的 z-index 对应，**别按点击顺序**）：
  *
  * ```text
- *   最高  full     后处理那一屏（跑着时内容区归它，标题栏归拖窗带）  .layer 92 / .dragShield 95
- *         titlebar 标题栏上的东西（软件更新指示器 + 详情面板）       TopTabs 94 之上
+ *   最高  titlebar 标题栏（窗口把手，**任何层都不许盖住它**）        TopTabs .bar 99999
+ *         full     后处理那一屏（内容区归它）                       .layer 92
  *         field    右键菜单 / 下拉（常在模态框里用，得压过模态框）   FieldLayer 90
  *         modal    居中模态框 / 抽屉（只盖**内容区**，不盖标题栏）   .scrim 40
  *   最低  note     内容区里那条提示条（in-flow，本来就在内容流里）   ——
@@ -46,6 +48,8 @@ const SLOT_OF: Record<string, DevSlot> = {
    */
   /* 标题栏 */
   'update-prompt': 'titlebar',
+  /* 「打开模型」那一屏连真错一起摆出来 */
+  'open-model-sha-mismatch': 'modal',
   /* 居中模态框 / 抽屉 */
   'delete-confirm': 'modal',
   'import-collision': 'modal',
@@ -67,6 +71,8 @@ export interface Occupied {
   scene: string
   /** 第几次（）—— 同一格再点一次也 +1，认领方拿它当 effect 依赖 */
   nOnce: number
+  /** 连这一格一起摆出来的真错（如 `open-model-sha-mismatch`），没有就是 `null` */
+  error: AppError | null
 }
 
 /** context 里那一份（见 `context.ts` / `preview.tsx`） */

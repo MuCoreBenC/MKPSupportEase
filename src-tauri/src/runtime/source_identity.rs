@@ -27,7 +27,7 @@
 //!
 //! - 只记域名不够：同一个 GitHub 仓库切了分支，内容照样是另一套；
 //! - 只记仓库不够：GitHub 与 Gitee 的同名仓库是两个独立演化；
-//! - 只记地址不够：`…/tree/main` 与 `…/raw/main/presets/delivery/source.json`
+//! - 只记地址不够：`…/tree/main` 与 `…/raw/main/preset-data/production/delivery/source.json`
 //!   是同一个源，两种写法。
 //!
 //! # 「不写死」是什么意思
@@ -47,9 +47,9 @@ use super::source::{PresetSource, SourceMode};
 
 /// 交付根在仓库里的约定位置（与 [`super::source`] 里那份同一个值）。
 ///
-/// ★ 这里只用来**切掉尾巴**：`…/main/presets/delivery/source.json` 与
+/// ★ 这里只用来**切掉尾巴**：`…/main/preset-data/production/delivery/source.json` 与
 ///   `…/tree/main` 指向同一份源，身份必须一样。
-const DELIVERY_TAIL: &str = "presets/delivery";
+const DELIVERY_TAIL: &str = "preset-data/production/delivery";
 
 /// 认不出 ref 时的显式占位。
 ///
@@ -107,11 +107,11 @@ pub fn identity_of(source: &PresetSource) -> Option<SourceIdentity> {
 /// 三种形状殊途同归，判据只有一条：**切掉交付尾巴之后，剩下的前半截是谁**。
 ///
 /// ```text
-/// https://raw.githubusercontent.com/o/r/main/presets/delivery/source.json
+/// https://raw.githubusercontent.com/o/r/main/preset-data/production/delivery/source.json
 ///                       └ repo ┘└ref┘ └────── 切掉 ──────┘
-/// https://gitee.com/o/r/raw/main/presets/delivery/source.json
+/// https://gitee.com/o/r/raw/main/preset-data/production/delivery/source.json
 /// https://github.com/o/r/tree/main          网页版：tree 之后全是 ref
-/// http://127.0.0.1:8787/presets/delivery/   自建目录源：没有 ref
+/// http://127.0.0.1:8787/preset-data/production/delivery/   自建目录源：没有 ref
 /// ```
 pub fn parse_identity(url: &str) -> Option<SourceIdentity> {
     let trimmed = url.trim().trim_end_matches('/');
@@ -199,7 +199,7 @@ fn git_repo_rest<'a>(host: &str, path: &'a str) -> Option<&'a str> {
     Some(path.trim_start_matches('/'))
 }
 
-/// 切掉交付尾巴：`presets/delivery/source.json` / `presets/delivery` / 单独的 `source.json`。
+/// 切掉交付尾巴：`preset-data/production/delivery/source.json` / `preset-data/production/delivery` / 单独的 `source.json`。
 ///
 /// 分支名里的百分号编码 → 原文。
 ///
@@ -230,8 +230,8 @@ fn decode_ref(raw: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| raw.to_owned())
 }
 
-/// ★ 切完还要再切一次 `source.json`：`…/presets/delivery/source.json` 与
-///   `…/presets/delivery` 是同一份源，别让它们长出两个身份。
+/// ★ 切完还要再切一次 `source.json`：`…/preset-data/production/delivery/source.json` 与
+///   `…/preset-data/production/delivery` 是同一份源，别让它们长出两个身份。
 fn strip_delivery_tail(path: &str) -> String {
     let mut out = path.trim_matches('/').to_owned();
     for tail in [
@@ -258,9 +258,9 @@ mod tests {
     /// 两个内置源：同仓库不同平台 ⇒ **两个身份**（各自演化，谁也不比谁新）
     #[test]
     fn the_two_builtin_sources_are_different_identities() {
-        let gh = id("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/source.json");
+        let gh = id("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/source.json");
         let gt =
-            id("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/presets/delivery/source.json");
+            id("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/main/preset-data/production/delivery/source.json");
         assert_eq!(gh.key(), "github#mucorebenc/mkpsupportease@main");
         assert_eq!(gt.key(), "gitee#mucorebenc/mkpsupportease@main");
         assert_ne!(gh, gt, "两个平台是两条线");
@@ -271,8 +271,8 @@ mod tests {
     fn the_same_source_written_differently_is_one_identity() {
         let by_page = id("https://github.com/MuCoreBenC/MKPSupportEase/tree/main");
         let by_raw_dir =
-            id("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery");
-        let by_file = id("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/presets/delivery/source.json");
+            id("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery");
+        let by_file = id("https://raw.githubusercontent.com/MuCoreBenC/MKPSupportEase/main/preset-data/production/delivery/source.json");
         let by_slash = id("https://github.com/MuCoreBenC/MKPSupportEase/tree/main/");
         assert_eq!(by_page, by_raw_dir);
         assert_eq!(by_raw_dir, by_file);
@@ -286,7 +286,7 @@ mod tests {
             id("https://gitee.com/MuCoreBenC/MKPSupportEase/tree/fix/publish-identity-matrix");
         let encoded =
             id("https://gitee.com/MuCoreBenC/MKPSupportEase/tree/fix%2Fpublish-identity-matrix");
-        let raw = id("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/fix%2Fpublish-identity-matrix/presets/delivery/source.json");
+        let raw = id("https://gitee.com/MuCoreBenC/MKPSupportEase/raw/fix%2Fpublish-identity-matrix/preset-data/production/delivery/source.json");
         assert_eq!(plain.git_ref, "fix/publish-identity-matrix");
         assert_eq!(plain, encoded, "编码写法与规范写法是同一支");
         assert_eq!(plain, raw, "raw / tree 两种形状也是同一支");
@@ -304,7 +304,7 @@ mod tests {
     /// 自建目录源：主机 + 路径就是仓库，没有 ref（不编一个 `main` 出来）
     #[test]
     fn a_self_hosted_directory_has_no_ref() {
-        let local = id("http://127.0.0.1:8787/presets/delivery/source.json");
+        let local = id("http://127.0.0.1:8787/preset-data/production/delivery/source.json");
         assert_eq!(local.platform, "custom");
         assert_eq!(
             local.repo, "127.0.0.1:8787",
@@ -313,13 +313,13 @@ mod tests {
         assert_eq!(local.git_ref, NO_REF);
         assert_eq!(local.key(), "custom#127.0.0.1:8787@-");
         assert_eq!(
-            id("http://127.0.0.1:8787/mirror/presets/delivery/source.json").repo,
+            id("http://127.0.0.1:8787/mirror/preset-data/production/delivery/source.json").repo,
             "127.0.0.1:8787/mirror",
             "同一台机器上放两份源也分得开"
         );
         assert_eq!(
             local,
-            id("http://127.0.0.1:8787/presets/delivery/"),
+            id("http://127.0.0.1:8787/preset-data/production/delivery/"),
             "带不带 source.json 是同一份"
         );
     }
@@ -342,9 +342,12 @@ mod tests {
         let custom = PresetSource {
             source_schema: super::super::source::SOURCE_SCHEMA,
             mode: SourceMode::Custom,
-            custom_url: Some("https://gitee.com/o/r/raw/main/presets/delivery/source.json".into()),
+            custom_url: Some(
+                "https://gitee.com/o/r/raw/main/preset-data/production/delivery/source.json".into(),
+            ),
             custom_shape: super::super::source::CustomShape::Unset,
             custom_resolved: None,
+            branch: None,
         };
         assert_eq!(
             identity_of(&custom).map(|i| i.key()),
@@ -354,7 +357,8 @@ mod tests {
 
         let untested = PresetSource {
             custom_resolved: Some(
-                "https://gitee.com/o/r/raw/feat/x/presets/delivery/source.json".into(),
+                "https://gitee.com/o/r/raw/feat/x/preset-data/production/delivery/source.json"
+                    .into(),
             ),
             ..custom
         };

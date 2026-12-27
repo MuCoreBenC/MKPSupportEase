@@ -90,6 +90,12 @@ pub struct ActivePreset {
     /// 云端线不写它 —— 落点由目录给。用户目录里可以自己分文件夹，所以这里必须存路径
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// 内容身份；旧指针没有 ⇒ 用 path/fileName 判定（保留过渡）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
+    /// 稳定身份 ID（不随内容哈希变化）；旧指针没有 ⇒ 按 contentId / 路径别名回退
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_id: Option<String>,
 }
 
 /// 旧档读取器（迁移的读半边）：文件不存在 → `Ok(None)`；
@@ -173,6 +179,39 @@ pub fn active_matches_disk(
 /// 草稿格式的代次
 pub const DRAFT_SCHEMA: u32 = 1;
 
+/// 「这份草稿改没改」的唯一口径 —— 界面底栏与更新守卫都读它。
+///
+/// 只认**参数值差异**：字节差异（文件被别处换过、草稿正文陈旧）不算改过，
+/// 更新时自动跟随重写。读不出来源时保守按改过处理（有草稿在，不瞒）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DraftEditState {
+    /// 没有草稿
+    Absent,
+    /// 有草稿，参数值一个没改
+    Clean,
+    /// 参数值真改了
+    Changed,
+    /// 来源读不出来，保守当作改过
+    Unverifiable,
+}
+
+impl DraftEditState {
+    /// 参数级改动处数 → 状态。读不出来（`None`）时不拿 0 充数。
+    pub fn from_changed(changed: Option<usize>) -> Self {
+        match changed {
+            None => Self::Unverifiable,
+            Some(0) => Self::Clean,
+            Some(_) => Self::Changed,
+        }
+    }
+
+    /// 这一档要不要拦住云端更新。
+    pub fn blocks_update(self) -> bool {
+        matches!(self, Self::Changed | Self::Unverifiable)
+    }
+}
+
 /// 迁移前的旧档（`run/draft-preset.json`）。首次写成功后由 [`super::app_state`] 退役
 pub(super) const DRAFT_FILE: &str = "run/draft-preset.json";
 
@@ -210,6 +249,9 @@ pub struct PresetDraft {
     /// 云端线不写它 —— 落点由目录给
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// 内容身份；老草稿没有 ⇒ 按旧 path/fileName 语义
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
     /// 打开那一刻那一份的字节指纹（云端线 = 目录登记的 SHA；用户线 = 它的全文摘要）。
     ///
     /// 留着是为了回答两个问题：云端线"你改的是不是当时那一版"；用户线
@@ -260,6 +302,7 @@ pub struct DraftSubject {
     pub origin: ActiveOrigin,
     pub file_name: String,
     pub path: Option<String>,
+    pub content_id: Option<String>,
 }
 
 impl DraftSubject {
@@ -269,6 +312,7 @@ impl DraftSubject {
             origin: ActiveOrigin::Preset,
             file_name: file_name.to_owned(),
             path: None,
+            content_id: None,
         }
     }
 
@@ -278,6 +322,7 @@ impl DraftSubject {
             origin: ActiveOrigin::Local,
             file_name: file_name.to_owned(),
             path: Some(path.to_owned()),
+            content_id: None,
         }
     }
 
@@ -294,6 +339,7 @@ impl PresetDraft {
             origin: self.origin,
             file_name: self.source_file_name.clone(),
             path: self.path.clone(),
+            content_id: self.content_id.clone(),
         }
     }
 }
@@ -332,6 +378,22 @@ mod tests {
     use crate::fsx::atomic::atomic_write;
     use crate::runtime::catalog::CatalogFile;
 
+    #[test]
+    fn draft_edit_state_only_counts_parameter_changes() {
+        assert_eq!(DraftEditState::from_changed(Some(0)), DraftEditState::Clean);
+        assert_eq!(
+            DraftEditState::from_changed(Some(2)),
+            DraftEditState::Changed
+        );
+        assert_eq!(
+            DraftEditState::from_changed(None),
+            DraftEditState::Unverifiable
+        );
+        assert!(!DraftEditState::Clean.blocks_update());
+        assert!(DraftEditState::Changed.blocks_update());
+        assert!(DraftEditState::Unverifiable.blocks_update());
+    }
+
     fn entry(name: &str, content: &[u8]) -> CatalogFile {
         CatalogFile {
             kind: "mkp_preset".to_owned(),
@@ -342,6 +404,7 @@ mod tests {
             version_id: "STANDARD".to_owned(),
             sha256: Some(hex(&Sha256::digest(content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         }
     }
 
@@ -468,6 +531,8 @@ mod tests {
             file_name: file.file_name.clone(),
             sha256: file.sha256.clone().unwrap(),
             path: None,
+            content_id: None,
+            identity_id: None,
         };
         crate::fsx::atomic::atomic_write(
             &d.path().join("mkp/presets/A1-standard.toml"),
@@ -503,6 +568,8 @@ mod tests {
             file_name: file.file_name.clone(),
             sha256: file.sha256.clone().unwrap(),
             path: None,
+            content_id: None,
+            identity_id: None,
         };
 
         assert_eq!(state.origin, ActiveOrigin::Preset);

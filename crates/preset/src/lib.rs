@@ -41,6 +41,7 @@ pub mod read;
 pub mod registry;
 /// 改注册表的区间与步进（**只在开发态有意义**：注册表编进二进制，见模块头）。
 pub mod registry_edit;
+pub mod schema;
 pub mod validate;
 pub mod write;
 
@@ -59,6 +60,10 @@ pub use read::{
 };
 pub use registry::{
     EffectiveRange, MachineBounds, ParamEntry, RangeSource, Registry, load_param_registry,
+};
+pub use schema::{
+    PRESET_CONTRACT_EPOCH, PRESET_SCHEMA_EPOCH, PresetCompat, SUPPORTED_PRESET_SCHEMA_VERSIONS,
+    preset_contract_epoch, preset_schema_signature, probe_preset_compat,
 };
 pub use write::{Edit, EditValue, KeySnapshot, apply_edits, snapshot};
 
@@ -186,5 +191,12 @@ pub fn load_ir(
     }
     // 9
     postprocess::pipeline::fill_machine_facts(&mut ir, gcode_text);
+    /* 耗材与机型同一条链：只从这份 G-code 的事实取，缺事实就留空，不回退到写死的材料。 */
+    if let Some(raw) = gcode_text {
+        let material = postprocess::postproc::material_facts::read_material_facts(raw);
+        if !material.effective_material.is_empty() {
+            ir.filament.filament_type = material.effective_material;
+        }
+    }
     Ok(ir)
 }

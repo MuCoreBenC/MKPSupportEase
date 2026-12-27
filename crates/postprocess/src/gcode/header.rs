@@ -47,7 +47,7 @@ pub fn process_preset_name(content: &[String]) -> String {
     scrape_last(content, PREFIX_DEFAULT_PRINT_PROFILE)
 }
 
-/// 切片器自身是否开了支撑熨平：`; enable_support_ironing = 1`。
+/// 切片器自身是否开了支撑面熨烫：`; enable_support_ironing = 1`。
 ///
 /// Go 取的是 `ir.NumStrip(trimmed)` 的**首个数字**是否 `== 1`，且一旦为 true
 /// 后续行不会把它改回 false。`NumStrip` 在 rank 2（`mkp-ir`）不可用于本层，

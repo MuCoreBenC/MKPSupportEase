@@ -117,6 +117,14 @@
 
 组摘要：`38 层 · 6.46 mm`。
 
+两个数的口径：
+
+- `towerLayers` 是**塔片数**，不是模型层数。快速档会把没有涂胶的几层合成一片
+  （`tower::plan::plan_converge`），所以它通常小于「模型层数」；`follow` 档才一层一片。
+- `towerExtrudeRatio` 是**层高折算 × 用户倍率**：`(片高 / 0.2) × wiping.tower_extrude_ratio`。
+  0.4 这个数跟 0.4 喷嘴无关，它是 `0.08 / 0.2`。用户填的倍率在
+  `snapshot.params["wiping.tower_extrude_ratio"]`，两者并排就能看出各自是多少。
+
 ### 2.3 切片工艺（组名「切片工艺」）
 
 | 键 | 类型 | 样本值 | 前端标签 | 显示格式 |
@@ -126,11 +134,11 @@
 | `processPresetName` | string | `"0.20mm Standard @BBL A1M"` | 工艺预设 | 原样 |
 | `filamentType` | string | `"PETG"` | 耗材 / 喷嘴 | `PETG · 0.4 mm`（与 `nozzleDiameter` 同一行） |
 | `nozzleDiameter` | number | `0.4` | 耗材 / 喷嘴 | 见上 |
-| `slicerIroningEnabled` | bool | `true` | 熨平 | `开 · auto · 阈值 7.9`（与下两条同一行） |
-| `ironingMode` | string | `"auto"` | 熨平 | 见上 |
-| `ironingThreshold` | number | `7.9` | 熨平 | 见上 |
-| `treeSupport` | bool | `false` | 支撑 | `树状 关 · 圆盘擦拭 关`（与 `useDiskWipe` 同一行） |
-| `useDiskWipe` | bool | `false` | 支撑 | 见上 |
+| `slicerIroningEnabled` | bool | `true` | 支撑面熨烫 | `开 · auto · 阈值 7.9`（与下两条同一行） |
+| `ironingMode` | string | `"auto"` | 支撑面熨烫 | 见上 |
+| `ironingThreshold` | number | `7.9` | 支撑面熨烫 | 见上 |
+| `treeSupport` | bool | `false` | 支撑 | `普通` 或 `树状` |
+| `useDiskWipe` | bool | `false` | — | 不展示 |
 
 组摘要：`BambuStudio 02.08.02.60`。
 

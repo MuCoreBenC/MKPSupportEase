@@ -23,24 +23,44 @@
  *
  *   现在改成**内容与"量尺"同住一格**（grid 同格叠放）：
  *   量尺（`ExportModal.tsx` 里那个 `s.gauge`）是一副与终态同构、看不见的空架子，
- *   于是这一块的高度永远 = 三行文件 + 保存位置胶囊，**与"有没有读到计划"无关**，
+ *   于是这一块的高度永远 = 文件清单 + 保存位置胶囊，**与"有没有读到计划"无关**，
  *   而且跟着 `--fs-body` / `--fs-label` 的 `clamp()` 一起伸缩 —— 任何窗口宽度都对齐。
  *
  *   为什么不用写死的 `min-height`：那两个字号都是 `clamp(…vw…)`，写死像素只会在
  *   某个窗口宽度上刚好合适，别的宽度上照样差几像素。
  *
  *   ★ 量尺是**常驻**的，所以档案里只有两份（失败那一次没有「处理后的文件」）时，
- *     框身也会保持三行的高度、底下多一小截空白 —— 这是"高度固定"的代价，
+ *     框身也会保持满清单的高度、底下多一小截空白 —— 这是"高度固定"的代价，
  *     与文件头第 3 条「框的大小一动不动」同一条口径，别再想把它按内容收回去。
+ *
+ * ★★ 2026-12-20 清单默认只露三行（五件套里后两份在清单区域内滚）：
+ *   外层框身（`.host`）收成竖条 + 藏住溢出，内层 `.body` 占满剩下的高度；
+ *   `.pageTop` 是唯一可滚的一截（`overflow-y: auto; min-height: 0`），默认高
+ *   恰好吃满三行（见下面 `.pageTop` 的 `max-height`），底下 `.pageFoot` 钉在下沿。
+ *   清单超过三行时在 `.pageTop` 里滚，框身始终按「三行 + 压缩开关 + 保存位置」定高，
+ *   打开不同记录时标题栏与底栏都不会上下跳；窗口更矮时 `.pageTop` 继续收缩滚动，
+ *   压缩开关 / 保存位置 / 底栏不再互相叠压。
  */
+/* `.host.host` 压过共用 Modal 的 `.body`（那里对 md 档写的是 `overflow: visible`） */
+.host.host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* 量尺与真正的内容叠在同一格 ⇒ 这一格取两者中**较高**的那个，框因此不会先矮后高 */
 .body > * {
   grid-area: 1 / 1;
+  min-height: 0;
 }
 
 /*
@@ -55,13 +75,29 @@
  */
 .page {
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* 上面那一截：清单（或"正在读导出清单…"）。短了也不缩，空白全给这一截吃掉 */
+/*
+ * 上面那一截：清单（或"正在读导出清单…"）。短了也不缩，空白全给这一截吃掉；
+ * 它是唯一可滚的一截，底下一簇不动。
+ *
+ * `max-height` = 三行文件的高度（含前两行之间两条 1px 分隔线）：
+ *   `.fileItem` 内衬 10×2 + 文件名行 1.5×`--fs-body` + 间隔 2 + 小字行 1.5×`--fs-label`。
+ * 行高与 `.fileName` / `.fileKind` / `.fileWhere` 写死的行高对齐，三行正好等于量尺，
+ * 多出来的第 4、5 份（五件套的后两份）就在这一格里滚，不把框撑高。
+ */
 .pageTop {
   min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  max-height: calc(
+    (20px + var(--fs-body) * 1.5 + 2px + var(--fs-label) * 1.5) * 3 + 2px
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /*
@@ -74,6 +110,7 @@
  */
 .pageFoot {
   margin-top: auto;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -96,6 +133,7 @@
   pointer-events: none;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 /* ---- 成的那一屏：不加一条新行，就着已有的几格说成功（见文件头第 3 条） ---- */
@@ -129,6 +167,52 @@
   min-width: 0;
   color: var(--accent-deep);
   font-size: var(--fs-label);
+}
+
+/*
+ * 页脚左边那颗「复制路径」：只抄处理后文件那一条代表路径（同目录其余归档按基名找）。
+ * 形状与 `PageToggle` 同一档（细边胶囊 + 小图标），不抢右侧两颗主按钮的分量；
+ * 文字用叠层占位，切到「已复制」时按钮宽度不变。
+ */
+.copyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.copyBtn:hover:not(:disabled) {
+  color: var(--text-1);
+  border-color: var(--text-3);
+}
+
+.copyBtn[data-done='true'] {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
+.copyBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.copyLabel {
+  display: inline-grid;
+}
+
+.copyLabel > span {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+
+.copyGhost {
+  visibility: hidden;
 }
 
 /* ---- 三件套：一行一个（平铺行 + 发丝线，不做卡片气泡） ---- */
@@ -347,6 +431,8 @@
   white-space: nowrap;
   font-family: ui-monospace, Consolas, monospace;
   font-size: var(--fs-label);
+  /* 与 `.fileKind` 同一行高：两页逐行同高，三行量尺才对得上 */
+  line-height: 1.5;
   color: var(--text-3);
   user-select: text;
   -webkit-user-select: text;

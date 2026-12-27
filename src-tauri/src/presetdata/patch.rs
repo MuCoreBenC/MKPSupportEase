@@ -19,8 +19,10 @@
  *
  * # 边界（刻意不做的事）
  *
- *   · **只改已存在的键**，不新增、不删除 —— 草稿里没有这个字段就是**错**（说明它不属于
- *     这份预设），如实报错，不悄悄造一个出来；
+ *   · **默认只改已存在的键**，不新增、不删除 —— 草稿里没有这个字段就是**错**
+ *     （说明它不属于这份预设），如实报错，不悄悄造一个出来。显式带
+ *     [`FieldEdit::allow_insert`]（仅参数页把云端更新新增字段写入草稿时开启）
+ *     才允许在字段定义指定的已有 section 表内补写这一行；
  *   · **不碰任何 decor**（行尾注释、空行、缩进、键序）—— `toml_edit` 只在值上动刀；
  *   · **不收裸 toml 键、不收 section**：定位一律从注册表派生（`param_key` → `(section, toml_key)`），
  *     调用方不该知道 TOML 内部怎么分段的；
@@ -45,6 +47,11 @@ use super::registry::{ParamDef, ValueType};
 pub struct FieldEdit {
     pub param_key: String,
     pub value: String,
+    /// 字段在目标 section 里缺失时是否允许补写这一行（默认拒绝）。
+    ///
+    /// 只有参数页把云端更新新增字段落进草稿时，由前端按白名单显式开启；
+    /// 其它调用方（校准 / 对比台 / 保存骨架等）一律保持默认 `false`。
+    pub allow_insert: bool,
 }
 
 impl FieldEdit {
@@ -52,6 +59,16 @@ impl FieldEdit {
         Self {
             param_key: param_key.into(),
             value: value.into(),
+            allow_insert: false,
+        }
+    }
+
+    /// 允许在字段定义指定的已有 section 表内补写缺失键（不改其它写入语义）。
+    pub fn inserting(param_key: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            param_key: param_key.into(),
+            value: value.into(),
+            allow_insert: true,
         }
     }
 }
@@ -188,21 +205,28 @@ pub fn patch_preset_toml(
             ))
         })?;
 
-    let item = table.get_mut(&toml_key).ok_or_else(|| {
-        AppError::invalid_argument(messages::text(
-            "ui.presetdata.patch.290",
-            &[
-                ("section", &section.to_string()),
-                ("toml_key", &toml_key.to_string()),
-            ],
-        ))
-        .with_detail(::postprocess::diag::messages::text(
-            "ui.presetdata.patch.why_absent",
-            &[],
-        ))
-    })?;
-
     let new_value = to_toml_value(&edit.value, def.value_type)?;
+
+    let item = match table.get_mut(&toml_key) {
+        Some(item) => item,
+        None if edit.allow_insert => {
+            table.insert(toml_key.as_str(), Item::Value(new_value));
+            return Ok(doc.to_string());
+        }
+        None => {
+            return Err(AppError::invalid_argument(messages::text(
+                "ui.presetdata.patch.290",
+                &[
+                    ("section", &section.to_string()),
+                    ("toml_key", &toml_key.to_string()),
+                ],
+            ))
+            .with_detail(::postprocess::diag::messages::text(
+                "ui.presetdata.patch.why_absent",
+                &[],
+            )));
+        }
+    };
 
     /*
      * **只替换值，保留 decor**：整块替换 `*item` 会把行尾注释一起冲掉
@@ -237,6 +261,42 @@ pub fn patch_preset_toml(
         }
     }
 
+    Ok(doc.to_string())
+}
+
+/// 从草稿正文里撤掉一个字段（只删那一行，其余字节与 decor 保持原样）。
+///
+/// 与 [`patch_preset_toml`] 同一套定位纪律：字段键必须来自注册表、所在 section 必须存在；
+/// 键本来就不在表里视为已经撤掉（幂等，不报错）。调用侧应只在云端更新新增字段的
+/// 草稿回退里使用它，避免误删这份预设自己写着的键。
+pub fn remove_preset_field(
+    raw: &str,
+    defs: &[ParamDef],
+    param_key: &str,
+) -> Result<String, AppError> {
+    let def = locate(defs, param_key)?;
+    let section = def.section.clone();
+    let toml_key = def.toml_key.clone();
+
+    let mut doc: DocumentMut = raw.parse().map_err(|e| {
+        AppError::invalid_argument(messages::text("ui.presetdata.patch.288", &[]))
+            .with_detail(format!("{e}"))
+    })?;
+
+    let table = doc
+        .get_mut(&section)
+        .and_then(Item::as_table_like_mut)
+        .ok_or_else(|| {
+            AppError::invalid_argument(messages::text(
+                "ui.presetdata.patch.289",
+                &[("section", &section.to_string())],
+            ))
+            .with_detail(::postprocess::diag::messages::text(
+                "ui.presetdata.patch.why_section",
+                &[("key", param_key)],
+            ))
+        })?;
+    table.remove(toml_key.as_str());
     Ok(doc.to_string())
 }
 
@@ -443,5 +503,92 @@ mode = \"tower\"
             "{}",
             no_field.message
         );
+    }
+
+    /// **显式白名单允许插入缺失键**：只补到字段定义指定的已有 section 表内，
+    /// 其余行（注释 / 键序 / 其它段的字面量）一个字节不动。
+    #[test]
+    fn allow_insert_adds_the_missing_field_into_its_section() {
+        let out = patch_preset_toml(
+            DOC,
+            reg().params(),
+            &FieldEdit::inserting("toolhead.MKP_retract", "-7.5"),
+        )
+        .expect("显式允许插入");
+
+        /* 除新插入的那一行外，其余每一行逐字节不变（含注释 / 空行 / 键序） */
+        let out_lines: Vec<&str> = out
+            .lines()
+            .filter(|line| *line != "MKP_retract = -7.5")
+            .collect();
+        let doc_lines: Vec<&str> = DOC.lines().collect();
+        assert_eq!(out_lines, doc_lines, "只该多出插入的那一行");
+        let doc: toml_edit::DocumentMut = out.parse().expect("仍是合法 TOML");
+        assert!(
+            doc["toolhead"].get("MKP_retract").is_some(),
+            "新键该落在 [toolhead]：\n{out}"
+        );
+        assert!(doc["wiping"].get("MKP_retract").is_none(), "\n{out}");
+        for keep in [
+            "# MKP 预设",
+            "[toolhead]",
+            "speed_limit = 70 # 速度上限(mm/s)",
+            "offset_x = -1 # 笔尖偏移",
+            "offset_y = 18.6 # 笔尖偏移",
+            "first_pen_revitalization_flag = false",
+            "custom_mount_gcode = \"\"",
+            "[wiping]",
+            "mode = \"tower\"",
+        ] {
+            assert!(out.contains(keep), "不该动的东西被动了：{keep}\n---\n{out}");
+        }
+    }
+
+    /// **插入白名单不放松另外两道闸**：注册表没有的 key、缺失的 section 仍如实拒。
+    #[test]
+    fn allow_insert_still_refuses_unknown_key_and_missing_section() {
+        let unknown = patch_preset_toml(
+            DOC,
+            reg().params(),
+            &FieldEdit::inserting("toolhead.nope", "1"),
+        )
+        .unwrap_err();
+        assert_eq!(unknown.code, crate::error::ErrorCode::InvalidArgument);
+        assert!(
+            unknown.message.contains("不认识这个参数"),
+            "{}",
+            unknown.message
+        );
+
+        let no_section = patch_preset_toml(
+            "[wiping]\nmode = \"tower\"\n",
+            reg().params(),
+            &FieldEdit::inserting("toolhead.offset.x", "-1"),
+        )
+        .unwrap_err();
+        assert_eq!(no_section.code, crate::error::ErrorCode::InvalidArgument);
+        assert!(
+            no_section.message.contains("没有 `[toolhead]`"),
+            "{}",
+            no_section.message
+        );
+    }
+
+    /// **撤掉插入的新键**：只有那一行消失，其余字节逐行不变；再撤一次是幂等 no-op。
+    #[test]
+    fn remove_field_drops_only_the_inserted_line() {
+        let inserted = patch_preset_toml(
+            DOC,
+            reg().params(),
+            &FieldEdit::inserting("toolhead.MKP_retract", "-7.5"),
+        )
+        .expect("先插入");
+        let out =
+            remove_preset_field(&inserted, reg().params(), "toolhead.MKP_retract").expect("再撤掉");
+        assert_eq!(out, DOC, "插进去再撤掉，正文回到原样");
+
+        let again = remove_preset_field(&out, reg().params(), "toolhead.MKP_retract")
+            .expect("缺键时撤掉是幂等的");
+        assert_eq!(again, DOC, "缺键再撤一次不改正文");
     }
 }

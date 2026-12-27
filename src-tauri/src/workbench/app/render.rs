@@ -16,11 +16,12 @@
 //! 原图与源稿（`.anno.json`）像 PS 的 PSD 一样**自己留存、可再编辑** —— 它们仍住
 //! `presets/assets/guides/`（源稿在同一层），只是**不进客户端交付**；成品图才是交付物。
 //!
-//! # 格式：**无损 WebP**（纯 Rust，无 C 依赖）
+//! # 格式：**无损 WebP**（`image-webp`，纯 Rust）
 //!
-//! 实测（`cwebp` 对真图 754×904）：原 PNG 309.5 KB → 无损 webp **77.9 KB**（小 75%）；
-//! 有损 q90 只再省 ~7 KB ⇒ 不值得为这点体积引入 libwebp（三平台 CI 都要能编）。
-//! `image` crate 的 webp 编码器走 `image-webp`，是**纯 Rust 无损**实现。
+//! 实测（`cwebp` 对真图 754×904）：原 PNG 309.5 KB → 无损 webp **77.9 KB**（小 75%）。
+//!
+//! **烧框这一条永远无损**：框线与编号是 2px 硬边，有损在边上起毛刺，放大就看得出来。
+//! 想按质量压体积的是「同族 · 压缩」那条（`assets::encode_as`，工作台里带 libwebp）。
 //!
 //! # 画的规矩**必须与客户端一致**
 //!
@@ -42,7 +43,7 @@ use image::{Rgba, RgbaImage};
 
 use crate::error::AppError;
 
-use super::annotation::{AnnoDoc, AnnoStyle};
+use super::annotation::{AnnoDoc, AnnoStyle, AnnoText};
 
 /// 成品图的扩展名（摆原图旁边：`open-with-light.rendered.webp`）
 pub const RENDER_EXT: &str = ".rendered.webp";
@@ -81,6 +82,14 @@ pub const RENDER_EXT: &str = ".rendered.webp";
 const DEFAULT_STROKE: f64 = 2.0;
 const DEFAULT_RADIUS: f64 = 8.0;
 const DEFAULT_BADGE: f64 = 18.0;
+/// 框旁文字标签与独立文字的缺省字号（屏幕 px）
+const DEFAULT_LABEL_SIZE: f64 = 8.5;
+const DEFAULT_TEXT_SIZE: f64 = 10.0;
+/// 文字标签与框之间的间距（屏幕 px）
+const LABEL_GAP: f64 = 1.5;
+const TEXT_LINE_RATIO: f64 = 1.4;
+/// 独立文字外圈一圈深色描边（在浅/深底上都立得住）
+const TEXT_HALO: Rgba<u8> = Rgba([0, 0, 0, 150]);
 
 /// 强调色的两档 —— **与客户端/工作台 CSS 的 `--accent` 同值**（`tokens.css` 与
 /// `c14tokens.css` 都写着这两个数）：
@@ -186,10 +195,10 @@ pub fn render_webp(
         .to_rgba8();
 
     let (w, h) = (img.width(), img.height());
-    if w != doc.source.size.w || h != doc.source.size.h {
+    if w != doc.size.w || h != doc.size.h {
         return Err(AppError::invalid_argument(format!(
             "图是 {w}×{h}，标注量在 {}×{} 上 —— 框会飘，先重量一次",
-            doc.source.size.w, doc.source.size.h
+            doc.size.w, doc.size.h
         )));
     }
 
@@ -210,6 +219,9 @@ pub fn render_webp(
     let mut canvas = img;
     for m in &doc.marks {
         draw_mark(&mut canvas, m, accent, scale);
+    }
+    for t in &doc.texts {
+        draw_free_text(&mut canvas, t, accent, scale);
     }
 
     let mut out = Vec::new();
@@ -277,6 +289,202 @@ fn draw_mark(
     disk(img, cx, cy, badge / 2.0, accent);
     // 里面的数字：用**内嵌的开源字体**画（与前端同一份字体）—— `1..=99`
     draw_number(img, cx, cy, badge, m.step);
+
+    // 框旁文字标签：按 `labelPos` 贴在框的上/右/下/左，强调色字 + 深色描边
+    if !m.label.trim().is_empty() {
+        let em = style.label_size.unwrap_or(DEFAULT_LABEL_SIZE) * k;
+        let anchor = LabelAnchor {
+            x,
+            y,
+            w: bw,
+            h: bh,
+            pos: style.label_pos.as_deref().unwrap_or("top"),
+        };
+        draw_label_pill(img, &m.label, &anchor, em, accent);
+    }
+}
+
+/// 框旁文字标签的锚点：框的四个边 + 文字贴在框的哪一侧
+struct LabelAnchor<'a> {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    pos: &'a str,
+}
+
+/// 画框旁的文字标签：按 `anchor.pos` 贴在框的某一侧并夹回画内（不自动换到别的侧）。
+///
+/// 画法与独立文字一致：强调色字 + 深色描边（不再画实心药丸底，避免盖住截图）。
+/// 字号 `em` 已经是图上像素（屏幕 px × `k`）。
+fn draw_label_pill(
+    img: &mut RgbaImage,
+    text: &str,
+    anchor: &LabelAnchor<'_>,
+    em: f64,
+    accent: Rgba<u8>,
+) {
+    let Some(metrics) = TextMetrics::new(em) else {
+        return;
+    };
+    let lines: Vec<&str> = text.split('\n').collect();
+    let line_w = lines
+        .iter()
+        .map(|l| metrics.width(l))
+        .fold(0.0_f64, f64::max);
+    let line_h = em * TEXT_LINE_RATIO;
+    let gap = LABEL_GAP * (em / DEFAULT_LABEL_SIZE);
+    let block_h = line_h * lines.len() as f64;
+    let (img_w, img_h) = (img.width() as f64, img.height() as f64);
+    let mut px = anchor.x;
+    let mut py = anchor.y - block_h - gap;
+    match anchor.pos {
+        "right" => {
+            px = anchor.x + anchor.w + gap;
+            py = anchor.y + (anchor.h - block_h) / 2.0;
+        }
+        "left" => {
+            px = anchor.x - line_w - gap;
+            py = anchor.y + (anchor.h - block_h) / 2.0;
+        }
+        "bottom" => {
+            py = anchor.y + anchor.h + gap;
+        }
+        _ => {}
+    }
+    px = px.clamp(2.0, (img_w - line_w - 2.0).max(0.0));
+    py = py.clamp(2.0, (img_h - block_h - 2.0).max(0.0));
+    let halo = (em * 0.08).max(1.5);
+    for (i, line) in lines.iter().enumerate() {
+        let ty = py + line_h * i as f64;
+        for (dx, dy) in [
+            (-halo, 0.0),
+            (halo, 0.0),
+            (0.0, -halo),
+            (0.0, halo),
+            (-halo, -halo),
+            (halo, -halo),
+            (-halo, halo),
+            (halo, halo),
+        ] {
+            metrics.draw(img, line, px + dx, ty + dy, line_h, TEXT_HALO);
+        }
+        metrics.draw(img, line, px, ty, line_h, accent);
+    }
+}
+
+/// 独立文字：强调色字 + 深色描边，可多行。
+fn draw_free_text(img: &mut RgbaImage, t: &AnnoText, accent: Rgba<u8>, display_scale: f64) {
+    let text = t.text.trim_end_matches('\n');
+    if text.trim().is_empty() {
+        return;
+    }
+    let k = 1.0 / display_scale;
+    let em = t.size.unwrap_or(DEFAULT_TEXT_SIZE) * k;
+    let Some(metrics) = TextMetrics::new(em) else {
+        return;
+    };
+    let (w, h) = (img.width() as f64, img.height() as f64);
+    let x = t.at.left.clamp(0.0, 100.0) / 100.0 * w;
+    let y = t.at.top.clamp(0.0, 100.0) / 100.0 * h;
+    let line_h = em * TEXT_LINE_RATIO;
+    let halo = (em * 0.08).max(1.5);
+    for (i, line) in text.split('\n').enumerate() {
+        if line.is_empty() {
+            continue;
+        }
+        let ty = y + line_h * i as f64;
+        for (dx, dy) in [
+            (-halo, 0.0),
+            (halo, 0.0),
+            (0.0, -halo),
+            (0.0, halo),
+            (-halo, -halo),
+            (halo, -halo),
+            (-halo, halo),
+            (halo, halo),
+        ] {
+            metrics.draw(img, line, x + dx, ty + dy, line_h, TEXT_HALO);
+        }
+        metrics.draw(img, line, x, ty, line_h, accent);
+    }
+}
+
+/// 文字排版所需的一小块东西：同一份内嵌 CJK 字体、同一条 `em` 换算。
+struct TextMetrics<'a> {
+    font: FontRef<'a>,
+    scale: PxScale,
+    ascent: f32,
+    descent: f32,
+}
+
+impl<'a> TextMetrics<'a> {
+    fn new(em_native: f64) -> Option<Self> {
+        if !em_native.is_finite() || em_native <= 0.0 {
+            return None;
+        }
+        let font = FontRef::try_from_slice(TEXT_FONT).ok()?;
+        let upem = font.units_per_em()?;
+        let scale = PxScale::from((em_native * font.height_unscaled() as f64 / upem as f64) as f32);
+        let (ascent, descent) = {
+            let scaled = font.as_scaled(scale);
+            (scaled.ascent(), scaled.descent())
+        };
+        Some(Self {
+            font,
+            scale,
+            ascent,
+            descent,
+        })
+    }
+
+    fn width(&self, line: &str) -> f64 {
+        let scaled = self.font.as_scaled(self.scale);
+        let mut w = 0.0_f32;
+        for ch in line.chars() {
+            w += scaled.h_advance(self.font.glyph_id(ch));
+        }
+        f64::from(w)
+    }
+
+    /// `top` = 这一行的行盒上沿；字形按行盒垂直居中落的基线。
+    fn draw(
+        &self,
+        img: &mut RgbaImage,
+        line: &str,
+        x: f64,
+        top: f64,
+        line_h: f64,
+        color: Rgba<u8>,
+    ) {
+        let scaled = self.font.as_scaled(self.scale);
+        let font_box = f64::from(self.ascent - self.descent);
+        let baseline = top + (line_h - font_box) / 2.0 + f64::from(self.ascent);
+        let mut pen = 0.0_f32;
+        for ch in line.chars() {
+            let id = self.font.glyph_id(ch);
+            let at = ab_glyph::point((x + f64::from(pen)) as f32, baseline as f32);
+            let g: Glyph = id.with_scale_and_position(self.scale, at);
+            pen += scaled.h_advance(id);
+            let Some(og) = self.font.outline_glyph(g) else {
+                continue;
+            };
+            let b = og.px_bounds();
+            let gx = b.min.x.round() as i32;
+            let gy = b.min.y.round() as i32;
+            og.draw(|dx, dy, coverage| {
+                if coverage <= 0.0 {
+                    return;
+                }
+                let px = dx as i32 + gx;
+                let py = dy as i32 + gy;
+                if px < 0 || py < 0 {
+                    return;
+                }
+                blend_alpha(img, px as u32, py as u32, color, coverage as f64);
+            });
+        }
+    }
 }
 
 /// 描一个圆角矩形上的一条带：`d ∈ [0, t]` —— **离边界往外 `t`**（`t` = 这一层影的 `spread`）。
@@ -385,6 +593,11 @@ fn disk(img: &mut RgbaImage, cx: f64, cy: f64, r: f64, color: Rgba<u8>) {
 /// ★ 2026-10-17 由 Inter 换成 Poppins（作者：「这个 1 看起来不在视觉中心」——
 /// Inter 的 1 带底座、墨迹偏一侧；Poppins 的 1 无底座、旗标对称）。
 const BADGE_FONT: &[u8] = include_bytes!("../../../../public/fonts/badge-digits.ttf");
+
+/// 标注文字字体 —— **与工作台标注台预览同一个文件**（`public/fonts/annotation-cjk.ttf`）：
+/// Noto Sans SC（OFL 1.1，许可全文 `public/fonts/annotation-cjk-OFL.txt`）裁剪到
+/// ASCII + 常用标点 + GB2312 汉字（2.4 MB），只给框标签 / 独立文字 / 预览共用。
+const TEXT_FONT: &[u8] = include_bytes!("../../../../public/fonts/annotation-cjk.ttf");
 
 /// 字号占圆径的比例 —— **与前端 `.badge` 同值**：`font-size: 11px` ÷ `--badge-size: 18px`。
 const BADGE_FONT_RATIO: f64 = 11.0 / 18.0;
@@ -500,16 +713,17 @@ pub fn defaults_of(_style: Option<&AnnoStyle>) -> (f64, f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workbench::app::annotation::{AnnoBox, AnnoDoc, AnnoMark, AnnoSize, AnnoSource};
+    use crate::workbench::app::annotation::{AnnoBox, AnnoDoc, AnnoMark, AnnoSize};
 
     fn doc(w: u32, h: u32, marks: Vec<AnnoMark>) -> AnnoDoc {
         AnnoDoc {
-            anno_schema: 1,
-            source: AnnoSource {
-                images: vec!["guides/x.png".into()],
-                size: AnnoSize { w, h },
-            },
+            anno_schema: 2,
+            id: "x".into(),
+            name: "X".into(),
+            asset_ids: vec!["guide-x".into()],
+            size: AnnoSize { w, h },
             marks,
+            texts: Vec::new(),
             updated_at: "2026-10-16T00:00:00Z".into(),
         }
     }
@@ -524,6 +738,7 @@ mod tests {
                 height: h,
             },
             note: String::new(),
+            label: String::new(),
             style: None,
         }
     }
@@ -753,6 +968,39 @@ mod tests {
             render_webp(&png, &bad, "guides/x-light.png", 0.416).is_err(),
             "尺寸对不上要报错"
         );
+    }
+
+    /// 框文字与独立文字都会改变成品图像素（不是只画框 + 编号）
+    #[test]
+    fn labels_and_free_text_actually_land_on_pixels() {
+        use crate::workbench::app::annotation::{AnnoPoint, AnnoText};
+        let mut img = image::RgbaImage::new(300, 200);
+        for (_, _, p) in img.enumerate_pixels_mut() {
+            *p = image::Rgba([250, 250, 250, 255]);
+        }
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("编 PNG");
+        let plain = doc(300, 200, vec![mark(1, 20.0, 20.0, 30.0, 20.0)]);
+        let plain_bytes = render_webp(&png, &plain, "guides/x-light.png", 0.5).expect("渲得出来");
+
+        let mut labeled = plain.clone();
+        labeled.marks[0].label = "说明文字".into();
+        labeled.marks[0].style = Some(AnnoStyle {
+            label_size: Some(12.0),
+            label_pos: Some("right".into()),
+            ..Default::default()
+        });
+        labeled.texts = vec![AnnoText {
+            text: "独立文字".into(),
+            at: AnnoPoint {
+                left: 10.0,
+                top: 60.0,
+            },
+            size: Some(12.0),
+        }];
+        let with_text = render_webp(&png, &labeled, "guides/x-light.png", 0.5).expect("渲得出来");
+        assert_ne!(plain_bytes, with_text, "文字应该被烧进成品图");
     }
 
     /// 框真的画上去了：画框前后那一点的像素变了

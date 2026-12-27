@@ -64,9 +64,17 @@
   color: #fff;
 }
 
+.primary:hover:not(:disabled) {
+  background: var(--btn-primary-hover, var(--accent, #0a84ff));
+}
+
 .ghost {
-  background: var(--fill-2, rgb(0 0 0 / 6%));
+  background: transparent;
   color: var(--text-1, #3c3c43);
+}
+
+.ghost:hover:not(:disabled) {
+  background: var(--fill-2, rgb(0 0 0 / 6%));
 }
 
 .primary:disabled,

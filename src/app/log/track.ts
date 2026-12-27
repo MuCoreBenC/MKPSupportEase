@@ -30,7 +30,10 @@ const FLUSH_MS = 400
 const MAX_LABEL = 24
 const MAX_DETAIL = 512
 
-const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+/* 函数而不是模块期常量：测试里可以装上假环境再走同一套队列逻辑 */
+function hasTauri(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
 
 const queue: UiEvent[] = []
 let timer: number | null = null
@@ -58,18 +61,34 @@ function detailOf(detail: Record<string, unknown> | string | undefined): string 
   }
 }
 
-/** 记一条。不 await、不抛错。 */
-export function track(event: string, detail?: Record<string, unknown> | string): void {
-  if (!inTauri) return
+const MAX_FIELD = 128
+
+function fieldOf(value: string | undefined, max = MAX_FIELD): string | undefined {
+  if (value === undefined) return undefined
+  return cut(value, max)
+}
+
+/** 入队（结构化字段统一在这里截断，避免日志行失控） */
+function enqueue(ev: Omit<UiEvent, 'page'> & { page?: string }): void {
+  if (!hasTauri()) return
   if (queue.length >= MAX_QUEUE) {
     queue.shift()
     dropped += 1
   }
-  queue.push({
-    event: cut(event, 48),
-    page: currentPage === '' ? undefined : currentPage,
-    detail: detailOf(detail),
-  })
+  const next: UiEvent = {
+    event: cut(ev.event, 48),
+    page: ev.page ?? (currentPage === '' ? undefined : currentPage),
+  }
+  if (ev.detail !== undefined) next.detail = cut(ev.detail, MAX_DETAIL)
+  if (ev.opId !== undefined) next.opId = cut(ev.opId, 64)
+  if (ev.action !== undefined) next.action = fieldOf(ev.action, 64)
+  if (ev.target !== undefined) next.target = fieldOf(ev.target)
+  if (ev.debugId !== undefined) next.debugId = fieldOf(ev.debugId, 64)
+  if (ev.stage !== undefined) next.stage = fieldOf(ev.stage, 64)
+  if (ev.result !== undefined) next.result = fieldOf(ev.result, 32)
+  if (ev.reason !== undefined) next.reason = fieldOf(ev.reason)
+  if (ev.data !== undefined) next.data = cut(ev.data, MAX_DETAIL)
+  queue.push(next)
   if (queue.length >= BATCH) {
     void flush()
     return
@@ -82,9 +101,19 @@ export function track(event: string, detail?: Record<string, unknown> | string):
   }
 }
 
+/** 记一条。不 await、不抛错。 */
+export function track(event: string, detail?: Record<string, unknown> | string): void {
+  enqueue({ event, detail: detailOf(detail) })
+}
+
+/** 记一条带结构化字段的事件（op 生命周期、命令结果与 debugId）。 */
+export function trackUi(ev: Omit<UiEvent, 'page'>): void {
+  enqueue(ev)
+}
+
 /** 把队列发出去。失败一律吞掉（下一次还有机会，最坏也就是这段日志丢了）。 */
 export async function flush(): Promise<void> {
-  if (!inTauri || flushing || queue.length === 0) return
+  if (!hasTauri() || flushing || queue.length === 0) return
   flushing = true
   const lost = dropped
   dropped = 0
@@ -127,7 +156,7 @@ const CLICKABLE =
  * 返回卸载函数（判据与热更新用；正式界面只装一次）。
  */
 export function installUiTracking(): () => void {
-  if (!inTauri || typeof document === 'undefined') return () => {}
+  if (!hasTauri() || typeof document === 'undefined') return () => {}
 
   const onClick = (e: MouseEvent): void => {
     const target = e.target instanceof Element ? e.target : null
@@ -139,11 +168,17 @@ export function installUiTracking(): () => void {
       el.getAttribute('role') === 'switch' || el.getAttribute('role') === 'checkbox'
         ? el.getAttribute('aria-checked')
         : null
-    track('click', {
-      el: el.tagName.toLowerCase(),
-      name: labelOf(el),
-      section,
-      ...(state === null ? {} : { checked: state }),
+    /* 最近的稳定对象标识（见 `docs/DEBUG-IDS.md`）：从界面对象直接回到源码 */
+    const debugId = el.closest('[data-debug-id]')?.getAttribute('data-debug-id') ?? undefined
+    enqueue({
+      event: 'click',
+      debugId: debugId === undefined || debugId === '' ? undefined : debugId,
+      detail: detailOf({
+        el: el.tagName.toLowerCase(),
+        name: labelOf(el),
+        section,
+        ...(state === null ? {} : { checked: state }),
+      }),
     })
   }
 

@@ -15,15 +15,23 @@
     clippy::if_same_then_else
 )]
 
+pub(crate) mod arc_geom;
 mod classifier;
+mod contact_region;
 mod delete_wipe;
 mod edge_band;
 mod glue_block;
+mod glue_group;
+mod glue_height;
+mod glue_pacing;
+pub mod glue_trace;
 mod ironing_facts;
-mod metadata;
+pub(crate) mod metadata;
 mod model_iface;
+mod path_source;
 mod scan;
 mod stages;
+mod support_face;
 mod validity;
 
 pub use ironing_facts::IroningFacts;
@@ -45,17 +53,16 @@ pub(crate) use glue_block::{
 use std::collections::HashMap;
 
 use crate::diag::PostprocError;
-use crate::gcode::{
-    extract_coord, format_e, has_slicer_comment_prefix, match_slicer_comment, math_round,
-};
+use crate::gcode::{format_e, has_slicer_comment_prefix, match_slicer_comment, math_round};
 use crate::ir::{Ir, num_strip};
+use crate::postproc::path_role::{PathFact, PathOrigin};
 
 use classifier::{LineClass, classify_line};
 use glue_block::emit_glue_block;
-use metadata::filament_type_from_line;
+use path_source::{PathSource, uniform_sources};
 use scan::{
     detect_variable_layer_height, find_prev_position_cmd, layer_height_range, strip_e_from_g1,
-    trim_end_idx_before_wipe,
+    trim_end_idx_before_wipe, trim_end_idx_before_wipe_with_arcs,
 };
 use validity::check_validity_interface_set;
 
@@ -181,6 +188,8 @@ pub struct Pass1Output {
     pub lines: Vec<String>,
     pub stats: ProcessStats,
     pub layer_index: HashMap<ZKey, LayerHeightIndex>,
+    /// pass1 内部子阶段耗时（接触区索引 / 主扫描 / 涂胶裁剪 / 涂胶发射）。
+    pub phase_timings: Vec<crate::pipeline::StepPhaseTiming>,
 }
 
 /// 笔从 `pen` 走到一条 `G0/G1` 的落点，返回（起点, 终点）。
@@ -191,6 +200,9 @@ pub struct Pass1Output {
 ///
 /// 层首没有笔位时起点取终点本身（零长度）：不编造「从床原点走来」的那一段。
 /// 两个轴都给不出坐标时返回 `None`（这条移动不参与覆盖）。
+/// 生产路径 2026-12-19 起由 [`arc_geom::parse_motion`] 统一推进（含圆弧）；
+/// 这里只保留给单测验证直线笔位口径。
+#[cfg(test)]
 fn step_pen(
     pen: Option<(f64, f64)>,
     x: Option<f64>,
@@ -202,6 +214,21 @@ fn step_pen(
     let from = pen.unwrap_or((x.unwrap_or(0.0), y.unwrap_or(0.0)));
     let to = (x.unwrap_or(from.0), y.unwrap_or(from.1));
     Some((from, to))
+}
+
+/// 边缘带支撑免抬的有效判据：`Some` 由新开关 + 新阈值决定（`0` 是真实值）；
+/// `None` 是老预设缺开关，按旧设置推导。余量 `0` 时所有边缘段都满足「离支撑边界 ≥ 0」⇒
+/// 全部免抬（整层不抬），余量越大被抬范围从外沿往内扩。
+fn edge_skip_params(
+    switch: Option<bool>,
+    new_margin: f64,
+    old_enabled: bool,
+    old_margin: f64,
+) -> (bool, f64) {
+    match switch {
+        Some(on) => (on, new_margin),
+        None => (old_enabled, old_margin),
+    }
 }
 
 /// `FirstPass`：第一遍扫描（pass1.go:41）。
@@ -222,6 +249,37 @@ pub fn first_pass(
     cancel: &crate::diag::CancelToken,
     cancel_check_interval: std::time::Duration,
 ) -> Result<Pass1Output, PostprocError> {
+    /* 材料事实一次解析、整盘生效：内核所有材料分支只读 `effective_material`。
+    缺事实时保留调用方给的 IR 值（老输入 / 直接构造 IR 的测试）。 */
+    let material = crate::postproc::material_facts::read_material_facts_lines(
+        content.iter().map(String::as_str),
+    );
+    if !material.effective_material.is_empty() {
+        ir_data.filament.filament_type = material.effective_material;
+    }
+
+    /* 仅接触区涂胶：涂胶写在层开头，此刻上层模型挤出还没扫到，
+     * 所以主扫描之前先看一遍全文，按层建挤出索引。开关关着则一行都不扫。
+     * 这一遍在 150 万行/30 万圆弧的大文件上会花数秒~数十秒，必须回报进度并支持取消。 */
+    let contact_region_only = ir_data.glue.contact_region_only;
+    let contact_index_started = std::time::Instant::now();
+    let contact_index = if contact_region_only {
+        let mut index_progress = |fraction: f64, message: String| {
+            /* 接触区索引占 pass1 步内进度的前半段（0..50%），主扫描占后半段。 */
+            progress(fraction.clamp(0.0, 1.0) * 50.0, message);
+        };
+        Some(contact_region::build_index_with_progress(
+            content,
+            ir_data.machine.nozzle_diameter,
+            &mut index_progress,
+            cancel,
+            cancel_check_interval,
+        )?)
+    } else {
+        None
+    };
+    let contact_index_ms = contact_index_started.elapsed().as_millis() as u64;
+
     let mut layer_height_index: HashMap<ZKey, LayerHeightIndex> = HashMap::new();
     let mut layer_feature_map: HashMap<ZKey, bool> = HashMap::new();
     let mut stats = ProcessStats::default();
@@ -242,11 +300,29 @@ pub fn first_pass(
     let mut copy_flag_ironing = false;
     let mut has_fallback_data = false;
     let mut act_flag = false;
+    /* 校准件不发射普通支撑面涂胶块：校准模式自带校准动作，模型里的 `Support interface`
+     * / `Support ironing` 只是被校准的几何（例如 EASE 板的下半截支撑），
+     * 走普通涂胶会在这里插 `;MKP_BEGIN paint` 块（外加擦料塔）；把 `act_flag`
+     * 锁成不置位即可 —— 现有校准板没有支撑特征，行为与改前逐字节一致。 */
+    let glue_enabled = !ir_data.safety.is_calibration_mode;
     let mut current_layer_height = 0.0f64;
     let mut last_layer_height = 0.0f64;
     let mut layer_thickness = 0.0f64;
     /*
-     * 下方支撑余量（实验，2026-11-17）：攒每一层支撑材料的挤出移动。
+     * 边缘带支撑免抬：开关由新参数决定；老预设没写开关时用旧设置推导。
+     * 这一格同时控制支撑移动的采集与消费，避免"开关开了却没攒数据"。
+     */
+    let (edge_skip_enabled, edge_skip_margin) = edge_skip_params(
+        ir_data.glue.edge_skip_enabled,
+        ir_data.glue.edge_skip_margin,
+        ir_data.prefs.under_support_enabled,
+        ir_data.prefs.under_support_mm,
+    );
+    /* 边缘抬笔有效高度（mm）：圈数与有效高度都 > 0 才启用边缘带与下方支撑采集。 */
+    let edge_lift = ir_data.glue.edge_lift;
+    let edge_active = ir_data.glue.edge_lines > 0 && edge_lift > 0.0;
+    /*
+     * 攒每一层支撑材料的挤出移动。
      * 涂胶块写在层的开头，笔落下去时托着它的是**上一层** —— Z_HEIGHT 切换时
      * 把刚攒的收进 `prev_support`，本层重新攒。
      */
@@ -268,6 +344,7 @@ pub fn first_pass(
     let mut start_pos_cmd_fallback = String::new();
     let mut start_pos_cmd_ironing = String::new();
     let mut iface: Vec<String> = Vec::new();
+    let mut iface_source: Vec<PathSource> = Vec::new();
     let mut iface_moisture: Vec<String> = Vec::new();
     let mut iface_fallback: Vec<String> = Vec::new();
     let mut iface_ironing: Vec<String> = Vec::new();
@@ -284,6 +361,9 @@ pub fn first_pass(
     let mut last_progress: i64 = -1;
     let mut z_height_values: Vec<f64> = Vec::new();
     let mut pending_lines: Vec<String> = Vec::new();
+    let mut glue_prepare_ms: u64 = 0;
+    let mut glue_emit_ms: u64 = 0;
+    let main_loop_started = std::time::Instant::now();
 
     let content_len = content.len();
 
@@ -309,6 +389,15 @@ pub fn first_pass(
             ir_data.machine.min_y = dims.movement_range.min_y;
             ir_data.machine.glue_max_y = dims.glue_area.glue_max_y;
             tracing::info!(machine = toml_machine, "机型维度填充（toml）");
+        }
+    }
+
+    /// 段末截断：接触区开启时把圆弧挤出也算作最后一条挤出移动。
+    fn trim_end_idx(content: &[String], start: usize, end: usize, include_arcs: bool) -> usize {
+        if include_arcs {
+            trim_end_idx_before_wipe_with_arcs(content, start, end)
+        } else {
+            trim_end_idx_before_wipe(content, start, end)
         }
     }
 
@@ -459,7 +548,11 @@ pub fn first_pass(
         if i % 500 == 0 {
             let progress_pct = i as f64 / content_len as f64 * 100.0;
             if progress_pct as i64 != last_progress {
-                progress(progress_pct, format!("第一遍扫描: {:.0}%", progress_pct));
+                /* 主扫描占 pass1 步内进度的后半段（50..100%），前 50% 留给接触区预扫描。 */
+                progress(
+                    50.0 + progress_pct * 0.5,
+                    format!("第一遍扫描: {:.0}%", progress_pct),
+                );
                 last_progress = progress_pct as i64;
             }
         }
@@ -506,28 +599,33 @@ pub fn first_pass(
         /* ---- 下方支撑：按层攒「支撑 + 零件本体」的挤出移动（实验判据的数据源） ----
          * 开关关着就一行不攒：产物与旧版逐字节一致，也不付这份内存。
          * 支撑铺覆盖区；零件本体只用于判「孔里有没有料」（填内孔的条件）。 */
-        if ir_data.prefs.under_support_enabled && class == LineClass::Feature {
+        if edge_active && edge_skip_enabled && class == LineClass::Feature {
             in_support = crate::gcode::is_support_material_feature(trimmed);
         }
-        if ir_data.prefs.under_support_enabled
+        if edge_active
+            && edge_skip_enabled
             && class == LineClass::Motion
             && !trimmed.contains("G1 F")
         {
-            let bytes = trimmed.as_bytes();
-            let x = extract_coord(bytes, b'X');
-            let y = extract_coord(bytes, b'Y');
-            let e = extract_coord(bytes, b'E');
             /*
-             * 笔位每一条移动都推进（含空走）；只有挤出（E>0）才铺覆盖。
-             *
-             * 两件事必须分开：位置记录的是「笔在哪」，覆盖记录的是「哪里落过料」。
-             * 合在一起就会拿空走之前的旧位置当下一段的起点，凭空连出并不存在的覆盖。
+             * 笔位每一条 G1/G2/G3 平面移动都推进（含空走）；只有挤出（E>0）才铺覆盖。
+             * 圆弧按真实弧线等弧长采样成若干小段写进覆盖（不再拿起终点当直线），
+             * 否则下方支撑覆盖会把圆弧下面算错。
              */
-            if let Some((from, to)) = step_pen(pen_xy, x, y) {
-                if e.is_some_and(|v| v > 0.0) {
-                    layer_moves.push((from.0, from.1, to.0, to.1, in_support));
+            if let Some(pm) = arc_geom::parse_motion(pen_xy, trimmed) {
+                pen_xy = Some(pm.to);
+                if pm.e.is_some_and(|v| v > 0.0) {
+                    if pm.curve.is_arc() && !pm.arc_parse_failed {
+                        let pts = pm.curve.sample_points(0.25, 4000);
+                        for w in pts.windows(2) {
+                            layer_moves.push((w[0].0, w[0].1, w[1].0, w[1].1, in_support));
+                        }
+                    } else if (pm.to.0 - pm.from.0).abs() > 1e-9
+                        || (pm.to.1 - pm.from.1).abs() > 1e-9
+                    {
+                        layer_moves.push((pm.from.0, pm.from.1, pm.to.0, pm.to.1, in_support));
+                    }
                 }
-                pen_xy = Some(to);
             }
         }
 
@@ -559,11 +657,9 @@ pub fn first_pass(
         }
 
         if stats.slicer_version.is_empty()
-            && (trimmed.contains("; BambuStudio ")
-                || trimmed.contains("; OrcaSlicer ")
-                || trimmed.contains("; PrusaSlicer "))
+            && let Some(version) = crate::postproc::head_facts::parse_slicer_version(trimmed)
         {
-            stats.slicer_version = trimmed.strip_prefix("; ").unwrap_or(trimmed).to_string();
+            stats.slicer_version = version;
         }
 
         if param_count < 9 {
@@ -619,21 +715,6 @@ pub fn first_pass(
                 let nums = num_strip(trimmed);
                 if let Some(&n) = nums.first() {
                     ir_data.toolhead.nozzle_switch_temperature = n;
-                }
-                param_count += 1;
-            }
-            let ft = filament_type_from_line(trimmed);
-            if !ft.is_empty() {
-                ir_data.filament.filament_type = ft;
-                param_count += 1;
-            }
-            if ir_data.filament.filament_type.is_empty()
-                && trimmed.contains("; filament_settings_id ")
-            {
-                if trimmed.contains("PETG") || trimmed.contains("petg") {
-                    ir_data.filament.filament_type = "PETG".to_string();
-                } else {
-                    ir_data.filament.filament_type = "PLA".to_string();
                 }
                 param_count += 1;
             }
@@ -738,8 +819,12 @@ pub fn first_pass(
                 }
             }
             if !scan::is_support_related_feature(trimmed) {
-                end_idx_moisture =
-                    trim_end_idx_before_wipe(content, start_idx_moisture, end_idx_moisture);
+                end_idx_moisture = trim_end_idx(
+                    content,
+                    start_idx_moisture,
+                    end_idx_moisture,
+                    contact_region_only,
+                );
             }
             if end_idx_moisture > start_idx_moisture {
                 if !iface_moisture.is_empty() {
@@ -774,8 +859,12 @@ pub fn first_pass(
                 }
             }
             if !scan::is_support_related_feature(trimmed) {
-                end_idx_fallback =
-                    trim_end_idx_before_wipe(content, start_idx_fallback, end_idx_fallback);
+                end_idx_fallback = trim_end_idx(
+                    content,
+                    start_idx_fallback,
+                    end_idx_fallback,
+                    contact_region_only,
+                );
             }
             if end_idx_fallback > start_idx_fallback {
                 let slice = &content[start_idx_fallback..end_idx_fallback];
@@ -809,10 +898,11 @@ pub fn first_pass(
             }
             if !act_flag {
                 let mut end_idx = i;
-                end_idx = trim_end_idx_before_wipe(content, start_idx, end_idx);
+                end_idx = trim_end_idx(content, start_idx, end_idx, contact_region_only);
                 if end_idx > start_idx {
                     if !iface.is_empty() {
                         iface.push(crate::gcode::MARKER_ZJUMP_START.to_string());
+                        iface_source.push(PathSource::Other);
                     }
                     let iface_slice =
                         delete_wipe::strip_skippable_blocks(&content[start_idx..end_idx]);
@@ -827,13 +917,16 @@ pub fn first_pass(
                         dw_result = with_pos;
                     }
                     start_pos_cmd = String::new();
+                    let dw_sources = uniform_sources(&dw_result, PathSource::SupportInterface);
                     iface.extend(dw_result);
+                    iface_source.extend(dw_sources);
                 }
-                if check_validity_interface_set(&iface) {
+                if glue_enabled && check_validity_interface_set(&iface) {
                     act_flag = true;
                     valid_count += 1;
                 } else {
                     iface.clear();
+                    iface_source.clear();
                     iface_moisture.clear();
                     copy_flag_moisture = false;
                     copy_flag_fallback = false;
@@ -867,11 +960,12 @@ pub fn first_pass(
                     }
                 }
                 if !scan::is_support_related_feature(trimmed) {
-                    end_idx = trim_end_idx_before_wipe(content, start_idx, end_idx);
+                    end_idx = trim_end_idx(content, start_idx, end_idx, contact_region_only);
                 }
                 if end_idx > start_idx {
                     if !iface.is_empty() {
                         iface.push(crate::gcode::MARKER_ZJUMP_START.to_string());
+                        iface_source.push(PathSource::Other);
                     }
                     let slice = &content[start_idx..end_idx];
                     let mut dw_result = if ir_data.machine.min_support_interface_enabled {
@@ -885,13 +979,16 @@ pub fn first_pass(
                         dw_result = with_pos;
                     }
                     start_pos_cmd = String::new();
+                    let dw_sources = uniform_sources(&dw_result, PathSource::SupportInterface);
                     iface.extend(dw_result);
+                    iface_source.extend(dw_sources);
                 }
-                if check_validity_interface_set(&iface) {
+                if glue_enabled && check_validity_interface_set(&iface) {
                     act_flag = true;
                     valid_count += 1;
                 } else {
                     iface.clear();
+                    iface_source.clear();
                     iface_moisture.clear();
                     copy_flag_moisture = false;
                     copy_flag_fallback = false;
@@ -965,6 +1062,7 @@ pub fn first_pass(
                 if end_idx > start_idx {
                     if !iface.is_empty() {
                         iface.push(crate::gcode::MARKER_ZJUMP_START.to_string());
+                        iface_source.push(PathSource::Other);
                     }
                     let slice = &content[start_idx..end_idx];
                     let mut dw_result = if ir_data.machine.min_support_interface_enabled {
@@ -978,13 +1076,16 @@ pub fn first_pass(
                         dw_result = with_pos;
                     }
                     start_pos_cmd = String::new();
+                    let dw_sources = uniform_sources(&dw_result, PathSource::SupportInterface);
                     iface.extend(dw_result);
+                    iface_source.extend(dw_sources);
                 }
-                if check_validity_interface_set(&iface) {
+                if glue_enabled && check_validity_interface_set(&iface) {
                     act_flag = true;
                     valid_count += 1;
                 } else {
                     iface.clear();
+                    iface_source.clear();
                     invalid_count += 1;
                 }
             }
@@ -1055,11 +1156,12 @@ pub fn first_pass(
                 }
             }
             if !scan::is_support_related_feature(trimmed) {
-                end_idx = trim_end_idx_before_wipe(content, start_idx, end_idx);
+                end_idx = trim_end_idx(content, start_idx, end_idx, contact_region_only);
             }
             if end_idx > start_idx {
                 if !iface.is_empty() {
                     iface.push(crate::gcode::MARKER_ZJUMP_START.to_string());
+                    iface_source.push(PathSource::Other);
                 }
                 let iface_slice = delete_wipe::strip_skippable_blocks(&content[start_idx..end_idx]);
                 let mut dw_result = if ir_data.machine.min_support_interface_enabled {
@@ -1073,13 +1175,16 @@ pub fn first_pass(
                     dw_result = with_pos;
                 }
                 start_pos_cmd = String::new();
+                let dw_sources = uniform_sources(&dw_result, PathSource::SupportInterface);
                 iface.extend(dw_result);
+                iface_source.extend(dw_sources);
             }
-            if check_validity_interface_set(&iface) {
+            if glue_enabled && check_validity_interface_set(&iface) {
                 act_flag = true;
                 valid_count += 1;
             } else {
                 iface.clear();
+                iface_source.clear();
                 invalid_count += 1;
             }
         }
@@ -1097,7 +1202,7 @@ pub fn first_pass(
                 }
             }
             if !scan::is_support_related_feature(trimmed) {
-                end_idx = trim_end_idx_before_wipe(content, start_idx_ironing, end_idx);
+                end_idx = trim_end_idx(content, start_idx_ironing, end_idx, contact_region_only);
             }
             if end_idx > start_idx_ironing {
                 if !iface_ironing.is_empty() {
@@ -1147,6 +1252,7 @@ pub fn first_pass(
                 if !has_ironing_data || iface_ironing.is_empty() {
                     if !iface_moisture.is_empty() {
                         iface = iface_moisture.clone();
+                        iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                         layer_path = IroningLayerPath::Moisture;
                         if !xy_moisture_command.is_empty() {
                             last_xy_command = xy_moisture_command.clone();
@@ -1155,18 +1261,21 @@ pub fn first_pass(
                     tracing::info!("无熨烫特征数据，使用支撑面路径");
                 } else if ir_data.ironing.coverage_threshold == 0.0 {
                     if !iface_moisture.is_empty() {
-                        let (lines, merge) = model_iface::build_per_model_iface(
-                            &iface_ironing,
-                            &iface_moisture,
-                            0.0,
-                            ir_data.ironing.suppress_expand,
-                            &ir_data.ironing.suppress_expand_mode,
-                        );
+                        let (lines, lines_source, merge) =
+                            model_iface::build_per_model_iface_with_sources(
+                                &iface_ironing,
+                                &iface_moisture,
+                                0.0,
+                                ir_data.ironing.suppress_expand,
+                                &ir_data.ironing.suppress_expand_mode,
+                            );
                         iface = lines;
+                        iface_source = lines_source;
                         ironing_facts.record_merge(merge);
                         tracing::info!("熨烫覆盖阈值=0，按区域混合熨烫/支撑面");
                     } else {
                         iface = model_iface::convert_internal_jumps(&iface_ironing);
+                        iface_source = uniform_sources(&iface, PathSource::SupportIroning);
                         tracing::info!("熨烫覆盖阈值=0，无支撑面数据，直接使用熨烫面");
                     }
                     layer_path = IroningLayerPath::Ironing;
@@ -1175,14 +1284,16 @@ pub fn first_pass(
                     }
                 } else {
                     if !iface_moisture.is_empty() {
-                        let (lines, merge) = model_iface::build_per_model_iface(
-                            &iface_ironing,
-                            &iface_moisture,
-                            ir_data.ironing.coverage_threshold,
-                            ir_data.ironing.suppress_expand,
-                            &ir_data.ironing.suppress_expand_mode,
-                        );
+                        let (lines, lines_source, merge) =
+                            model_iface::build_per_model_iface_with_sources(
+                                &iface_ironing,
+                                &iface_moisture,
+                                ir_data.ironing.coverage_threshold,
+                                ir_data.ironing.suppress_expand,
+                                &ir_data.ironing.suppress_expand_mode,
+                            );
                         iface = lines;
+                        iface_source = lines_source;
                         ironing_facts.record_merge(merge);
                         layer_path = IroningLayerPath::Ironing;
                         tracing::info!(
@@ -1191,10 +1302,12 @@ pub fn first_pass(
                         );
                     } else if has_fallback_data {
                         iface = iface_fallback.clone();
+                        iface_source = uniform_sources(&iface, PathSource::Fallback);
                         layer_path = IroningLayerPath::Fallback;
                         tracing::info!("无支撑面数据但有回退数据，使用回退路径");
                     } else {
                         iface = model_iface::convert_internal_jumps(&iface_ironing);
+                        iface_source = uniform_sources(&iface, PathSource::SupportIroning);
                         layer_path = IroningLayerPath::Ironing;
                         tracing::info!("无支撑面数据且无回退数据，使用熨烫面");
                     }
@@ -1208,6 +1321,7 @@ pub fn first_pass(
             } else if has_ironing_feature && ir_data.ironing.mode == "off" {
                 if !iface_moisture.is_empty() {
                     iface = iface_moisture.clone();
+                    iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                     layer_path = IroningLayerPath::Moisture;
                 }
                 iface_moisture.clear();
@@ -1222,17 +1336,20 @@ pub fn first_pass(
             {
                 if ir_data.ironing.coverage_threshold == 0.0 {
                     if !iface_moisture.is_empty() {
-                        let (lines, merge) = model_iface::build_per_model_iface(
-                            &iface_ironing,
-                            &iface_moisture,
-                            0.0,
-                            ir_data.ironing.suppress_expand,
-                            &ir_data.ironing.suppress_expand_mode,
-                        );
+                        let (lines, lines_source, merge) =
+                            model_iface::build_per_model_iface_with_sources(
+                                &iface_ironing,
+                                &iface_moisture,
+                                0.0,
+                                ir_data.ironing.suppress_expand,
+                                &ir_data.ironing.suppress_expand_mode,
+                            );
                         iface = lines;
+                        iface_source = lines_source;
                         ironing_facts.record_merge(merge);
                     } else {
                         iface = model_iface::convert_internal_jumps(&iface_ironing);
+                        iface_source = uniform_sources(&iface, PathSource::SupportIroning);
                     }
                     layer_path = IroningLayerPath::Ironing;
                     if !xy_moisture_command.is_empty() {
@@ -1240,21 +1357,25 @@ pub fn first_pass(
                     }
                 } else {
                     if !iface_moisture.is_empty() {
-                        let (lines, merge) = model_iface::build_per_model_iface(
-                            &iface_ironing,
-                            &iface_moisture,
-                            ir_data.ironing.coverage_threshold,
-                            ir_data.ironing.suppress_expand,
-                            &ir_data.ironing.suppress_expand_mode,
-                        );
+                        let (lines, lines_source, merge) =
+                            model_iface::build_per_model_iface_with_sources(
+                                &iface_ironing,
+                                &iface_moisture,
+                                ir_data.ironing.coverage_threshold,
+                                ir_data.ironing.suppress_expand,
+                                &ir_data.ironing.suppress_expand_mode,
+                            );
                         iface = lines;
+                        iface_source = lines_source;
                         ironing_facts.record_merge(merge);
                         layer_path = IroningLayerPath::Ironing;
                     } else if has_fallback_data {
                         iface = iface_fallback.clone();
+                        iface_source = uniform_sources(&iface, PathSource::Fallback);
                         layer_path = IroningLayerPath::Fallback;
                     } else {
                         iface = model_iface::convert_internal_jumps(&iface_ironing);
+                        iface_source = uniform_sources(&iface, PathSource::SupportIroning);
                         layer_path = IroningLayerPath::Ironing;
                     }
                     if !xy_moisture_command.is_empty() {
@@ -1265,6 +1386,7 @@ pub fn first_pass(
             } else if !ir_data.ironing.use_path && has_ironing_feature {
                 if !iface_moisture.is_empty() {
                     iface = iface_moisture.clone();
+                    iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                     layer_path = IroningLayerPath::Moisture;
                 }
                 iface_moisture.clear();
@@ -1275,6 +1397,7 @@ pub fn first_pass(
             } else if ir_data.ironing.mode != "off" && saved_inconsistent_count > 5 {
                 if !iface_moisture.is_empty() {
                     iface = iface_moisture.clone();
+                    iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                     layer_path = IroningLayerPath::Moisture;
                 }
                 iface_moisture.clear();
@@ -1286,6 +1409,7 @@ pub fn first_pass(
                 sink.push_str(";Warning, Too low extrusion for ironing segment.");
                 if !iface_moisture.is_empty() {
                     iface = iface_moisture.clone();
+                    iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                     layer_path = IroningLayerPath::Moisture;
                 }
                 if !xy_moisture_command.is_empty() {
@@ -1295,6 +1419,7 @@ pub fn first_pass(
             } else {
                 if !iface_moisture.is_empty() {
                     iface = iface_moisture.clone();
+                    iface_source = uniform_sources(&iface, PathSource::SupportInterface);
                     layer_path = IroningLayerPath::Moisture;
                     if !xy_moisture_command.is_empty() {
                         last_xy_command = xy_moisture_command.clone();
@@ -1308,6 +1433,7 @@ pub fn first_pass(
                 && (ir_data.ironing.mode != "off" || has_ironing_feature)
             {
                 iface = iface_fallback.clone();
+                iface_source = uniform_sources(&iface, PathSource::Fallback);
                 layer_path = IroningLayerPath::Fallback;
                 if !xy_moisture_command.is_empty() {
                     last_xy_command = xy_moisture_command.clone();
@@ -1334,10 +1460,11 @@ pub fn first_pass(
              * 两个参数都是 0 时原样返回，输出逐字节不变。
              */
             /*
-             * 下方支撑余量（实验）：上一层支撑铺一张填过孔的覆盖图，
-             * 余量够的段不让它抬。开关关着 / 没攒到支撑 ⇒ `None`，输出与旧版一致。
+             * 边缘带支撑免抬：上一层支撑铺一张填过孔的覆盖图，余量够的段不让它抬。
+             * 开关与阈值由 `edge_skip_params` 一处定案，`0` 是真实阈值。
              */
-            let under_cfg = if ir_data.prefs.under_support_enabled && !prev_moves.is_empty() {
+            let glue_prepare_started = std::time::Instant::now();
+            let under_cfg = if edge_active && edge_skip_enabled && !prev_moves.is_empty() {
                 let support: Vec<(f64, f64, f64, f64)> = prev_moves
                     .iter()
                     .filter(|m| m.4)
@@ -1346,24 +1473,66 @@ pub fn first_pass(
                 let all: Vec<(f64, f64, f64, f64)> =
                     prev_moves.iter().map(|m| (m.0, m.1, m.2, m.3)).collect();
                 edge_band::UnderGrid::build(&support, &all)
-                    .map(|grid| (grid, ir_data.prefs.under_support_mm.max(0.0)))
+                    .map(|grid| (grid, edge_skip_margin.max(0.0)))
             } else {
                 None
             };
-            let banded: Option<Vec<String>> = if iface.is_empty() {
+            let under_ref = under_cfg.as_ref().map(|(grid, mm)| (grid, *mm));
+            let banded: Option<edge_band::PathBlock> = if iface.is_empty() {
                 None
             } else {
-                Some(edge_band::apply(
+                Some(edge_band::apply_sourced(
                     &iface,
+                    &iface_source,
                     ir_data.glue.edge_lines,
-                    ir_data.glue.edge_lift,
-                    under_cfg.as_ref().map(|(grid, mm)| (grid, *mm)),
+                    edge_lift,
+                    under_ref,
                 ))
             };
-            let layer_iface: &[String] = banded.as_deref().unwrap_or(&iface);
+            let base_block = banded
+                .unwrap_or_else(|| edge_band::PathBlock::unchanged_sourced(&iface, &iface_source));
+            let base_iface: &edge_band::PathBlock = &base_block;
+
+            /*
+             * 仅接触区涂胶：先按支撑面层（last_layer_height）向上找真实接触的模型层裁剪，
+             * 再让边缘带在保留路径上给出结构化边缘事实；被删段不再留下空的 Z 升降。
+             * 开关关着时保持原有顺序与 base_iface 原样，输出逐字节不变。
+             * 底面涂胶是独立的一层，沿用未裁剪的 base_iface，不受本开关影响。
+             */
+            /* 支撑面面片（只由接触区开启路径使用；关闭时保持 None，输出零差异） */
+            let mut layer_faces: Option<support_face::FaceMap> = None;
+            let clipped_banded: Option<edge_band::PathBlock> = if ir_data.glue.contact_region_only {
+                let idx = contact_index
+                    .as_ref()
+                    .expect("仅在模型接触区域涂胶开启时预扫描索引必已建立");
+                let (clipped, clipped_source) = contact_region::clip_iface_with_sources(
+                    &iface,
+                    &iface_source,
+                    idx,
+                    last_layer_height,
+                    ir_data.machine.nozzle_diameter,
+                );
+                Some(if clipped.is_empty() {
+                    edge_band::PathBlock::empty()
+                } else {
+                    layer_faces = support_face::FaceMap::build(idx, last_layer_height);
+                    edge_band::apply_contact_sourced(
+                        &clipped,
+                        &clipped_source,
+                        ir_data.glue.edge_lines,
+                        edge_lift,
+                        under_ref,
+                    )
+                })
+            } else {
+                None
+            };
+            let layer_iface: &edge_band::PathBlock = clipped_banded.as_ref().unwrap_or(base_iface);
+            glue_prepare_ms =
+                glue_prepare_ms.saturating_add(glue_prepare_started.elapsed().as_millis() as u64);
 
             // 底面涂胶：主涂胶前深拷贝 iface（write_glue_lines 会改输入）
-            let mut bottom_glue_iface_copy: Option<Vec<String>> = None;
+            let mut bottom_glue_iface_copy: Option<edge_band::PathBlock> = None;
             if ir_data.state.glue_bottom_enabled && last_layer_height > 0.0 {
                 let skip = ir_data.state.glue_bottom_dedup_mode == "dedup"
                     && ir_data
@@ -1371,14 +1540,17 @@ pub fn first_pass(
                         .support_layer_z_set
                         .contains_key(&layer_key(last_layer_height - layer_thickness));
                 if !skip {
-                    bottom_glue_iface_copy = Some(layer_iface.to_vec());
+                    bottom_glue_iface_copy = Some(base_iface.clone());
                 }
             }
 
             // 主涂胶
+            let glue_emit_started = std::time::Instant::now();
             emit_glue_block(
                 &mut sink,
                 layer_iface,
+                layer_faces.as_ref(),
+                contact_index.as_ref(),
                 ir_data,
                 current_layer_height,
                 last_layer_height,
@@ -1393,6 +1565,8 @@ pub fn first_pass(
                 emit_glue_block(
                     &mut buf,
                     &bottom_copy,
+                    None,
+                    None,
                     ir_data,
                     last_layer_height,
                     last_layer_height - layer_thickness,
@@ -1408,9 +1582,13 @@ pub fn first_pass(
                         lines: buf.lines,
                     });
             }
+            glue_emit_ms =
+                glue_emit_ms.saturating_add(glue_emit_started.elapsed().as_millis() as u64);
 
+            /* 原文空走行推算出来的笔尖定位点，角色是 GlueTravel：只算坐标，不判边界 */
             let pre_glue_xy = crate::postproc::offset::process_gcode_offset(
                 &last_xy_command,
+                PathFact::glue_travel(PathOrigin::Pass1Glue),
                 ir_data.toolhead.x_offset,
                 ir_data.toolhead.y_offset,
                 ir_data.toolhead.z_offset + ir_data.glue.z_lift_height,
@@ -1419,6 +1597,7 @@ pub fn first_pass(
             )?;
             let pre_glue_xy_no_offset = crate::postproc::offset::process_gcode_offset(
                 &last_xy_command,
+                PathFact::model_travel(),
                 0.0,
                 0.0,
                 ir_data.toolhead.z_offset + ir_data.glue.z_lift_height,
@@ -1436,6 +1615,7 @@ pub fn first_pass(
             );
 
             iface.clear();
+            iface_source.clear();
             last_xy_command_fe_flag = true;
         }
 
@@ -1517,10 +1697,36 @@ pub fn first_pass(
         stats.layer_height_max = max;
     }
 
+    let main_loop_ms = main_loop_started.elapsed().as_millis() as u64;
+    let main_scan_ms = main_loop_ms.saturating_sub(glue_prepare_ms.saturating_add(glue_emit_ms));
+    let mut phase_timings = Vec::new();
+    if contact_index_ms > 0 {
+        phase_timings.push(crate::pipeline::StepPhaseTiming {
+            id: "contact-index",
+            elapsed_ms: contact_index_ms,
+        });
+    }
+    phase_timings.push(crate::pipeline::StepPhaseTiming {
+        id: "main-scan",
+        elapsed_ms: main_scan_ms,
+    });
+    if glue_prepare_ms > 0 {
+        phase_timings.push(crate::pipeline::StepPhaseTiming {
+            id: "glue-prepare",
+            elapsed_ms: glue_prepare_ms,
+        });
+    }
+    if glue_emit_ms > 0 {
+        phase_timings.push(crate::pipeline::StepPhaseTiming {
+            id: "glue-emit",
+            elapsed_ms: glue_emit_ms,
+        });
+    }
     Ok(Pass1Output {
         lines: sink.lines,
         stats,
         layer_index: layer_height_index,
+        phase_timings,
     })
 }
 
@@ -1555,7 +1761,25 @@ fn format_g_shortest(v: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::step_pen;
+    use super::{edge_skip_params, step_pen};
+
+    /// 新开关是唯一判据；阈值 0 是真实值，不再回落到旧设置。
+    #[test]
+    fn edge_skip_switch_is_the_only_authority_when_declared() {
+        assert_eq!(
+            edge_skip_params(Some(false), 1.25, true, 0.5),
+            (false, 1.25)
+        );
+        assert_eq!(edge_skip_params(Some(true), 0.0, true, 0.5), (true, 0.0));
+        assert_eq!(edge_skip_params(Some(true), 2.0, false, 0.5), (true, 2.0));
+    }
+
+    /// 老预设没写开关时按旧设置推导，历史产物逐字节不变。
+    #[test]
+    fn edge_skip_falls_back_to_old_settings_only_when_switch_absent() {
+        assert_eq!(edge_skip_params(None, 1.25, true, 0.5), (true, 0.5));
+        assert_eq!(edge_skip_params(None, 1.25, false, 0.5), (false, 0.5));
+    }
 
     /// 空走推进笔位：下一段挤出的起点必须是空走落点，不能是上一段挤出的终点。
     ///

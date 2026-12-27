@@ -54,6 +54,8 @@ pub mod registry;
 /// 原住 `workbench/domain/layer.rs`。搬过来的理由：客户端预设页要显示每项参数的
 /// 有效值与来源，而那正是这一份算法 —— **代码共用一份，两边各自的数据根喂给它**。
 pub mod resolve;
+/// 模态框图片教程：`presets/tutorials.toml`（四语文案 + 有序图片页）
+pub mod tutorials;
 
 /// 测试用的最小 presets 树（演练型判据的自造输入）。
 ///
@@ -79,6 +81,7 @@ pub use registry::{
     UiComponent, ValueType,
 };
 pub use resolve::{no_overrides, Layers, Level, Origin, Overrides, ValueOrigin};
+pub use tutorials::{Tutorial, TutorialPage, TutorialStep, Tutorials};
 
 /// **测试专用的**仓库预设根：`<repo>/presets`。
 ///
@@ -392,6 +395,8 @@ pub struct Presets {
     /// 套餐域①层（b05 Task 10）。`defaultBundle` / `recommendedBundle` 指向的是它的条目
     pub bundles: Bundles,
     pub registry: ParamRegistry,
+    /// 模态框图片教程（`tutorials.toml`）
+    pub tutorials: Tutorials,
     root: PathBuf,
 }
 
@@ -418,6 +423,7 @@ impl Presets {
             assets: Assets::load_from(root)?,
             bundles: Bundles::load_from(root)?,
             registry: ParamRegistry::load_from(root)?,
+            tutorials: Tutorials::load_from(root)?,
             root: root.to_path_buf(),
         };
         out.check_cross_consistency()?;
@@ -1163,6 +1169,7 @@ impl Presets {
                 profile: None,
                 delivery: Default::default(),
                 calibration: String::new(),
+                variants: Vec::new(),
             })?;
             Some(new_asset_id)
         };
@@ -1288,6 +1295,34 @@ impl Presets {
 
     /// 改一条资产的**交付档位**（`download` ↔ `bundled`），落盘。
     /// 守卫在 [`Assets::set_delivery`]（mkPreset 不许随包）
+    /// 把某条资产的 `path` 换成新图（旧图进同族），并落盘台账。
+    pub fn adopt_asset_path(&mut self, id: &str, new_rel: &str) -> Result<(), AppError> {
+        self.assets.adopt_path(id, new_rel)?;
+        self.assets.write()?;
+        Ok(())
+    }
+
+    /// 把一个新产出的派生件记进同族留档（不改当前选用）。
+    pub fn add_asset_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        self.assets.add_variant(id, rel)?;
+        self.assets.write()?;
+        Ok(())
+    }
+
+    /// 从留档里抹掉一项。
+    pub fn drop_asset_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        self.assets.remove_variant(id, rel)?;
+        self.assets.write()?;
+        Ok(())
+    }
+
+    /// 切换同族里"当前选用"的那张，并落盘台账。
+    pub fn switch_asset_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        self.assets.switch_variant(id, rel)?;
+        self.assets.write()?;
+        Ok(())
+    }
+
     pub fn set_asset_delivery(&mut self, id: &str, delivery: &str) -> Result<(), AppError> {
         let d = match delivery.trim() {
             "download" => crate::presetdata::assets::Delivery::Download,
@@ -1326,8 +1361,12 @@ impl Presets {
     ///
     /// 守卫全在 [`Assets::upsert_group`]（成员必须在同一目录 / 一张资产至多属一组 /
     /// id 得能当文件名）—— 这里只管"改完就写"。
-    pub fn set_group(&mut self, group: crate::presetdata::Group) -> Result<(), AppError> {
-        self.assets.upsert_group(group)?;
+    pub fn set_group(
+        &mut self,
+        group: crate::presetdata::Group,
+        order: Option<usize>,
+    ) -> Result<(), AppError> {
+        self.assets.upsert_group_at(group, order)?;
         self.assets.write()?;
         Ok(())
     }
@@ -1680,6 +1719,8 @@ impl Presets {
         self.check_plate_refs()?;
         // 套餐域：机型/版本 → 套餐、套餐 → 机型、套餐 → 资产（b05 Task 10.5/10.7/10.8）
         self.check_bundle_refs()?;
+        // 图片教程：每一页引用的资产必须是台账里的 guide
+        self.tutorials.check_assets(&self.assets)?;
 
         for p in self.registry.params() {
             /* `[params.follows]` 与 `machineVariants` 同一口径：认不出的版本写在里面，
@@ -1918,6 +1959,7 @@ mod tests {
                 profile: None,
                 delivery: Default::default(),
                 calibration: String::new(),
+                variants: Vec::new(),
             })
             .expect("mkPreset 登记");
         p.bundles

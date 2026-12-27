@@ -28,6 +28,7 @@ const OWNER_TAB: Record<string, string> = {
   compare: 'preset',
   export: 'report',
   'float-toast': 'report',
+  'open-model-sha-mismatch': 'calib',
 }
 
 export function DevPreviewTabs({ onTab }: { onTab: (tab: string) => void }) {

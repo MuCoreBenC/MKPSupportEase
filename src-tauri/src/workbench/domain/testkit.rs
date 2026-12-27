@@ -231,6 +231,7 @@ fn write_presets(root: &Path) {
         t(&format!("machines/{id}.toml"), s);
     }
 
+    t("tutorials.toml", "# 夹具没有教程\n".to_owned());
     t("registry/param_registry.toml", as_toml(&params()));
     t("layout_schema.toml", as_toml(&layout()));
 }

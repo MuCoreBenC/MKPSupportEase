@@ -49,9 +49,28 @@
   color: var(--w-t2);
 }
 
-.sel {
-  max-width: 340px;
-  font-size: var(--w-fs-base);
+/*
+ * 选图那颗（2026-11-30）：**定宽 + 单行省略**。
+ *
+ * 原来是下拉，名字一长（「「改 .3mf 默认打开方式」引导图 / …」）就把后面的按钮整个盖住
+ * ——作者截图里那一行都糊了。现在宽度封顶，长名字只在这颗按钮里面省略，
+ * 完整名字走 `title`；点开是带缩略图的模态框（见 `.picker` 那一组）。
+ */
+.pickBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  min-width: 140px;
+}
+
+.pickName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }
 
 /* 本地文件那颗用的是真 `<input type="file">`，但它不该占位置 —— 按钮在外面点它 */
@@ -66,16 +85,24 @@
   background: var(--w-line);
 }
 
-.readout {
-  /*
-   * ★ 坐标那条**贴在它所在那一行的右端**（2026-10-17 作者：「这个坐标固定在第二行的右侧吧」）。
-   *   它是工具栏最后一项 + `margin-left:auto` ⇒ 前面的撑开格吃掉所有空位，它自然靠右；
-   *   窄窗口挤成两行时，它落在第二行、也还是贴着那一行的右端。
-   */
-  margin-left: auto;
+/*
+ * 坐标读数浮在画布左下角（2026-12-05 作者：「它一出现就把上面那一行顶高，图跟着一缩一缩」）。
+ *
+ * 位置绝对、`pointer-events: none`：既不占工具栏一行，也不吃画布上的拖拽。
+ * 宽度随文字变，但它不在任何流的旁边 —— 变多少都不影响别人的排版。
+ */
+.readoutFloat {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  z-index: 3;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--w-card) 78%, transparent);
   font-size: var(--w-fs-base);
   color: var(--w-t2);
   white-space: nowrap;
+  pointer-events: none;
 }
 
 /*
@@ -96,6 +123,195 @@
   text-align: right;
 }
 
+/* ---------- 选图模态框（带缩略图，按组摆） ---------- */
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 2px 0 6px;
+}
+
+.pickerNote {
+  margin: 0;
+  font-size: var(--w-fs-base);
+  color: var(--w-t2);
+}
+
+.pickGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pickGroupName {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--w-fs-md);
+  font-weight: 600;
+  color: var(--w-t1);
+}
+
+.pickGroupCount {
+  font-size: var(--w-fs-base);
+  font-weight: 400;
+  color: var(--w-t3);
+}
+
+/* 组的序号 = 它在台账 `[[groups]]` 里的位置（管理分组里排的 1、2、3） */
+.pickGroupNo {
+  flex: none;
+  min-width: 18px;
+  font-size: var(--w-fs-base);
+  font-weight: 600;
+  color: var(--w-t3);
+  text-align: right;
+}
+
+/*
+ * 图卡左上角序号：**整组统一数**（1、2、3、4），与教程页序 / 客户端「第 n 页」同一套数。
+ */
+.pickNo {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--w-card);
+  color: var(--w-t2);
+  border: 1px solid var(--w-line);
+  font-size: var(--w-fs-xs);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.pickGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+/* 一张图一张卡：缩略图在上、名字与文案在下；当前那张带蓝框与「当前」角标 */
+.pickCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--w-line);
+  border-radius: var(--w-r-btn);
+  background: var(--w-card);
+  text-align: left;
+}
+
+.pickCard:hover {
+  border-color: var(--w-line-strong);
+  background: var(--w-hover);
+}
+
+.pickCard[data-on='yes'] {
+  border-color: var(--w-primary);
+  box-shadow: 0 0 0 1px var(--w-primary);
+}
+
+/* 卡片主点区（选这张图）：本身是一颗按钮，铺满卡片上方 */
+.pickOpen {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickThumb {
+  /* 角上那个序号徽标定位用（`.pickNo`） */
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--w-r-input);
+  background: var(--w-card-inner);
+  overflow: hidden;
+}
+
+.pickThumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.pickCardName {
+  font-size: var(--w-fs-base);
+  color: var(--w-t1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 教程页给这张卡片的文案：页说明 + 对应步骤正文 */
+.pickMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+
+.pickCaption,
+.pickStep {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+}
+
+.pickCaption {
+  color: var(--w-t2);
+  font-size: var(--w-fs-xs);
+}
+
+.pickStep {
+  color: var(--w-t3);
+  font-size: var(--w-fs-xs);
+}
+
+.pickEdit {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--w-primary);
+  font: inherit;
+  font-size: var(--w-fs-xs);
+  cursor: pointer;
+}
+
+.pickEdit:hover {
+  text-decoration: underline;
+}
+
+.pickNow {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--w-primary);
+  color: #fff;
+  font-size: var(--w-fs-xs);
+  line-height: 1.5;
+}
+
 /* ---------- 左边：画布 ---------- */
 
 .body {
@@ -104,6 +320,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
   gap: 10px;
+  /* 坐标读数浮在画布左下角（见 `.readoutFloat`） */
+  position: relative;
 }
 
 .stage {
@@ -255,6 +473,73 @@
   color: #fff;
   background: var(--acc);
   border-radius: 999px;
+}
+
+/* 框旁文字标签：框外上方的强调色药丸 + 白字（与 `render.rs` 的 draw_label_pill 对齐） */
+.markLabel {
+  position: absolute;
+  --label: calc(var(--label-size, 8.5px) / var(--zoom-k, 1));
+  --label-gap: calc(var(--label) / 5.7);
+  left: 0;
+  bottom: calc(100% + var(--label-gap));
+  color: var(--acc);
+  font-family: 'MKP Annotation', 'MKP Badge', system-ui, sans-serif;
+  font-size: var(--label);
+  line-height: 1.4;
+  white-space: pre;
+  pointer-events: none;
+  text-shadow:
+    0 calc(var(--label) * 0.06) 0 rgb(0 0 0 / 60%),
+    0 calc(var(--label) * -0.06) 0 rgb(0 0 0 / 60%),
+    calc(var(--label) * 0.06) 0 rgb(0 0 0 / 60%),
+    calc(var(--label) * -0.06) 0 rgb(0 0 0 / 60%);
+}
+
+.markLabel[data-pos='bottom'] {
+  top: calc(100% + var(--label-gap));
+  bottom: auto;
+}
+
+.markLabel[data-pos='right'] {
+  left: calc(100% + var(--label-gap));
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+
+.markLabel[data-pos='left'] {
+  right: calc(100% + var(--label-gap));
+  left: auto;
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+
+/* 独立文字：左上角定位，强调色字 + 深色描边；与 `render.rs` 的 draw_free_text 对齐 */
+.textMark {
+  --acc: #20b25a;
+  --text: calc(var(--text-size, 16px) / var(--zoom-k, 1));
+  position: absolute;
+  font-family: 'MKP Annotation', 'MKP Badge', system-ui, sans-serif;
+  font-size: var(--text);
+  line-height: 1.4;
+  color: var(--acc);
+  white-space: pre;
+  cursor: move;
+  text-shadow:
+    0 calc(var(--text) * 0.05) 0 rgb(0 0 0 / 60%),
+    0 calc(var(--text) * -0.05) 0 rgb(0 0 0 / 60%),
+    calc(var(--text) * 0.05) 0 rgb(0 0 0 / 60%),
+    calc(var(--text) * -0.05) 0 rgb(0 0 0 / 60%);
+}
+
+[data-theme='dark'] .textMark {
+  --acc: #2f9e5b;
+}
+
+.textMark[data-on='yes'] {
+  outline: calc(1.5px / var(--zoom-k, 1)) dashed var(--accent);
+  outline-offset: calc(2px / var(--zoom-k, 1));
 }
 
 /*
@@ -492,6 +777,14 @@
   background: var(--accent-soft);
 }
 
+/* 列表里的独立文字行：T 徽标（与框的编号圆点区分） */
+.rowTextBadge {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  border-radius: 4px;
+  font-family: var(--w-mono);
+}
+
 .rowBadge {
   flex: none;
   display: grid;
@@ -594,6 +887,11 @@
    退格删的是"没见过的空"，很别扭。左对齐 + 聚焦把光标送到末尾（见 `onNumFocus`）就顺手了。 */
 .numInp {
   text-align: left;
+}
+
+/* 序号就两位数字：别跟备注一样铺满一行 */
+.stepInp {
+  flex: 0 0 64px;
 }
 
 .noteRow {

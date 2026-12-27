@@ -2,13 +2,17 @@
 # 闸②：拒绝对 main 的任何 push
 # 闸③：拒绝非快进（force）推送
 # 闸④：拒绝删除 main 与 tag（普通分支放行）
-# 闸⑤：推 tag 时，tag 名必须等于 v<package.json version>、必须 annotated、必须在 main 上
-# 闸⑧：产物边界 —— 开发时生成的东西不许混进正式交付（见 scripts/check-artifact-boundary.mjs）
-# 闸⑩：Rust 静态检查 —— fmt + clippy，与 CI 的 rust job 同一份命令
-# 闸⑪：界面文字 —— 描述位不写破折号补解释 / 括号补丁 / 超长（docs/COPY-STYLE.md）
+# 闸⑤：推软件发布 tag（v*）时，tag 名必须等于 v<package.json version>、必须 annotated、必须在 main 上；
+#       预设 tag（preset-v* / slicer-v*）只要求 annotated，不要求 main（功能分支是正常发布分支）。
+#
+# 闸⑧（产物边界）/ 闸⑩（Rust 静态检查）/ 闸⑪（界面文字）等「本次变更触发什么检查」
+# 统一由 scripts/check/hook-gate.mjs 按 scripts/lib/check-policy.mjs 决定：
+#   - 范围只取本次真正推上去的提交（stdin 的 remote_sha..local_sha），不看分支累计历史；
+#   - 只跑快速白名单：不跑 cargo test，不调 check:rust / check:web / check:full；
+#   - 正式发布事务（preset publish）永远不会从这里进入。
 #
 # 逃生开关：ALLOW_PUSH_MAIN=1  ALLOW_FORCE_PUSH=1  ALLOW_DELETE_REMOTE=1  ALLOW_TAG_MISMATCH=1
-#           ALLOW_PRESET_ARTIFACTS=1（只放掉闸⑧）  ALLOW_RUST_CHECK=1（只放掉闸⑩）
+#           ALLOW_PRESET_ARTIFACTS=1（只放掉产物边界）  ALLOW_RUST_CHECK=1（只放掉 Rust 静态检查）
 #
 # 闸②在本仓库是**无条件拦截**，与试验场不同。试验场的判据是「结果校验」——
 # 推 main 时看 tip 有没有对应版本号的 annotated tag，因为那边 main 由本地合并推进。
@@ -29,12 +33,10 @@ tag_msg=
 
 VER=$(pkg_version)
 
-# 闸⑨：版本号策略（2026-11-04）—— 已发布的号永不再用；开发版本必须是下一个号的 -dev。
-# 只为拦「把开发版本写成已发布号 / 发布后忘了 next」，不判断本次推的是哪条分支。
-node scripts/version.mjs check || exit 1
-
-# 闸⑪：文案（没有逃生开关 —— 文案坏了不该靠一句环境变量放过去）
-node scripts/check-copy.mjs || exit 1
+# 把 stdin 上的 refs 存一份：安全闸要读，hook-gate 也要读（stdin 只能消费一次）。
+refs_file="$GIT_DIR_ABS/mkp-prepush-refs.$$"
+trap 'rm -f "$refs_file"' EXIT HUP INT TERM
+cat >"$refs_file"
 
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ -z "$remote_ref" ] && continue
@@ -77,6 +79,19 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     refs/tags/*)
       name=${remote_ref#refs/tags/}
 
+      # 预设 Tag 独立命名空间（preset-v* / slicer-v*）：不参与软件 v* 的名字/凭据校验。
+      # 它标记的是一份不可变预设快照，不是客户端发版；只要求 annotated，不要求 main 祖先
+      # （功能分支是正常发布分支，不要求合并 main）。当前发布流程也不创建/推送 preset Git Tag。
+      case "$name" in
+        preset-v*|slicer-v*)
+          if [ "$(git cat-file -t "$name" 2>/dev/null)" != "tag" ]; then
+            tag_bad=1
+            tag_msg="预设 tag '$name' 必须是 annotated（git tag -a）"
+          fi
+          continue
+          ;;
+      esac
+
       #
       # **只认发布事务推的 tag**（2026-11-18 作者：「任何文件都拦不住」，要机械的）。
       #
@@ -95,13 +110,24 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       elif [ "$(git cat-file -t "$name" 2>/dev/null)" != "tag" ]; then
         tag_bad=1
         tag_msg="tag '$name' 是轻量 tag，发布 tag 必须是 annotated（git tag -a）"
+      elif [ "${MKP_PREVIEW_BRANCH_RELEASE:-}" = "1" ]; then
+        # preview 分支发布：tag 来自当前工作分支，不要求 main 祖先（仍必须带发布事务标记）
+        case "$name" in
+          *-preview.*) ;;
+          *)
+            if ! git merge-base --is-ancestor "$name^{commit}" main 2>/dev/null; then
+              tag_bad=1
+              tag_msg="tag '$name' 指向的提交不在 main 上"
+            fi
+            ;;
+        esac
       elif ! git merge-base --is-ancestor "$name^{commit}" main 2>/dev/null; then
         tag_bad=1
         tag_msg="tag '$name' 指向的提交不在 main 上"
       fi
       ;;
   esac
-done
+done <"$refs_file"
 
 fail=0
 pending_bypass=
@@ -170,49 +196,19 @@ if [ "$push_main" = "1" ]; then
   fi
 fi
 
-# ---------- 闸⑧：产物边界 ----------
-#
-# 只在**变更里碰到那几层生成物**时才跑：日常改代码 / 前端不该被它拖慢。
-# 判据与 CI 完全同一份（`scripts/check-artifact-boundary.mjs`）——
-# 本地拦一次，CI 再拦一次，`--no-verify` 绕不过远端那一道。
-#
-# ★ 基准用 `origin/main`：它可能比本地 `main` 旧一点，那只会让检查更宽松（少报），
-#   不会误伤；真正的兜底在 CI（那边 checkout 全历史、与 PR base 比）。
-boundary_paths=$(git diff --name-only "origin/main...HEAD" 2>/dev/null | grep -E '^(presets/|crates/preset/assets/presets/|src-tauri/src/runtime/catalog\.generated\.json)' || true)
-if [ -n "$boundary_paths" ]; then
-  if ALLOW_PRESET_ARTIFACTS="$ALLOW_PRESET_ARTIFACTS" npm run --silent check:artifacts; then
-    :
-  else
-    if [ "$ALLOW_PRESET_ARTIFACTS" = "1" ]; then
-      pending_bypass="$pending_bypass ALLOW_PRESET_ARTIFACTS"
-    else
-      fail=1
-    fi
-  fi
+if [ "$fail" = "1" ]; then
+  echo "" >&2
+  exit 1
 fi
 
-# ---------- 闸⑩：Rust 静态检查 ----------
-#
-# CI 里最先红的两样就是 `cargo fmt --check` 与 `clippy -D warnings`，而它们不跑测试、
-# 不打包 —— 本地十几秒到一分钟就能给结论。放在 push 之前，省掉"推上去等三五分钟才
-# 发现少一个换行 / 用了 std::fs::write"。
-#
-# 只在**本次推送范围里有 Rust 改动**时跑：纯前端 / 纯文档的推送不该被 clippy 拖慢。
-# 测试不在这里 —— 全量 cargo test 是分钟级，按 AGENTS.md §8.2 只跑改动相关的。
-rust_paths=$(git diff --name-only "origin/main...HEAD" 2>/dev/null \
-  | grep -E '(^|/)Cargo\.(toml|lock)$|\.rs$' || true)
-if [ -n "$rust_paths" ]; then
-  echo "" >&2
-  echo "  闸⑩：本次推送动了 Rust —— 跑 fmt + clippy（与 CI 同一条）" >&2
-  if ALLOW_RUST_CHECK="$ALLOW_RUST_CHECK" npm run --silent check:rust; then
-    :
-  else
-    if [ "$ALLOW_RUST_CHECK" = "1" ]; then
-      pending_bypass="$pending_bypass ALLOW_RUST_CHECK"
-    else
-      fail=1
-    fi
+# ---------- 本次推送范围触发的快速检查（钩子只做入口，不自己判路径） ----------
+if command -v node >/dev/null 2>&1; then
+  if ! node scripts/check/hook-gate.mjs pre-push <"$refs_file"; then
+    fail=1
   fi
+else
+  echo "  闸⑧：PATH 里没有 node，无法执行本次推送的检查。" >&2
+  fail=1
 fi
 
 if [ "$fail" = "1" ]; then

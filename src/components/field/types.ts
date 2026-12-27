@@ -18,6 +18,17 @@
 /** 五种控件形态。`gcode` 不由共用件画（多行文本塞不进一行，也塞不进格子），交宿主给块 */
 export type FieldControlType = 'number' | 'switch' | 'choice' | 'text' | 'gcode'
 
+/** 数值零的含义。只决定「给我看的字」，不改原文、不改处理逻辑。 */
+export type FieldZeroSemantics =
+  | 'Disabled'
+  | 'LiteralZero'
+  | 'NoEffect'
+  | 'Invalid'
+  | 'Auto'
+  | 'Unset'
+  | 'NotApplicable'
+  | 'Unknown'
+
 export interface FieldOption {
   value: string
   label: string
@@ -31,6 +42,13 @@ export interface FieldOption {
   labelTw?: string
   /** 选项右边那一列小字（「3 个版本共用」/「2 处自有」）。下拉与分段都支持 */
   note?: string
+  /**
+   * 下拉列表里的分组标题（同一组的连续选项只在组首画一次标题）。
+   *
+   * 只给需要分组的清单用（「打开模型」的校准模型 / 测试模型）；不设的分组不画标题，
+   * 其余调用点一个像素不动。
+   */
+  group?: string
   /**
    * 这一档已经弃用（C13）。**调用方说了算，共用件只负责画**：分段与下拉都给
    * 标签划一条线（其余照旧可点 —— 能不能落盘是调用方那道闸的事）。
@@ -59,6 +77,8 @@ export interface FieldSchema {
    * 摆一个 `0.00` 会让人读成"不挤出"。判据来自注册表的 `zeroMeansAuto`，不按 key 写死。
    */
   zeroMeansAuto?: boolean
+  /** 零值语义（注册表 `zeroSemantics`）：只用于显示，未登记保持原样 */
+  zeroSemantics?: FieldZeroSemantics
   /**
    * 那个「自动」是多少（2026-11-13）：跟着 `from` 的当前值算。
    * 缺这一格 = 只说得清"是自动"，说不清数 —— 界面就只写「自动」。

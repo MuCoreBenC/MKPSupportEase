@@ -223,6 +223,11 @@
   color: var(--text-3);
 }
 
+/* 正在取预设：mm 留位不露脸，和真值 / 空态占同一格 */
+.unit[data-ghost='true'] {
+  visibility: hidden;
+}
+
 /* 还没有值：一条横杠。宽度按框那一格给，切到有值时不跳 */
 .axisBlank {
   display: inline-block;

@@ -29,6 +29,13 @@ import { Modal } from '../../components/modal'
 import { Tip } from '../../components/tooltip'
 import { useT } from '../../i18n'
 import type { StringKey, Tr } from '../../i18n'
+import { appStateMutated } from '../state/appState'
+import {
+  clientPrefsResetMutated,
+  deliveryMutated,
+  sourceMutated,
+} from '../state/deliveryState'
+import { presetPrefsMutated, reloadPresetPrefs } from '../state/presetPrefs'
 import { usePostprocPrefs } from '../state/usePostprocPrefs'
 import { Btn } from '../ui/Controls'
 import ts from '../presets/TextDiffModal.module.css'
@@ -48,6 +55,10 @@ const RESET_PATCH = {
   autoTopOnAsk: null,
   forceCalibrationMode: null,
   glueBottomEnabled: null,
+  suppressAmsUnload: null,
+  directSkipLoad: null,
+  directSkipBedLeveling: null,
+  endStageRetractEnabled: null,
   underSupportEnabled: null,
   underSupportMm: null,
   skipVibrationCalibration: null,
@@ -58,7 +69,9 @@ const RESET_PATCH = {
   xyCalibrationDwellSec: null,
   bedGlueEnabled: null,
   bedGlueAllModels: null,
+  bedGlueWaitSeconds: null,
   autoTowerPosition: null,
+  calibrationTowerWipeEnabled: null,
 } as const
 
 /** 对比表里的 16 行（顺序与设置页出现顺序一致；标签走文案表，与设置页同一句） */
@@ -73,11 +86,17 @@ const ITEMS: { key: keyof PostprocPrefsView['factory']; label: StringKey }[] = [
   { key: 'calibrationSafeLiftMm', label: 'settings.calib.calibLift' },
   { key: 'zCalibrationDwellSec', label: 'settings.calib.zDwell' },
   { key: 'xyCalibrationDwellSec', label: 'settings.calib.xyDwell' },
+  { key: 'calibrationTowerWipeEnabled', label: 'settings.calib.towerWipe' },
   { key: 'underSupportEnabled', label: 'settings.under.enable' },
   { key: 'underSupportMm', label: 'settings.under.margin' },
   { key: 'glueBottomEnabled', label: 'settings.postproc.glueBottom' },
+  { key: 'suppressAmsUnload', label: 'settings.postproc.amsUnload' },
+  { key: 'directSkipLoad', label: 'settings.postproc.directSkipLoad' },
+  { key: 'directSkipBedLeveling', label: 'settings.postproc.directSkipLeveling' },
+  { key: 'endStageRetractEnabled', label: 'settings.postproc.endRetract' },
   { key: 'bedGlueEnabled', label: 'settings.glue.enable' },
   { key: 'bedGlueAllModels', label: 'settings.glue.allModels' },
+  { key: 'bedGlueWaitSeconds', label: 'settings.glue.wait' },
   { key: 'autoTowerPosition', label: 'settings.postproc.tower' },
 ]
 
@@ -87,7 +106,6 @@ const CLIENT_ITEMS: { key: keyof ClientPrefsSlice; label: StringKey }[] = [
   { key: 'locale', label: 'settings.locale.label' },
   { key: 'autoCleanHistory', label: 'settings.history.label' },
   { key: 'autoCheckUpdate', label: 'settings.update.autoCheck' },
-  { key: 'copiesFollowCloud', label: 'settings.presets.copies' },
   { key: 'autoCopyScript', label: 'settings.presets.autoCopy' },
   { key: 'autoUseAfterDownload', label: 'settings.presets.autoUse' },
   { key: 'source', label: 'settings.advanced.sourceLabel' },
@@ -224,11 +242,17 @@ export default function ResetPostprocDefaults({ host }: { host: HTMLElement | nu
       setBusy(false)
       setOpen(false)
       /*
-       * 盘上的偏好换过了：主题 / 语言 / 预设三档 / 数据源那些组件只在挂载时读一次，
-       * 不重载就会继续显示旧档（作者 2026-11-18：「很多都没恢复」看的就是这个）。
-       * 整窗重载是唯一一处能保证整页都对上盘的办法，与备份恢复那颗同一条做法。
+       * 盘上的偏好换过了，逐条广播让还挂着的组件当场重读（不再整窗重载）：
+       * 主题 / 语言走 AppState，预设三档先整份重读快照再广播代次（预设页与参数页
+       * 据此重读本地文件 / 身份账本），数据源链走 `sourceMutated` / `deliveryMutated`，
+       * 设置页自己那几格只读一次的格走 `clientPrefsResetMutated`。
        */
-      window.setTimeout(() => window.location.reload(), 400)
+      appStateMutated()
+      void reloadPresetPrefs()
+      presetPrefsMutated()
+      sourceMutated()
+      deliveryMutated()
+      clientPrefsResetMutated()
     })()
   }
 

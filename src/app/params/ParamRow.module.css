@@ -115,6 +115,19 @@
   color: var(--text-3);
 }
 
+/*
+ * 档位隐含值（快速档下的那四行）：看得见、压暗、点一下即切自定义。
+ * 只压控件那一段，行名照常 —— 与 blocked 的置灰观感一致，但不 disabled。
+ */
+.modeLock {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.modeLock:hover {
+  opacity: 0.7;
+}
+
 /* 弃用徽章：永远横着，控件左边那一枚 */
 .depBadge {
   display: inline-flex;
@@ -491,23 +504,23 @@
   word-break: break-all;
 }
 
-[data-density='mini'] .row {
+[data-density='compact'] .row {
   min-height: 52px;
   padding: 8px 12px;
   gap: 10px;
 }
 
-[data-density='mini'] .detail {
+[data-density='compact'] .detail {
   grid-template-columns: 56px 1fr;
   padding: 2px 12px 12px;
 }
 
 /* mini 档窄：右栏收一档，别把左边那七格挤成一条缝 */
-[data-density='mini'] .detailWrap {
+[data-density='compact'] .detailWrap {
   gap: 12px;
 }
 
-[data-density='mini'] .cloudPane {
+[data-density='compact'] .cloudPane {
   flex-basis: 188px;
   margin: 2px 12px 12px 0;
   padding-left: 12px;

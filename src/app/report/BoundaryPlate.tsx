@@ -49,6 +49,23 @@ export default function BoundaryPlate({
     ...(modelMap?.forbiddenZones !== undefined
       ? { forbiddenZones: modelMap.forbiddenZones }
       : null),
+    /* 塔的位置由后端给出，越界图也画出来（只是不画塔身） */
+    ...(boundary.towerBbox !== undefined && boundary.towerBbox !== null
+      ? { towerBbox: boundary.towerBbox }
+      : null),
+    /* 塔的真实形状直接交给同一套 TowerCoreSvg，不在这里另画一个框 */
+    ...(boundary.towerShape != null
+      ? {
+          tower: {
+            outerStructure: boundary.towerShape.outerStructure,
+            bodyMm: boundary.towerShape.bodyMm,
+            ribWidth: boundary.towerShape.ribWidth,
+            ribExtraLength: boundary.towerShape.ribExtraLength,
+            ribFilletWall: boundary.towerShape.ribFilletWall,
+            sheathBaseExpand: boundary.towerShape.sheathBaseExpand,
+          },
+        }
+      : null),
   }
 
   return (
@@ -56,6 +73,8 @@ export default function BoundaryPlate({
       collision={collision}
       machineType={machineType}
       noTower
+      towerOptional
+      hideTowerBox
       height={height}
       label={tr('report.boundaryMap.label')}
       allowed={boundary.limit ?? null}

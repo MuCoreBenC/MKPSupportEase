@@ -257,33 +257,45 @@ pub fn noop_tick(_: &Tick) {}
 /// `plan.attempts` 趟之内，只要失败是运输类的就按 `2^n` 退避再来；内容类的错一次也不重来。
 /// 每一趟开始时发一次 [`Stage::Connecting`]，之后每 CHUNK 发一次 [`Stage::Transferring`]。
 pub fn get_bytes(url: &str, plan: &GetPlan<'_>, on_tick: &OnTick<'_>) -> Result<Vec<u8>, AppError> {
-    let attempts = plan.attempts.max(1);
-    let mut last: Option<AppError> = None;
+    let max_transport = plan.attempts.max(1);
+    let mut transport_failures: u32 = 0;
+    let mut status_retry_used = false;
+    let mut tries: u32 = 0;
 
-    for attempt in 0..attempts {
-        if attempt > 0 {
-            let waited = plan.backoff.saturating_mul(1 << (attempt - 1));
+    loop {
+        if tries > 0 {
+            let waited = plan.backoff.saturating_mul(1 << (tries - 1));
             if !waited.is_zero() {
                 std::thread::sleep(waited);
             }
         }
+        tries += 1;
         tick(Stage::Connecting, plan.file_name, 0, None, on_tick);
         match try_once(url, plan, on_tick) {
             Ok(bytes) => return Ok(bytes),
-            Err((err, retryable)) if retryable => {
-                tracing::warn!(attempt = attempt + 1, "取字节失败，退出重试：{}", err);
-                last = Some(err);
+            Err((err, RetryClass::No)) => return Err(err),
+            Err((err, RetryClass::StatusOnce)) => {
+                if status_retry_used {
+                    return Err(err.with_detail(format!(
+                        "HTTP 状态错误在重试 1 次后仍失败（共试 {tries} 次）：{}",
+                        plan.file_name
+                    )));
+                }
+                status_retry_used = true;
+                tracing::warn!(attempt = tries, "状态错误，退避后重试一次：{}", err);
             }
-            Err((err, _)) => return Err(err),
+            Err((err, RetryClass::Transport)) => {
+                transport_failures += 1;
+                tracing::warn!(attempt = tries, "取字节失败，退出重试：{}", err);
+                if transport_failures >= max_transport {
+                    return Err(err.with_detail(format!(
+                        "试了 {max_transport} 趟都没能从远端拿到 {}",
+                        plan.file_name
+                    )));
+                }
+            }
         }
     }
-
-    Err(last
-        .expect("趟数 >= 1，走不到这里却没有错误")
-        .with_detail(format!(
-            "试了 {attempts} 趟都没能从远端拿到 {}",
-            plan.file_name
-        )))
 }
 
 /// 单趟 GET。返回 `(错误, 这个错是否值得重试)` —— 分类型这件事在这一层做，
@@ -292,7 +304,7 @@ fn try_once(
     url: &str,
     plan: &GetPlan<'_>,
     on_tick: &OnTick<'_>,
-) -> Result<Vec<u8>, (AppError, bool)> {
+) -> Result<Vec<u8>, (AppError, RetryClass)> {
     fetch_once(&build_agent(), url, plan, on_tick)
 }
 
@@ -306,10 +318,10 @@ fn fetch_once(
     url: &str,
     plan: &GetPlan<'_>,
     on_tick: &OnTick<'_>,
-) -> Result<Vec<u8>, (AppError, bool)> {
+) -> Result<Vec<u8>, (AppError, RetryClass)> {
     let response = agent.get(url).call().map_err(|e| {
         let err = transport_error(url, &e);
-        (err, retryable(&e))
+        (err, retry_class(&e))
     })?;
 
     let (parts, body) = response.into_parts();
@@ -338,7 +350,7 @@ fn fetch_once(
                             &[("v1", plan.file_name)],
                         ))
                         .with_detail(e.to_string()),
-                        true,
+                        RetryClass::Transport,
                     ));
                 }
                 return Err((
@@ -347,7 +359,7 @@ fn fetch_once(
                         &[("v1", plan.file_name)],
                     ))
                     .with_detail(e.to_string()),
-                    false,
+                    RetryClass::No,
                 ));
             }
         };
@@ -365,7 +377,7 @@ fn fetch_once(
                             ("v3", &bytes.len().to_string()),
                         ],
                     )),
-                    false,
+                    RetryClass::No,
                 ));
             }
         }
@@ -521,15 +533,27 @@ fn content_length(headers: &ureq::http::HeaderMap) -> Option<u64> {
         .ok()
 }
 
-/// 运输类错误才重试。**404/500 是答案，不是故障** —— 它们下一次回答也一样
-fn retryable(e: &ureq::Error) -> bool {
-    matches!(
-        e,
+/// 错误的重试分类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RetryClass {
+    /// 内容类错误（404 等）：一次也不重试。
+    No,
+    /// 运输类错误：沿用 `plan.attempts`（默认共 3 趟）与指数退避。
+    Transport,
+    /// HTTP 429 / 503：只重试一次（带退避），不占运输类趟数。
+    StatusOnce,
+}
+
+/// **404/500 是答案，不是故障**；只有运输类错误与 429/503 值得再问一次。
+fn retry_class(e: &ureq::Error) -> RetryClass {
+    match e {
         ureq::Error::Io(_)
-            | ureq::Error::Timeout(_)
-            | ureq::Error::ConnectionFailed
-            | ureq::Error::HostNotFound
-    )
+        | ureq::Error::Timeout(_)
+        | ureq::Error::ConnectionFailed
+        | ureq::Error::HostNotFound => RetryClass::Transport,
+        ureq::Error::StatusCode(429) | ureq::Error::StatusCode(503) => RetryClass::StatusOnce,
+        _ => RetryClass::No,
+    }
 }
 
 /// 把 ureq 的错说成人听得懂的话，并把错的性质留在 [`AppError.code`] 里
@@ -594,6 +618,27 @@ pub fn stream_get(url: &str) -> Result<ureq::http::Response<ureq::Body>, AppErro
 
 pub fn get_release(release_url: &str) -> Result<Vec<u8>, AppError> {
     get_bytes(release_url, &GetPlan::new(RELEASE_FILE), &noop_tick)
+}
+
+/// 取一份**已验签**的软件发布清单（客户端唯一取清单入口）。
+///
+/// 同取 `<url>` 与 `<url>.sig`，先验签清单原始字节、再解析；`.sig` 缺失报「更新信息
+/// 缺少签名」（带稳定错误码），签名不匹配报「更新信息校验失败」。内容类错误不重试。
+/// 任何旁路都不许绕过这一口 —— 验签是信任根，不是可选装饰。
+pub fn get_release_verified(
+    release_url: &str,
+) -> Result<super::release_info::ReleaseInfo, AppError> {
+    let bytes = get_release(release_url)?;
+    let sig_url = format!("{release_url}.sig");
+    let sig_bytes = match get_bytes(&sig_url, &GetPlan::new(RELEASE_FILE), &noop_tick) {
+        Ok(bytes) => bytes,
+        Err(e) if e.code == crate::error::ErrorCode::NotFound => {
+            return Err(super::release_signature::missing_signature());
+        }
+        Err(e) => return Err(e),
+    };
+    let sig = String::from_utf8_lossy(&sig_bytes);
+    super::release_info::parse_verified(&bytes, &sig)
 }
 
 /// 匿名使用统计的一次心跳。**发一次 GET 就走，响应体只读掉不解析**。
@@ -948,6 +993,7 @@ mod tests {
             version_id: "STANDARD".to_owned(),
             sha256: Some(super::super::catalog::hex(&sha2::Sha256::digest(content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         }
     }
 
@@ -994,11 +1040,11 @@ mod tests {
         );
     }
 
-    /// 第三圈第一刀的端到端：**BBS 配置走同一条管道**（真 HTTP → SHA → 落在
-    /// `catalog.path` 说的那一格，A 类是 `assets/bbs/…`）。
+    /// 第三圈第一刀的端到端：**BBS 配置走同一条管道**（真 HTTP → SHA → 内容仓库）。
     ///
-    /// 这条守的是"新增一种资源不再新增一套下载系统"：除了 `kind` 与落点目录，
-    /// 它与预设那一支走的是**同一个 `deliver`、同一道 SHA 闸、同一套归档**。
+    /// 这条守的是"新增一种资源不再新增一套下载系统"：BBS 与 MKP 都是文本型
+    /// 版本资产，共用 `deliver`、内容仓库、索引、SHA 闸与归档；模型等固定资产
+    /// 才按 `catalog.path` 直接落盘。
     #[test]
     fn bbs_config_rides_the_same_pipeline() {
         let content = "{\"type\":\"process\",\"version\":\"0.2\"}\n"
@@ -1012,6 +1058,7 @@ mod tests {
             version_id: String::new(),
             sha256: Some(super::super::catalog::hex(&sha2::Sha256::digest(&content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         };
         let server = TestServer::start(vec![Reply::Bytes(content.clone())]);
         let root = fresh_root();
@@ -1022,9 +1069,8 @@ mod tests {
 
         assert_eq!(
             target,
-            root.path()
-                .join("assets/bbs/Process/0.2mm/MKPProcess A1 0.2 0.10.json"),
-            "BBS 配置落在 assets/bbs/ 下（`catalog.path` 说的那一格），与预设分开"
+            super::super::content::content_path(root.path(), file.expected_sha().unwrap()),
+            "BBS 配置是内容型资产，落在内容仓库"
         );
         assert_eq!(std::fs::read(&target).expect("读到"), content);
         assert_eq!(
@@ -1046,6 +1092,7 @@ mod tests {
             version_id: String::new(),
             sha256: Some(super::super::catalog::hex(&sha2::Sha256::digest(&content))),
             size: Some(content.len() as u64),
+            ..Default::default()
         };
         let server = TestServer::start(vec![Reply::Bytes(content.clone())]);
         let root = fresh_root();
@@ -1120,7 +1167,11 @@ mod tests {
             crate::error::ErrorCode::Io,
             "卡住要报 IO：{err:?}"
         );
-        assert!(worth_retrying, "超时是运输类故障，值得再试一次");
+        assert_eq!(
+            worth_retrying,
+            RetryClass::Transport,
+            "超时是运输类故障，值得再试一次"
+        );
         assert!(
             started.elapsed() < Duration::from_secs(5),
             "没实现超时的话这里会一直等下去：{:?}",
@@ -1211,5 +1262,73 @@ mod tests {
         assert_eq!(Stage::Transferring.as_str(), "transferring");
         assert_eq!(Stage::Done.as_str(), "done");
         assert_eq!(Stage::Failed.as_str(), "failed");
+    }
+    /// 偶发回源 503：退避后重试一次成功
+    #[test]
+    fn retries_503_once_then_succeeds() {
+        let content = "# from retry 503\n".as_bytes().to_vec();
+        let server = TestServer::start(vec![
+            Reply::Status(503, b"busy".to_vec()),
+            Reply::Bytes(content.clone()),
+        ]);
+        let got = get_bytes(
+            &server.url("catalog.json"),
+            &quick_plan("catalog.json"),
+            &noop_tick,
+        )
+        .expect("503 一次后该成功");
+        assert_eq!(got, content);
+        assert_eq!(server.hits(), 2, "503 之后重试一次就成");
+    }
+
+    /// 429 同样只重试一次
+    #[test]
+    fn retries_429_once_then_succeeds() {
+        let content = "# from retry 429\n".as_bytes().to_vec();
+        let server = TestServer::start(vec![
+            Reply::Status(429, b"slow down".to_vec()),
+            Reply::Bytes(content.clone()),
+        ]);
+        let got = get_bytes(
+            &server.url("catalog.json"),
+            &quick_plan("catalog.json"),
+            &noop_tick,
+        )
+        .expect("429 一次后该成功");
+        assert_eq!(got, content);
+        assert_eq!(server.hits(), 2);
+    }
+
+    /// 连续 503 只重试一次（总共 2 次尝试），不按运输类跑满三趟
+    #[test]
+    fn gives_up_after_one_status_retry() {
+        let server = TestServer::start(vec![Reply::Status(503, b"busy".to_vec())]);
+        let e = get_bytes(
+            &server.url("catalog.json"),
+            &quick_plan("catalog.json"),
+            &noop_tick,
+        )
+        .unwrap_err();
+        assert_eq!(e.code, crate::error::ErrorCode::Io);
+        assert!(e.message.contains("503"), "保留原 HTTP 文案：{}", e.message);
+        assert!(
+            e.detail.unwrap_or_default().contains("2 次"),
+            "detail 说明已试次数"
+        );
+        assert_eq!(server.hits(), 2, "只多试一次");
+    }
+
+    /// 500 仍不重试（保持既有口径）
+    #[test]
+    fn server_error_500_is_not_retried() {
+        let server = TestServer::start(vec![Reply::Status(500, b"boom".to_vec())]);
+        let e = get_bytes(
+            &server.url("catalog.json"),
+            &quick_plan("catalog.json"),
+            &noop_tick,
+        )
+        .unwrap_err();
+        assert_eq!(e.code, crate::error::ErrorCode::Io);
+        assert_eq!(server.hits(), 1, "500 仍是一次尝试就返回");
     }
 }

@@ -21,16 +21,17 @@
  *   没板规格（目录拉不到 / 机型没配板）：退回圆角矩形热床，事实照画 —— 不因为
  *   一层装饰缺席就把整块图吞掉。
  */
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import TowerCoreSvg from '../params/TowerCoreSvg'
-import { api } from '../../api'
-import type { Machine, Plate, ReportBoundaryPiece, ReportBox4, ReportCollision } from '../../api'
+import type { ReportBoundaryPiece, ReportBox4, ReportCollision } from '../../api'
 import { useT } from '../../i18n'
 import ZoomLayer from '../../components/zoom/ZoomLayer'
-import { useSourceRevision } from '../state/deliveryState'
-import { arrowPathOf, minArrowLength } from './arrowGeometry'
+import { useInsideModal } from '../../components/modal/modalHeadSlot'
+import { arrowPathOf, fineArrowOf, minArrowLength } from './arrowGeometry'
 import { boundaryNumbering } from './boundaryNumbering'
+import { rasterScreenRect } from './rasterRect'
+import { useMachinePlate } from './plateWorld'
 import s from './CollisionMap.module.css'
 
 interface Props {
@@ -74,6 +75,13 @@ interface Props {
    */
   noTower?: boolean
   /**
+   * 越界这一屏：即使 `noTower` 也把后端给的 `towerBbox` 画出来（只画框，不画塔身）。
+   * 老记录没有塔框时照旧不画，整屏不因此消失。
+   */
+  towerOptional?: boolean
+  /** **塔的判据框不画**（真实塔走线已经在位图里，框只是旧版的辅助线） */
+  hideTowerBox?: boolean
+  /**
    * **越界那一屏的允许范围**（2026-11-19）：给了就把模型**超出这块**的部分再画一遍红色。
    *
    * 与 `collision.printable` 是两件事：那个是"板在哪"（映射基准），这个是"按哪块判"。
@@ -89,6 +97,17 @@ interface Props {
    */
   box?: ReportBox4 | null
   /**
+   * **多块参考框**（2026-11-28）：一盘两块校准件时一次画两个实测框。
+   *
+   * 与 `box` 合并渲染 —— 单块记录仍只给 `box`，双块记录改成给 `boxes`。
+   */
+  boxes?: ReportBox4[] | null
+  /**
+   * **当时真实跑过的校准空驶描线**（2026-12-25）：每条 `[x1, y1, x2, y2]`（机器坐标 mm），
+   * 后端从归档的处理后 G-code 现提。给了就叠在同一块热床俯视图上，图例补一条。
+   */
+  calibStrokes?: [number, number, number, number][] | null
+  /**
    * **越界那一屏的每块模型**（2026-11-19）：轮廓 + 建议位移。
    *
    * 给了就按它画（每块一条凸包，**不按板裁** —— 板外那截正是要标红的东西），
@@ -98,6 +117,7 @@ interface Props {
   pieces?: ReportBoundaryPiece[] | null
   /**
    * **笔尖相对喷嘴的偏移**（mm）：给了就多画一层"笔尖轮廓"。
+   * `null` = 这一趟没有涂胶路径，那一层不画，允许范围也不按它平移。
    *
    * 与模型层重叠的那一段**不绘制**（裁剪掉）—— 两套虚线交错的话，图就废了。
    */
@@ -124,33 +144,6 @@ const BRIM_LOOP_COUNT = 5
 /** 网格几等分（照参数页那张热床图的观感） */
 const GRID = 6
 
-/*
- * 板规格按机型查一次就够 —— 整个会话缓存（参数页/校准页也是这么缓 catalog 的）。
- *
- * ★ 缓存**认数据源代次**：这两读读的是内部根那份 catalog，换了源就换一条发布线的
- *   机型与板规格；不带代次的话，报告页的板轮廓 / 可打印区一直按旧源画，要重启才换。
- */
-type PlateWorld = { machines: Machine[]; plates: Plate[] } | null
-let plateWorld: { rev: number; promise: Promise<PlateWorld> } | null = null
-function plateWorldOnce(rev: number) {
-  if (plateWorld !== null && plateWorld.rev === rev) return plateWorld.promise
-  plateWorld = {
-    rev,
-    promise: Promise.all([api.getMachines(), api.getRuntimeCatalog()])
-      .then(([machines, world]) => ({
-        /* 机型的 `defaultPlateId` 住旧世界的 Machine 里（新世界的 catalog 那份没有） */
-        machines,
-        plates: world.plates ?? [],
-      }))
-      .catch((err) => {
-        /* 拉不到就不画板（退回圆角矩形）—— 装饰缺席不拦着事实 */
-        console.error('[collision-map] 目录拉取失败', err)
-        return null
-      }),
-  }
-  return plateWorld.promise
-}
-
 /** 一个框的四至（缺一格就当没有 —— 不许拿 0 顶替） */
 function boxOf(b: ReportBox4 | undefined): { x: number; y: number; w: number; h: number } | null {
   if (b === undefined) return null
@@ -174,8 +167,12 @@ export default function CollisionMap({
   height,
   label,
   noTower = false,
+  towerOptional = false,
+  hideTowerBox = false,
   allowed = null,
   box = null,
+  boxes = null,
+  calibStrokes = null,
   pieces = null,
   pen = null,
   numbered = false,
@@ -188,7 +185,7 @@ export default function CollisionMap({
    * 塔框：**只有要画塔时才算**（2026-10-27）。`noTower` 那一档（模型俯视图）本来就没有
    * `towerBbox`，下面"没塔就不画整块"的闸按它放行。
    */
-  const tower = noTower ? null : boxOf(collision.towerBbox)
+  const tower = noTower && !towerOptional ? null : boxOf(collision.towerBbox)
   const model = boxOf(collision.modelBbox)
   /*
    * 画图用的模型框：**一个模型一个**（内核按占用格连通块切好的 `modelBoxes`）。
@@ -203,26 +200,13 @@ export default function CollisionMap({
     return model !== null ? [model] : []
   })()
 
-  const [plate, setPlate] = useState<Plate | null>(null)
-  /* 换过数据源 ⇒ 按新源那份目录重查这块机型板（见 `plateWorldOnce` 的注释） */
-  const sourceRevision = useSourceRevision()
-  useEffect(() => {
-    let alive = true
-    if (machineType === null) return undefined
-    void plateWorldOnce(sourceRevision).then((w) => {
-      if (!alive || w === null) return
-      const m = w.machines.find((x) => x.id === machineType)
-      const p = m?.defaultPlateId != null ? w.plates.find((x) => x.id === m.defaultPlateId) : undefined
-      /* 新源里这台机型没登记板 ⇒ 也回「没板规格」，不让旧源的板继续挂着 */
-      setPlate(p ?? null)
-    })
-    return () => {
-      alive = false
-    }
-  }, [machineType, sourceRevision])
+  const plate = useMachinePlate(machineType)
 
   /* 点图 = 浮起来看大的（通用放大层 `components/zoom/ZoomLayer`，内容是这份 SVG 俯视图）。
-     报告页不在模态框里 ⇒ 放大层 portal 到 body。`fromRef` 记点的那一下小图在哪（FLIP First） */
+     放大层一律 portal 到 body；档位看这块图住在哪：模态框里点开 ⇒ 盖过那扇框，
+     报告页点开 ⇒ 低于后处理那一屏（见 `ZoomLayer` 的 `elevated`）。
+     `fromRef` 记点的那一下小图在哪（FLIP First） */
+  const insideModal = useInsideModal()
   const [zoom, setZoom] = useState(false)
   const fromRef = useRef<DOMRect | null>(null)
   const mapBtnRef = useRef<HTMLButtonElement>(null)
@@ -260,9 +244,9 @@ export default function CollisionMap({
   ]
 
   /*
-   * **允许范围**（越界那一屏，笔尖坐标）→ 画布矩形：红层按它裁（不画框，见 props 注）。
-   * 模型画的是喷嘴坐标，所以范围要先**减去笔偏移**再映射 —— 这样"红的那部分"
-   * 仍然是"笔尖会越界的那部分模型"，与消息里那个数、箭头长度三者对得上。
+   * **允许范围**（越界那一屏）→ 画布矩形：红层按它裁（不画框，见 props 注）。
+   * `pen` 有值 = 判的是涂胶路径，范围先减笔偏移再映射，红的是"笔尖会出界那截模型"；
+   * `pen` 为 null = 这一趟没有涂胶路径，范围直接映射，红的是模型真正超出的那截。
    */
   const penX = pen?.[0] ?? 0
   const penY = pen?.[1] ?? 0
@@ -345,6 +329,8 @@ export default function CollisionMap({
   const penPolys =
     boundaryPolys.length > 0 && (penX !== 0 || penY !== 0)
       ? (pieces ?? [])
+          /* 后端标出哪几块真的涂了胶；没涂的块不画笔尖轮廓 */
+          .filter((p) => p.hasGlue !== false)
           .map((p) =>
             (p.polygon ?? [])
               .filter((q): q is [number, number] => Array.isArray(q) && q.length === 2)
@@ -352,10 +338,18 @@ export default function CollisionMap({
           )
           .filter((poly) => poly.length >= 3)
       : []
+  /*
+   * **走线投影**：机器坐标 → 板坐标（与 `bedPt` 同一套 y 翻转）。
+   * 图是预先渲染好的 PNG，这里只算它该占哪一块。
+   */
+  const raster = collision.modelRaster ?? null
+  const rasterRect = raster == null ? null : rasterScreenRect(raster, bedPt)
+
+  /* 真实外形优先；旧记录没有这一格 ⇒ 退回凸包（与从前一致） */
   const modelPolys =
     boundaryPolys.length > 0
       ? boundaryPolys
-      : (collision.modelPolygons ?? [])
+      : (collision.modelOutlines?.length ? collision.modelOutlines : (collision.modelPolygons ?? []))
           .map((poly) =>
             poly
               .filter((p): p is [number, number] => Array.isArray(p) && p.length === 2)
@@ -381,8 +375,30 @@ export default function CollisionMap({
           return <rect key={`${cls}-r${i}`} className={cls} x={lx} y={ty} width={b.w} height={b.h} />
         })
 
+  /* 红色越界区只画真的涂了胶的块；没涂胶的块不存在笔尖越界这回事。
+     老记录没有 hasGlue 标记 ⇒ 维持原来的画法。 */
+  const glueOverflowShapes =
+    (pieces ?? []).length > 0 && (pieces ?? []).some((p) => p.hasGlue === false)
+      ? (pieces ?? [])
+          .filter((p) => p.hasGlue !== false)
+          .flatMap((p, i) => {
+            const pts = (p.polygon ?? [])
+              .filter((q): q is [number, number] => Array.isArray(q) && q.length === 2)
+              .map(([x, y]) => bedPt(x, y))
+            return pts.length >= 3
+              ? [
+                  <polygon
+                    key={`go-${i}`}
+                    className={s.overflow}
+                    points={pts.map(([x, y]) => `${x},${y}`).join(' ')}
+                  />,
+                ]
+              : []
+          })
+      : modelShapes(s.overflow)
+
   /* `noTower` 时 `tower` 恒为 `null`（上面就这么定的），这一串只给要画塔的那两屏用 */
-  const towerShape = noTower ? null : (collision.tower ?? null)
+  const towerShape = noTower && !towerOptional ? null : (collision.tower ?? null)
   const bodyMm = towerShape?.bodyMm ?? tower?.w ?? 0
   /*
    * 塔图那张 svg 自己带"外围结构往外扩多少"的画布：扩展量取**判据框与塔身之差的一半**
@@ -474,6 +490,8 @@ export default function CollisionMap({
   const arrowFrom = arrowOverride?.from ?? collision.arrowFrom
   const arrowVec = arrowOverride?.vec ?? collision.arrowVec
   let arrow: { path: string; transform: string } | null = null
+  /* **如实一支**（挪塔那一屏 / 报告页「预设 → 实际」）：用细实线箭头，与无稀疏层俯视图统一 */
+  let fineArrow: ReturnType<typeof fineArrowOf> = null
   if (
     !hideArrow &&
     arrowFrom != null &&
@@ -489,9 +507,9 @@ export default function CollisionMap({
     let len: number
     let ang: number
     if (arrowOverride != null) {
-      /* **如实一支**（挪塔那一屏）：起点 → 目标中心的真实位移，镞尖正好落在目标上 */
-      len = Math.hypot(gx - ox, gy - oy)
-      ang = Math.atan2(gy - oy, gx - ox)
+      fineArrow = fineArrowOf([ox, oy], [gx, gy])
+      len = 0
+      ang = 0
     } else {
       const du = { x: Math.sign(arrowVec[0]), y: -Math.sign(arrowVec[1]) }
       const n = Math.hypot(du.x, du.y)
@@ -546,7 +564,7 @@ export default function CollisionMap({
 
   /* 箭头单独一层（z-index 压过塔图 —— 上一版被塔压住，作者：「现在箭头被压住了」） */
   const arrowSvg =
-    arrow !== null || boundaryArrows.length > 0 || badges.length > 0 ? (
+    fineArrow !== null || arrow !== null || boundaryArrows.length > 0 || badges.length > 0 ? (
       <svg
         className={s.svg}
         style={{ zIndex: 3, pointerEvents: 'none' }}
@@ -554,6 +572,18 @@ export default function CollisionMap({
         preserveAspectRatio="xMidYMid meet"
         aria-hidden="true"
       >
+        {fineArrow !== null && (
+          <>
+            <line
+              className={s.fineArrow}
+              x1={fineArrow.x1}
+              y1={fineArrow.y1}
+              x2={fineArrow.x2}
+              y2={fineArrow.y2}
+            />
+            <polygon className={s.fineArrow} points={fineArrow.head} />
+          </>
+        )}
         {arrow !== null && (
           <path className={s.arrow} d={arrow.path} transform={arrow.transform} />
         )}
@@ -628,26 +658,65 @@ export default function CollisionMap({
         )
       })}
 
-      {/* 参考框（校准件的实测包围盒）：只圈位置，不参与任何判据 */}
-      {box != null &&
-        box.xMin !== undefined &&
-        box.xMax !== undefined &&
-        box.yMin !== undefined &&
-        box.yMax !== undefined && (
+      {/* **走线投影**（预先渲染好的 PNG）：垫在板子与轮廓之间 —— 打开记录只贴一张图，
+          不读 G-code。旧记录没有这一格 ⇒ 不画。 */}
+      {raster !== null && rasterRect !== null && (
+        <image
+          className={s.raster}
+          href={`data:image/png;base64,${raster.pngBase64}`}
+          x={rasterRect.x}
+          y={rasterRect.y}
+          width={rasterRect.w}
+          height={rasterRect.h}
+          preserveAspectRatio="none"
+        />
+      )}
+
+      {/* 参考框（校准件的实测包围盒）：只圈位置，不参与任何判据。
+          一盘两块时给 `boxes`，两个框画在同一张板上。 */}
+      {[...(box != null ? [box] : []), ...(boxes ?? [])]
+        .filter(
+          (
+            b,
+          ): b is ReportBox4 & {
+            xMin: number
+            xMax: number
+            yMin: number
+            yMax: number
+          } =>
+            b.xMin !== undefined &&
+            b.xMax !== undefined &&
+            b.yMin !== undefined &&
+            b.yMax !== undefined,
+        )
+        .map((b, i) => (
           <rect
+            key={`guide-${i}`}
             className={s.guide}
-            x={bedPt(box.xMin, box.yMax)[0]}
-            y={bedPt(box.xMin, box.yMax)[1]}
-            width={box.xMax - box.xMin}
-            height={box.yMax - box.yMin}
+            x={bedPt(b.xMin, b.yMax)[0]}
+            y={bedPt(b.xMin, b.yMax)[1]}
+            width={b.xMax - b.xMin}
+            height={b.yMax - b.yMin}
           />
-        )}
+        ))}
 
       {/* 模型轮廓（另一种颜色 + 虚线：一眼和塔分开）。
           ★ **一个模型一块轮廓**，不是矩形（2026-10-18 作者：「图片的都是矩形的看着好像
             碰撞了一样，能不能真的做成俯视图，多边形的」）——矩形四个角会把模型旁边的空
             算进去。内核给的是凸包（≤24 边）；旧记录没有这一格 ⇒ 退回矩形。 */}
       {modelShapes(s.model)}
+
+      {/* **当时真实跑过的校准空驶描线**（2026-12-25）：后端从归档 G-code 现提，
+          压在模型轮廓之上 —— 20 格 / 11 格 / XY 到底画成什么样，一眼看得见。 */}
+      {calibStrokes != null && calibStrokes.length > 0 && (
+        <g className={s.calibStrokes}>
+          {calibStrokes.map(([x1, y1, x2, y2], i) => {
+            const [sx, sy] = bedPt(x1, y1)
+            const [ex, ey] = bedPt(x2, y2)
+            return <line key={`cs${i}`} x1={sx} y1={sy} x2={ex} y2={ey} />
+          })}
+        </g>
+      )}
 
       {/* **笔尖那一层**（2026-11-19 作者：「用不同的虚线去显示模型的和我的那个喷嘴的」）：
           同一批多边形整体平移一个笔偏移；与模型重叠的那一段裁掉不画 —— 两套虚线交错
@@ -696,13 +765,13 @@ export default function CollisionMap({
               />
             </clipPath>
           </defs>
-          <g clipPath={`url(#${outsideClipId})`}>{modelShapes(s.overflow)}</g>
+          <g clipPath={`url(#${outsideClipId})`}>{glueOverflowShapes}</g>
         </>
       )}
 
       {/* 判据框：碰撞按这一块算（虚线，压在塔的真实形状外沿上）。
           `noTower`（模型俯视图）没有塔 ⇒ 这一层不画。 */}
-      {tower !== null && (
+      {tower !== null && !hideTowerBox && (
         <rect
           className={s.towerBox}
           x={towerLeftPlate}
@@ -946,10 +1015,16 @@ export default function CollisionMap({
             {tr('report.map.legendOverflow')}
           </li>
         )}
-        {box !== null && (
+        {(box !== null || (boxes?.length ?? 0) > 0) && (
           <li>
             <span className={s.swGuide} aria-hidden="true" />
             {tr('report.map.legendBox')}
+          </li>
+        )}
+        {calibStrokes != null && calibStrokes.length > 0 && (
+          <li>
+            <span className={s.swCalibStroke} aria-hidden="true" />
+            {tr('report.map.legendCalibStroke')}
           </li>
         )}
         <li>
@@ -989,6 +1064,7 @@ export default function CollisionMap({
             }
             onGone={() => setZoom(false)}
             label={tr('report.map.zoomClose')}
+            elevated={insideModal}
           >
             <div
               className={s.zoomed}

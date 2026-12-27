@@ -172,6 +172,8 @@ export function paramMeta(): ParamMeta[] {
       tomlComment: p.tomlComment,
       /* 值为 0 读作「自动」：只对注册表标了的那几条出现 */
       zeroMeansAuto: p.zeroMeansAuto,
+      /* 零值语义：与注册表同源，不据此改处理逻辑 */
+      zeroSemantics: p.zeroSemantics,
       autoValue: p.autoValue,
       mergeGroup: p.mergeGroup,
       pinned: p.pinned,

@@ -122,6 +122,16 @@ export function postProcessScene(run: PostProcessRun | null): PostProcessScene |
 }
 
 /**
+ * 这一屏能不能被"点空白 / Esc / 顶栏页签"收成胶囊。
+ *
+ * 跑着与结果态都能收；**问句 / 需要选择的警告态不收** —— 那类屏还在等人拍板，
+ * 顺手收走就等于把选择藏起来（作者 2026-12-07 口径）。
+ */
+export function canCollapsePostProcess(run: PostProcessRun | null): boolean {
+  return run !== null && postProcessScene(run) !== 'question'
+}
+
+/**
  * **这一屏正在等用户回答吗** —— 「等回答时置顶窗口」那一条的判据（2026-11-17）。
  *
  * 那一屏是切片器拉起来问一句的：用户切回切片器看图 / 摆模型时它会被盖住，
@@ -136,50 +146,4 @@ export function asksForAnswer(run: PostProcessRun | null, dismissed: boolean): b
   if (dismissed) return false
   if (run?.preview === true) return false
   return postProcessScene(run) === 'question'
-}
-
-/**
- * 成功那一趟停在设置页时，结论屏先摆多久再折成右上角胶囊（作者 2026-11-13：「成功之后
- * 10 秒自动折叠成胶囊」）。**只有成功有这 10 秒**；失败 / 取消当场折（作者：「只想给成功」）。
- */
-export const SETTINGS_FOLD_MS = 10_000
-
-export interface SettingsFoldInput {
-  /** 这一趟现在演到哪一幕 */
-  scene: PostProcessScene | null
-  /** 这一屏现在收着没有（`PostProcessRunView.dismissed`） */
-  dismissed: boolean
-  /** 「完成」那一幕是不是成功那趟（`finished.ok`） */
-  succeeded: boolean
-  /** 此刻在不在设置页 */
-  onSettings: boolean
-  /** 上一帧在不在设置页（用来认「刚切过来」） */
-  prevOnSettings: boolean
-  /** 上一帧演的是哪一幕（用来认「结论刚出来」/「点胶囊打开后一直开着」） */
-  prevScene: PostProcessScene | null
-}
-
-/** `none` = 不动它；`now` = 立刻折；`grace` = 先摆 `SETTINGS_FOLD_MS` 再折 */
-export type SettingsFold = 'none' | 'now' | 'grace'
-
-/**
- * 设置页上这一屏该怎么处置（作者 2026-11-13）。
- *
- *   · 不是「完成」那一幕 / 已经收起来了 / 不在设置页 ⇒ `none`
- *     （开场、机型不匹配、点位测试优先级最高，照常盖在设置页上）；
- *   · 从别的页切进设置页 ⇒ `now`（他已经看过那一屏，来这儿是要改开关）；
- *   · 人本来就停在设置页、结果刚出来 ⇒ 成功给 `grace`（先摆 10 秒），
- *     失败 / 取消给 `now`（只有成功有宽限）。
- *
- * ★ 「刚出来」靠上一帧的幕来认：上一帧还不是 `finished` ⇒ 这是到达那一帧。
- *   于是点胶囊（`dismissed` 翻回 false、幕没变）不会被重新计时 —— 打开就一直开着；
- *   这一条对失败那屏同样成立（点开看错误码，不许又被折回去）。
- */
-export function postProcessSettingsFold(i: SettingsFoldInput): SettingsFold {
-  if (i.scene !== 'finished') return 'none'
-  if (i.dismissed) return 'none'
-  if (!i.onSettings) return 'none'
-  if (!i.prevOnSettings) return 'now'
-  if (i.prevScene === 'finished') return 'none'
-  return i.succeeded ? 'grace' : 'now'
 }

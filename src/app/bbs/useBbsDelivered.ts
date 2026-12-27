@@ -22,7 +22,7 @@
 import { t } from '../../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
-import { useDeliveryRevision, useSourceRevision } from '../state/deliveryState'
+import { useCatalogRevision, useDeliveryRevision, useSourceRevision } from '../state/deliveryState'
 import type { BbsPresetDoc } from './bbsTypes'
 
 /** catalog 里 BBS 配置那一类的 kind（与 Rust 侧 `runtime::catalog::kind::BBS_CONFIG` 同一个词） */
@@ -73,6 +73,8 @@ export function useBbsDelivered(): BbsDelivered {
    * 新源新增的不出现（点「去下载」还会失败）。
    */
   const sourceRevision = useSourceRevision()
+  /* 目录换代（刷新按钮 / 自动巡检）→ 登记清单也重读 */
+  const catalogRevision = useCatalogRevision()
 
   useEffect(() => {
     let alive = true
@@ -107,7 +109,7 @@ export function useBbsDelivered(): BbsDelivered {
     return () => {
       alive = false
     }
-  }, [deliveryRevision, sourceRevision])
+  }, [deliveryRevision, sourceRevision, catalogRevision])
 
   const read = useCallback(async (fileName: string) => {
     const text = await api.readDownloadedText(fileName)

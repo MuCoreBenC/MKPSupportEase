@@ -66,6 +66,10 @@
 
 ## 5. 最后集中验证
 
+验证分档，别把全量测试当日常：日常提交 / 推送 / 预设同步只跑 `scripts/lib/check-policy.mjs`
+选出的快速白名单；完整测试只在显式 `npm run check:full` 或 CI 运行（规则由
+`scripts/check/check-policy.test.mjs` 与 `scripts/check-hook-policy.mjs` 守护）。
+
 跑完既定的验证，然后**一次读完所有失败**，再分类、再定向修。
 
 失败先归类，不同类的修法完全不同：

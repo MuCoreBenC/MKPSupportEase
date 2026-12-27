@@ -209,6 +209,84 @@ pub fn required_shape(sample: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
+/// 字段清单里的一格：路径 + JSON 形态 + 必填性。
+///
+/// 与签名同源（都走 [`probes`]），但签名只用必填子集，字段清单保留可选项 —— 老端
+/// 忽略可选新字段是"可读"，严格类型遇到未知字段才是"不可读"，判据需要这两格都在。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldMeta {
+    pub path: String,
+    pub shape: String,
+    pub required: bool,
+}
+
+/// 当前交付快照的字段清单，随 catalog 下发，供工作台解释兼容判定。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldManifest {
+    /// 与 [`structure_signature`](super::catalog::Catalog::structure_signature) 同源，便于核对
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signature: String,
+    /// 这一版必须存在的字段名；删除它们才算破坏性不兼容
+    #[serde(default)]
+    pub baseline_fields: Vec<String>,
+    #[serde(default)]
+    pub fields: Vec<FieldMeta>,
+}
+
+/// 从一份 catalog 样本生成字段清单。
+///
+/// 数据源就是 [`probes`] 那套"删字段再解析"的判据，不另造第二套必填真值；
+/// 顶层字段也扫一遍（`PROBE_TEMPLATES` 只覆盖嵌套类型）。
+pub fn field_manifest(sample: &Value) -> FieldManifest {
+    let signature = signature_from(sample);
+    let mut fields: Vec<FieldMeta> = Vec::new();
+
+    if let Some(obj) = sample.as_object() {
+        for (key, value) in obj {
+            let mut probe = sample.clone();
+            if let Some(map) = probe.as_object_mut() {
+                map.remove(key);
+            }
+            let optional = !(serde_json::from_value::<super::catalog::Catalog>(probe).is_err());
+            fields.push(FieldMeta {
+                path: key.clone(),
+                shape: shape_of(value).to_owned(),
+                required: !optional,
+            });
+        }
+    }
+
+    fields.extend(probes(sample).into_iter().map(|p| FieldMeta {
+        path: p.template_path,
+        shape: p.shape,
+        required: !p.optional,
+    }));
+    fields.sort_by(|a, b| a.path.cmp(&b.path));
+    fields.dedup_by(|a, b| a.path == b.path);
+
+    FieldManifest {
+        signature,
+        baseline_fields: fields
+            .iter()
+            .filter(|f| f.required)
+            .filter_map(|f| f.path.rsplit('.').next())
+            .map(str::to_owned)
+            .collect(),
+        fields,
+    }
+}
+
+/// 从 Catalog 值生成字段清单；清掉已有清单避免它自己进字段表。
+pub fn field_manifest_of_catalog(catalog: &super::catalog::Catalog) -> FieldManifest {
+    let mut sample = serde_json::to_value(catalog).unwrap_or(Value::Null);
+    if let Some(map) = sample.as_object_mut() {
+        map.remove("fieldManifest");
+    }
+    field_manifest(&sample)
+}
+
 /// 探针模板今天落到了哪些（判据用：解析不到的模板 = 签名覆盖面少了一块）。
 pub fn resolved_templates(sample: &Value) -> Vec<&'static str> {
     PROBE_TEMPLATES
@@ -337,20 +415,43 @@ fn segments(path: &str) -> Vec<(&str, Option<usize>)> {
 
 /* ---------- 规则表（人显式登记的那半） ---------- */
 
-/// 一条登记：这个结构签名**最低需要哪个正式客户端版本**。
+/// 一条登记：这个结构签名**最低需要哪个正式客户端版本**，以及它的结构身份。
+///
+/// `schema_version` + `required_capabilities` 是最终兼容判据；`min_client` / 签名只做快速筛选。
+/// 这张表是 schema/capability 的**单一真值**，目录侧的 `CompatibilityRule` 由它派生。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Rule {
     /// 结构签名（16 位 hex，见 [`signature_of`]）
     pub signature: String,
-    /// 最低**正式**客户端版本。**不要求这个版本已经发布**（§5.3：Dev 场景）
+    /// 最低**正式**客户端版本（含）。**不要求这个版本已经发布**（§5.3：Dev 场景）。
+    /// 与 `max_client_exclusive` 一起构成适用范围；只做筛选，不进资产身份。
     pub min_client: String,
+    /// 最高客户端版本（不含）。空 = 无上限。
+    /// 改这一格不改资产字节 / SHA / Tag，只重新生成 Catalog。
+    #[serde(default)]
+    pub max_client_exclusive: Option<String>,
+    /// 测试版/dev 客户端展示用的范围下界（含）。只用于界面展示，不参与兼容判定。
+    #[serde(default)]
+    pub preview_min_client: Option<String>,
+    /// 测试版/dev 客户端展示用的范围上界（不含）。只用于界面展示，不参与兼容判定。
+    #[serde(default)]
+    pub preview_max_client_exclusive: Option<String>,
+    /// 结构版本：最终兼容判据之一。缺值时为 0（老登记未升级）。
+    #[serde(default)]
+    pub schema_version: u32,
+    /// 必需能力：最终兼容判据之一。
+    #[serde(default)]
+    pub required_capabilities: Vec<String>,
+    /// 基线旧字段：所有登记版本都必须一直认识的字段。删掉 / 改形态才是不兼容。
+    #[serde(default)]
+    pub baseline_fields: Vec<String>,
     /// 为什么是这个版本（人写给下一个人看的）
     #[serde(default)]
     pub note: String,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RulesFile {
     #[serde(default)]
@@ -417,6 +518,63 @@ impl RuleTable {
                     ],
                 )));
             }
+            /* 上限必须是合法 SemVer（空=无上限），且严格大于下限。
+            这里挡住写错的范围——不合法的规则不进交付目录。 */
+            if let Some(max) = rule
+                .max_client_exclusive
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+            {
+                let lo_ok = crate::runtime::release_info::parse_software_version(&rule.min_client)
+                    .is_some();
+                let hi_ok = crate::runtime::release_info::parse_software_version(max).is_some();
+                let ordered = lo_ok
+                    && hi_ok
+                    && crate::runtime::release_info::is_newer_version(max, &rule.min_client);
+                if !ordered {
+                    return Err(AppError::corrupted(messages::text(
+                        "ui.runtime.structure.470",
+                        &[
+                            ("v1", &path.display().to_string()),
+                            ("v2", &rule.signature.to_string()),
+                        ],
+                    )));
+                }
+            }
+            /* 测试版展示范围：给出时必须是合法 SemVer；上下界同时存在时上界必须大于下界。 */
+            let preview_min = rule
+                .preview_min_client
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let preview_max = rule
+                .preview_max_client_exclusive
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if preview_min.is_some() || preview_max.is_some() {
+                let lo_ok = preview_min
+                    .map(|v| crate::runtime::release_info::parse_software_version(v).is_some())
+                    .unwrap_or(false);
+                let hi_ok = preview_max
+                    .map(|v| crate::runtime::release_info::parse_software_version(v).is_some())
+                    .unwrap_or(true);
+                let ordered = match (preview_min, preview_max) {
+                    (Some(min), Some(max)) => {
+                        crate::runtime::release_info::is_newer_version(max, min)
+                    }
+                    _ => true,
+                };
+                if !lo_ok || !hi_ok || !ordered {
+                    return Err(AppError::corrupted(messages::text(
+                        "ui.runtime.structure.470",
+                        &[
+                            ("v1", &path.display().to_string()),
+                            ("v2", &rule.signature.to_string()),
+                        ],
+                    )));
+                }
+            }
             if index.insert(rule.signature.clone(), i).is_some() {
                 return Err(AppError::corrupted(messages::text(
                     "ui.runtime.structure.468",
@@ -437,8 +595,76 @@ impl RuleTable {
         &self.entries
     }
 
+    /// 派生随目录下发的兼容性规则副本。目录侧只读这份，不回读源 TOML ——
+    /// 由此结构规则表（本表）是 schema/capability 的唯一真值。
+    pub fn compatibility_rules(&self) -> Vec<crate::runtime::catalog::CompatibilityRule> {
+        self.entries
+            .iter()
+            .map(|r| crate::runtime::catalog::CompatibilityRule {
+                signature: r.signature.clone(),
+                schema_version: r.schema_version,
+                required_capabilities: r.required_capabilities.clone(),
+                baseline_fields: r.baseline_fields.clone(),
+                min_client: r.min_client.clone(),
+                max_client_exclusive: r
+                    .max_client_exclusive
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_owned),
+                preview_min_client: r
+                    .preview_min_client
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_owned),
+                preview_max_client_exclusive: r
+                    .preview_max_client_exclusive
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_owned),
+                note: r.note.clone(),
+            })
+            .collect()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// 只改某个签名的客户端适用范围，返回新的规则表文本。
+    ///
+    /// 纯函数：不碰资产字节、不碰发布账本、不推进 Tag。校验由 [`Self::parse`]
+    /// 完成（上限必须合法且大于下限），所以坏规则根本产不出新文本。
+    /// 适用范围是结构规则，不是资产内容 —— 调用方用它重生成 Catalog 后，
+    /// 资产 SHA 与 Tag 保持不变。
+    pub fn with_client_range(
+        &self,
+        signature: &str,
+        min_client: &str,
+        max_client_exclusive: Option<&str>,
+    ) -> Option<String> {
+        let idx = *self.index.get(signature)?;
+        let mut updated = self.clone();
+        let rule = updated.entries.get_mut(idx)?;
+        rule.min_client = min_client.to_owned();
+        rule.max_client_exclusive = max_client_exclusive
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned);
+        /* 复用 parse 的同一套校验：坏范围不生成文本。 */
+        if Self::parse(
+            &toml_edit::ser::to_string(&RulesFile {
+                signature: updated.entries.clone(),
+            })
+            .ok()?,
+            Path::new("compat-change"),
+        )
+        .is_err()
+        {
+            return None;
+        }
+        toml_edit::ser::to_string(&RulesFile {
+            signature: updated.entries,
+        })
+        .ok()
     }
 
     /// 查一个签名对应的登记。`None` = **没有规则 = 不准发**。
@@ -449,7 +675,10 @@ impl RuleTable {
     /// 该登记的下一行长什么样（发布闸红的时候直接印给人看）。
     pub fn suggestion(&self, signature: &str) -> String {
         format!(
-            "[[signature]]\nsignature = '{signature}'\nminClient = '?'  # 哪个正式版起读得懂这一代\n\
+            "[[signature]]\nsignature = '{signature}'\nminClient = '?'  # 仅快速筛选，不参与最终兼容判定\n\
+             schemaVersion = ?  # 最终判据：这一代的结构版本\n\
+             requiredCapabilities = []  # 最终判据：读它需要的能力\n\
+             baselineFields = []  # 基线旧字段：删掉才算不兼容\n\
              note = '这一代改了什么'"
         )
     }
@@ -469,6 +698,51 @@ impl RuleTable {
 pub fn can_read(signature: &str, min_client: Option<&str>) -> bool {
     SUPPORTED_SIGNATURES.contains(&signature)
         || min_client.is_some_and(|m| version_at_least(APP_VERSION, m))
+}
+
+/// 客户端版本是否落在适用范围 `[min, max_exclusive)`。
+///
+/// 边界按 SemVer 比，不用字符串排序；上限为 `None`/空表示无上限。
+/// 预览版按真实先后参与比较（`0.0.21-preview.1 < 0.0.21`），不会被当成正式版。
+pub fn client_in_range(client: &str, min: &str, max_exclusive: Option<&str>) -> bool {
+    if !version_at_least(client, min) {
+        return false;
+    }
+    let Some(max) = max_exclusive.filter(|s| !s.trim().is_empty()) else {
+        return true;
+    };
+    /* 严格小于上界：相等 / 超过都不在范围内。 */
+    crate::runtime::release_info::is_newer_version(max, client)
+}
+
+/// 字段级兼容结论。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldVerdict {
+    /// `Compatible` / `CapabilityLimited` / `Incompatible` / `Unknown`
+    pub verdict: &'static str,
+    /// 基线旧字段被删掉（真不兼容）
+    pub missing_fields: Vec<String>,
+    /// 当前有、目标版本不认识，但可以隐藏 / 灰显的新增能力字段
+    pub capability_fields: Vec<String>,
+    /// 需要哪个客户端版本才能看到/编辑这些能力字段
+    pub suggested_client: Option<String>,
+    /// 目标版本对严格类型未提供声明时的提示
+    pub unknown_profile: bool,
+    /// 给人看的一句话
+    pub reason: String,
+}
+
+impl Default for FieldVerdict {
+    fn default() -> Self {
+        Self {
+            verdict: "Unknown",
+            missing_fields: Vec::new(),
+            capability_fields: Vec::new(),
+            suggested_client: None,
+            unknown_profile: true,
+            reason: "没有版本字段能力登记，不能判断字段级兼容".to_owned(),
+        }
+    }
 }
 
 /// `actual >= required`（按 `major.minor.patch` 比；`-dev` 这类后缀忽略）。
@@ -679,6 +953,26 @@ mod tests {
     }
 
     #[test]
+    fn preview_range_fields_parse_and_validate() {
+        let ok = "[[signature]]\nsignature = '0123456789abcdef'\nminClient = '0.0.6'\n\
+                  maxClientExclusive = '0.0.21'\npreviewMinClient = '0.0.6-preview.2'\n\
+                  previewMaxClientExclusive = '0.0.20-preview.9'\n";
+        let table = RuleTable::parse(ok, Path::new("t.toml")).expect("preview range 应可解析");
+        let rules = table.compatibility_rules();
+        assert_eq!(
+            rules[0].preview_min_client.as_deref(),
+            Some("0.0.6-preview.2")
+        );
+        assert_eq!(
+            rules[0].preview_max_client_exclusive.as_deref(),
+            Some("0.0.20-preview.9")
+        );
+        let bad = "[[signature]]\nsignature = '0123456789abcdef'\nminClient = '0.0.6'\n\
+                   previewMinClient = '0.0.20-preview.9'\npreviewMaxClientExclusive = '0.0.6-preview.2'\n";
+        assert!(RuleTable::parse(bad, Path::new("t.toml")).is_err());
+    }
+
+    #[test]
     fn a_missing_rule_table_is_an_empty_table_not_an_error() {
         let table = RuleTable::load(Path::new("/definitely/not/here")).expect("缺席该是空表");
         assert!(table.is_empty());
@@ -728,5 +1022,85 @@ mod tests {
         assert!(!version_at_least("0.7.0", "0.8.0"));
         assert!(!version_at_least("1.0.0", "1.0.1"));
         assert!(version_at_least("1.0.1", "1.0.0"));
+    }
+
+    #[test]
+    fn client_range_uses_semver_bounds_not_string_sort() {
+        let max = Some("0.0.21");
+        assert!(client_in_range("0.0.19", "0.0.19", max));
+        assert!(client_in_range("0.0.20", "0.0.19", max));
+        assert!(client_in_range("0.0.20-preview.2", "0.0.19", max));
+        assert!(!client_in_range("0.0.21", "0.0.19", max), "上界不含");
+        assert!(!client_in_range("0.0.18", "0.0.19", max), "下界含");
+        assert!(
+            !client_in_range("0.0.9", "0.0.19", max),
+            "字符串比较会错在这里"
+        );
+        assert!(client_in_range("0.0.21", "0.0.20", None), "空上限=无上限");
+        assert!(client_in_range("9.9.9", "0.0.20", None));
+    }
+
+    /// 兼容范围变化只改规则，不产出新的资产身份：旧范围与新范围下同一份发布索引不变。
+    #[test]
+    fn range_change_does_not_touch_asset_identity() {
+        use crate::runtime::asset_release;
+        use crate::runtime::catalog::{AssetKind, Catalog, CompatibilityRule};
+
+        let signature = "2242174c52e8a9b6";
+        let release = crate::runtime::catalog::AssetRelease {
+            asset_kind: AssetKind::Slicer,
+            asset_key: "core".to_owned(),
+            field_manifest: None,
+            source_path: None,
+            size: None,
+            target_client_versions: Vec::new(),
+            content_kind: String::new(),
+            required_fields: Vec::new(),
+            tag: "slicer-20261211".to_owned(),
+            commit_sha: "sha".to_owned(),
+            version: "20261211".to_owned(),
+            base_client_version: None,
+            compatibility: None,
+            sha256: "asset-sha".to_owned(),
+            client_version_range: None,
+            required_structure_signature: None,
+            status: crate::runtime::catalog::ReleaseStatus::Active,
+            published_at: "2026-12-11T00:00:00Z".to_owned(),
+        };
+        let old_rule = CompatibilityRule {
+            signature: signature.to_owned(),
+            schema_version: 2,
+            required_capabilities: vec![],
+            baseline_fields: Vec::new(),
+            min_client: "0.0.19".to_owned(),
+            max_client_exclusive: Some("0.0.21".to_owned()),
+            preview_min_client: None,
+            preview_max_client_exclusive: None,
+            note: String::new(),
+        };
+        let wide_rule = CompatibilityRule {
+            max_client_exclusive: Some("0.0.22".to_owned()),
+            ..old_rule.clone()
+        };
+        let old = Catalog {
+            asset_releases: vec![release.clone()],
+            compatibility_rules: vec![old_rule],
+            ..Catalog::default()
+        };
+        let wide = Catalog {
+            asset_releases: vec![release.clone()],
+            compatibility_rules: vec![wide_rule],
+            ..Catalog::default()
+        };
+        assert_eq!(
+            old.asset_releases, wide.asset_releases,
+            "资产身份与字节不随范围变"
+        );
+        assert_eq!(
+            asset_release::tag_content_conflict(&old.asset_releases, &release),
+            None,
+            "范围变化不构成同 Tag 不同内容"
+        );
+        assert_ne!(old.compatibility_rules, wide.compatibility_rules);
     }
 }

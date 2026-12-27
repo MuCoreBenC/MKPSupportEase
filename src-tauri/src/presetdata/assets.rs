@@ -86,11 +86,15 @@ pub enum AssetKind {
     Guide,
     /// 切片器预设。今天只有 BBS，`slicer` 字段留着别的切片器的位置
     SlicerProfile,
+    /// **校准档表 OTA 份**（2026-12-24）：`calibration_models.toml` 的在线副本。
+    /// 出厂份编译期钉进二进制作基线，这一份走 catalog 下载 + sha256 校验；
+    /// 钩子启动时原子地二选一，绝不把两份混用。与 `Guide` 一样是公共资产（无机型）。
+    CalibrationTable,
     /// **MKP 预设**（作者 2026-10-03：「为什么资产库里面不放 mkp 预设」——
     /// 一切配发内容都在资产库里有登记，套餐从这儿统一选）。
     ///
     /// 与前四类的**根本差别**：它的文件不是资产根下的静态文件，而是**生成产物**
-    /// （`presets/delivery/mkp/presets/<产物名>`，命名规则算出）—— 所以这一类
+    /// （`preset-data/production/delivery/mkp/presets/<产物名>`，命名规则算出）—— 所以这一类
     /// **不写 `path`**（那是 doc §12.5「路径由命名规则算出」的实现），改写
     /// `versionId`（`machineId` + `versionId` 定位那一版）。**文件在不在都不影响
     /// 登记与选用**（作者：「不只是没文件的时候可以选择，有文件也要可以选择」）——
@@ -108,6 +112,7 @@ impl AssetKind {
             Self::SlicerProfile => "slicerProfile",
             Self::MkPreset => "mkPreset",
             Self::Guide => "guide",
+            Self::CalibrationTable => "calibrationTable",
         }
     }
 }
@@ -134,7 +139,7 @@ pub struct Asset {
     pub name: String,
     /// 相对资产根的文件位置。**唯一一份路径**。
     ///
-    /// `mkpPreset` 类**留空** —— 它的文件是生成产物（落点在 `presets/delivery/mkp/presets/`），
+    /// `mkpPreset` 类**留空** —— 它的文件是生成产物（落点在 `preset-data/production/delivery/mkp/presets/`），
     /// 路径由命名规则算出，不在这里再登记一份（那是 doc §12.5 的原话；
     /// 作者 2026-10-03 要求「进资产库」指的是**登记与选用**，不是把产物路径抄进台账）。
     #[serde(default)]
@@ -173,6 +178,14 @@ pub struct Asset {
     /// `postprocess::calibration_asset::validate_identity`）。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub calibration: String,
+    /// **这一族里的其它文件**（2026-12-02）：加投影 / 标注 会让同一张图派生出好几个
+    /// 版本（原图、圆角版、标注版、标注+圆角版）。`path` 是**当前选用的那一张**，
+    /// 其余同族成员按相对资产根的路径记在这里 —— 只留档与可切换，不进交付。
+    ///
+    /// 切换变体 = 把 `path` 与这里对应的一项**对调**，一个文件都不搬、不覆盖，
+    /// 所以随时能切回去。旧台账没有这一格 ⇒ 反序列化成空，序列化时也不写出来。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<String>,
 }
 
 /// [`Asset::delivery`] —— 这份资产**怎么到客户端手里**
@@ -201,46 +214,62 @@ pub struct GroupMember {
     pub role: String,
 }
 
-/// **一组图**：共用一份标注源稿的那几张（作者 2026-10-16）。
+/// **一组图**：归在一起的那几张（作者 2026-10-16）。
 ///
 /// > 「不能只用文件名去实现，必须有一个去管理它，像那个 catalog 那种的」
 ///
 /// 从前"哪几张是一组"是**从文件名算**的（抹掉 `-light` / `-dark` 后缀）。现在它是一条
 /// 登记：组有名、有 id、成员按顺序摆着，跟资产一样入库、跟仓库走、编进 catalog。
 ///
-/// # `id` 为什么同时就是那份源稿的文件名
+/// # 组只管归类与先后（2026-12-06 作者：「建了组也可以自己用自己的呀」）
 ///
-/// 一份源稿的落点是 `<组成员所在目录>/<组 id>.anno.json`。id 与文件名同值 ⇒
-/// **改组名不动落点**，而且"这一组共用哪份标注"在目录里一眼看得出来。
-/// 现有那对引导图的组 id 正好是 `open-with`（旧口径 `pair_stem` 算出来也是它）
-/// ⇒ 老文件零迁移。
+/// 标注住在**标注池**里（`presets/assets/annotations/`，`workbench::app::annotation`）：
+/// 一份标注自己记"谁在用"，与分组无关。组决定的是"哪几张摆在一起、谁先谁后" ——
+/// 所以组可以跨目录、可以有十几张；浅 / 深 / 平台这些内容属性写在成员的
+/// [`GroupMember::role`] 上。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Group {
-    /// 主键，**大小写不敏感**唯一；也用作那份源稿的文件名（所以必须是安全的文件名）
+    /// 主键，**大小写不敏感**唯一（客户端按它认组）；只是登记用的标识，不当文件名
     pub id: String,
     /// 给人看的组名（作者要的"套装的感觉"就靠它）
     pub name: String,
-    /// 成员，**有序**（第一个是"没指定角色时"的兜底）。**可以是空的** ——
-    /// 先建组、再往里拉图是正常的整理顺序（空组没有目录，也就不独占任何源稿）
+    /// 成员，**有序**（档内序号就是它）。**可以是空的** ——
+    /// 先建组、再往里拉图是正常的整理顺序
     #[serde(default)]
     pub members: Vec<GroupMember>,
 }
 
-/// 旧口径的"一对图"共同干名：`open-with-light` / `open-with-dark` ⇒ `open-with`。
+/// **抹掉派生后缀**：成品图 `.rendered`、加投影 `.frame` / `.frame.N`、压缩版 `.compressed`。
 ///
-/// ★ 现在它是**兜底**（[`Assets::anno_stem_of`] 的第 ② 条），不再是分组的主判据 ——
-/// 分组请用 [`Group`]。留着它只为"没建组的那张图也能单独标一下"。
-///
-/// ★ 客户端 `openWithGuide.ts` 那一侧的浅深配对是**另一回事**（它按组的 `role` 挑），
-/// 那边已经不吃这条了。
-pub fn pair_stem(stem: &str) -> &str {
-    for suf in ["-light", "-dark", "_light", "_dark"] {
-        if let Some(rest) = stem.strip_suffix(suf) {
-            return rest;
+/// 变体必须与源图**共用同一个干名**：标注台是按干名去找 `source/<干名>.png` 与
+/// `<干名>.anno.json` 的 —— 干名一变，它就找不到原图（画布全黑），标注也会另起一份，
+/// 于是"加了投影之后标注台就不对了"。
+pub fn base_stem(stem: &str) -> &str {
+    let mut s = stem;
+    loop {
+        let next = if let Some(r) = s.strip_suffix(".frame") {
+            Some(r)
+        } else if let Some(r) = s.strip_suffix(".rendered") {
+            Some(r)
+        } else if let Some(r) = s.strip_suffix(".compressed") {
+            Some(r)
+        } else if let Some((head, tail)) = s.rsplit_once(".frame.") {
+            /* `.frame.2` 这种重名派生的也抹掉 */
+            if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) {
+                Some(head)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        match next {
+            Some(r) => s = r,
+            None => break,
         }
     }
-    stem
+    s
 }
 
 /// **「新名字 → 新路径」的唯一实现**（改名预览与落盘共用这一条）。
@@ -325,6 +354,16 @@ struct AssetsFile {
 ///
 /// 与 [`super::Catalog`] 同一套路：**留着原文文档**（`DocumentMut`），所以
 /// "读进来不改再写出去"在构造上就是逐字节相同的，不靠谁记得别动格式。
+///
+/// # 改 `items` 必须同步 `doc`（唯一的坑）
+///
+/// 落盘序列化的是 `doc`（[`Self::to_toml`]），不是 `items`。只改内存的话：
+/// 写出去仍是旧字节 ⇒ [`crate::fsx::atomic::atomic_write`] 判"内容没变"直接跳过
+/// ⇒ 事务也判"前后一样"不记账 ⇒ 界面上点了没反应、重启回到原样。
+///
+/// 所以每个改 `items` 的方法都要同时改文档面（`rename` / `set_delivery` /
+/// `rename_version_owner` / `write_variant_row` 都是这么落的）；改完用
+/// `to_toml()` 断言一下文本真的变了 —— 那正是"有没有东西可存"的判据。
 #[derive(Debug)]
 pub struct Assets {
     items: Vec<Asset>,
@@ -425,24 +464,6 @@ impl Assets {
                 .iter()
                 .any(|m| m.asset.trim().to_lowercase() == want)
         })
-    }
-
-    /// 这张资产生的那份**标注源稿干名**（⇒ `<同一目录>/<干名>.anno.json`）。
-    ///
-    /// ★ **唯一判据**（`workbench::app::annotation` 也走这一条，别在那边再写一份）：
-    /// ① 有登记的组 → **组 id**；② 没有 → 旧的 [`pair_stem`]（抹掉浅 / 深后缀）兜底。
-    ///
-    /// ② 留着是为了"给一张图单独标一下"这种小事不用先建组 —— 代价是那份源稿的落点
-    /// 仍受文件名影响（改名会让它挪窝）。真在意稳定的话，给它建个组。
-    pub fn anno_stem_of(&self, asset_id: &str) -> Option<String> {
-        if let Some(g) = self.group_of(asset_id) {
-            return Some(g.id.clone());
-        }
-        let a = self.get(asset_id)?;
-        let stem = Path::new(a.path.trim())
-            .file_stem()
-            .and_then(|s| s.to_str())?;
-        Some(pair_stem(stem).to_owned())
     }
 
     /// 一个条目的**真实路径**：载荷根 + `path`，走 [`resolve_in`] 的三道闸。
@@ -684,6 +705,75 @@ impl Assets {
         Ok(self.items[pos].clone())
     }
 
+    /// 把**内存里这一条**的 `path` 与 `variants` 同步进文档面（`[[assets]]` 那张表）。
+    ///
+    /// ★ 改 `items` 必须调它。落盘序列化的是 `self.doc`（[`Self::to_toml`]），
+    /// 文档面不动的话写出去的字节与原来逐字节相同 —— [`crate::fsx::atomic::atomic_write`]
+    /// 会因"内容没变"直接跳过，事务也因"前后一样"不记账，界面上就是**点了没反应**。
+    /// 同一条纪律在 [`Self::rename`] / [`Self::set_delivery`] /
+    /// [`Self::rename_version_owner`] 里也是这么落的。
+    ///
+    /// 只碰这两格：别的键（含注释、缩进、字段顺序）一个字节都不动。
+    fn write_variant_row(&mut self, id: &str) -> Result<(), AppError> {
+        let want = id.trim().to_lowercase();
+        let (kind, path, variants) = {
+            let row = self
+                .items
+                .iter()
+                .find(|a| a.id.to_lowercase() == want)
+                .ok_or_else(|| {
+                    AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
+                })?;
+            (row.kind, row.path.trim().to_owned(), row.variants.clone())
+        };
+
+        let file = self.file.display().to_string();
+        let arr = self
+            .doc
+            .get_mut("assets")
+            .and_then(|i| i.as_array_of_tables_mut())
+            .ok_or_else(|| {
+                AppError::corrupted(messages::text("ui.presetdata.assets.174", &[("v1", &file)]))
+            })?;
+        let table = arr
+            .iter_mut()
+            .find(|t| {
+                t.get("id")
+                    .and_then(|i| i.as_str())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&want))
+            })
+            .ok_or_else(|| {
+                AppError::corrupted(messages::text("ui.presetdata.assets.175", &[("v1", id)]))
+            })?;
+
+        /* `mkPreset` 的路径由命名规则现算，台账里**没有** `path` 这一格 ——
+        造出来 `check_one` 会判「mkPreset 不许有 path」。这一类根本没有"同族"可选，
+        走到这儿就是调用方错了，报出来而不是留下内存与文档各说一套 */
+        if kind == AssetKind::MkPreset {
+            return Err(AppError::invalid_argument(format!(
+                "「{id}」的路径来自版本命名规则，台账里没有可切换的那一格"
+            )));
+        }
+        table["path"] = super::literal_str(&path);
+
+        /* 与 `skip_serializing_if = "Vec::is_empty"` 对齐：空就不要这个键，
+        免得文件里多出一行 `variants = []` */
+        if variants.is_empty() {
+            let _ = table.remove("variants");
+        } else {
+            let mut list = toml_edit::Array::new();
+            for v in &variants {
+                let item = super::literal_str(v);
+                if let Some(val) = item.as_value() {
+                    /* 克隆保住单引号那种写法（与台账其它地方一致） */
+                    list.push(val.clone());
+                }
+            }
+            table["variants"] = toml_edit::Item::Value(toml_edit::Value::Array(list));
+        }
+        Ok(())
+    }
+
     /// 改一条资产的**交付档位**（`download` ↔ `bundled`）。
     ///
     /// 内存与文档面一起改（同 [`Self::remove`] 的纪律 —— 只改内存的话下一次
@@ -691,6 +781,108 @@ impl Assets {
     ///
     /// **`mkPreset` 不许设成 bundled**：它的文件是生成产物、落点在交付根
     /// `mkp/presets/`，没有「随包复制」这条路径（构建期复制脚本只搬有 `path` 的）
+    /// 把某个资产的 `path` 换成新图，旧图推进 `variants`（加投影 / 标注派生的那一步）。
+    ///
+    /// **只改台账，不搬文件** —— 新图由调用方先写好。旧图留在原地、记进 `variants`，
+    /// 于是"切回去"永远有效。
+    pub fn adopt_path(&mut self, id: &str, new_rel: &str) -> Result<(), AppError> {
+        let want = id.trim().to_lowercase();
+        let asset = self
+            .items
+            .iter_mut()
+            .find(|a| a.id.to_lowercase() == want)
+            .ok_or_else(|| {
+                AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
+            })?;
+        let new_rel = new_rel.trim();
+        if new_rel.is_empty() {
+            return Err(AppError::invalid_argument("新图的相对路径不能为空"));
+        }
+        let old = asset.path.trim().to_string();
+        if old == new_rel {
+            return Ok(());
+        }
+        if !old.is_empty() {
+            asset.variants.retain(|v| v != &old && v != new_rel);
+            asset.variants.insert(0, old);
+        }
+        asset.path = new_rel.to_string();
+        self.write_variant_row(id)?;
+        Ok(())
+    }
+
+    /// 把一个新产出的文件记进同族留档（**不改**当前选用）
+    pub fn add_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        let want = id.trim().to_lowercase();
+        let asset = self
+            .items
+            .iter_mut()
+            .find(|a| a.id.to_lowercase() == want)
+            .ok_or_else(|| {
+                AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
+            })?;
+        let rel = rel.trim();
+        if rel.is_empty() || asset.path.trim() == rel {
+            return Ok(());
+        }
+        if !asset.variants.iter().any(|v| v == rel) {
+            asset.variants.push(rel.to_string());
+        }
+        self.write_variant_row(id)?;
+        Ok(())
+    }
+
+    /// 从留档里抹掉一项（文件由命令层删）
+    pub fn remove_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        let want = id.trim().to_lowercase();
+        let asset = self
+            .items
+            .iter_mut()
+            .find(|a| a.id.to_lowercase() == want)
+            .ok_or_else(|| {
+                AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
+            })?;
+        asset.variants.retain(|v| v != rel.trim());
+        self.write_variant_row(id)?;
+        Ok(())
+    }
+
+    /// 把一个同族文件切成「当前选用」：与 `path` 对调，文件一个都不动。
+    pub fn switch_variant(&mut self, id: &str, rel: &str) -> Result<(), AppError> {
+        let want = id.trim().to_lowercase();
+        let asset = self
+            .items
+            .iter_mut()
+            .find(|a| a.id.to_lowercase() == want)
+            .ok_or_else(|| {
+                AppError::not_found(messages::text("ui.presetdata.assets.176", &[("id", id)]))
+            })?;
+        let target = rel.trim().to_string();
+        if target.is_empty() || asset.path.trim() == target {
+            return Ok(());
+        }
+        match asset.variants.iter().position(|v| v == &target) {
+            /* 在留档里：与当前那张对调 */
+            Some(i) => {
+                let current = asset.path.clone();
+                asset.variants[i] = current;
+                asset.path = target;
+            }
+            /* 不在留档里（`source/` 下的原图从来不在里面）：当前那张退进留档，
+            目标直接采用。族员是按文件名约定算的，不能因为"没登记过"就拒掉。 */
+            None => {
+                let current = asset.path.trim().to_string();
+                if !current.is_empty() {
+                    asset.variants.retain(|v| v != &current && v != &target);
+                    asset.variants.insert(0, current);
+                }
+                asset.path = target;
+            }
+        }
+        self.write_variant_row(id)?;
+        Ok(())
+    }
+
     pub fn set_delivery(
         &mut self,
         id: &str,
@@ -824,7 +1016,19 @@ impl Assets {
     ///
     /// 文档面**整段重写** `[[groups]]`：分组是工具管的登记段（不是人手写的大注释区），
     /// 整段重写比"精确改某一行"少一类漂移。`[[assets]]` 那一段一个字节都不碰。
+    ///
+    /// **顺序就是序号**（`[[groups]]` 数组的位置 = 界面上那个 1、2、3）：
+    /// 新建接在末尾、改写留在原位；要换位置用 [`Self::upsert_group_at`]。
+    /// 早先是按 id 字母序重排的 —— 那会把人工排好的次序每次保存都打乱。
     pub fn upsert_group(&mut self, group: Group) -> Result<(), AppError> {
+        self.upsert_group_at(group, None)
+    }
+
+    /// 同上，但**顺带指定这一组排在列表第几位**（0 起；越界按末尾）。
+    ///
+    /// 界面上的 ↑ / ↓ 就是拿新位次调这一条 —— 合并成一次动作，避免"先改内容、再挪位置"
+    /// 两笔写盘之间的中间态（那中间态会让 `[[groups]]` 短暂出现两个同 id 的登记）。
+    pub fn upsert_group_at(&mut self, group: Group, order: Option<usize>) -> Result<(), AppError> {
         let candidate = Group {
             id: group.id.trim().to_owned(),
             name: group.name.trim().to_owned(),
@@ -844,8 +1048,16 @@ impl Assets {
             .filter(|g| g.id.to_lowercase() != want)
             .cloned()
             .collect();
-        next.push(candidate);
-        next.sort_by_key(|g| g.id.to_lowercase());
+        /* 没给位次：改写留在原位（`next` 里已经少掉它，插回同一个下标即可）、新建接末尾 */
+        let at = order
+            .unwrap_or_else(|| {
+                self.groups
+                    .iter()
+                    .position(|g| g.id.to_lowercase() == want)
+                    .unwrap_or(next.len())
+            })
+            .min(next.len());
+        next.insert(at, candidate);
 
         /* 先把候选摆进去试一遍，过了才认 —— 拒绝时内存与盘上都不留痕 */
         let prev = std::mem::replace(&mut self.groups, next);
@@ -954,22 +1166,21 @@ impl Assets {
 
     /// **分组那几条不变量**（作者 2026-10-16 新增）。
     ///
-    /// 为什么放在加载期：这些坏掉的表现都**不是报错**，而是"某几张图共用错了标注"或
-    /// "两份源稿抢同一个文件"—— 与 id 撞车同一类，早拦早好。
+    /// 2026-12-06 起**分组只管归类与先后**，标注住在自己的池子里（与组、与文件路径都无关）——
+    /// 所以"同一目录 / 组 id 不许撞干名"这两条没有理由了，已撤掉（它们只会挡住
+    /// 把 `guides/` 和 `guides/source/` 里的两张收进同一组这种正常整理）。
     ///
-    /// 1. `id` 非空、**大小写不敏感唯一**、且是**安全的文件名**（它同时是源稿的文件名）；
+    /// 为什么还放在加载期：坏掉的表现都**不是报错**，而是"某张图同时出现在两套图里"——
+    /// 与 id 撞车同一类，早拦早好。
+    ///
+    /// 1. `id` 非空、**大小写不敏感唯一**（客户端按 id 认组）；
     /// 2. `name` 非空（界面上要显示的就是它）；
     /// 3. 每个成员都指着真资产、同一组里不重复（**空组合法**：先建组、再拉图）；
-    /// 4. **同一组的成员必须在同一个目录**（源稿落点 = 成员所在目录 + 组 id ⇒ 否则不唯一）；
-    /// 5. **一张资产至多属于一个组**（否则"它跟谁共用一份标注"有两种答案）；
-    /// 6. 组 id 不许与**同目录下某张未分组资产**的旧口径干名撞（那样两份源稿同名）。
+    /// 4. **一张资产至多属于一个组**（归类只能有一个答案）。
     fn check_groups(&self) -> Result<(), AppError> {
         let mut seen_ids: std::collections::BTreeMap<String, String> =
             std::collections::BTreeMap::new();
-        /* 组 id → 那个组所在目录（第 6 条要用） */
-        let mut group_dirs: std::collections::BTreeMap<String, PathBuf> =
-            std::collections::BTreeMap::new();
-        /* 资产 id（小写）→ 它已经属于哪个组（第 5 条） */
+        /* 资产 id（小写）→ 它已经属于哪个组（第 4 条，兼查组内重复） */
         let mut owned: std::collections::BTreeMap<String, String> =
             std::collections::BTreeMap::new();
 
@@ -982,15 +1193,7 @@ impl Assets {
                     &[("v1", &self.file.display().to_string())],
                 )));
             }
-            /* 安全文件名（它同时是那份源稿的文件名）：借 path 那两道与根无关的闸 */
-            check_relative(&format!("{id}.anno.json")).map_err(|e| {
-                AppError::corrupted(messages::text("ui.presetdata.assets.184", &[("id", id)]))
-                    .with_detail(format!(
-                        "组 id 同时就是那份标注源稿的文件名（`<目录>/<组 id>.anno.json`）—— \
-                     得是个安全的名字。{e}"
-                    ))
-            })?;
-            if let Some(prev) = seen_ids.insert(lower.clone(), id.to_owned()) {
+            if let Some(prev) = seen_ids.insert(lower, id.to_owned()) {
                 return Err(AppError::corrupted(messages::text(
                     "ui.presetdata.assets.185",
                     &[("prev", &prev.to_string()), ("id", id)],
@@ -1010,12 +1213,8 @@ impl Assets {
                     &[],
                 )));
             }
-            /*
-             * 空组是合法的：先建好一个组、再往里拉图，是正常的整理顺序。
-             * 它没有目录，第 4 / 6 条对它无从判起（`group_dirs` 也就不收它）。
-             */
+            /* 空组是合法的：先建好一个组、再往里拉图，是正常的整理顺序 */
 
-            let mut dirs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
             for m in &g.members {
                 let mid = m.asset.trim();
                 let Some(a) = self.get(mid) else {
@@ -1028,11 +1227,6 @@ impl Assets {
                         &[],
                     )));
                 };
-                let dir = Path::new(a.path.trim())
-                    .parent()
-                    .map(|p| p.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_default();
-                dirs.insert(dir);
                 if let Some(prev) = owned.insert(a.id.to_lowercase(), id.to_owned()) {
                     return Err(AppError::corrupted(messages::text(
                         "ui.presetdata.assets.189",
@@ -1042,60 +1236,7 @@ impl Assets {
                             ("id", id),
                         ],
                     ))
-                    .with_detail(
-                        "一张图只能跟一伙人共用一份标注 —— 它属于谁，那份 `.anno.json` 就只有一个"
-                            .to_owned(),
-                    ));
-                }
-            }
-            if dirs.len() > 1 {
-                let which: Vec<String> = dirs.iter().cloned().collect();
-                return Err(AppError::corrupted(messages::text(
-                    "ui.presetdata.assets.190",
-                    &[("id", id)],
-                ))
-                .with_detail(format!(
-                    "分别在：{}。一份标注源稿只能落在一个目录里（`<目录>/<组 id>.anno.json`）",
-                    which.join("、")
-                )));
-            }
-            if !g.members.is_empty() {
-                group_dirs.insert(
-                    lower,
-                    PathBuf::from(dirs.first().cloned().unwrap_or_default()),
-                );
-            }
-        }
-
-        /* 第 6 条：未分组资产的旧口径干名，不许与同目录的组 id 撞 */
-        for a in &self.items {
-            if owned.contains_key(&a.id.to_lowercase()) {
-                continue;
-            }
-            let Some(stem) = Path::new(a.path.trim())
-                .file_stem()
-                .and_then(|s| s.to_str())
-            else {
-                continue;
-            };
-            let derived = pair_stem(stem);
-            if derived.trim().is_empty() {
-                continue;
-            }
-            let dir = Path::new(a.path.trim())
-                .parent()
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
-            if let Some(g) = group_dirs.get(&derived.to_lowercase()) {
-                if g.to_string_lossy().replace('\\', "/") == dir {
-                    return Err(AppError::corrupted(messages::text(
-                        "ui.presetdata.assets.191",
-                        &[("v1", &a.id.to_string()), ("derived", derived)],
-                    ))
-                    .with_detail(
-                        "那样两份源稿会抢同一份文件。把这张图收进那个组，或者给它单独建一个组"
-                            .to_owned(),
-                    ));
+                    .with_detail("一张图只能归在一个组里（同一个组里重复列两次也算）".to_owned()));
                 }
             }
         }
@@ -1229,6 +1370,23 @@ impl Assets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 派生后缀一律折回同一个干名 —— 标注台按干名找 `source/<干名>.png`，
+    /// 干名一变它就找不到原图（画布全黑），标注也会另起一份。
+    #[test]
+    fn derived_suffixes_fold_to_the_same_stem() {
+        assert_eq!(super::base_stem("bambu-menu"), "bambu-menu");
+        assert_eq!(super::base_stem("bambu-menu.rendered"), "bambu-menu");
+        assert_eq!(super::base_stem("bambu-menu.rendered.frame"), "bambu-menu");
+        assert_eq!(
+            super::base_stem("bambu-menu.rendered.frame.2"),
+            "bambu-menu"
+        );
+        assert_eq!(
+            super::base_stem("open-with-light.rendered"),
+            "open-with-light"
+        );
+    }
 
     /// 写一份探针定义。**走仓库那条唯一写盘出口** —— 连测试也不破例，
     /// `clippy.toml` 的 `disallowed-methods` 对本 crate 全量生效
@@ -1384,6 +1542,7 @@ mod tests {
             profile: None,
             delivery: Delivery::Download,
             calibration: String::new(),
+            variants: Vec::new(),
         })
         .expect("加一条");
         let after = a.to_toml();
@@ -1406,6 +1565,7 @@ mod tests {
             profile: None,
             delivery: Delivery::Bundled,
             calibration: String::new(),
+            variants: Vec::new(),
         })
         .expect_err("同 id 再插一条必须被拦");
 
@@ -1422,6 +1582,7 @@ mod tests {
             profile: None,
             delivery: Delivery::Download,
             calibration: String::new(),
+            variants: Vec::new(),
         })
         .expect_err("越界 path 必须被拦");
         assert_eq!(a.items().len(), 2, "被拦下的两条都不该进内存");
@@ -1455,59 +1616,17 @@ mod tests {
 
     /* ---------------- 分组（`[[groups]]`，2026-10-16） ---------------- */
 
-    /// 旧口径那条——抹掉浅 / 深后缀。**它现在只是兜底**，但算法本身不能变
+    /// **组可以跨目录**（源稿落点不再由组决定，这条限制没有了）
     #[test]
-    fn pair_stem_strips_the_theme_suffix() {
-        assert_eq!(pair_stem("open-with-light"), "open-with");
-        assert_eq!(pair_stem("open-with-dark"), "open-with");
-        assert_eq!(pair_stem("open-with_light"), "open-with");
-        assert_eq!(pair_stem("open-with"), "open-with", "没有浅深后缀就原样");
-    }
-
-    /// `anno_stem_of`：**有组 → 组 id；没组 → 旧口径兜底**
-    #[test]
-    fn the_source_stem_comes_from_the_group_then_falls_back_to_the_name() {
-        let text = "[[assets]]\nid = 'g-light'\ntype = 'guide'\nname = 'n'\npath = 'guides/x-light.png'\n\
-                    [[assets]]\nid = 'g-dark'\ntype = 'guide'\nname = 'n'\npath = 'guides/x-dark.png'\n\
-                    [[assets]]\nid = 'lonely'\ntype = 'guide'\nname = 'n'\npath = 'guides/y-dark.png'\n\
-                    [[groups]]\nid = 'x'\nname = 'X 那套'\n\
-                    [[groups.members]]\nasset = 'g-light'\nrole = 'light'\n\
-                    [[groups.members]]\nasset = 'g-dark'\nrole = 'dark'\n";
-        let (_d, a) = fixture(text);
-        assert_eq!(
-            a.anno_stem_of("g-light").as_deref(),
-            Some("x"),
-            "进组的用组 id"
-        );
-        assert_eq!(a.anno_stem_of("g-dark").as_deref(), Some("x"));
-        assert_eq!(
-            a.anno_stem_of("lonely").as_deref(),
-            Some("y"),
-            "没进组的走旧口径（抹掉 `-dark`）"
-        );
-        assert_eq!(
-            a.group_of("g-light").map(|g| g.name.as_str()),
-            Some("X 那套")
-        );
-        assert!(a.group_of("lonely").is_none());
-    }
-
-    /// **同一组的成员必须在同一个目录**（否则那份源稿不知道落哪）
-    #[test]
-    fn members_of_one_group_must_share_a_directory() {
+    fn a_group_may_span_directories() {
         let text = "[[assets]]\nid = 'a'\ntype = 'guide'\nname = 'n'\npath = 'guides/a.png'\n\
                     [[assets]]\nid = 'b'\ntype = 'guide'\nname = 'n'\npath = 'printers/b.png'\n\
                     [[groups]]\nid = 'mix'\nname = '混的'\n\
                     [[groups.members]]\nasset = 'a'\n\
                     [[groups.members]]\nasset = 'b'\n";
-        let dir = tempfile::tempdir().expect("临时目录");
-        put(dir.path(), text);
-        let err = Assets::load_from(dir.path()).expect_err("跨目录的组必须被拦");
-        assert!(
-            err.message.contains("不在同一个目录"),
-            "实测：{}",
-            err.message
-        );
+        let (_d, a) = fixture(text);
+        assert_eq!(a.groups().len(), 1);
+        assert_eq!(a.groups()[0].members.len(), 2);
     }
 
     /// **一张资产至多属一个组**（否则"它跟谁共用标注"有两种答案）
@@ -1526,20 +1645,6 @@ mod tests {
             "实测：{}",
             err.message
         );
-    }
-
-    /// **组 id 不许与同目录下某张未分组资产的旧口径干名撞**（两份源稿会同名）
-    #[test]
-    fn a_group_id_may_not_collide_with_an_ungrouped_stem() {
-        let text =
-            "[[assets]]\nid = 'a'\ntype = 'guide'\nname = 'n'\npath = 'guides/x-light.png'\n\
-                    [[assets]]\nid = 'b'\ntype = 'guide'\nname = 'n'\npath = 'guides/b.png'\n\
-                    [[groups]]\nid = 'x'\nname = '撞的'\n\
-                    [[groups.members]]\nasset = 'b'\n";
-        let dir = tempfile::tempdir().expect("临时目录");
-        put(dir.path(), text);
-        let err = Assets::load_from(dir.path()).expect_err("撞名必须被拦");
-        assert!(err.message.contains("撞"), "实测：{}", err.message);
     }
 
     /// 坏值**整次拒绝、内存与盘上都不留痕**；写下去的那份能被重读、且带 `[[groups]]`
@@ -1584,7 +1689,6 @@ mod tests {
         assert_eq!(again.groups()[0].id, "g");
         assert_eq!(again.groups()[0].members[0].role, "light");
         assert_eq!(again.groups()[0].members[1].asset, "b");
-        assert_eq!(again.anno_stem_of("a").as_deref(), Some("g"));
         assert!(
             again.to_toml().contains("# 这行注释必须活下来"),
             "改分组不许动 `[[assets]]` 那一段（注释也得原样）"
@@ -1595,6 +1699,62 @@ mod tests {
         again.remove_group("g").expect("删组");
         assert!(again.groups().is_empty());
         assert_eq!(again.items().len(), 2, "删组不许动资产");
+    }
+
+    /// **顺序就是序号**：`[[groups]]` 的数组位置由人定，新建接末尾、改写留在原位、
+    /// 指定位次就挪过去 —— 不再按 id 字母序重排（那会把排好的次序每次保存都打乱）。
+    #[test]
+    fn group_order_is_the_array_position_not_the_id() {
+        let text = "[[assets]]\nid = 'a'\ntype = 'guide'\nname = 'n'\npath = 'guides/a.png'\n\
+                    [[assets]]\nid = 'b'\ntype = 'guide'\nname = 'n'\npath = 'guides/b.png'\n\
+                    [[assets]]\nid = 'c'\ntype = 'guide'\nname = 'n'\npath = 'guides/c.png'\n";
+        let (_d, mut a) = fixture(text);
+        let mk = |id: &str, asset: &str| Group {
+            id: id.into(),
+            name: id.to_uppercase(),
+            members: vec![GroupMember {
+                asset: asset.into(),
+                role: String::new(),
+            }],
+        };
+
+        /* 新建一律接在末尾 —— 台账里 id 是 z / m / a，顺序就是建它们的顺序 */
+        a.upsert_group(mk("z", "a")).expect("第一组");
+        a.upsert_group(mk("m", "b")).expect("第二组");
+        a.upsert_group(mk("a", "c")).expect("第三组");
+        let ids = |x: &Assets| x.groups().iter().map(|g| g.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&a), vec!["z", "m", "a"], "不许按 id 排序");
+
+        /* 改写不给位次 = 留在原位 */
+        a.upsert_group(Group {
+            id: "m".into(),
+            name: "M 改过名".into(),
+            members: vec![GroupMember {
+                asset: "b".into(),
+                role: "light".into(),
+            }],
+        })
+        .expect("改写");
+        assert_eq!(ids(&a), vec!["z", "m", "a"], "改写不动位置");
+
+        /* 给位次 = 挪到那儿 */
+        a.upsert_group_at(mk("a", "c"), Some(0)).expect("挪到最前");
+        assert_eq!(ids(&a), vec!["a", "z", "m"]);
+        a.upsert_group_at(mk("a", "c"), Some(99))
+            .expect("越界按末尾");
+        assert_eq!(ids(&a), vec!["z", "m", "a"]);
+
+        /* 落盘之后重读还是这个次序（界面读的是文件，不是内存） */
+        a.write().expect("写");
+        let again = Assets::load_from(a.file().parent().expect("有父目录")).expect("重读");
+        assert_eq!(
+            again
+                .groups()
+                .iter()
+                .map(|g| g.id.clone())
+                .collect::<Vec<_>>(),
+            vec!["z", "m", "a"]
+        );
     }
 
     /// **空组合法**：先建组、再往里拉图，是正常的整理顺序
@@ -1614,11 +1774,91 @@ mod tests {
         assert_eq!(again.groups().len(), 1);
         assert_eq!(again.groups()[0].id, "later");
         assert!(again.groups()[0].members.is_empty());
-        /* 空组没有目录、也不独占任何资产：那张图仍旧走旧口径的干名 */
-        assert_ne!(
-            again.anno_stem_of("a").as_deref(),
-            Some("later"),
-            "未分组的图不该被空组收走"
+        /* 空组不独占任何资产：那张图还在，组里一个人都没有 */
+        assert_eq!(again.items().len(), 1, "建空组不许动资产");
+    }
+
+    /* ---------- 同族变体：必须真写进台账 ---------- */
+
+    /// 一条只有路径的探针（`one()` 那种形状，`path` 由参数给）
+    fn path_only(id: &str, path: &str) -> String {
+        format!("[[assets]]\nid = '{id}'\ntype = 'guide'\nname = 'n'\npath = '{path}'\n")
+    }
+
+    /// **切变体要真写进文档面**：只改内存的话落盘序列化的是旧字节，
+    /// `atomic_write` 会因"内容没变"跳过 —— 界面上就是点了没反应（2026-12-05 那个病）。
+    #[test]
+    fn switching_a_variant_rewrites_the_ledger_row() {
+        let before = path_only("g1", "p.webp");
+        let (dir, mut a) = fixture(&before);
+        a.switch_variant("g1", "q.webp").expect("切到同族另一张");
+
+        assert_eq!(a.get("g1").expect("还在").path, "q.webp");
+        let after = a.to_toml();
+        assert_ne!(after, before, "文本必须变 —— 这是「有没有东西可存」的判据");
+        assert!(after.contains("path = 'q.webp'"), "实测：{after}");
+        assert!(
+            after.contains("variants = ['p.webp']"),
+            "原来那张要进留档，实测：{after}"
         );
+
+        // 落到盘上再读回来：重启之后仍是新的那张
+        a.write().expect("写");
+        let again = Assets::load_from(dir.path()).expect("重读");
+        let row = again.get("g1").expect("还在");
+        assert_eq!(row.path, "q.webp");
+        assert_eq!(row.variants, vec!["p.webp".to_owned()]);
+
+        // 再切回去：两张对调，谁都不丢
+        let mut again = again;
+        again.switch_variant("g1", "p.webp").expect("切回");
+        assert_eq!(again.get("g1").expect("还在").path, "p.webp");
+        assert_eq!(
+            again.get("g1").expect("还在").variants,
+            vec!["q.webp".to_owned()],
+            "切回之后留档里是刚让位的那张"
+        );
+    }
+
+    /// **采用新图**（压缩 / 加投影 / 标注成品）：`path` 换新，旧的那张进 `variants` 首位
+    #[test]
+    fn adopting_a_product_moves_the_old_one_into_variants() {
+        let (_d, mut a) = fixture(&path_only("g1", "p.webp"));
+        a.adopt_path("g1", "g1.rendered.webp").expect("采用");
+        let out = a.to_toml();
+        assert!(out.contains("path = 'g1.rendered.webp'"), "实测：{out}");
+        assert!(out.contains("variants = ['p.webp']"), "实测：{out}");
+    }
+
+    /// **留档的增删**也要过文档面；删空了就不留 `variants` 这个键
+    #[test]
+    fn adding_and_dropping_a_variant_stays_in_the_document() {
+        let (_d, mut a) = fixture(&path_only("g1", "p.webp"));
+        a.add_variant("g1", "q.webp").expect("记一张派生件");
+        let out = a.to_toml();
+        assert!(out.contains("path = 'p.webp'"), "当前那张不动：{out}");
+        assert!(out.contains("variants = ['q.webp']"), "实测：{out}");
+
+        a.remove_variant("g1", "q.webp").expect("删掉");
+        let out = a.to_toml();
+        assert!(
+            !out.contains("variants"),
+            "空了就该连键一起去掉（与 `skip_serializing_if` 对齐）：{out}"
+        );
+        assert!(out.contains("path = 'p.webp'"), "实测：{out}");
+    }
+
+    /// **mkPreset 没有可切换的那一格**：报出来，不留下"内存有、文档没有"的两套账
+    #[test]
+    fn a_mk_preset_row_refuses_to_switch_variants() {
+        let text = "[[assets]]\nid = 'm1'\ntype = 'mkPreset'\nname = 'n'\nmachineId = 'A1'\nversionId = 'V1'\n";
+        let (_d, mut a) = fixture(text);
+        let err = a.switch_variant("m1", "x.webp").expect_err("必须拒");
+        assert!(
+            err.message.contains("版本命名规则"),
+            "错误要说清为什么改不了，实测：{}",
+            err.message
+        );
+        assert_eq!(a.to_toml(), text, "拒了就不许动文档面");
     }
 }

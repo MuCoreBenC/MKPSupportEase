@@ -123,6 +123,59 @@ pub fn bump(root: &Path, key: &str) -> Result<UsageEntry, AppError> {
     Ok(picked)
 }
 
+/// 迁移 / 合并时把用量从旧键并到新键（计数相加，最近时间取较大者）。
+pub fn repath(root: &Path, from_key: &str, to_key: &str) -> Result<(), AppError> {
+    if from_key == to_key {
+        return Ok(());
+    }
+    let mut book = load(root);
+    let Some(old) = book.items.remove(from_key) else {
+        return Ok(());
+    };
+    let cur = book.items.entry(to_key.to_owned()).or_default();
+    cur.count = cur.count.saturating_add(old.count);
+    cur.last_unix = cur.last_unix.max(old.last_unix);
+    atomic_write_json(&file_of(root), &book)
+}
+
+/// usage 的钥匙：有 provenance 的内容身份就用它，老文件继续按路径。
+pub fn key_of_path_with_content(
+    internal_root: &Path,
+    user_root: &Path,
+    path: &Path,
+) -> Option<String> {
+    let base = key_of_path(internal_root, user_root, path)?;
+    if !base.starts_with("local:") {
+        return Some(base);
+    }
+    let rel = base.strip_prefix("local:")?;
+    /* 稳定身份优先：更新后哈希变了，用量仍记在同一身份上 */
+    if let Some(id) = crate::runtime::identity::alias_to_id(internal_root, rel) {
+        return Some(format!("local:{id}"));
+    }
+    let provenance = crate::runtime::source_ledger::provenance_of(internal_root, rel)?;
+    let release = provenance
+        .release_tag
+        .as_deref()
+        .or(provenance.dev_rev.as_deref())
+        .unwrap_or("unknown");
+    let sha = provenance
+        .source_sha256
+        .as_deref()
+        .or(provenance.content_digest.as_deref())
+        .unwrap_or("unknown");
+    let asset = provenance.cloud_file.as_deref().unwrap_or(rel);
+    Some(format!(
+        "local:{}",
+        crate::runtime::asset_release::content_id(
+            crate::runtime::catalog::AssetKind::Mkp,
+            asset,
+            release,
+            sha,
+        )
+    ))
+}
+
 /// 整本读给界面（排序用）。前端只认 `key` 与 `count`，`last_unix` 留给以后。
 pub fn list(root: &Path) -> Vec<(String, UsageEntry)> {
     load(root).items.into_iter().collect()

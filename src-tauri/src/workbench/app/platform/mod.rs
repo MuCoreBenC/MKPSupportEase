@@ -42,6 +42,9 @@ pub const API_TIMEOUT: Duration = Duration::from_secs(30);
 /// 连接建立的上限。比总时短 —— 连不上是最常见的一类故障，不该让人等满 30 秒
 pub const API_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// 只读取一份文件（远端目录那种）的总时长上限。
+pub const READ_TIMEOUT: Duration = Duration::from_secs(12);
+
 /// 平台 API 专用的 `ureq` Agent（带超时）。GitHub / Gitee **共用这一处** ——
 /// 超时口径只写一遍，将来调也只调这里。
 pub(super) fn agent() -> ureq::Agent {
@@ -51,6 +54,14 @@ pub(super) fn agent() -> ureq::Agent {
 /// 上传专用的 `ureq` Agent（总时长 [`UPLOAD_TIMEOUT`]，连接仍是 [`API_CONNECT_TIMEOUT`]）。
 pub(super) fn upload_agent() -> ureq::Agent {
     agent_with(UPLOAD_TIMEOUT)
+}
+
+/// **只读文件**的 Agent（页头那行序号去拉远端目录用的）。
+///
+/// 比 API 那档短：那是界面上一格读数，不值得让人对着"读取中"等半分钟；
+/// 连不上按直连一律算失败，界面上写"读不到"即可。
+pub(super) fn read_agent() -> ureq::Agent {
+    agent_with(READ_TIMEOUT)
 }
 
 /// 带超时 **+ 系统代理** 的 Agent。**两个出口共用这一处**（与客户端 `runtime/net.rs`
@@ -342,6 +353,16 @@ pub trait Hosting {
         head: &str,
         base: &str,
     ) -> Result<Option<RemoteReview>, AppError>;
+
+    /// 某一笔提交的 CI 结论（GitHub check-runs / Gitee commit status）。
+    ///
+    /// **冻结源码前的机械闸**：只有 `Passed` 才允许建暂存 tag —— CI 期间修的东西
+    /// 不能进不了包（2026-12-22 真机：先冻结、后修 CI，发出的包停在冻结那笔）。
+    /// 默认 `Passed` 给**内存假远端**用（演练里假 CI 视为全绿）；真实现各自覆盖。
+    fn commit_checks(&self, owner: &str, repo: &str, sha: &str) -> Result<ChecksSummary, AppError> {
+        let _ = (owner, repo, sha);
+        Ok(ChecksSummary::Passed)
+    }
 
     /// 基于一个 **已经推上去的 tag** 建 Release（第四刀）。
     ///

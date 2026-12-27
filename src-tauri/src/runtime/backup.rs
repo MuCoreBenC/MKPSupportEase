@@ -87,10 +87,12 @@ const MANAGED_DIRS: [&str; 6] = [
 ];
 
 /// 被管的**单份文件**（相对内部根）：有就覆盖
-const MANAGED_FILES: [&str; 3] = [
+const MANAGED_FILES: [&str; 4] = [
     "catalog.json",
     "run/app-state.json",
     "run/delivery-index.json",
+    /* 下载流水是历史事实：恢复之后「谁下的、哪一版、什么时候」还要在 */
+    "run/download-records.json",
 ];
 
 /// 跟"预设"有关的那几棵（2026-11-09：界面上可以**不**带上它们）。
@@ -187,6 +189,10 @@ pub struct BackupInfo {
     /// 打的包一律带着执行归档，那也是那批文件的事实。
     #[serde(default = "included_by_default")]
     pub history: bool,
+    /// 这份里有没有"设置"（[`MANAGED_FILES`]：catalog / app-state / 来源账等）。
+    /// 缺省 `true`：这一格加进来之前打的包都带着它们（那是那批文件的事实）。
+    #[serde(default = "included_by_default")]
+    pub settings: bool,
 }
 
 fn included_by_default() -> bool {
@@ -425,6 +431,7 @@ fn entry_options(name: &str, modified: Option<SystemTime>) -> zip::write::Simple
 pub fn create(
     internal: &Path,
     dest_dir: &Path,
+    include_settings: bool,
     include_presets: bool,
     include_history: bool,
     on_progress: &mut dyn FnMut(&Progress),
@@ -435,9 +442,12 @@ pub fn create(
     let scan_start = Instant::now();
 
     let mut names: Vec<String> = Vec::new();
-    for f in MANAGED_FILES {
-        if internal.join(f).is_file() {
-            names.push(f.to_owned());
+    /* 设置那一桶：MANAGED_FILES（catalog / app-state / 来源账等）；关掉就不进包 */
+    if include_settings {
+        for f in MANAGED_FILES {
+            if internal.join(f).is_file() {
+                names.push(f.to_owned());
+            }
         }
     }
     for d in MANAGED_DIRS {
@@ -474,6 +484,7 @@ pub fn create(
         files: names.len(),
         presets: include_presets,
         history: include_history,
+        settings: include_settings,
     };
     let info_bytes = serde_json::to_vec_pretty(&info)?;
 
@@ -602,10 +613,79 @@ fn copy_into_zip(
 ///
 /// `on_progress` 按**文件条数**报；分母是**这一档**真正会解开的条目数（不是全包，
 /// 否则按范围恢复时那条永远走不满）。
+/// **只读解析一份备份**（选了 zip 就先认，不等点「恢复」）。
+///
+/// 返回说明书摘要（含哪几桶 / 文件数 / 时间 / 客户端版本），界面照它显示"这份备份里有什么"。
+/// 不写盘、不恢复；说明书读不懂 / 代次不支持 / 比当前客户端新 ⇒ 当场报错（用户选文件时就知道）。
+pub fn inspect(zip_path: &Path, current_version: &str) -> Result<BackupInfo, AppError> {
+    let file = std::fs::File::open(zip_path).map_err(|e| {
+        AppError::not_found(messages::text(
+            "ui.runtime.backup.359",
+            &[("v1", &zip_path.display().to_string())],
+        ))
+        .with_detail(e.to_string())
+    })?;
+    let mut archive = zip::ZipArchive::new(file).map_err(zip_err)?;
+    let info_text = {
+        let mut f = archive
+            .by_name(INFO_FILE)
+            .map_err(|_| AppError::corrupted(messages::text("ui.runtime.backup.360", &[])))?;
+        let mut s = String::new();
+        f.read_to_string(&mut s).map_err(io_err)?;
+        s
+    };
+    let info: BackupInfo = serde_json::from_str(&info_text).map_err(|e| {
+        AppError::corrupted(messages::text("ui.runtime.backup.361", &[])).with_detail(e.to_string())
+    })?;
+    if info.schema != BACKUP_SCHEMA {
+        return Err(AppError::corrupted(messages::text(
+            "ui.runtime.backup.362",
+            &[("v1", &info.schema.to_string())],
+        )));
+    }
+    if crate::runtime::release_info::is_newer_version(&info.app_version, current_version) {
+        return Err(AppError::invalid_argument(messages::text(
+            "ui.runtime.backup.369",
+            &[("v1", &info.app_version), ("v2", current_version)],
+        )));
+    }
+    Ok(info)
+}
+
+/// 兼容入口：按三档 Scope 恢复（设置页老路径）。
 pub fn restore(
     internal: &Path,
     zip_path: &Path,
     scope: Scope,
+    on_progress: &mut dyn FnMut(&Progress),
+) -> Result<BackupSummary, AppError> {
+    restore_inner(internal, zip_path, scope, None, on_progress)
+}
+
+/// 按块恢复：三桶（设置 / 预设 / 执行记录）各自独立勾选，只解选中的那些。
+/// 没带进包的桶即使勾了也不动（受说明书约束）。
+pub fn restore_blocks(
+    internal: &Path,
+    zip_path: &Path,
+    settings: bool,
+    presets: bool,
+    history: bool,
+    on_progress: &mut dyn FnMut(&Progress),
+) -> Result<BackupSummary, AppError> {
+    restore_inner(
+        internal,
+        zip_path,
+        Scope::All,
+        Some((settings, presets, history)),
+        on_progress,
+    )
+}
+
+fn restore_inner(
+    internal: &Path,
+    zip_path: &Path,
+    scope: Scope,
+    blocks: Option<(bool, bool, bool)>,
     on_progress: &mut dyn FnMut(&Progress),
 ) -> Result<BackupSummary, AppError> {
     on_progress(&Progress::scanning());
@@ -669,8 +749,12 @@ pub fn restore(
      * 把它们卷进来，恢复时更不该顺手清掉（那会把"没备份的"变成"删掉的"）。
      */
     let take_presets = scope.presets() && info.presets;
-    let take_settings = scope.settings();
-    let take_history = take_settings && info.history;
+    let take_settings = scope.settings() && info.settings;
+    let take_history = scope.settings() && info.history;
+    let (take_settings, take_presets, take_history) = match blocks {
+        Some((s, p, h)) => (s && info.settings, p && info.presets, h && info.history),
+        None => (take_settings, take_presets, take_history),
+    };
 
     /* ② 整棵换掉（"回到那一刻"的语义）：只换这一档管的那几棵 */
     for d in MANAGED_DIRS {
@@ -777,6 +861,14 @@ fn zip_err(e: zip::result::ZipError) -> AppError {
 
 #[cfg(test)]
 mod tests {
+    /// 下载事务日志是内部控制状态，绝不能被用户备份/恢复当作普通数据带走（M7-A 约束）。
+    #[test]
+    fn download_tx_dir_is_not_in_backup_scope() {
+        assert!(!MANAGED_DIRS.contains(&crate::fsx::paths::DOWNLOAD_TX_DIR));
+        for f in MANAGED_FILES {
+            assert!(!f.starts_with(crate::fsx::paths::DOWNLOAD_TX_DIR));
+        }
+    }
     use super::*;
     /* 只有测试会直接铺原始文件（产品代码一律走 create / restore 那两条） */
     use crate::fsx::atomic::atomic_write;
@@ -818,7 +910,7 @@ mod tests {
 
         let out = d.path().join("out");
         std::fs::create_dir_all(&out).unwrap();
-        let sum = create(&internal, &out, true, true, &mut |_| {}).unwrap();
+        let sum = create(&internal, &out, true, true, true, &mut |_| {}).unwrap();
 
         let mut names = Vec::new();
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&sum.path).unwrap()).unwrap();
@@ -860,7 +952,7 @@ mod tests {
         let zip_at = {
             let out = d.path().join("out");
             std::fs::create_dir_all(&out).unwrap();
-            create(&internal, &out, true, true, &mut |_| {})
+            create(&internal, &out, true, true, true, &mut |_| {})
                 .unwrap()
                 .path
         };
@@ -918,6 +1010,36 @@ mod tests {
         );
     }
 
+    /// 「不连同设置」：MANAGED_FILES（catalog / app-state 等）不进包，说明书如实记下
+    #[test]
+    fn a_backup_can_leave_settings_out_and_records_it() {
+        let d = tempfile::tempdir().unwrap();
+        let internal = d.path().join("appdata");
+        seed(&internal);
+        let out = d.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let sum = create(&internal, &out, false, true, true, &mut |_| {}).unwrap();
+
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&sum.path).unwrap()).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).unwrap().name().to_owned())
+            .collect();
+        assert!(
+            !names.contains(&"catalog.json".to_owned()),
+            "设置没被带进去"
+        );
+        assert!(
+            !names.contains(&"run/app-state.json".to_owned()),
+            "app-state 也没进"
+        );
+        let mut info_file = archive.by_name(INFO_FILE).unwrap();
+        let mut info_bytes = Vec::new();
+        std::io::Read::read_to_end(&mut info_file, &mut info_bytes).unwrap();
+        let info: BackupInfo = serde_json::from_slice(&info_bytes).unwrap();
+        assert!(!info.settings, "说明书如实记下没带设置");
+        assert!(info.presets && info.history, "另两桶照旧");
+    }
+
     /// 「不连同预设」：那两棵不进包；拿这份恢复时，现在的预设也**原样不动**
     #[test]
     fn a_backup_can_leave_presets_out_and_restore_keeps_them() {
@@ -926,7 +1048,7 @@ mod tests {
         seed(&internal);
         let out = d.path().join("out");
         std::fs::create_dir_all(&out).unwrap();
-        let sum = create(&internal, &out, false, true, &mut |_| {}).unwrap();
+        let sum = create(&internal, &out, true, false, true, &mut |_| {}).unwrap();
 
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&sum.path).unwrap()).unwrap();
         let entries = archive.len();
@@ -970,7 +1092,7 @@ mod tests {
         seed(&internal);
         let out = d.path().join("out");
         std::fs::create_dir_all(&out).unwrap();
-        let sum = create(&internal, &out, true, false, &mut |_| {}).unwrap();
+        let sum = create(&internal, &out, true, true, false, &mut |_| {}).unwrap();
 
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&sum.path).unwrap()).unwrap();
         let names: Vec<String> = (0..archive.len())
@@ -1018,7 +1140,7 @@ mod tests {
         let zip_at = {
             let out = d.path().join("out");
             std::fs::create_dir_all(&out).unwrap();
-            create(&internal, &out, true, true, &mut |_| {})
+            create(&internal, &out, true, true, true, &mut |_| {})
                 .unwrap()
                 .path
         };
@@ -1063,7 +1185,7 @@ mod tests {
         let zip_at = {
             let out = d.path().join("out");
             std::fs::create_dir_all(&out).unwrap();
-            create(&internal, &out, true, true, &mut |_| {})
+            create(&internal, &out, true, true, true, &mut |_| {})
                 .unwrap()
                 .path
         };
@@ -1105,7 +1227,7 @@ mod tests {
         let zip_at = {
             let out = d.path().join("out");
             std::fs::create_dir_all(&out).unwrap();
-            create(&internal, &out, false, true, &mut |_| {})
+            create(&internal, &out, true, false, true, &mut |_| {})
                 .unwrap()
                 .path
         };
@@ -1150,7 +1272,7 @@ mod tests {
         let zip_at = {
             let out = d.path().join("out");
             std::fs::create_dir_all(&out).unwrap();
-            create(&internal, &out, true, true, &mut |_| {})
+            create(&internal, &out, true, true, true, &mut |_| {})
                 .unwrap()
                 .path
         };
@@ -1253,7 +1375,10 @@ mod tests {
         std::fs::create_dir_all(&out).unwrap();
 
         let mut ticks: Vec<Progress> = Vec::new();
-        create(&internal, &out, true, true, &mut |p| ticks.push(p.clone())).unwrap();
+        create(&internal, &out, true, true, true, &mut |p| {
+            ticks.push(p.clone())
+        })
+        .unwrap();
 
         assert!(
             ticks.iter().any(|p| p.stage == Stage::Scan),
@@ -1278,7 +1403,7 @@ mod tests {
         let zip_at = {
             let out = d.path().join("out");
             std::fs::create_dir_all(&out).unwrap();
-            create(&internal, &out, true, true, &mut |_| {})
+            create(&internal, &out, true, true, true, &mut |_| {})
                 .unwrap()
                 .path
         };
@@ -1297,6 +1422,35 @@ mod tests {
         let last = packed.last().expect("至少一份");
         assert_eq!(last.done, sum.files as u64);
         assert_eq!(last.total, sum.files as u64);
+    }
+
+    /// 按块恢复：只勾执行记录，设置那份坏掉的 catalog 不动
+    #[test]
+    fn restoring_only_history_block_leaves_settings_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let internal = d.path().join("appdata");
+        seed(&internal);
+        let archive = {
+            let out = d.path().join("out");
+            std::fs::create_dir_all(&out).unwrap();
+            create(&internal, &out, true, true, true, &mut |_| {})
+                .unwrap()
+                .path
+        };
+        /* 备份后把设置改坏 */
+        atomic_write(&internal.join("catalog.json"), b"{\"catalogSchema\":9}").unwrap();
+        /* 只勾执行记录（settings=false, presets=false, history=true） */
+        restore_blocks(
+            &internal,
+            std::path::Path::new(&archive),
+            false,
+            false,
+            true,
+            &mut |_| {},
+        )
+        .unwrap();
+        let cat = std::fs::read_to_string(internal.join("catalog.json")).unwrap();
+        assert_eq!(cat, "{\"catalogSchema\":9}", "没勾设置就不动它");
     }
 
     /// 穿出根的那种路径不许进来（名字是用户能改的东西）

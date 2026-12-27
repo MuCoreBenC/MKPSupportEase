@@ -67,6 +67,16 @@ fn sheath(
             TM_SAFE_Z_OFFSET,
             TM_BBOX_MIN_X,
             TM_BBOX_MIN_Y,
+            // 用户倍率：golden 认的是「倍率 1.0」这条基线，乘上去不该改一个字节。
+            1.0,
+            // 离塔回抽速度：老口径的 F4800，参数化之后基线还是它。
+            4800.0,
+            // 螺旋速度：golden 记的是旧字节 F42000，这里显式钉住，不跟新默认走。
+            42000.0,
+            // wipe 回抽：golden 记的是按路径分摊的旧形态。
+            "proportional",
+            TM_RETRACT,
+            10000.0,
         ),
     )
 }
@@ -106,6 +116,18 @@ fn rib(
             TM_SAFE_Z_OFFSET,
             TM_BBOX_MIN_X,
             TM_BBOX_MIN_Y,
+            // 用户倍率：golden 认的是「倍率 1.0」这条基线，乘上去不该改一个字节。
+            1.0,
+            // 倒角步数：这些用例都是「一片一层」，与片序号等价。
+            layer_count,
+            // 离塔回抽速度：老口径的 F4800。
+            4800.0,
+            // 螺旋速度：golden 记的是旧字节 F42000。
+            42000.0,
+            // wipe 回抽：golden 记的是按路径分摊的旧形态。
+            "proportional",
+            TM_RETRACT,
+            6000.0,
         ),
     )
 }

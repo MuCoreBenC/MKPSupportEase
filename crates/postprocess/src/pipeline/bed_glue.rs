@@ -34,13 +34,12 @@ use crate::gcode::OffsetMode;
 use crate::gcode::format::{format_speed, format_z};
 use crate::gcode::postprocess::{get_e_value, has_e_param};
 use crate::ir::Ir;
+use crate::pipeline::origin::OutLines;
 use crate::postproc::calibration;
 use crate::postproc::offset::process_gcode_offset;
+use crate::postproc::path_role::{PathHint, PathOrigin, classify_path};
 use crate::postproc::tower::bbox::calculate_tower_bbox;
 use crate::postproc::tower::sheath::generate_sheath_gcode;
-
-/// 涂胶时热床降到多少度（不阻塞升温）。只在原始目标温度**高于**它时才降。
-const PRE_HEAT_TEMP: i64 = 50;
 
 /// 涂胶笔的写 Z 温度 —— 挂上笔之后走路径时用的 Z（`Toolhead.ZOffset + Glue.ZOffset`）。
 const GLUE_Z_MARGIN: f64 = 0.0;
@@ -53,30 +52,32 @@ const TOWER_FOOTPRINT_MARGIN: f64 = 2.0;
 
 /// 挂笔/预抬高度：`Toolhead.ZOffset` 之上 4mm。挂笔那行（`L801`）与进块前的
 /// 预抬都取这一个值 —— 于是装笔时 Z 不用再动，也不会出现两个数各说各话。
-/// 涂胶相关运动的进给（mm/min）。三档：
+/// 预涂胶走笔速度的量程（mm/s）：5–100。
 ///
-/// - `follow` = 机型的移动速度（`machine.travel_speed`）
-/// - `glue`   = 「涂胶速度限制」那一档（`toolhead.max_speed`，已在 `build.rs` 里乘过 60）
-/// - `custom` = 参数页填的 mm/s（**这里才**乘 60）
+/// 值本身是用户偏好（`ir.prefs.bed_glue_speed_mm_s`，出厂值在
+/// `presets/client-defaults.toml`）；量程在这一侧也要有一份：手写 IR / 老档案里的
+/// 越界值（含 0）不许写出 `F0` 或超速的走笔行。与客户端
+/// `runtime::app_state::BED_GLUE_SPEED_MM_S_*` 一一对应（判据
+/// `the_glue_speed_range_agrees_with_the_kernel` 咬着）。
+pub const BED_GLUE_SPEED_MIN_MM_S: f64 = 5.0;
+pub const BED_GLUE_SPEED_MAX_MM_S: f64 = 100.0;
+
+/// 涂胶前热床预热温度的量程（°C）：1–70。
 ///
-/// 空串 / 未知值按 `follow`：老预设根本没有这两格，行为必须与加参数之前一致。
-/// 两格（预涂胶速度、段间横移速度）共用这一个出口 —— 不许两处各写一套 if-else，
-/// 否则又会出现"参数页一个数、gcode 另一个数"。
-fn glue_feed_of(ir: &Ir, mode: &str, custom_mm_s: f64) -> f64 {
-    match mode {
-        "glue" => ir.toolhead.max_speed,
-        "custom" => {
-            let v = if custom_mm_s > 0.0 {
-                custom_mm_s
-            } else {
-                ir.toolhead.max_speed / 60.0
-            };
-            v * 60.0
-        }
-        // "follow" 与空串 / 未知值都落这里：老预设没有这一格，不许因此改变行为。
-        "follow" | "" => ir.machine.travel_speed * 60.0,
-        _ => ir.machine.travel_speed * 60.0,
-    }
+/// 值本身是用户偏好（`ir.prefs.bed_glue_preheat_temp_c`，出厂值在
+/// `presets/client-defaults.toml`）；量程在这一侧也要有一份：手写 IR / 老档案里的
+/// 越界值不许把热床设到 0 或烫坏打印板。与客户端
+/// `runtime::app_state::BED_GLUE_PREHEAT_TEMP_C_*` 一一对应（判据
+/// `the_glue_preheat_range_agrees_with_the_kernel` 咬着）。
+pub const BED_GLUE_PREHEAT_TEMP_MIN_C: f64 = 1.0;
+pub const BED_GLUE_PREHEAT_TEMP_MAX_C: f64 = 70.0;
+
+/// 涂胶相关运动的进给（mm/min）：始终取设置页的预涂胶速度（夹在 5–100）。
+fn glue_feed_of_with_pref(ir: &Ir) -> f64 {
+    ir.prefs
+        .bed_glue_speed_mm_s
+        .clamp(BED_GLUE_SPEED_MIN_MM_S, BED_GLUE_SPEED_MAX_MM_S)
+        * 60.0
 }
 
 /// 涂胶块要抬多高（**不含** Z 偏移，调用处再加 `toolhead.z_offset`）。
@@ -138,54 +139,58 @@ pub fn apply_bed_glue(
     ir: &Ir,
     calibration: crate::postproc::calibration::Mode,
 ) -> Vec<String> {
+    apply_bed_glue_tracked(OutLines::from_slicer(lines), ir, calibration).into_lines()
+}
+
+/// 带来源的 [`apply_bed_glue`]：插进来的涂胶块标生成行，原位改的降温行仍算切片器行。
+pub(crate) fn apply_bed_glue_tracked(
+    mut out: OutLines,
+    ir: &Ir,
+    calibration: crate::postproc::calibration::Mode,
+) -> OutLines {
     if !ir.prefs.bed_glue_enabled {
-        return lines;
+        return out;
     }
 
     /* 校准件这一趟不涂：没有擦料塔，路径会跑出校准区域。
     身份由调用方定案传进来（`IrProcessRequest::calibration`）—— 不在这里扫 G-code。 */
     if calibration::is_any(calibration) {
-        return lines;
+        return out;
     }
 
-    let Some(insert_idx) = find_insertion_point(&lines) else {
-        return lines;
+    let Some(insert_idx) = find_insertion_point(out.lines()) else {
+        return out;
     };
 
-    let target_bed_temp = extract_original_bed_temp(&lines);
+    let target_bed_temp = extract_original_bed_temp(out.lines());
     /* 只有真的更高才降；降过之后结尾得升回去 */
-    /* 涂胶前热床温度：原来是写死的 50，现随预设（`bed_glue_preheat_temp`）。
-    预设没填（0）⇒ 退回 50，不会因为老预设缺这一格就把热床关掉。 */
-    let pre_heat_temp = if ir.glue.bed_glue_preheat_temp > 0.0 {
-        ir.glue.bed_glue_preheat_temp.round() as i64
-    } else {
-        PRE_HEAT_TEMP
-    };
+    /* 涂胶前热床温度：始终取设置页的预热温度（夹在 1–70）。 */
+    let pre_heat_temp = ir
+        .prefs
+        .bed_glue_preheat_temp_c
+        .clamp(BED_GLUE_PREHEAT_TEMP_MIN_C, BED_GLUE_PREHEAT_TEMP_MAX_C)
+        .round() as i64;
     let lowered = target_bed_temp > pre_heat_temp;
-    let working = if lowered {
-        lower_bed_temp_for_glue(&lines, pre_heat_temp)
-    } else {
-        lines
-    };
+    if lowered {
+        let working = lower_bed_temp_for_glue(out.lines(), pre_heat_temp);
+        out.replace_texts(working);
+    }
 
     /* 进块前喷嘴停在哪 —— 卸完笔要送回这里。见 `build_block` 里那段回位注释。 */
-    let resume_xy = last_xy_before(&working, insert_idx);
+    let resume_xy = last_xy_before(out.lines(), insert_idx);
     let block = compact_feeds(build_block(
         ir,
-        &working,
+        out.lines(),
         ir.prefs.bed_glue_all_models,
         target_bed_temp,
         lowered,
         resume_xy,
     ));
     if block.is_empty() {
-        return working;
+        return out;
     }
 
-    let mut out = Vec::with_capacity(working.len() + block.len());
-    out.extend_from_slice(&working[..insert_idx]);
-    out.extend(block);
-    out.extend_from_slice(&working[insert_idx..]);
+    out.splice_generated(insert_idx, block);
     out
 }
 
@@ -528,11 +533,11 @@ fn build_block(
     /* 涂胶后静置（2026-11-05）：笔已抬到安全高度，胶也涂完了，再停一会儿让它贴住。
     秒数 0（默认）时**一个字节都不输出** —— `end_to_end` 判据靠这个保证老预设逐字节不变。
     `G4 P<毫秒>`：Bambu 固件的 G4 认毫秒（与仓内 `M400` 那条同一口径）。 */
-    let wait_ms = (ir.glue.bed_glue_wait_seconds * 1000.0).round();
+    let wait_ms = (ir.prefs.bed_glue_wait_seconds * 1000.0).round();
     if wait_ms > 0.0 {
         block.push(format!(
             "G4 P{} ; 涂胶后静置 {:?}s",
-            wait_ms as i64, ir.glue.bed_glue_wait_seconds
+            wait_ms as i64, ir.prefs.bed_glue_wait_seconds
         ));
     }
 
@@ -688,6 +693,18 @@ fn prime_tower_glue_path(ir: &Ir) -> Vec<String> {
         ir.tower.safe_z_offset,
         bbox.min_x,
         bbox.min_y,
+        // 这里只要首层的**轨迹**（XY 拿去当涂胶路径），E 会被剥掉；
+        // 倍率照传，免得将来有人拿 E 时少乘一层。
+        ir.wiping.tower_extrude_ratio,
+        ir.tower.leave_wipe_speed * 60.0,
+        ir.tower
+            .leave(ir.machine.nozzle_diameter, ir.machine.typical_layer_height)
+            .spiral_lift_speed
+            .unwrap()
+            * 60.0,
+        "proportional",
+        ir.machine.retract_length,
+        10000.0,
     ) else {
         return Vec::new();
     };
@@ -698,8 +715,8 @@ fn prime_tower_glue_path(ir: &Ir) -> Vec<String> {
     /* 落笔之前还在 Safe Z 上（`;Print Z` 之前）：那一段只有一句"飞到塔心"，是空驶，
     跟机型移动速度走 —— 作者 2026-11-13 揪出来的就是这一句写着涂胶速度、150mm 爬七八秒。 */
     let travel_feed = ir.machine.travel_speed * 60.0;
-    /* 笔的速度：预涂胶速度那一格（`follow` / `glue` / `custom` 三档） */
-    let glue_feed = glue_feed_of(ir, &ir.glue.bed_glue_speed_mode, ir.glue.bed_glue_speed);
+    /* 笔的速度：设置页的预涂胶速度 */
+    let glue_feed = glue_feed_of_with_pref(ir);
 
     let mut xy: Vec<String> = Vec::new();
     /* 落了笔之后笔就贴着胶面走了，之后每一句都按涂胶速度（收尾那 3mm 也一样） */
@@ -715,8 +732,18 @@ fn prime_tower_glue_path(ir: &Ir) -> Vec<String> {
             continue;
         }
         let stripped = strip_z(t);
+        let fact = classify_path(
+            &stripped,
+            PathOrigin::BedGlue,
+            if before_descent {
+                PathHint::Travel
+            } else {
+                PathHint::Stroke
+            },
+        );
         if let Ok(p) = process_gcode_offset(
             &stripped,
+            fact,
             ir.toolhead.x_offset,
             ir.toolhead.y_offset,
             0.0,
@@ -763,13 +790,9 @@ fn all_models_glue_path(ir: &Ir, content: &[String]) -> Vec<String> {
     出厂 2mm 在真机上看着像没抬；换成换笔那个 9.9 又太高（作者 2026-11-13 定 4）。 */
     let lift_z = writing_z + inter_model_lift(ir).max(PRE_PRINT_MIN_HOP);
     let travel_speed = format_speed(ir.machine.travel_speed * 60.0);
-    let glue_feed = glue_feed_of(ir, &ir.glue.bed_glue_speed_mode, ir.glue.bed_glue_speed);
-    /* 段与段之间的横移：单独一格（默认 follow = 机型空驶速度） */
-    let travel_feed = glue_feed_of(
-        ir,
-        &ir.glue.glue_travel_speed_mode,
-        ir.glue.glue_travel_speed,
-    );
+    let glue_feed = glue_feed_of_with_pref(ir);
+    /* 段与段之间的横移：跟机型空驶速度（与普通涂胶的中间高度横移同一口径） */
+    let travel_feed = ir.machine.travel_speed * 60.0;
 
     /* 擦料塔自己那条由 `prime_tower_glue_path` 涂；可它也在**首层**里（塔先打），
     不剔掉就会把塔涂第二遍（第一段与塔那几十行逐行相同）。 */
@@ -798,8 +821,18 @@ fn all_models_glue_path(ir: &Ir, content: &[String]) -> Vec<String> {
                 continue;
             }
             let stripped = strip_z(line);
+            let fact = classify_path(
+                &stripped,
+                PathOrigin::BedGlue,
+                if has_e_param(line) {
+                    PathHint::Stroke
+                } else {
+                    PathHint::Travel
+                },
+            );
             if let Ok(p) = process_gcode_offset(
                 &stripped,
+                fact,
                 ir.toolhead.x_offset,
                 ir.toolhead.y_offset,
                 0.0,
@@ -1161,7 +1194,8 @@ mod tests {
         ir.toolhead.z_offset = 4.0;
         ir.toolhead.max_speed = 1200.0; // 涂胶速度 20mm/s
         ir.glue.z_offset = -0.05;
-        ir.glue.bed_glue_speed_mode = "glue".to_owned();
+        ir.prefs.bed_glue_speed_mm_s = 20.0; // 走笔 F1200，与空驶 F42000 分得开
+
         /* 塔摆在床里（默认 wiper 0 会被边界检查剔掉，就看不到"飞过去"那一行） */
         ir.wiping.wiper_x = 100.0;
         ir.wiping.wiper_y = 100.0;
@@ -1233,7 +1267,8 @@ mod tests {
         ir.toolhead.z_offset = 4.0;
         ir.toolhead.max_speed = 1200.0; // 涂胶速度 20mm/s
         ir.glue.z_offset = -0.05;
-        ir.glue.bed_glue_speed_mode = "glue".to_owned();
+        ir.prefs.bed_glue_speed_mm_s = 20.0; // 走笔 F1200，平飞仍是空驶 F42000
+
         /* 本机那一组笔偏移 */
         ir.toolhead.x_offset = -0.9;
         ir.toolhead.y_offset = 23.0;
@@ -1337,7 +1372,7 @@ mod tests {
         assert!(block_at > exec_at, "插进了配置块那段注释里");
     }
 
-    /// 目标温度 > 50 才降；降了结尾就要升回去。
+    /// 目标温度 > 预热温度（出厂 30）才降；降了结尾就要升回去。
     #[test]
     fn hot_bed_is_lowered_and_restored() {
         let src = lines(&[
@@ -1351,12 +1386,12 @@ mod tests {
         let out = apply_bed_glue(src, &ir, crate::postproc::calibration::Mode::None);
 
         assert!(
-            out.iter().any(|l| l.starts_with("M140 S50")),
-            "M140 该降到 50"
+            out.iter().any(|l| l.starts_with("M140 S30")),
+            "M140 该降到预热温度 30"
         );
         assert!(
-            out.iter().any(|l| l.starts_with("M190 S50")),
-            "M190 该降到 50"
+            out.iter().any(|l| l.starts_with("M190 S30")),
+            "M190 该降到预热温度 30"
         );
         assert!(
             out.iter().any(|l| l.starts_with("M190 S70 ;")),
@@ -1364,7 +1399,7 @@ mod tests {
         );
     }
 
-    /// 本来就是 30 度（低温板）：**不许**升到 50，也不许插"升回去"那一行。
+    /// 本来就是 30 度（低温板）：**不许**升到预热温度，也不许插"升回去"那一行。
     #[test]
     fn cold_bed_is_left_alone() {
         let src = lines(&[
@@ -1409,26 +1444,31 @@ mod tests {
         );
     }
 
-    /// 三档速度：follow=机型移动速度、glue=涂胶速度限制、custom=填的那个数。
-    /// 空串也落 follow —— 老预设没有这两格，行为必须和加参数之前一致。
+    /// 预涂胶速度始终取设置页的值，夹在 5–100。
     #[test]
-    fn glue_feed_resolves_the_three_modes() {
+    fn glue_feed_uses_the_setting_clamped() {
         let mut ir = Ir::default();
         ir.machine.travel_speed = 200.0;
         ir.toolhead.max_speed = 4200.0;
 
         assert_eq!(
-            glue_feed_of(&ir, "follow", 70.0),
-            12000.0,
-            "机型移动 200mm/s"
+            glue_feed_of_with_pref(&ir),
+            30.0 * 60.0,
+            "出厂值 30mm/s 生效"
         );
-        assert_eq!(glue_feed_of(&ir, "", 70.0), 12000.0, "空串按 follow");
-        assert_eq!(glue_feed_of(&ir, "glue", 10.0), 4200.0, "涂胶速度 70mm/s");
-        assert_eq!(glue_feed_of(&ir, "custom", 25.0), 1500.0, "自定义 25mm/s");
+        ir.prefs.bed_glue_speed_mm_s = 25.0;
+        assert_eq!(glue_feed_of_with_pref(&ir), 1500.0, "设置值 25mm/s");
+        ir.prefs.bed_glue_speed_mm_s = 0.0;
         assert_eq!(
-            glue_feed_of(&ir, "custom", 0.0),
-            4200.0,
-            "自定义填 0 ⇒ 退回涂胶速度，不许输出 F0"
+            glue_feed_of_with_pref(&ir),
+            BED_GLUE_SPEED_MIN_MM_S * 60.0,
+            "低于 5 夹到 5，不写 F0"
+        );
+        ir.prefs.bed_glue_speed_mm_s = 500.0;
+        assert_eq!(
+            glue_feed_of_with_pref(&ir),
+            BED_GLUE_SPEED_MAX_MM_S * 60.0,
+            "高于 100 夹到 100"
         );
     }
 
@@ -1449,7 +1489,7 @@ mod tests {
             "0 秒不该有等待行"
         );
 
-        ir.glue.bed_glue_wait_seconds = 1.5;
+        ir.prefs.bed_glue_wait_seconds = 1.5;
         let waited = apply_bed_glue(src, &ir, crate::postproc::calibration::Mode::None);
         assert!(
             waited.iter().any(|l| l.starts_with("G4 P1500")),
@@ -1501,22 +1541,44 @@ mod tests {
         );
     }
 
-    /// 预热温度改成读预设：30 度时 `M190` 跟着变成 30，不再是写死的 50。
+    /// 预热温度始终取设置页的值，夹在 1–70。
     #[test]
-    fn preheat_temp_comes_from_the_preset() {
+    fn pref_preheat_temp_is_clamped() {
         let src = lines(&[
             "; EXECUTABLE_BLOCK_START",
-            "M190 S70",
+            "M190 S80",
             ";===== nozzle load line",
         ]);
         let mut ir = Ir::default();
         ir.prefs.bed_glue_enabled = true;
-        ir.glue.bed_glue_preheat_temp = 35.0;
+        ir.prefs.bed_glue_preheat_temp_c = 42.0;
 
+        let out = apply_bed_glue(src.clone(), &ir, crate::postproc::calibration::Mode::None);
+        assert!(
+            out.iter().any(|l| l.starts_with("M190 S42")),
+            "设置的 42 度生效，实际：{:?}",
+            out.iter()
+                .filter(|l| l.starts_with("M190"))
+                .collect::<Vec<_>>()
+        );
+
+        ir.prefs.bed_glue_preheat_temp_c = 0.0;
+        let out = apply_bed_glue(src.clone(), &ir, crate::postproc::calibration::Mode::None);
+        assert!(
+            out.iter()
+                .any(|l| l.starts_with(&format!("M190 S{}", BED_GLUE_PREHEAT_TEMP_MIN_C as i64))),
+            "低于 1 夹到 1，实际：{:?}",
+            out.iter()
+                .filter(|l| l.starts_with("M190"))
+                .collect::<Vec<_>>()
+        );
+
+        ir.prefs.bed_glue_preheat_temp_c = 120.0;
         let out = apply_bed_glue(src, &ir, crate::postproc::calibration::Mode::None);
         assert!(
-            out.iter().any(|l| l.starts_with("M190 S35")),
-            "热床降到预设的 35 度，实际：{:?}",
+            out.iter()
+                .any(|l| l.starts_with(&format!("M190 S{}", BED_GLUE_PREHEAT_TEMP_MAX_C as i64))),
+            "高于 70 夹到 70，实际：{:?}",
             out.iter()
                 .filter(|l| l.starts_with("M190"))
                 .collect::<Vec<_>>()

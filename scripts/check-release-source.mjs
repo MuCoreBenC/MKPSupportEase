@@ -1,7 +1,7 @@
 /**
  * 资源寻址 M6 判据（`docs/RESOURCE-ADDRESSING-ROADMAP.md` §5-M6）：
  *
- *   从 0.0.6 起，`presets/delivery/release.json` 里的下载地址一律来自 **Gitee Release**
+ *   从 0.0.6 起，`preset-data/production/delivery/release.json` 里的下载地址一律来自 **Gitee Release**
  *   （发布仓库），禁止出现 `github.com/.../releases`。
  *
  * v≤0.0.5 是**断代前的历史记录**（GitHub 发的，`asset.url` 指 GitHub 是事实）——
@@ -17,10 +17,12 @@ import { readFileSync } from 'node:fs';
 const FIRST_GITEE_RELEASE = [0, 0, 6];
 
 /* 两份清单（正式 / 预览）走同一条断代线与同一条判定，不另立一套。
- * 预览清单是可选能力：没这份文件不算错（老交付面本来就没有）。 */
+ * 清单由软件发版 `ship` 写出；未生成前允许不存在，存在就必须合规。 */
 const FILES = [
-  ['release.json', new URL('../presets/delivery/release.json', import.meta.url)],
-  ['release-preview.json', new URL('../presets/delivery/release-preview.json', import.meta.url)],
+  ['release.json', new URL('../preset-data/production/delivery/release.json', import.meta.url)],
+  ['release-preview.json', new URL('../preset-data/production/delivery/release-preview.json', import.meta.url)],
+  ['release-windows.json', new URL('../preset-data/production/delivery/release-windows.json', import.meta.url)],
+  ['release-windows-preview.json', new URL('../preset-data/production/delivery/release-windows-preview.json', import.meta.url)],
 ];
 
 const versionAtLeastFirstGitee = (v) => {
@@ -40,12 +42,8 @@ for (const [label, path] of FILES) {
   try {
     text = readFileSync(path, 'utf8');
   } catch (e) {
-    if (label === 'release-preview.json') {
-      console.log(`${label} 不存在（可选预览通道），跳过`);
-      continue;
-    }
-    console.error(`::error::读不了 ${path.pathname}：${e.message}`);
-    process.exit(1);
+    console.log(`${label} 不存在（尚未由 ship 写出），跳过`);
+    continue;
   }
   let info;
   try {

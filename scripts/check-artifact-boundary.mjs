@@ -3,63 +3,50 @@
  * **产物边界闸** —— 别让开发时生成的东西混进正式交付。
  *
  * ```bash
- * npm run check:artifacts              # 与 origin/main 比
- * npm run check:artifacts -- --base X  # 与任意基准比
- * npm run check:artifacts -- --staged  # 只看暂存区（pre-commit 用）
+ * npm run check:artifacts                 # 与 CHECK_BASE / origin/main 比
+ * npm run check:artifacts -- --base X     # 与任意基准比
+ * npm run check:artifacts -- --staged     # 只看暂存区（pre-commit 用）
+ * node scripts/check-artifact-boundary.mjs --stdin-files  # 文件清单从 stdin 读（pre-push 本次推送范围）
  * ```
  *
  * # 它防的是哪一类事故（作者 2026-10-28）
  *
- * > 「我改个预设测一下，AI 忘了还原就提交了，最后用户撞上一个根本不算 bug 的 bug。」
+ * 「我改个预设测一下，AI 忘了还原就提交了，最后用户撞上一个根本不算 bug 的 bug。」
  *
- * 这个仓库里有**三层会被提交进库的生成物**：
- *
- * ```text
- * presets/…（源：配方 / registry / machines / 资产表）
- *     │ 工作台 wb_generate（2026-11-04 起唯一写入方；旧 gen-presets 已退役）
- *     ▼
- * crates/preset/assets/presets/*.toml   ← include_str! 进内核，随包预设在客户端解析的就是它
- *     │ 工作台/CLI 生成
- *     ▼
- * presets/delivery/**（catalog / manifest / 9 份产物）  ← 客户端 Bootstrap 读的就是它
- *     │ gen-catalog
- *     ▼
- * src-tauri/src/runtime/catalog.generated.json          ← 随包目录
- * ```
- *
- * 三层都是"机器写的"，但它们**住在 git 里**（必须住：客户端要按 URL 直接取）。
- * 于是实测中只有两道防线：人的记性，和 `.gitignore` 注释里那句
- * 「`presets/delivery/` 只由发布命令动它」—— 而后者**从来没有机器执行过**。
- *
- * 这个脚本执行的就是那两句话。
- *
- * # 三条判据（都是零误报的，能用才敢天天跑）
+ * 三条判据（都是零误报的，能用才敢天天跑）：
  *
  * | 判据 | 红了说明 |
  * |---|---|
- * | R1 交付目录变了，账本没变 | 这批产物**不是发布产生的** —— 正式发布一定会写 `publish-serial.json` |
- * | R2 内核产物变了，源没变 | 产物无源 —— 几乎必然是测试时重生成留下的 |
+ * | R1 交付目录变了，源没变、账本也没变 | 这批产物既不是生成同步也不是正式发布 —— 是测试残留 |
+ * | R2 内核产物变了，源没变（生成器也没变） | 产物无源 —— 几乎必然是测试时重生成留下的 |
  * | R3 本该被忽略的路径进来了 | `dist/`、沙箱、临时脚本…… 有人 `-f` 强加了 |
  *
- * # 它**抓不到**什么（说在前面，别指望它）
+ * # 2026-12-18：普通同步 / 正式发布分离后的口径
  *
- * - **源改了但忘了还原**：那是 diff 里一处正常的改动，机器分不出"有意"与"忘还原"。
- *   那件事只有人看一眼，或者靠 `presets diff` 把改动摆出来。
- * - **产物与源内容对不对**：那要真跑一遍生成器，由 `presets verify` / `presets diff` 管
- *   （发布事务里已经跑过；这里刻意不做第二套，免得两个实现慢慢漂开）。
+ * - 正式发布（`publish-tag.json` 变了）⇒ R1 放行；
+ * - 普通同步（`preset:sync`）：交付产物与 `presets/` 源同批提交、账本不动 ⇒ R1 放行，
+ *   属于「已生成、尚未正式发布」的快照；
+ * - 交付变了但源、生成器、账本全都没变 ⇒ 仍然是测试残留，拦。
+ *
+ * 产物与源内容对不对由 `presets verify` / `presets diff` 管（`preset:sync` 会跑），
+ * 这里刻意不做第二套，免得两个实现慢慢漂开。
  *
  * # 逃生口
  *
- * `ALLOW_PRESET_ARTIFACTS=1`：确实要"只提交产物"时用（会打印一行警告，写进 CI 日志）。
- * 逃生口一旦变成日常工具，这道闸就白加了 —— 与 `_lib.sh` 里那几个开关同一条纪律。
+ * `ALLOW_PRESET_ARTIFACTS=1`：确实要「只提交产物」时用（会打印一行警告，写进 CI 日志）。
  */
-
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { classifyChanges } from './lib/check-policy.mjs'
 
 /* ---------- 路径分类（唯一一批定义，改这里就够） ---------- */
 
-const DELIVERY = 'presets/delivery'
-const LEDGER = `${DELIVERY}/publish-serial.json`
+const DELIVERY = 'preset-data/production/delivery'
+const LEDGER = [
+  'preset-data/production/publish-tag.json',
+  'preset-data/production/release-index.jsonl',
+]
 const KERNEL_ARTIFACTS = ['crates/preset/assets/presets/', 'src-tauri/src/runtime/catalog.generated.json']
 
 /** 本该被 `.gitignore` 挡住、绝不能出现在提交里的路径 */
@@ -83,153 +70,190 @@ const isForbidden = (p) =>
     ? { prefix: p, why: '编辑器 / 系统的残留文件' }
     : null)
 
-/**
- * 交付目录里**不属于预设数据**的两份文件：软件版本的发布清单。
- *
- * ★ 它们是**发布内核**（`release`）在发软件版本时写的，与「这批预设数据发到第几号」
- *   毫无关系 —— 所以不能拿 R1（"交付目录变了必须带发布账本"）去管。2026-11-06 真机：
- *   预览版发布把 `release-preview.json` 写好了，推送被 R1 拦下，清单 PR 开不出来。
- *   同一个坑对 `release.json` 一直存在，只是 0.0.6 那次还没这条闸。
- */
-const RELEASE_MANIFESTS = [`${DELIVERY}/release.json`, `${DELIVERY}/release-preview.json`]
-
-const isReleaseManifest = (p) => RELEASE_MANIFESTS.includes(p)
+const RELEASE_MANIFESTS = [
+  `${DELIVERY}/release.json`,
+  `${DELIVERY}/release-preview.json`,
+  `${DELIVERY}/release-windows.json`,
+  `${DELIVERY}/release-windows-preview.json`,
+]
+/** 清单与它的分离签名同批写、同批提交；`.sig` 与清单属于同一类，不是预设交付产物。 */
+const isReleaseManifest = (p) =>
+  RELEASE_MANIFESTS.includes(p) || RELEASE_MANIFESTS.some((m) => p === `${m}.sig`)
 const isDelivery = (p) =>
   (p === DELIVERY || p.startsWith(`${DELIVERY}/`)) && !isReleaseManifest(p)
-const isLedger = (p) => p === LEDGER
+const isLedger = (p) => LEDGER.includes(p)
 const isKernelArtifact = (p) => KERNEL_ARTIFACTS.some((k) => p === k || p.startsWith(k))
-/** 权威源 = `presets/` 下除交付目录（与发布清单）之外的一切（配方 / registry / machines / 资产表 / 预设施加源） */
+/** 权威源 = `presets/` 下除交付目录（与发布清单）之外的一切 */
 const isSource = (p) => p.startsWith('presets/') && !isDelivery(p) && !isReleaseManifest(p)
+
+/**
+ * 纯判定：给定变更文件清单，返回问题清单与计数（测试与 CLI 共用）。
+ * `rulesSource`：是否有生成器/规则代码改动（例如 crates/preset、workbench 生成链路）。
+ */
+export function judgeArtifactBoundary(filesInput, opts = {}) {
+  const files = [...new Set((filesInput || []).map((s) => String(s).replaceAll('\\', '/')).filter(Boolean))].sort()
+  const classified = classifyChanges(files)
+  const generator = classified.presetGenerator.length > 0
+  const delivery = files.filter(isDelivery)
+  const ledger = files.filter(isLedger)
+  const kernel = files.filter(isKernelArtifact)
+  const source = files.filter(isSource)
+  const releaseManifests = files.filter(isReleaseManifest)
+  const forbidden = files.map((p) => [p, isForbidden(p)]).filter(([, f]) => f !== null)
+
+  const problems = []
+
+  /* R1 —— 交付目录既能由正式发布（带账本）提交，也能由普通同步（与源/生成器同批）提交；
+         两样都没有才是测试残留。 */
+  if (delivery.length > 0 && ledger.length === 0 && source.length === 0 && !generator && opts.allowSnapshot !== true) {
+    problems.push({
+      id: 'R1',
+      title: '交付目录变了，但源没变、发布账本也没变 —— 这批产物不是生成同步也不是正式发布',
+      files: delivery,
+      why:
+        '`preset-data/production/delivery/` 只认两种来源：\n' +
+        '    ① 正式发布（`publish-tag.json` 同批、写发布账本）；\n' +
+        '    ② 普通生成同步（`npm run preset:sync`：`presets/` 源同批，`publish-tag.json` 不动）。\n' +
+        '    两样都没有，说明这些字节是测试留下的或手改的。',
+      fix:
+        '两条路，选一条：\n' +
+        '      · 这是测试残留 ⇒ 还原：`git restore --staged --worktree preset-data/production/delivery`\n' +
+        '      · 这是要同步的源改动 ⇒ 走普通同步：`npm run preset:sync -- --confirm`；\n' +
+        '        要正式发布 ⇒ `npm run preset:publish -- --confirm`',
+    })
+  }
+
+  /* R2 —— 内核产物必须与源/生成器同批 */
+  if (kernel.length > 0 && source.length === 0 && !generator) {
+    problems.push({
+      id: 'R2',
+      title: '内核产物变了，但预设源（与生成器）都没变 —— 产物无源',
+      files: kernel,
+      why:
+        '这两个位置是「配方 → 产物」那一层的输出：`crates/preset/assets/presets/*.toml`\n' +
+        '    被 `include_str!` 编进客户端，`catalog.generated.json` 是随包目录。\n' +
+        '    只改产物不改源，等于悄悄换掉所有用户的随包预设。',
+      fix:
+        '两条路，选一条：\n' +
+        '      · 测试时重生成留下的 ⇒ `git restore --staged --worktree` 那两个路径\n' +
+        '      · 真的改了配方或生成器 ⇒ 把 `presets/` 源 / 生成器改动一起提交',
+    })
+  }
+
+  /* R3 —— 该被忽略的路径不该出现在变更里 */
+  for (const [p, f] of forbidden) {
+    problems.push({
+      id: 'R3',
+      title: '本该被忽略的路径进了变更',
+      files: [p],
+      why: `${f.why}。它被 \`.gitignore\` 挡着，出现在这里说明是 \`git add -f\` 强加的。`,
+      fix: `git restore --staged '${p}'（或 \`git rm --cached\`）`,
+    })
+  }
+
+  return {
+    files,
+    problems,
+    counts: {
+      delivery: delivery.length,
+      ledger: ledger.length,
+      kernel: kernel.length,
+      source: source.length,
+      generator: classified.presetGenerator.length,
+      releaseManifests: releaseManifests.length,
+    },
+  }
+}
 
 /* ---------- git ---------- */
 
 const git = (args) => {
   try {
-    return execFileSync('git', args, { encoding: 'utf8', stdio: 'pipe' })
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   } catch (e) {
     return `__ERR__${String(e.stderr ?? e.message)}`
   }
 }
 
-/** 变更清单（相对仓库根的路径，已去重、已排序） */
-function changedFiles({ staged, base }) {
+function changedFiles({ staged, base, stdinFiles }) {
+  if (stdinFiles) {
+    const raw = stdinFiles.replace(/\0/g, '\n')
+    const files = [...new Set(raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))].sort()
+    return { files }
+  }
   const args = staged
     ? ['diff', '--cached', '--name-only', '--diff-filter=ACDMRTUXB', '-z']
     : ['diff', '--name-only', '--diff-filter=ACDMRTUXB', '-z', `${base}...HEAD`]
   const out = git(args)
   if (typeof out === 'string' && out.startsWith('__ERR__')) {
-    const msg = out.slice(7).trim()
-    return { error: msg }
+    return { error: out.slice(7).trim() }
   }
   return {
     files: [...new Set(out.split('\0').filter((s) => s !== ''))].sort(),
   }
 }
 
-/* ---------- 主判定 ---------- */
+/* ---------- 主判定（仅 CLI 调用） ---------- */
 
-const argv = process.argv.slice(2)
-const staged = argv.includes('--staged')
-const baseArg = argv.indexOf('--base')
-const base = baseArg >= 0 ? (argv[baseArg + 1] ?? 'origin/main') : 'origin/main'
-const allow = process.env.ALLOW_PRESET_ARTIFACTS === '1'
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const argv = process.argv.slice(2)
+  const staged = argv.includes('--staged')
+  const stdinMode = argv.includes('--stdin-files')
+  /* pre-commit 在 file-truth/data-spaces 通过之后运行：允许只有生成的交付/清单快照。 */
+  const allowSnapshot = argv.includes('--allow-snapshot')
+  const baseArg = argv.indexOf('--base')
+  const base = baseArg >= 0 ? (argv[baseArg + 1] ?? 'origin/main') : process.env.CHECK_BASE || 'origin/main'
+  const allow = process.env.ALLOW_PRESET_ARTIFACTS === '1'
 
-if (staged && baseArg >= 0) {
-  console.error('✗ --staged 与 --base 不能同时用（暂存区没有"基准"这个概念）')
-  process.exit(2)
-}
+  if (staged && baseArg >= 0) {
+    console.error('✗ --staged 与 --base 不能同时用（暂存区没有"基准"这个概念）')
+    process.exit(2)
+  }
+  if (stdinMode && (staged || baseArg >= 0)) {
+    console.error('✗ --stdin-files 与 --staged / --base 不能同时用')
+    process.exit(2)
+  }
 
-const scope = staged ? '暂存区' : `${base}...HEAD`
-const got = changedFiles({ staged, base })
-if (got.error) {
-  /* 基准取不到不是"通过"：宁可红一次让人看清，也别在关键时刻静默放行 */
-  console.error(`\n  产物边界：读不出变更清单（${scope}）`)
-  console.error(`  ${got.error.split('\n')[0]}`)
-  console.error(`\n  基准 \`${base}\` 在本地可能不存在。先：git fetch origin main\n`)
+  const stdinFiles = stdinMode ? readFileSync(0, 'utf8') : null
+  const scope = stdinMode ? '本次推送范围' : staged ? '暂存区' : `${base}...HEAD`
+  const got = changedFiles({ staged, base, stdinFiles })
+  if (got.error) {
+    console.error(`\n  产物边界：读不出变更清单（${scope}）`)
+    console.error(`  ${got.error.split('\n')[0]}`)
+    console.error(`\n  基准 \`${base}\` 在本地可能不存在。先：git fetch origin main\n`)
+    process.exit(1)
+  }
+
+  const judged = judgeArtifactBoundary(got.files, { allowSnapshot })
+  const { problems, counts } = judged
+  const total = judged.files.length
+
+  if (problems.length === 0) {
+    const snapshot =
+      counts.delivery > 0 && counts.ledger === 0
+        ? '；交付为生成未发布快照（账本未动）'
+        : ''
+    console.log(
+      `✓ 产物边界干净（${scope}：${total} 个变更文件；交付 ${counts.delivery} / 内核产物 ${counts.kernel} / 源 ${counts.source} / 发布清单 ${counts.releaseManifests}${snapshot}）`,
+    )
+    process.exit(0)
+  }
+
+  console.error(`\n  产物边界：${problems.length} 处不对（${scope}，${total} 个变更文件）\n`)
+  for (const p of problems) {
+    console.error(`  ✗ [${p.id}] ${p.title}`)
+    const shown = p.files.slice(0, 8)
+    for (const f of shown) console.error(`      ${f}`)
+    if (p.files.length > shown.length) console.error(`      …还有 ${p.files.length - shown.length} 个`)
+    console.error(`    ${p.why}`)
+    console.error(`    怎么办：${p.fix}\n`)
+  }
+
+  if (allow) {
+    console.error('  ⚠ ALLOW_PRESET_ARTIFACTS=1 —— 这次放行（会写进 CI 日志）。\n')
+    process.exit(0)
+  }
+
+  console.error('  确实要这么提交（会留痕）：ALLOW_PRESET_ARTIFACTS=1 git push … / npm run …\n')
   process.exit(1)
 }
-
-const files = got.files
-const delivery = files.filter(isDelivery)
-const ledger = files.filter(isLedger)
-const kernel = files.filter(isKernelArtifact)
-const source = files.filter(isSource)
-/** 软件发布清单（`release.json` / `release-preview.json`）—— 不计入交付 / 源，单独报数 */
-const releaseManifests = files.filter(isReleaseManifest)
-const forbidden = files.map((p) => [p, isForbidden(p)]).filter(([, f]) => f !== null)
-
-const problems = []
-
-/* R1 —— 交付目录只由发布命令动（正式发布必然写账本，所以"账本没变"= 不是发布） */
-if (delivery.length > 0 && ledger.length === 0) {
-  problems.push({
-    id: 'R1',
-    title: '交付目录变了，但发布账本没变 —— 这批产物不是发布产生的',
-    files: delivery,
-    why:
-      '`presets/delivery/` 的规则是「只由发布命令动它」（`.gitignore` 里写着，但一直没人执行）。\n' +
-      '    正式发布一定会写 `presets/delivery/publish-serial.json`；它没变，说明这些字节\n' +
-      '    是「生成」或测试留下的，而不是「发布」出来的。',
-    fix:
-      '两条路，选一条：\n' +
-      '      · 这是测试残留 ⇒ 还原：`git restore --staged --worktree presets/delivery`\n' +
-      '      · 这确实要发出去 ⇒ 走正式发布：`npm run presets -- publish`（分配序号并写账本，\n' +
-      '        它自己会把目录与账本放进同一笔提交）',
-  })
-}
-
-/* R2 —— 内核产物必须与源同批（include_str! 进客户端的那一层，改错了没人看得出来） */
-if (kernel.length > 0 && source.length === 0) {
-  problems.push({
-    id: 'R2',
-    title: '内核产物变了，但预设源没变 —— 产物无源',
-    files: kernel,
-    why:
-      '这两个位置是「配方 → 产物」那一层的输出：`crates/preset/assets/presets/*.toml`\n' +
-      '    被 `include_str!` 编进客户端（随包预设解析的就是它），`catalog.generated.json`\n' +
-      '    是随包目录。只改产物不改源，等于悄悄换掉所有用户的随包预设。',
-    fix:
-      '两条路，选一条：\n' +
-      '      · 测试时重生成留下的 ⇒ `git restore --staged --worktree` 那两个路径\n' +
-      '      · 真的改了配方 ⇒ 把 `presets/` 下的源一起提交（`npm run preset-source:make` 之后）',
-  })
-}
-
-/* R3 —— 该被忽略的路径不该出现在变更里 */
-for (const [p, f] of forbidden) {
-  problems.push({
-    id: 'R3',
-    title: '本该被忽略的路径进了变更',
-    files: [p],
-    why: `${f.why}。它被 ` + '`.gitignore` 挡着，出现在这里说明是 `git add -f` 强加的。',
-    fix: `git restore --staged '${p}'（或 \`git rm --cached\`）`,
-  })
-}
-
-/* ---------- 报告 ---------- */
-
-const total = files.length
-if (problems.length === 0) {
-  console.log(
-    `✓ 产物边界干净（${scope}：${total} 个变更文件；交付 ${delivery.length} / 内核产物 ${kernel.length} / 源 ${source.length} / 发布清单 ${releaseManifests.length}）`,
-  )
-  process.exit(0)
-}
-
-console.error(`\n  产物边界：${problems.length} 处不对（${scope}，${total} 个变更文件）\n`)
-for (const p of problems) {
-  console.error(`  ✗ [${p.id}] ${p.title}`)
-  const shown = p.files.slice(0, 8)
-  for (const f of shown) console.error(`      ${f}`)
-  if (p.files.length > shown.length) console.error(`      …还有 ${p.files.length - shown.length} 个`)
-  console.error(`    ${p.why}`)
-  console.error(`    怎么办：${p.fix}\n`)
-}
-
-if (allow) {
-  console.error('  ⚠ ALLOW_PRESET_ARTIFACTS=1 —— 这次放行（会写进 CI 日志）。\n')
-  process.exit(0)
-}
-
-console.error('  确实要这么提交（会留痕）：ALLOW_PRESET_ARTIFACTS=1 git push … / npm run …\n')
-process.exit(1)

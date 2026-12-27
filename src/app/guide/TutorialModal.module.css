@@ -1,0 +1,72 @@
+/*
+ * 教程框里**只属于它自己的**两样：页脚左下角的翻页组。
+ * 图、步骤、编号圆点全部复用 `GuideImage.module.css`（同一套边距与字号，
+ * 两扇框摆在一起才像同一个东西）。
+ */
+
+/* 页脚是右对齐的一行：这一块吃掉左边余量，分页贴这块的最左边（作者 2026-12-05） */
+.footBar {
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  min-width: 0;
+}
+
+.pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.footLead {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/*
+ * 翻页那两颗：小一号的幽灵钮，与主按钮（32px）明确分档。
+ * 箭头是 SVG（见 `Chevron`），几何已经居中；但人眼看的是两个笔画的"重心"，
+ * 它总偏向开口那一侧 —— 左箭头看着偏右、右箭头看着偏左。各往外挪 0.6px 才像在圈心。
+ */
+.arrow {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+/* 光学居中：各自的笔画重心往外挪一点（见上） */
+.arrow[data-dir='left'] svg {
+  transform: translateX(-0.6px);
+}
+
+.arrow[data-dir='right'] svg {
+  transform: translateX(0.6px);
+}
+
+.arrow:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--text-1);
+}
+
+.arrow:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.page {
+  color: var(--text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

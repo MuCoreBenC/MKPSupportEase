@@ -118,6 +118,7 @@ pub fn write_origin_only(src_text: &str, origin: SourceRef) -> String {
             schema: 1,
             origin: Some(origin),
             history: Vec::new(),
+            ..SourceProvenance::default()
         },
     )
 }
@@ -126,12 +127,27 @@ pub fn write_origin_only(src_text: &str, origin: SourceRef) -> String {
 ///
 /// `origin` 与 `version` 通常同源（同一次下载），但分开传是为了让调用方
 /// 能表达「来源身份」与「这一版履历」不同的情况。
-pub fn copy_with_provenance(src_text: &str, mut origin: SourceRef, version: SourceRef) -> String {
+pub fn copy_with_provenance(src_text: &str, origin: SourceRef, version: SourceRef) -> String {
+    copy_with_download(src_text, origin, version, None)
+}
+
+/// 同 [`copy_with_provenance`]，另写这一份字节的**下载事务**。
+///
+/// 下载落在哪一刻、哪个客户端版本 / 构建类型、对应流水哪一条，都跟着字节走；
+/// 客户端升级、换机器、备份恢复之后仍读得到。传 `None` = 这次不是下载（另存 / 重绑）。
+pub fn copy_with_download(
+    src_text: &str,
+    mut origin: SourceRef,
+    version: SourceRef,
+    download: Option<crate::model::DownloadStamp>,
+) -> String {
     origin.kind.get_or_insert_with(|| "download".to_owned());
     let prov = SourceProvenance {
         schema: 1,
         origin: Some(origin),
         history: vec![version],
+        download,
+        ..SourceProvenance::default()
     };
     write(src_text, &prov)
 }
@@ -149,10 +165,38 @@ pub fn duplicate_from_local(mother_text: &str, mother_path: &str) -> String {
     origin.mother = Some(mother_path.to_owned());
     let prov = SourceProvenance {
         schema: 1,
+        identity_id: None,
         origin: Some(origin),
         history: mother.history,
+        /* 复制出来的那份继承母本的永久脱离身份：它同样是"用户自己的文件" */
+        own_attribution: mother.own_attribution,
+        source_machine: mother.source_machine,
+        source_variant: mother.source_variant,
+        /* 复制不产生下载事务：这一块跟着母本走，不改成"我刚下的" */
+        download: mother.download,
     };
     write(mother_text, &prov)
+}
+
+/// 用户改过机型 / 版本：写入**永久脱离标记**与原始云端归属两格。
+///
+/// 只改尾部 `[mkp_source]`；正文与文件头由 `rewrite_machine_variant` 负责。
+/// 两格归属**首次定格、之后不改** —— 改回原值也算改过，不能被这一笔抹掉。
+pub fn mark_own_attribution(
+    text: &str,
+    source_machine: Option<&str>,
+    source_variant: Option<&str>,
+) -> String {
+    let mut prov = parse(text).unwrap_or_default();
+    prov.schema = prov.schema.max(1);
+    prov.own_attribution = true;
+    if prov.source_machine.is_none() {
+        prov.source_machine = source_machine.filter(|s| !s.is_empty()).map(str::to_owned);
+    }
+    if prov.source_variant.is_none() {
+        prov.source_variant = source_variant.filter(|s| !s.is_empty()).map(str::to_owned);
+    }
+    write(text, &prov)
 }
 
 /// 渲染一段记录（含结尾换行）。
@@ -163,6 +207,18 @@ pub fn render(prov: &SourceProvenance, nl: &str) -> String {
     out.push_str("[mkp_source]");
     out.push_str(nl);
     out.push_str(&format!("schema = {}{nl}", prov.schema.max(1)));
+    if let Some(id) = prov.identity_id.as_deref().filter(|s| !s.is_empty()) {
+        out.push_str(&format!("identity_id = {}{nl}", toml_string(id)));
+    }
+    if prov.own_attribution {
+        out.push_str(&format!("own_attribution = true{nl}"));
+    }
+    if let Some(machine) = prov.source_machine.as_deref().filter(|s| !s.is_empty()) {
+        out.push_str(&format!("source_machine = {}{nl}", toml_string(machine)));
+    }
+    if let Some(variant) = prov.source_variant.as_deref().filter(|s| !s.is_empty()) {
+        out.push_str(&format!("source_variant = {}{nl}", toml_string(variant)));
+    }
     if let Some(origin) = &prov.origin {
         out.push_str(nl);
         out.push_str("[mkp_source.origin]");
@@ -174,6 +230,28 @@ pub fn render(prov: &SourceProvenance, nl: &str) -> String {
         out.push_str("[[mkp_source.history]]");
         out.push_str(nl);
         render_ref(&mut out, v, nl, false);
+    }
+    /*
+     * 下载事务块：谁下的（客户端版本 / 构建类型）、哪一条流水、什么时候。
+     * 与 `origin.at`（那一版的发布时刻）是两件事；客户端升级、换机器、备份恢复
+     * 之后，这份字节自己还能答「当初谁下的」。
+     */
+    if let Some(d) = &prov.download {
+        out.push_str(nl);
+        out.push_str("[mkp_source.download]");
+        out.push_str(nl);
+        if let Some(v) = d.record_id.as_deref().filter(|v| !v.is_empty()) {
+            out.push_str(&format!("record_id = {}{nl}", toml_string(v)));
+        }
+        if let Some(v) = d.client_version.as_deref().filter(|v| !v.is_empty()) {
+            out.push_str(&format!("client_version = {}{nl}", toml_string(v)));
+        }
+        if let Some(v) = d.client_build.as_deref().filter(|v| !v.is_empty()) {
+            out.push_str(&format!("client_build = {}{nl}", toml_string(v)));
+        }
+        if let Some(at) = d.at {
+            out.push_str(&format!("at = {at}{nl}"));
+        }
     }
     out
 }
@@ -193,12 +271,19 @@ fn render_ref(out: &mut String, r: &SourceRef, nl: &str, with_origin_fields: boo
     push(out, nl, "repo", r.repo.as_deref());
     push(out, nl, "branch", r.branch.as_deref());
     push(out, nl, "at", r.at.as_deref());
+    push(out, nl, "generated_at", r.generated_at.as_deref());
     push(out, nl, "sha256", r.sha256.as_deref());
     push(out, nl, "catalog", r.catalog.as_deref());
-    if let Some(serial) = r.serial {
-        out.push_str(&format!("serial = {serial}{nl}"));
-    }
     push(out, nl, "revision", r.revision.as_deref());
+    push(out, nl, "channel", r.channel.as_deref());
+    push(out, nl, "release_tag", r.release_tag.as_deref());
+    push(out, nl, "release_version", r.release_version.as_deref());
+    push(out, nl, "asset_kind", r.asset_kind.as_deref());
+    push(out, nl, "asset_key", r.asset_key.as_deref());
+    push(out, nl, "content_digest", r.content_digest.as_deref());
+    push(out, nl, "identity_kind", r.identity_kind.as_deref());
+    push(out, nl, "dev_rev", r.dev_rev.as_deref());
+    push(out, nl, "snapshot_sha", r.snapshot_sha.as_deref());
 }
 
 fn toml_string(value: &str) -> String {
@@ -347,10 +432,30 @@ offset_z = 4
             at: Some("2026-10-31T00:00:00Z".to_owned()),
             sha256: Some("a".repeat(64)),
             catalog: Some("support-ease".to_owned()),
-            serial: Some(5),
+            release_tag: Some("preset-v0.0.1.5".to_owned()),
             revision: Some("f09e".to_owned()),
             ..SourceRef::default()
         }
+    }
+
+    /// 下载事务块随字节走：record id、下载客户端、构建类型、时间写进去要能读回来。
+    #[test]
+    fn download_stamp_round_trips_in_the_tail_block() {
+        let stamp = crate::model::DownloadStamp {
+            record_id: Some("r-tx-1".to_owned()),
+            client_version: Some("0.0.20-preview.8".to_owned()),
+            client_build: Some("dev".to_owned()),
+            at: Some(100),
+        };
+        let copy = copy_with_download(SRC, origin(), origin(), Some(stamp.clone()));
+        let parsed = parse(&copy).expect("尾部块要能读回来");
+        assert_eq!(
+            parsed.download,
+            Some(stamp),
+            "客户端身份与流水 id 跟着字节走"
+        );
+        /* 正文剥离尾部后与源逐字节一致（记录不是用户内容） */
+        assert_eq!(strip(&copy), SRC);
     }
 
     #[test]
@@ -370,15 +475,15 @@ offset_z = 4
             SourceRef {
                 at: Some("2026-11-02T00:00:00Z".to_owned()),
                 sha256: Some("b".repeat(64)),
-                serial: Some(6),
+                release_tag: Some("preset-v0.0.1.6".to_owned()),
                 ..origin()
             },
         );
         // 第一条履历的三行原样还在（值不改）
         assert!(second.contains("at = \"2026-10-31T00:00:00Z\""));
         assert!(second.contains("sha256 = \""));
-        assert!(second.contains("serial = 5"));
-        assert!(second.contains("serial = 6"));
+        assert!(second.contains("release_tag = \"preset-v0.0.1.5\""));
+        assert!(second.contains("release_tag = \"preset-v0.0.1.6\""));
         assert_eq!(
             second.matches("[[mkp_source.history]]").count(),
             2,
@@ -437,5 +542,59 @@ offset_z = 4
         let once = copy_with_provenance(SRC, origin(), origin());
         let twice = write(&once, &parse(&once).unwrap());
         assert_eq!(once, twice, "同一份记录写两遍必须逐字节相同");
+    }
+
+    #[test]
+    fn own_attribution_marker_survives_all_rewrites() {
+        let first = copy_with_provenance(SRC, origin(), origin());
+        let marked = mark_own_attribution(&first, Some("A1_MINI"), Some("FAST260326"));
+
+        for (name, text) in [
+            ("parse → write", write(&marked, &parse(&marked).unwrap())),
+            ("append_version", append_version(&marked, origin())),
+            (
+                "duplicate_from_local",
+                duplicate_from_local(&marked, "presets-local/我的 A1.toml"),
+            ),
+        ] {
+            let prov = parse(&text).unwrap_or_else(|| panic!("{name} 之后记录不能丢"));
+            assert!(prov.own_attribution, "{name} 之后永久脱离标记不能丢");
+            assert_eq!(prov.source_machine.as_deref(), Some("A1_MINI"), "{name}");
+            assert_eq!(prov.source_variant.as_deref(), Some("FAST260326"), "{name}");
+            assert_eq!(strip(&text), SRC, "{name} 不能碰正文");
+        }
+    }
+
+    #[test]
+    fn own_attribution_keeps_the_first_cloud_attribution() {
+        let first = copy_with_provenance(SRC, origin(), origin());
+        let marked = mark_own_attribution(&first, Some("A1_MINI"), Some("FAST"));
+        /* 改回原值又再改一次：两格仍是首次认领的那一版，且标记永不清除 */
+        let again = mark_own_attribution(&marked, Some("P1S"), Some("OTHER"));
+        let prov = parse(&again).unwrap();
+        assert!(prov.own_attribution);
+        assert_eq!(prov.source_machine.as_deref(), Some("A1_MINI"));
+        assert_eq!(prov.source_variant.as_deref(), Some("FAST"));
+    }
+
+    #[test]
+    fn a_file_with_only_the_marker_is_not_empty() {
+        let prov = SourceProvenance {
+            schema: 1,
+            own_attribution: true,
+            ..SourceProvenance::default()
+        };
+        assert!(!prov.is_empty(), "只有标记也是一条记录，不能被判空丢掉");
+        let text = write(SRC, &prov);
+        assert!(parse(&text).is_some());
+        assert_eq!(strip(&text), SRC);
+    }
+
+    #[test]
+    fn own_attribution_respects_crlf() {
+        let crlf = SRC.replace('\n', "\r\n");
+        let marked = mark_own_attribution(&crlf, Some("A1_MINI"), Some("FAST"));
+        assert!(marked.contains("own_attribution = true\r\n"));
+        assert_eq!(strip(&marked), crlf);
     }
 }

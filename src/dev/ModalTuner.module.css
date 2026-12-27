@@ -1,0 +1,87 @@
+/* 与后处理调参台同一套浮动面板：右侧常驻，场景按钮分组铺开。 */
+.panel {
+  position: fixed;
+  right: 16px;
+  top: 64px;
+  z-index: var(--z-dev-tuner);
+  display: flex;
+  width: 300px;
+  max-height: calc(100vh - 80px);
+  flex-direction: column;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-solid);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
+  color: var(--text-1);
+  font-size: 12px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.title {
+  font-weight: 700;
+}
+
+.fold {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.fold:hover {
+  background: var(--surface-sunken);
+  color: var(--text-1);
+}
+
+.scroll {
+  padding: 10px 12px;
+  overflow-y: auto;
+}
+
+.group {
+  margin-bottom: 14px;
+}
+
+.groupTitle {
+  margin: 0 0 6px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.scenes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.scene {
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.scene:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.sceneOn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}

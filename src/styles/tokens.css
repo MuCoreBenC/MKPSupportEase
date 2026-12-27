@@ -8,6 +8,73 @@
  */
 :root,
 [data-theme='light'] {
+  /*
+   * 全站层表（与 `app/App.module.css` 头注释同一份口径）。
+   * 只允许**跨文件复用**的层级进这里；组件内部 0/1/2/3 这种局部叠放不算。
+   */
+  --z-content: 0;
+  --z-modal-scrim: 40;
+  --z-shell-inner-shadow: 60;
+  --z-params-modal: 70;
+  /* 引导层压过模态框（40）与框内层，但**低于 FieldLayer（90）** —— 弹窗里的下拉菜单展开时
+     菜单要盖在引导圈和气泡上，否则圈会把选项压住 */
+  --z-tour: 89;
+  --z-field-layer: 90;
+  --z-zoom-page: 91;
+  /* 后处理那一屏 = 内容区最高层：压过教程 / 放大层 / 通知；只低于标题栏（含红绿灯）。 */
+  --z-postprocess: 97;
+  /* 从后处理框里再打开的那一层（嵌套教程）：它属于后处理内部，所以要压过后处理。 */
+  --z-modal-nested: 98;
+  --z-resize-edges: 93;
+  --z-window-controls: 94;
+  --z-zoom-elevated: 95;
+  --z-notification: 96;
+  --z-titlebar: 99999;
+  /* morph 飞行期间压过标题栏；落位后由 data-morph-phase 降回 --z-postprocess */
+  --z-morph-frame: 100000;
+  /* dev-only 调参台：压过窗口把手，正式构建不加载它 */
+  --z-dev-tuner: 200000;
+
+  /* 后处理 15 扇框的统一高度：固定，不随内容长 */
+  --postproc-modal-height: 412px;
+  /* 后处理这一扇与共用 md 档同宽，四格指标才装得下速度读数 */
+  --postproc-modal-width: 500px;
+
+  /*
+   * 后处理调参台的量（dev-only 面板实时覆写）：
+   * 顶栏 + 正文 + 底栏 = 固定框高，正文自己吃剩下的。
+   */
+  --pp-head-h: 46px;
+  --pp-body-pad-top: 18px;
+  --pp-body-pad-bottom: 0px;
+  --pp-body-gap: 26px;
+  /* Hero 与下面内容之间额外加的间距（叠加在块间距上，默认 0 = 恢复默认外观） */
+  --pp-lead-gap: 0px;
+  /* 上面那张 hero / 俯视图的占位高度，没内容时下面的事实表也不往上跑 */
+  --pp-lead-h: 104px;
+  /* 越界失败页：红卡与俯视图之间的间距 */
+  --pp-boundary-gap: 12px;
+  --pp-foot-h: 54px;
+  --pp-foot-x: 12px;
+  --pp-foot-gap: 12px;
+  --pp-morph-open-ms: 380;
+  --pp-morph-close-ms: 540;
+
+  /* 模态框圆角：CSS 与 morph 共用，改这里即可 */
+  --modal-radius: 22px;
+
+  /*
+   * 模态框**最大宽度上限**（2026-12-26，作者：「这个模态框帮我限制一下最大宽度，
+   * 大部分的模态框也是，不然拉这么长不方便看」）：
+   *   · `sm` 360 / `md` 480 / `lg` 760 / `xl` ≤1180 本来就有各自定宽，窄窗由 `max-width:100%` 让位；
+   *   · 只有 `full` 档（修改参数 / 参数对比 / 参数快照）原本写成 `width:100%` —— 宽窗上
+   *     会一路拉满（1920 的窗就是 1800 多宽，一行两端隔太远根本不好扫）。
+   *   · 这里给一条全站模态框共用上限：`box` 的 `max-width` 取 `min(100%, 1280px)`，
+   *     `full` 在宽窗上收成居中一张 1280 的整块工作区，窄窗照旧 100%；其余档位低于
+   *     这个数不受影响。要再收/放宽只改这一格。
+   */
+  --modal-max-width: 1280px;
+
   /* 底色 / 表面 */
   --bg-1: #f7f9fa;
   --bg-2: #eceff1;
@@ -92,6 +159,29 @@
   --accent: #20b25a;
   --accent-deep: #17924a;
   --accent-soft: rgba(32, 178, 90, 0.12);
+  --accent-line: #b6e3c6;
+
+  /*
+   * 按钮规范（全站统一，见 docs/UI-SPEC.md）
+   * 浅色三档：主按钮绿底白字；普通按钮中性面+主文字；危险红底白字。
+   */
+  --btn-primary-bg: #17924a;
+  --btn-primary-fg: #fff;
+  --btn-primary-hover: #127a3d;
+  --btn-secondary-bg: #eceff1;
+  --btn-secondary-fg: #1a2128;
+  --btn-secondary-border: rgba(16, 24, 32, 0.12);
+  --btn-secondary-hover: #dfe4e8;
+  --btn-danger-bg: #c0453e;
+  --btn-danger-fg: #fff;
+  --btn-danger-hover: #d9544c;
+
+  /* 弹窗规范：统一中圆角 + 标题/内容/操作区间距（4px 网格） */
+  --radius-md: 14px;
+  --modal-gap-title: 12px;
+  --modal-gap-content: 16px;
+  --modal-gap-footer: 20px;
+  --modal-glow: radial-gradient(120% 80% at 0% 0%, rgba(47, 158, 91, 0.16), transparent 60%);
 
   /*
    * 语义色：危险 / 警示。
@@ -267,13 +357,21 @@
    *   360 宽的框、标题离左缘只有 10px，比离顶还近，看着就是"标题太靠左、没对齐"。
    *   下限抬到 16 之后左右与标题栏的上下同档；<=1025 的窗口一律 16，之后仍连续长到 20。
    */
-  --box-pad: clamp(16px, 1.56vw, 20px);
+  /*
+   * ★ 2026-12-06：这一组**不再随窗口连续缩放**。
+   *   两档固定（见文件底部 `[data-density]`）：
+   *     wide    ≥1080：按 1080 的实际值定格
+   *     compact <1080：按 600（最小窗）的实际值定格
+   *   档内字号 / 间距一个像素都不变，跨 1080 才整页换一次 —— 拖窗口时文字不再
+   *   每帧重排（实测这部分占布局开销的六到八成）。
+   */
+  --box-pad: 16px;
   --scrollbar-w: 0px;
   --box-inset: calc(var(--box-pad) + var(--scrollbar-w));
-  --fs-metric: clamp(19px, 15px + 0.78vw, 30px);
-  --fs-label: clamp(10px, 9.5px + 0.16vw, 12.5px);
-  --fs-body: clamp(12px, 11px + 0.16vw, 14px);
-  --icon: clamp(16px, 14.5px + 0.23vw, 19px);
+  --fs-metric: 19.7px;
+  --fs-label: 10.5px;
+  --fs-body: 12px;
+  --icon: 16px;
   /*
    * 纯文字按钮 / 胶囊的字族：第一支 `MKP Label` 把**驱动行盒的那支字族**换成
    * 度量归一化过的一支（升 88% / 降 12%），flex 居中在 Windows / macOS 落在
@@ -300,24 +398,19 @@
    * 拿去排一整页 TOML 就小了一档（作者 2026-10-21：「这个注释啊，这些字啊，看不清」）。
    * 单独给一档 12~14px：比 `--fs-body` 略小（代码本来就该紧一点），但不再往 10px 掉。
    */
-  --fs-code: clamp(12px, 11px + 0.26vw, 14px);
+  --fs-code: 12.6px;
 
   /* 结构性的两样仍按档位给：导航宽（试验场在用）与卡片圆角 */
   --nav-w: 216px;
   --card-r: var(--r-lg);
 }
 
-[data-density='ultra'] {
-  --nav-w: 236px;
-}
-
+/*
+ * compact（600~1079）：按 600 的实际值定格。原 mini 的收紧值并进这一档 ——
+ * 窗口最小宽就是 600，档内必须在这个宽度下放得下（不允许横滚 / 裁切）。
+ */
 [data-density='compact'] {
   --nav-w: 64px;
-  --card-r: var(--r-md);
-}
-
-[data-density='mini'] {
-  --nav-w: 0px;
   --card-r: var(--r-md);
 }
 
@@ -416,6 +509,25 @@
   --accent: #2f9e5b;
   --accent-deep: #279050;
   --accent-soft: rgba(47, 158, 91, 0.18);
+  --accent-line: rgba(47, 158, 91, 0.45);
+
+  /*
+   * 按钮规范（全站统一，见 docs/UI-SPEC.md）
+   * 深色三档：主按钮绿底白字（修历史黑字）；普通按钮深灰底白字；危险红底白字。
+   */
+  --btn-primary-bg: #2f9e5b;
+  --btn-primary-fg: #fff;
+  --btn-primary-hover: #37b068;
+  --btn-secondary-bg: #3a3a3a;
+  --btn-secondary-fg: #fff;
+  --btn-secondary-border: rgba(255, 255, 255, 0.1);
+  --btn-secondary-hover: #474747;
+  --btn-danger-bg: #c0453e;
+  --btn-danger-fg: #fff;
+  --btn-danger-hover: #e2685e;
+
+  /* 弹窗规范：深色光晕比浅色略强，磨砂面盖在窗底上 */
+  --modal-glow: radial-gradient(120% 80% at 0% 0%, rgba(47, 158, 91, 0.22), transparent 62%);
 
   /* 语义色：危险提亮（深底上的红不提亮就发闷）、警示同理 */
   --danger: #e2685e;

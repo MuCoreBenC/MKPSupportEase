@@ -7,7 +7,9 @@
  */
 
 import type { EdgeField, EdgeRule } from '../../src/app/glueLab/band'
-import type { LabBlock } from '../../src/app/glueLab/parse'
+import type { BBox, LabBlock } from '../../src/app/glueLab/parse'
+import { HIGHLIGHT_CHANNELS, highlightColor, isAbsoluteSegment } from './highlight'
+import type { HighlightGroups } from './highlight'
 import { palette } from './theme'
 
 export interface View2dData {
@@ -58,6 +60,10 @@ export class View2d {
   private selected: number | null = null
   /** 代码面板 / 色带指过来的那条移动：只加粗，不改选中 */
   private hover: number | null = null
+  /** 分通道的移动高亮（只读，不与悬停/选中互相覆盖） */
+  private highlights: HighlightGroups = {}
+  /** 全文几何高亮：不随当前涂胶块清空 */
+  private absoluteHighlights: HighlightGroups = {}
   private hoverRaf = 0
   private hoverAt = { x: 0, y: 0 }
   /* 鼠标单键拖动；触屏一律不用单指移动 —— 一指只点选 */
@@ -112,6 +118,7 @@ export class View2d {
    * 新块整个落在画外时才回到铺满，不然会看到一片空白还不知道为什么。
    */
   setData(data: View2dData, refit = false): void {
+    if (this.data?.block.index !== data.block.index) this.highlights = {}
     this.data = data
     this.maskCanvas = null
     this.maskKey = ''
@@ -154,6 +161,32 @@ export class View2d {
   setHover(index: number | null): void {
     if (this.hover === index) return
     this.hover = index
+    this.draw()
+  }
+
+  /** 旧调用只给事件通道；新调用可以一次给多层 */
+  setEventHighlight(moves: readonly number[] | null): void {
+    this.setHighlights({ event: moves ?? [] })
+  }
+
+  setHighlights(groups: HighlightGroups): void {
+    this.highlights = groups
+    this.draw()
+  }
+
+  /** 全文 G-code move 的独立高亮层，块切换不清掉 */
+  setAbsoluteHighlights(groups: HighlightGroups): void {
+    this.absoluteHighlights = groups
+    this.draw()
+  }
+
+  /** 按目标几何 Bounds 取景；不是只改中心 */
+  frameBounds(bbox: BBox, ratio = 0.78): void {
+    const bw = Math.max(0.5, bbox.maxX - bbox.minX)
+    const bh = Math.max(0.5, bbox.maxY - bbox.minY)
+    this.scale = Math.min(400, Math.max(0.4, Math.min(this.w / bw, this.h / bh) * ratio))
+    this.cx = (bbox.minX + bbox.maxX) / 2
+    this.cy = (bbox.minY + bbox.maxY) / 2
     this.draw()
   }
 
@@ -380,6 +413,7 @@ export class View2d {
     this.drawUnder()
     this.drawMask()
     this.drawMoves()
+    this.drawHighlights()
     this.drawUnderLow()
     this.drawFaces()
     this.drawHover()
@@ -605,6 +639,34 @@ export class View2d {
       }
     }
     return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null
+  }
+
+  private drawHighlights(): void {
+    const { data, ctx } = this
+    const p = palette()
+    ctx.save()
+    ctx.lineWidth = 4
+    ctx.globalAlpha = 0.9
+    for (const channel of HIGHLIGHT_CHANNELS) {
+      const values = [
+        ...(this.highlights[channel] ?? []),
+        ...(this.absoluteHighlights[channel] ?? []),
+      ]
+      if (values.length === 0) continue
+      ctx.strokeStyle = highlightColor(channel, p)
+      for (const value of values) {
+        const from = isAbsoluteSegment(value) ? value.from : data?.block.moves[value]?.from
+        const to = isAbsoluteSegment(value) ? value.to : data?.block.moves[value]?.to
+        if (!from || !to) continue
+        const [ax, ay] = this.toScreen(from.x, from.y)
+        const [bx, by] = this.toScreen(to.x, to.y)
+        ctx.beginPath()
+        ctx.moveTo(ax, ay)
+        ctx.lineTo(bx, by)
+        ctx.stroke()
+      }
+    }
+    ctx.restore()
   }
 
   /** 悬停：比选中细一档、用蓝色，不动选中那条的白色描边 */

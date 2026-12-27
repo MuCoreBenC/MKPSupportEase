@@ -42,6 +42,19 @@
   font-display: swap;
 }
 
+/*
+ * 标注文字字体（`public/fonts/annotation-cjk.ttf`）：Noto Sans SC（OFL 1.1）
+ * 裁剪到 ASCII + 常用标点 + GB2312 汉字，2.4 MB。
+ * ★★ 与 Rust 烧成品图用的同一份文件（`render.rs` 的 `TEXT_FONT`），保证标注台所见即所得。
+ */
+@font-face {
+  font-family: 'MKP Annotation';
+  src: url('/fonts/annotation-cjk.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* 兜底：外壳还没挂上（比如报错早退）时也别裸着 */
 body {
   margin: 0;

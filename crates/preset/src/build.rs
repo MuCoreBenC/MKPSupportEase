@@ -111,8 +111,10 @@ pub fn build(
         },
         "custom_unmount_gcode",
     )?);
+    // 源 G-code 里的 `; nozzle_temperature = …` 由 pass1 刮取覆盖这里；
+    // 预置阶段先置 0 是占位，不是最终温度。
     ir.toolhead.nozzle_switch_temperature = 0.0;
-    ir.toolhead.glue_z_offset = cfg.toolhead.glue_z_offset;
+    ir.toolhead.glue_z_offset = 0.0;
     ir.toolhead.prime_length = cfg.toolhead.prime_length;
     if ir.toolhead.prime_length == 0.0 {
         ir.toolhead.prime_length = reg_float(&defaults, "PrimeLength", 100.0);
@@ -134,6 +136,10 @@ pub fn build(
 
     // ---- Tower ----
     ir.tower.extrude_ratio = cfg.wiping.tower_extrude_ratio;
+    ir.tower.leave_wipe_speed = cfg.wiping.tower_leave_wipe_speed;
+    if ir.tower.leave_wipe_speed == 0.0 {
+        ir.tower.leave_wipe_speed = reg_float(&defaults, "TowerLeaveWipeSpeed", 80.0);
+    }
     ir.tower.safe_z_offset = cfg.wiping.tower_safe_z_offset;
     if ir.tower.safe_z_offset == 0.0 {
         ir.tower.safe_z_offset = reg_float(&defaults, "TowerSafeZOffset", 0.7);
@@ -141,6 +147,39 @@ pub fn build(
     ir.tower.travel_speed = cfg.wiping.tower_travel_speed;
     if ir.tower.travel_speed == 0.0 {
         ir.tower.travel_speed = reg_float(&defaults, "TowerTravelSpeed", 300.0);
+    }
+    // 离塔动作：源 TOML 缺键时走 registry 默认（= 切片器原版值）。
+    ir.tower.spiral_lift_speed = cfg.wiping.tower_spiral_lift_speed;
+    if ir.tower.spiral_lift_speed == 0.0 {
+        ir.tower.spiral_lift_speed = reg_float(&defaults, "TowerSpiralLiftSpeed", 90.0);
+    }
+    ir.tower.leave_transfer_speed = cfg.wiping.tower_leave_transfer_speed;
+    if ir.tower.leave_transfer_speed == 0.0 {
+        ir.tower.leave_transfer_speed = reg_float(&defaults, "TowerLeaveTransferSpeed", 700.0);
+    }
+    ir.tower.travel_accel_floor = cfg.wiping.tower_travel_accel_floor;
+    if ir.tower.travel_accel_floor == 0.0 {
+        ir.tower.travel_accel_floor = reg_float(&defaults, "TowerTravelAccelFloor", 10000.0);
+    }
+    ir.tower.swap_spiral_accel = cfg.wiping.swap_spiral_accel;
+    if ir.tower.swap_spiral_accel == 0.0 {
+        ir.tower.swap_spiral_accel = reg_float(&defaults, "SwapSpiralAccel", 10000.0);
+    }
+    ir.tower.swap_spiral_i = cfg.wiping.swap_spiral_i;
+    if ir.tower.swap_spiral_i == 0.0 {
+        ir.tower.swap_spiral_i = reg_float(&defaults, "SwapSpiralI", 0.706);
+    }
+    ir.tower.swap_spiral_j = cfg.wiping.swap_spiral_j;
+    if ir.tower.swap_spiral_j == 0.0 {
+        ir.tower.swap_spiral_j = reg_float(&defaults, "SwapSpiralJ", 0.991);
+    }
+    ir.tower.wipe_retract_mode = cfg.wiping.wipe_retract_mode.clone();
+    if ir.tower.wipe_retract_mode.is_empty() {
+        ir.tower.wipe_retract_mode = reg_string(&defaults, "TowerWipeRetractMode", "slicer2");
+    }
+    ir.tower.wipe_retract_amount = cfg.wiping.wipe_retract_amount;
+    if ir.tower.wipe_retract_amount == 0.0 {
+        ir.tower.wipe_retract_amount = reg_float(&defaults, "TowerWipeRetractAmount", 0.38);
     }
     ir.tower.fast_mode = normalize_fast_tower_mode(&cfg.wiping.fast_tower_mode).to_string();
     ir.tower.glue_layer_speed = cfg.wiping.tower_glue_layer_speed;
@@ -180,6 +219,36 @@ pub fn build(
     }
     ir.tower.custom_layer_height =
         normalize_tower_custom_layer_height(&cfg.wiping.tower_custom_layer_height).to_string();
+    ir.tower.smooth_transition = cfg.wiping.tower_smooth_transition;
+    ir.tower.no_sparse_layers = cfg.wiping.tower_no_sparse_layers;
+    ir.tower.no_sparse_clearance_margin = cfg.wiping.tower_no_sparse_clearance_margin;
+    ir.tower.no_sparse_support_purge = cfg.wiping.tower_no_sparse_support_purge;
+    ir.tower.no_sparse_support_balcony = cfg.wiping.tower_no_sparse_support_balcony;
+    ir.tower.no_sparse_support_balcony_layers = cfg.wiping.tower_no_sparse_support_balcony_layers;
+    ir.tower.no_sparse_support_balcony_length = cfg.wiping.tower_no_sparse_support_balcony_length;
+    ir.tower.no_sparse_support_balcony_inside = cfg.wiping.tower_no_sparse_support_balcony_inside;
+    ir.tower.no_sparse_support_wipe_length = cfg.wiping.tower_no_sparse_support_wipe_length;
+    ir.tower.no_sparse_support_wipe_inside = cfg.wiping.tower_no_sparse_support_wipe_inside;
+    ir.tower.no_sparse_support_min_height = cfg.wiping.tower_no_sparse_support_min_height;
+    ir.tower.no_sparse_support_wipe_pick = cfg.wiping.tower_no_sparse_support_wipe_pick.clone();
+    ir.tower.no_sparse_support_balcony_speed = cfg.wiping.tower_no_sparse_support_balcony_speed;
+    ir.tower.no_sparse_support_wipe_speed = cfg.wiping.tower_no_sparse_support_wipe_speed;
+    ir.tower.no_sparse_support_wipe_shape = cfg.wiping.tower_no_sparse_support_wipe_shape.clone();
+    ir.tower.no_sparse_support_wipe_width = cfg.wiping.tower_no_sparse_support_wipe_width;
+    ir.tower.no_sparse_support_line_spacing = cfg.wiping.tower_no_sparse_support_line_spacing;
+    ir.tower.no_sparse_support_extrude_scale = cfg.wiping.tower_no_sparse_support_extrude_scale;
+    ir.tower.no_sparse_support_skip_tower = cfg.wiping.tower_no_sparse_support_skip_tower;
+    ir.tower.no_sparse_support_skip_tower_seconds =
+        cfg.wiping.tower_no_sparse_support_skip_tower_seconds;
+    ir.tower.no_sparse_support_skip_retract_mode =
+        cfg.wiping.tower_no_sparse_support_skip_retract_mode.clone();
+    let raw_skip_retract = cfg.wiping.tower_no_sparse_support_skip_retract;
+    ir.tower.no_sparse_support_skip_retract = if raw_skip_retract > 0.0 {
+        -raw_skip_retract
+    } else {
+        raw_skip_retract
+    };
+    ir.tower.no_sparse_support_skip_prime = cfg.wiping.tower_no_sparse_support_skip_prime;
     let mut tower_wipe_mode = cfg.wiping.tower_wipe_mode.clone();
     if tower_wipe_mode.is_empty() {
         tower_wipe_mode = reg_string(&defaults, "TowerWipeMode", "auto");
@@ -248,7 +317,8 @@ pub fn build(
     }
 
     // ---- Glue ----
-    ir.glue.z_offset = cfg.toolhead.glue_z_offset;
+    /* 已退役的「涂胶 Z 微调」不再生效：涂胶高度直接用工具头 ZOffset */
+    ir.glue.z_offset = 0.0;
     /*
      * 边缘带：新键是「靠外几条」，旧键是「占短边的百分比」，已退役。
      *
@@ -262,11 +332,81 @@ pub fn build(
     } else {
         0
     };
-    ir.glue.edge_lift = cfg.wiping.glue_edge_lift;
+    ir.glue.edge_skip_margin = cfg.wiping.glue_edge_skip_margin;
+    ir.glue.contact_region_only = cfg.wiping.glue_contact_region_only;
     ir.glue.sparse_ratio = cfg.wiping.glue_sparse_ratio;
     ir.glue.pass_count = cfg.wiping.glue_pass_count;
     if ir.glue.pass_count == 0 {
         ir.glue.pass_count = reg_int(&defaults, "GluePassCount", 1);
+    }
+    /* 空串按 global：老预设没有这个键时行为与 lab 的默认档一致 */
+    ir.glue.group_mode = if cfg.wiping.glue_group_mode.is_empty() {
+        "global".to_string()
+    } else {
+        cfg.wiping.glue_group_mode.clone()
+    };
+    ir.glue.group_gap = cfg.wiping.glue_group_gap;
+    if ir.glue.group_gap <= 0.0 {
+        ir.glue.group_gap = reg_float(&defaults, "GlueGroupGap", 1.0);
+    }
+    /* 组速度：空串按 off，显式 0 秒保持 0；阈值类 0 才折回注册表默认 */
+    ir.glue.group_speed_mode = if cfg.wiping.glue_group_speed_mode.is_empty() {
+        "off".to_string()
+    } else {
+        cfg.wiping.glue_group_speed_mode.clone()
+    };
+    ir.glue.group_speed_threshold = cfg.wiping.glue_group_speed_threshold;
+    if ir.glue.group_speed_threshold <= 0.0 {
+        ir.glue.group_speed_threshold = reg_float(&defaults, "GlueGroupSpeedThreshold", 50.0);
+    }
+    ir.glue.group_speed_linear_end = cfg.wiping.glue_group_speed_linear_end;
+    if ir.glue.group_speed_linear_end <= 0.0 {
+        ir.glue.group_speed_linear_end = reg_float(&defaults, "GlueGroupSpeedLinearEnd", 200.0);
+    }
+    ir.glue.group_speed_long = cfg.wiping.glue_group_speed_long;
+    if ir.glue.group_speed_long <= 0.0 {
+        ir.glue.group_speed_long = reg_float(&defaults, "GlueGroupSpeedLong", 90.0);
+    }
+    /*
+     * 组等待：新预设走显式开关（总开关 + 按组长范围开关）；
+     * 旧预设没有这两格时按旧 `glue_group_wait_mode` 推导，行为不变。
+     */
+    let wait_enabled = cfg.wiping.glue_group_wait_enabled.unwrap_or(matches!(
+        cfg.wiping.glue_group_wait_mode.as_str(),
+        "on" | "auto"
+    ));
+    let wait_by_length = cfg
+        .wiping
+        .glue_group_wait_by_length_enabled
+        .unwrap_or(cfg.wiping.glue_group_wait_mode == "auto");
+    ir.glue.group_wait_mode = if !wait_enabled {
+        "off".to_string()
+    } else if wait_by_length {
+        "auto".to_string()
+    } else {
+        "on".to_string()
+    };
+    ir.glue.group_wait_seconds = cfg.wiping.glue_group_wait_seconds.max(0.0);
+    ir.glue.group_wait_by_length_mode = if cfg.wiping.glue_group_wait_by_length_mode.is_empty() {
+        "threshold".to_string()
+    } else {
+        cfg.wiping.glue_group_wait_by_length_mode.clone()
+    };
+    ir.glue.group_wait_threshold = cfg.wiping.glue_group_wait_threshold;
+    if ir.glue.group_wait_threshold <= 0.0 {
+        ir.glue.group_wait_threshold = reg_float(&defaults, "GlueGroupWaitThreshold", 100.0);
+    }
+    ir.glue.group_wait_linear_end = cfg.wiping.glue_group_wait_linear_end;
+    if ir.glue.group_wait_linear_end <= 0.0 {
+        ir.glue.group_wait_linear_end = reg_float(&defaults, "GlueGroupWaitLinearEnd", 250.0);
+    }
+    ir.glue.group_wait_long_seconds = cfg.wiping.glue_group_wait_long_seconds.max(0.0);
+    /* 小面积低位停留：秒数 0 = 关；长度上限 0 回落注册表默认 2.0 */
+    ir.glue.small_area_dwell_seconds = cfg.wiping.glue_small_area_dwell_seconds.max(0.0);
+    ir.glue.small_area_dwell_max_length = cfg.wiping.glue_small_area_dwell_max_length;
+    if ir.glue.small_area_dwell_max_length <= 0.0 {
+        ir.glue.small_area_dwell_max_length =
+            reg_float(&defaults, "GlueSmallAreaDwellMaxLength", 2.0);
     }
     ir.glue.z_lift_height = cfg.wiping.glue_z_lift_height;
     ir.glue.z_lift_height_first_layers = cfg.wiping.glue_z_lift_height_first_layers;
@@ -277,6 +417,41 @@ pub fn build(
     ir.glue.inter_model_lift_height = cfg.wiping.glue_inter_model_lift_height;
     if ir.glue.inter_model_lift_height == 0.0 {
         ir.glue.inter_model_lift_height = reg_float(&defaults, "GlueInterModelLiftHeight", 2.0);
+    }
+    /*
+     * 边缘抬笔有效值：
+     * - 新预设写了 `glue_edge_enabled` 时它是唯一判据：关 ⇒ 不抬（edge_lift = 0）；
+     *   开 ⇒ 高度取 `glue_edge_lift_height`（缺键取注册表默认 2.0），且支撑免抬随组一起生效。
+     * - 旧预设没有这一格时保持原语义：有圈数就抬到中间抬升高度，免抬开关沿用旧字段。
+     */
+    match cfg.wiping.glue_edge_enabled {
+        Some(enabled) => {
+            ir.glue.edge_skip_enabled = Some(enabled);
+            ir.glue.edge_lift = if enabled {
+                cfg.wiping
+                    .glue_edge_lift_height
+                    .unwrap_or_else(|| reg_float(&defaults, "GlueEdgeLiftHeight", 2.0))
+                    .max(0.0)
+            } else {
+                0.0
+            };
+        }
+        None => {
+            ir.glue.edge_skip_enabled = cfg.wiping.glue_edge_skip_enabled;
+            ir.glue.edge_lift = if ir.glue.edge_lines > 0 {
+                ir.glue.inter_model_lift_height
+            } else {
+                0.0
+            };
+        }
+    }
+    ir.glue.z_lift_speed = cfg.wiping.glue_z_lift_speed;
+    if ir.glue.z_lift_speed <= 0.0 {
+        ir.glue.z_lift_speed = reg_float(&defaults, "GlueZLiftSpeed", 70.0);
+    }
+    ir.glue.z_descend_speed = cfg.wiping.glue_z_descend_speed;
+    if ir.glue.z_descend_speed <= 0.0 {
+        ir.glue.z_descend_speed = reg_float(&defaults, "GlueZDescendSpeed", 50.0);
     }
     /* 换笔脱层高度：0 当「没写」处理，回落注册表默认 1.0 —— 与上面三条同一条规矩 */
     ir.glue.swap_hop_height = cfg.wiping.swap_hop_height;
@@ -349,7 +524,8 @@ pub fn build(
 
     // ---- Machine / Filament ----
     ir.machine.min_support_interface_enabled = cfg.wiping.min_support_interface_enabled;
-    ir.filament.filament_type = "PETG".to_string();
+    /* 耗材由 G-code 事实在 `load_ir` 里补；这里不写死 PETG。 */
+    ir.filament.filament_type = String::new();
     ir.filament.slicer = "BambuStudio".to_string();
 
     // ---- Safety ----
@@ -498,6 +674,9 @@ fn new_default_ir() -> Ir {
             fast_mode: FAST_TOWER_MODE_FAST.to_string(),
             rib_speed_mode: TOWER_RIB_SPEED_FOLLOW.to_string(),
             custom_layer_height: TOWER_CUSTOM_LAYER_HEIGHT_AUTO.to_string(),
+            // 默认开：预设里缺这一行时 `Wiping` 的字段默认也读 true，两处同源；
+            // 新生成的预设会把这个值原样写进 TOML。
+            smooth_transition: true,
             wipe_mode: TOWER_WIPE_MODE_OFF.to_string(),
             first_layer_flow: 1.0,
             ..Default::default()
@@ -692,10 +871,10 @@ fn validate_ranges(ir: &Ir, registry: Option<&Registry>) -> Result<(), PostprocE
             hard_max: 20.0,
         },
         FloatCheck {
-            name: "GlueEdgeLift",
+            name: "GlueEdgeLiftHeight",
             val: ir.glue.edge_lift,
-            config_key: "GlueEdgeLift",
-            hard_min: 0.0,
+            config_key: "GlueEdgeLiftHeight",
+            hard_min: 0.1,
             hard_max: 20.0,
         },
         FloatCheck {
@@ -858,6 +1037,13 @@ fn validate_ranges(ir: &Ir, registry: Option<&Registry>) -> Result<(), PostprocE
             config_key: "",
             hard_min: 0.0,
             hard_max: 200.0 * 60.0,
+        },
+        FloatCheck {
+            name: "TowerLeaveWipeSpeed",
+            val: ir.tower.leave_wipe_speed,
+            config_key: "TowerLeaveWipeSpeed",
+            hard_min: 5.0,
+            hard_max: 200.0,
         },
         FloatCheck {
             name: "TowerSafeZOffset",
@@ -1155,11 +1341,107 @@ mod tests {
 
     #[test]
     fn glue_edge_band_reaches_ir() {
-        let cfg: TomlConfig =
-            toml::from_str("[wiping]\nglue_edge_lines = 3\nglue_edge_lift = 1.5\n").unwrap();
+        let cfg: TomlConfig = toml::from_str(
+            "[wiping]\nglue_edge_lines = 3\nglue_edge_lift = 1.5\nglue_edge_skip_enabled = true\nglue_edge_skip_margin = 0.75\n",
+        )
+        .unwrap();
         let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
         assert_eq!(ir.glue.edge_lines, 3);
+        assert!(
+            (ir.glue.edge_lift - 2.0).abs() < f64::EPSILON,
+            "旧预设没有新开关：有圈数就抬到中间抬升高度（默认 2.0），旧的 glue_edge_lift 不生效"
+        );
+        assert_eq!(ir.glue.edge_skip_enabled, Some(true));
+        assert!((ir.glue.edge_skip_margin - 0.75).abs() < f64::EPSILON);
+    }
+
+    /// 新参数组：开关是唯一判据（关 = 不抬），高度可独立调整（缺键取 2.0），免抬随组开关生效。
+    #[test]
+    fn glue_edge_group_switch_and_height_drive_edge_lift() {
+        let cfg: TomlConfig = toml::from_str(
+            "[wiping]\nglue_edge_enabled = true\nglue_edge_lift_height = 1.5\nglue_edge_lines = 2\nglue_edge_skip_margin = 0.5\n",
+        )
+        .unwrap();
+        let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
+        assert_eq!(ir.glue.edge_lines, 2);
         assert!((ir.glue.edge_lift - 1.5).abs() < f64::EPSILON);
+        assert_eq!(ir.glue.edge_skip_enabled, Some(true));
+        assert!((ir.glue.edge_skip_margin - 0.5).abs() < f64::EPSILON);
+
+        let default_height: TomlConfig =
+            toml::from_str("[wiping]\nglue_edge_enabled = true\nglue_edge_lines = 2\n").unwrap();
+        let ir = build(&default_height, None, CalibrationExecMode::Fallback).unwrap();
+        assert!(
+            (ir.glue.edge_lift - 2.0).abs() < f64::EPSILON,
+            "高度缺键取注册表默认 2.0"
+        );
+
+        let off: TomlConfig = toml::from_str(
+            "[wiping]\nglue_edge_enabled = false\nglue_edge_lift_height = 1.5\nglue_edge_lines = 2\n",
+        )
+        .unwrap();
+        let ir = build(&off, None, CalibrationExecMode::Fallback).unwrap();
+        assert_eq!(ir.glue.edge_lines, 2, "关开关不改写圈数配置值");
+        assert!(ir.glue.edge_lift.abs() < f64::EPSILON, "关闭后不抬边缘");
+        assert_eq!(ir.glue.edge_skip_enabled, Some(false));
+    }
+
+    /// 老预设没写开关 ⇒ `None`，由 pass1 用旧设置推导；显式 false 不能被当成缺字段。
+    #[test]
+    fn glue_edge_skip_switch_distinguishes_absent_from_false() {
+        let old: TomlConfig = toml::from_str("[wiping]\nglue_edge_skip_margin = 0.5\n").unwrap();
+        assert_eq!(
+            build(&old, None, CalibrationExecMode::Fallback)
+                .unwrap()
+                .glue
+                .edge_skip_enabled,
+            None
+        );
+        let off: TomlConfig = toml::from_str(
+            "[wiping]\nglue_edge_skip_enabled = false\nglue_edge_skip_margin = 0.5\n",
+        )
+        .unwrap();
+        assert_eq!(
+            build(&off, None, CalibrationExecMode::Fallback)
+                .unwrap()
+                .glue
+                .edge_skip_enabled,
+            Some(false)
+        );
+    }
+
+    /// 组等待开关：新预设走显式开关；旧预设没有开关时按旧 mode 推导。
+    #[test]
+    fn group_wait_switch_replaces_legacy_mode() {
+        let wait_of = |text: &str| {
+            let cfg: TomlConfig = toml::from_str(text).unwrap();
+            build(&cfg, None, CalibrationExecMode::Fallback)
+                .unwrap()
+                .glue
+                .group_wait_mode
+        };
+        assert_eq!(wait_of("[wiping]\nglue_group_wait_mode = \"on\"\n"), "on");
+        assert_eq!(
+            wait_of("[wiping]\nglue_group_wait_mode = \"auto\"\n"),
+            "auto"
+        );
+        assert_eq!(wait_of("[wiping]\nglue_group_wait_mode = \"off\"\n"), "off");
+        assert_eq!(
+            wait_of("[wiping]\nglue_group_wait_enabled = false\nglue_group_wait_mode = \"on\"\n"),
+            "off",
+            "新开关显式关闭时不许被旧档拉起"
+        );
+        assert_eq!(
+            wait_of("[wiping]\nglue_group_wait_enabled = true\n"),
+            "on",
+            "开关开、按组长范围关 ⇒ 所有组固定秒数"
+        );
+        assert_eq!(
+            wait_of(
+                "[wiping]\nglue_group_wait_enabled = true\nglue_group_wait_by_length_enabled = true\n"
+            ),
+            "auto"
+        );
     }
 
     /// 旧口径开着（10%）而新键没写：按默认条数接过来，不许把人家正开着的功能悄悄关掉。
@@ -1169,7 +1451,10 @@ mod tests {
             toml::from_str("[wiping]\nglue_edge_percent = 10\nglue_edge_lift = 0.5\n").unwrap();
         let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
         assert_eq!(ir.glue.edge_lines, DEFAULT_EDGE_LINES);
-        assert!((ir.glue.edge_lift - 0.5).abs() < f64::EPSILON);
+        assert!(
+            (ir.glue.edge_lift - 2.0).abs() < f64::EPSILON,
+            "旧预设有圈数就抬到中间抬升高度（旧的 glue_edge_lift 不再生效）"
+        );
     }
 
     /// 两个都是 0（出厂那 9 份预设就是这样）：关。

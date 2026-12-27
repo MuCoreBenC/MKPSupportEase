@@ -36,13 +36,15 @@ import { useT } from '../../i18n'
 import { showsPostProcessChip } from './facts'
 import { percentOf, stepName } from './steps'
 import type { PostProcessRunView } from './usePostProcessRun'
+import { captureMark } from '../../components/modal/morph'
+import { rememberChip } from './morph'
 import s from './PostProcessChip.module.css'
 
 /** 一颗点起伏一次的时长（毫秒）与相邻两颗的错峰 */
 const DOT_MS = 900
 const DOT_STAGGER = 140
 
-function Dots() {
+export function Dots() {
   const hostRef = useRef<HTMLSpanElement | null>(null)
 
   useEffect(() => {
@@ -83,7 +85,14 @@ function Dots() {
 
 export default function PostProcessChip({ view }: { view: PostProcessRunView }) {
   const tr = useT()
-  const { run, dismissed, reopen, quietUntil, parked } = view
+  const { run, chipVisible: chipOn = view.dismissed, reopen, quietUntil, parked } = view
+  /* 两种胶囊都从同一处 reopen：点下去先把 rect 留给它自己卸载后的 morph */
+  const reopenFromChip = () => {
+    /* 采集起点要落在「点按钮」这一刻，不是等 runMorph 起手 */
+    captureMark('expand.click')
+    rememberChip(document.querySelector<HTMLElement>('[data-testid="postprocess-chip"]'))
+    reopen()
+  }
   /*
    * 「这枚胶囊在不在」—— **两档同一套逻辑**（2026-10-17 作者：
    * 「静默的他们的逻辑都一样复用的，一分钟自动消失，除非遇到下一个又刷新一分钟的，
@@ -109,7 +118,7 @@ export default function PostProcessChip({ view }: { view: PostProcessRunView }) 
    * 免得点胶囊把模态框翻回来时两处同框。
    */
   if (run === null) return null
-  if (!showsPostProcessChip({ run, dismissed, quietUntil, expired, parked })) return null
+  if (!showsPostProcessChip({ run, dismissed: chipOn, quietUntil, expired, parked })) return null
 
   /* ---- 跑着：三颗点 + 百分比 ---- */
   if (run.finished === null) {
@@ -126,7 +135,7 @@ export default function PostProcessChip({ view }: { view: PostProcessRunView }) 
         label={`${pct}%`}
         title={tr('postproc.chip.runningTitle', { phase, pct })}
         ariaLabel={tr('postproc.chip.runningAria', { phase, pct })}
-        onClick={reopen}
+        onClick={reopenFromChip}
       />
     )
   }
@@ -145,7 +154,7 @@ export default function PostProcessChip({ view }: { view: PostProcessRunView }) 
       ariaLabel={tr(ok ? 'postproc.chip.okAria' : 'postproc.chip.notOkAria', {
         message: run.finished.message,
       })}
-      onClick={reopen}
+      onClick={reopenFromChip}
     />
   )
 }
@@ -176,7 +185,7 @@ function useRunExpiry(run: PostProcessRunView['run'], quietUntil: number | null)
 }
 
 /** 结论那一枚小图标：成功是对勾、失败是感叹号（与 `tone` 同一套语义） */
-function OutcomeGlyph({ ok }: { ok: boolean }) {
+export function OutcomeGlyph({ ok }: { ok: boolean }) {
   return ok ? (
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
       <path
@@ -188,10 +197,11 @@ function OutcomeGlyph({ ok }: { ok: boolean }) {
       />
     </svg>
   ) : (
+    /* 圈的外径与对勾的视觉宽度对齐，两枚胶囊的图标看起来一样大。 */
     <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
-      <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M8 4.8v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="8" cy="11.2" r="0.7" fill="currentColor" />
+      <circle cx="8" cy="8" r="5" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M8 5.4v2.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="8" cy="10.4" r="0.65" fill="currentColor" />
     </svg>
   )
 }

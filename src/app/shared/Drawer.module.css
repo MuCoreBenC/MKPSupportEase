@@ -134,9 +134,12 @@
   color: var(--text-1);
 }
 
-/* 聚焦不再另画一圈（作者：「点了之后不要有一个绿色描边」） */
+/* 聚焦不画绿圈（作者：「点了之后不要有一个绿色描边」），但边框要变一档 ——
+   否则纯图标关闭钮键盘聚焦时没有任何可见反馈 */
 .close:focus-visible {
   outline: none;
+  border-color: var(--accent);
+  color: var(--text-1);
 }
 
 .body {
@@ -164,6 +167,6 @@
  * 来源，也正是作者要改掉的：他要的是反过来，**必须留出那条缝**。
  * 现在宽高都由上面 `.hold` 的 `calc(100% - 56px)` 兜住，这里只剩面板填满 .hold。
  */
-[data-density='mini'] .panel {
+[data-density='compact'] .panel {
   width: 100%;
 }

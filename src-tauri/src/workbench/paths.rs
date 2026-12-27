@@ -24,9 +24,11 @@ use crate::fsx::paths::resolve_in;
 const WORKBENCH_DIR: &str = "workbench";
 /// 预设根目录名（仓库根下）。**唯一的预设真相源**
 const PRESETS_DIR: &str = "presets";
-/// 交付目录的子目录名（`presets/` 下）。人维护 `presets/*.toml`，机器生成 `presets/delivery/*`：
-/// 源与交付各占一层，一眼分得清哪个是手写的（`RESOURCE-ADDRESSING-ROADMAP.md` §2.1）。
+/// 交付根目录名（仓库根下 `preset-data/production/delivery` 的末段）。
+/// 唯一正式交付面：`preset-data/production/delivery/`。
 pub(crate) const DELIVERY_SUBDIR: &str = "delivery";
+/// 交付根相对仓库根的位置（唯一正式交付面）。
+pub const DELIVERY_DIR_REL: &str = "preset-data/production/delivery";
 /// 交付根下的**产品资源区**：与客户端 `catalog.path` 里的那一段同名同形
 /// （B 类是 `delivery/mkp/presets/…`，见 `app::delivery` 模块头）。
 /// 住在 paths 是因为**读侧也要用**（生成状态兜底要 stat 磁盘上的产物），不能只让写侧认得。
@@ -73,7 +75,7 @@ pub fn workbench_root() -> Result<PathBuf, AppError> {
     Ok(root)
 }
 
-/// 交付目录：`<repo>/presets/delivery`。发布动作才会往里写，读状态时不需要它存在。
+/// 交付目录：`<repo>/preset-data/production/delivery`。发布动作才会往里写，读状态时不需要它存在。
 /// **生成器的唯一出口**（`RESOURCE-ADDRESSING-ROADMAP.md` 铁律 ②）。
 pub fn delivery_root() -> Result<PathBuf, AppError> {
     let root = delivery_root_path();
@@ -173,11 +175,67 @@ pub fn real_workbench_root() -> PathBuf {
     repo_root().join(WORKBENCH_DIR)
 }
 
-/// 交付目录相对**预设根**的落点。生成写盘、发布定稿、审计只读
-/// 三方都从这一处派生 —— 与 [`crate::workbench::domain::derive`] 的
-/// `product_on_disk` 同一条规矩：根用 `presets.root()`，不许第二处自拼。
+/// 交付目录相对**仓库根**的落点：`<repo>/preset-data/production/delivery`。
+///
+/// 唯一正式交付面。传入的 `presets_root` 用于定位仓库根：真实仓库是
+/// `<repo>/presets`（上一级是仓库根）；测试夹具常直接把临时目录当预设根
+/// （它自己就是仓库根），两种都认。
 pub fn delivery_root_at(presets_root: &Path) -> PathBuf {
-    presets_root.join(DELIVERY_SUBDIR)
+    let repo = if presets_root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == PRESETS_DIR)
+    {
+        presets_root.parent().unwrap_or(presets_root).to_path_buf()
+    } else {
+        presets_root.to_path_buf()
+    };
+    repo.join("preset-data")
+        .join("production")
+        .join(DELIVERY_SUBDIR)
+}
+
+/// 从交付根反查**预设源根**：真实仓库是 `<repo>/presets`；
+/// 测试夹具若没有 `<repo>/presets` 子目录，则把仓库根自身当预设根。
+pub fn presets_root_of_delivery(delivery_root: &Path) -> PathBuf {
+    let is_new_layout = delivery_root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == DELIVERY_SUBDIR)
+        && delivery_root
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n == "production")
+        && delivery_root
+            .parent()
+            .and_then(Path::parent)
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n == "preset-data");
+    if is_new_layout {
+        if let Some(repo) = delivery_root
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+        {
+            let nested = repo.join(PRESETS_DIR);
+            return if nested.is_dir() {
+                nested
+            } else {
+                repo.to_path_buf()
+            };
+        }
+    }
+    delivery_root
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| delivery_root.to_path_buf())
+}
+
+/// 交付根相对仓库根的路径（`preset-data/production/delivery` 已退役，这里统一给出新位置）。
+pub fn delivery_dir_rel() -> &'static str {
+    DELIVERY_DIR_REL
 }
 
 /// 资产根相对**预设根**的落点（见 [`delivery_root_at`] 的同源理由）。
@@ -252,24 +310,37 @@ mod tests {
         assert_eq!(real_workbench_root(), repo_root().join("workbench"));
     }
 
-    /// 交付目录落在**预设根里面**：`<repo>/presets/delivery`。
-    /// 源与产物同一棵树，人维护的 `presets/*.toml` 与机器生成的 `presets/delivery/*` 一眼分得开
+    /// 交付目录固定落在 `<repo>/preset-data/production/delivery`，与 `presets/` 源分居两处。
     #[test]
-    fn delivery_lives_under_presets() {
+    fn delivery_lives_in_production_space() {
         let d = delivery_root().unwrap();
         assert_eq!(
             d.file_name().and_then(|s| s.to_str()),
             Some("delivery"),
-            "交付目录该是 presets/delivery，实测 {}",
+            "交付目录该是 preset-data/production/delivery，实测 {}",
             d.display()
         );
         assert_eq!(
             d.parent()
                 .and_then(|p| p.file_name())
                 .and_then(|s| s.to_str()),
-            Some("presets"),
-            "发布目录的上一级该是 presets，实测 {}",
+            Some("production"),
+            "交付目录上一级该是 production，实测 {}",
             d.display()
+        );
+        assert_eq!(
+            d.parent()
+                .and_then(Path::parent)
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str()),
+            Some("preset-data"),
+            "production 上一级该是 preset-data，实测 {}",
+            d.display()
+        );
+        assert_eq!(presets_root_of_delivery(&d), repo_root().join("presets"));
+        assert!(
+            !repo_root().join("presets/delivery").exists(),
+            "旧交付目录已退役"
         );
     }
 

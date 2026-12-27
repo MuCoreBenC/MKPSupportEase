@@ -155,10 +155,17 @@ pub struct PublishTxReport {
     /// 逐份明细（只含新增 / 修改 / 删除那几份；未变化的不列）
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed_files: Vec<FileChange>,
-    /// **这一代是这条发布线的第几号**（`catalog.publishSerial` 的值）。
-    /// 审计没过 / 预演时可能还没分配 —— 那就如实省掉，不编一个 0
+    /// **这一代的正式 Tag**。审计没过 / 预演时可能还没确定 —— 如实省掉，不编。
+    /// 资源类发布不分配新预设批次号，这里如实为 `None`。
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub publish_serial: Option<u64>,
+    pub publish_tag: Option<String>,
+    /// 本次发布的机械分类：`params`（参数类，批次号 +1）/ `resources`（资源类，不占预设号）/
+    /// `none`（无变化）。没走到分配时为 `None`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_kind: Option<String>,
+    /// 本次发布之后的预设批次号（参数类 = 新号；资源类 = 仍停在上一个预设批次号）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset_tag: Option<String>,
     /// 这条发布线是谁（`catalogId`）。同上，没分配就省掉
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
@@ -255,12 +262,39 @@ fn push_once(
     }
 }
 
-/// **预演**：说清"真发会写出什么、第几号"，但**一个字节都不写**。
+/// **预演**：说清"真发会写出什么、下一号"，但**一个字节都不写**。
 ///
-/// 只读三处：账本（[`publish_book::inspect`] 已在调用方读过）、盘上 catalog、
+/// 只读三处：当前分支账本（[`publish_book::inspect`] 已在调用方读过）、盘上 catalog、
 /// 内存里那份 `Book`。`plan_publish` 用 ==**生成前**== 的 delivery 算一遍 ——
-/// 所以它给出的差异是"和现在盘上相比"，与真发布前的样子一致；不 generate，
+/// 所以它给出的差异是"和现在盘上相比"，与真发前的样子一致；不 generate，
 /// 也就不存在"预演顺手把产物刷新了"。
+/// 定号基准只来自当前分支的账本与目录索引（不依赖 `origin/main`）。
+fn planned_next_tag(root: &std::path::Path) -> String {
+    super::publish_book::next_publish_tag(root)
+        .unwrap_or_else(|| crate::runtime::asset_release::next_line_tag(std::iter::empty()))
+}
+
+/// 统一派生出来的「本次发布类别」（参数类 / 资源类 / 无变化）：
+/// `republish` 时把「内容没变」当参数类重盖一次戳（沿用现有语义：只涨 Tag、不改字节）。
+fn effective_change(
+    root: &std::path::Path,
+    republish: bool,
+) -> (
+    super::release_state::ReleaseChange,
+    Option<super::release_state::ReleaseState>,
+) {
+    use super::release_state::ReleaseChange;
+    let state = super::publish_book::release_plan(root);
+    let mut change = state
+        .as_ref()
+        .map(|s| s.change)
+        .unwrap_or(ReleaseChange::Params);
+    if republish && change == ReleaseChange::None {
+        change = ReleaseChange::Params;
+    }
+    (change, state)
+}
+
 fn plan_only(
     ctx: &mut Ctx,
     root: &std::path::Path,
@@ -273,21 +307,37 @@ fn plan_only(
     // 装渲染器：发布要判"产物是否跟上源"，走的是 `build_state`（2026-11-01）
     let probe = super::build::renderer_for(ctx);
     let book = super::build::book_with_probe(ctx, &ctx.presets, &c, &d, &probe);
-    let asset_root = root
-        .parent()
-        .map(|p| p.join("assets"))
-        .unwrap_or_else(|| root.to_path_buf());
+    /* 与真发同一条派生：A 类资产原地交付在 `presets/assets`（`paths::assets_root_at`），
+     * 不是交付根旁边的另一棵树。预演与真发必须看同一份载荷，否则预演报缺、真发不报。 */
+    let asset_root = super::super::paths::assets_root_at(ctx.real_root());
 
-    // **不分配新号**：预演只报"下一次会拿几号"
-    let (line, next_serial) = match &book_state {
-        super::publish_book::State::NoBook => (super::publish_book::DEFAULT_LINE.to_owned(), 1u64),
+    /* 预演与真发同一处口径：统一发布派生给出「参数类 / 资源类 / 无变化」与预设批次号。 */
+    use super::release_state::ReleaseChange;
+    let (change, planned_state) = effective_change(root, opts.republish);
+    let line = match &book_state {
+        super::publish_book::State::NoBook => super::publish_book::DEFAULT_LINE.to_owned(),
         super::publish_book::State::InSync(b) | super::publish_book::State::Stale(b) => {
-            let on_disk = super::delivery::PublishIdentity::inherit_from(root).serial;
-            (b.catalog_id.clone(), b.next_after(on_disk))
+            b.catalog_id.clone()
         }
     };
+    let latest_preset_tag = planned_state
+        .as_ref()
+        .and_then(|s| s.latest_published.clone())
+        .or_else(|| super::delivery::PublishIdentity::inherit_from(root).tag);
+    let next_tag = if change == ReleaseChange::Params {
+        planned_state
+            .as_ref()
+            .and_then(|s| s.next_publish_tag.clone())
+            .unwrap_or_else(|| planned_next_tag(root))
+    } else {
+        String::new()
+    };
 
-    let identity = super::delivery::PublishIdentity::new_line(line.clone(), next_serial);
+    let identity = if change == ReleaseChange::Params {
+        super::delivery::PublishIdentity::new_line(line.clone(), next_tag.clone())
+    } else {
+        super::delivery::PublishIdentity::new_resource(line.clone())
+    };
     let meta = super::delivery::PublishMeta {
         stamp: crate::workbench::clock::now_iso8601(),
         channel: "stable".to_owned(),
@@ -321,7 +371,7 @@ fn plan_only(
     if !opts.republish {
         if let super::publish_book::State::InSync(b) = &book_state {
             if changes.added + changes.changed + changes.removed == 0 {
-                if let Some(serial) = super::delivery::PublishIdentity::inherit_from(root).serial {
+                if let Some(tag) = super::delivery::PublishIdentity::inherit_from(root).tag {
                     return Ok(PublishTxReport {
                         stage: PublishStage::NoChange,
                         audit_passed: passed,
@@ -334,15 +384,20 @@ fn plan_only(
                         commit: None,
                         files: 0,
                         summary: format!(
-                            "没有可发的变化：盘上这一代内容与已发布的 {} 第 {serial} 号完全相同 —— \
-                             序号不推进、不提交（确实要重发请加 --republish）。（演练：未写入任何文件）",
-                            b.catalog_id
+                            "没有可发的变化：盘上这一代与已发布的 {tag} 内容完全相同 —— \
+                             不提交（确实要重发请加 --republish）。（演练：未写入任何文件）"
                         ),
                         published_at: None,
                         revision: None,
                         changes: None,
                         changed_files: Vec::new(),
-                        publish_serial: Some(serial),
+                        publish_tag: Some(tag),
+                        release_kind: Some(
+                            super::release_state::ReleaseChange::None
+                                .as_str()
+                                .to_owned(),
+                        ),
+                        preset_tag: super::delivery::PublishIdentity::inherit_from(root).tag,
                         catalog_id: Some(b.catalog_id.clone()),
                     });
                 }
@@ -369,7 +424,14 @@ fn plan_only(
         summary: {
             let first = matches!(book_state, super::publish_book::State::NoBook);
             let bytes_same = changes.added + changes.changed + changes.removed == 0;
-            let mut s = format!("预演：这次会把目录写成 {line} 第 {next_serial} 号");
+            let mut s = if change == ReleaseChange::Params {
+                format!("预演：这次会把目录写成 {line} 的 {next_tag}")
+            } else {
+                format!(
+                    "预演：本次是资源修订 —— 不占用预设批次号（预设批次仍 {}）",
+                    latest_preset_tag.as_deref().unwrap_or("未发布")
+                )
+            };
             if first {
                 s.push_str("（现在还没有发布身份 —— 第一次盖章，并新建发布账本）");
             }
@@ -387,7 +449,17 @@ fn plan_only(
         revision: Some(plan.revision.clone()),
         changes: Some(changes),
         changed_files,
-        publish_serial: Some(next_serial),
+        publish_tag: if change == ReleaseChange::Params {
+            Some(next_tag.clone())
+        } else {
+            None
+        },
+        release_kind: Some(change.as_str().to_owned()),
+        preset_tag: if change == ReleaseChange::Params {
+            Some(next_tag)
+        } else {
+            latest_preset_tag
+        },
         catalog_id: Some(line),
     })
 }
@@ -555,6 +627,13 @@ fn run_inner(
         );
     }
 
+    /*
+     * ⓪½ **定号基准**：只读当前功能分支盘上的发布账本与目录索引（不依赖 `origin/main`）。
+     * 功能分支是正常发布分支，不需要合并/切换 main，也不需要先 fetch 主分支才能定下一版本。
+     *
+     * 预演（`--dry-run`）保持零写入；真发同样按当前分支账本/目录定号，两者同一口径。
+     */
+
     // ① 审计：唯一入口判定器（与工作台界面的闸、cargo test 判据同一个函数）。
     //    ★ 调**锁无关内核** `audit_with`，不是 `publish_audit` —— 事务跑在 `with_ctx_mut` 里，
     //    那个入口会再取一次（不可重入的）锁 = 自锁挂死（2026-10-04 真机卡死的根因）。
@@ -586,7 +665,9 @@ fn run_inner(
             revision: None,
             changes: None,
             changed_files: Vec::new(),
-            publish_serial: None,
+            publish_tag: None,
+            release_kind: None,
+            preset_tag: None,
             catalog_id: None,
         });
     }
@@ -649,11 +730,10 @@ fn run_inner(
         if let Ok(super::publish_book::State::InSync(b)) =
             super::publish_book::inspect(&root, super::delivery::NEW_CATALOG_FILE)
         {
-            if let Some(serial) = super::delivery::PublishIdentity::inherit_from(&root).serial {
+            if let Some(tag) = super::delivery::PublishIdentity::inherit_from(&root).tag {
                 let summary = format!(
-                    "没有可发的变化：盘上这一代内容与已发布的 {} 第 {serial} 号完全相同 —— \
-                     序号不推进、不提交（确实要重发请加 --republish）。",
-                    b.catalog_id
+                    "没有可发的变化：盘上这一代内容与已发布的 {tag} 完全相同 —— \
+                     不提交（确实要重发请加 --republish）。"
                 );
                 return Ok(PublishTxReport {
                     stage: PublishStage::NoChange,
@@ -671,7 +751,13 @@ fn run_inner(
                     revision: None,
                     changes: None,
                     changed_files: Vec::new(),
-                    publish_serial: Some(serial),
+                    publish_tag: Some(tag.clone()),
+                    release_kind: Some(
+                        super::release_state::ReleaseChange::None
+                            .as_str()
+                            .to_owned(),
+                    ),
+                    preset_tag: Some(tag),
                     catalog_id: Some(b.catalog_id.clone()),
                 });
             }
@@ -689,22 +775,54 @@ fn run_inner(
     })?;
 
     /*
-     * ★ **分配这一代的发布序号**（唯一分配点，`publish_book` 文件头有完整规则）。
+     * ★ **分配这一代的发布 Tag**（唯一分配点，`publish_book` 文件头有完整规则）。
      *
-     * - 账本在 = 这条线发过；下一号 = `max(账本, 盘上 catalog) + 1`
-     *   （盘上更大说明上次写到 catalog 就断了，那一号已经露出去了，绝不复用）；
-     * - 账本不在 = 这条线第一次发布，`1` 号。
+     * - 依据只有**当前分支盘上的发布账本 + 目录索引**（不读 `origin/main`）；
+     * - 新版本系列从当前客户端版本基准起递增，旧账本 entries 原样保留；
+     * - 没有账本/目录信号时 `next_publish_tag` 返回未知，不编旧 `preset-v0.0.1.0`。
      *
      * ★ 生成**不走到这里**（`generate_with` 沿用盘上身份，见 `delivery::write_catalog_json`），
      * 所以"改了 TOML 又生成一遍"不会白白吃掉一个号。
      */
+    /*
+     * ★ **本次发布的类别与预设批次号**（唯一来源：`release_state::derive`）：
+     *   - 参数类（MKP 预设内容有变化）⇒ 分配下一个 `preset-v{base}.{n}`；
+     *   - 资源类（只动引导图 / 教程 / 资产 / 切片器）⇒ 放行，不占预设批次号；
+     *   - `--republish` 在「字节没变」时沿用旧语义：参数类重盖一次戳。
+     */
+    use super::release_state::ReleaseChange;
+    let (change, planned_state) = effective_change(&root, opts.republish);
+    let latest_preset_tag = planned_state
+        .as_ref()
+        .and_then(|s| s.latest_published.clone())
+        .or_else(|| super::delivery::PublishIdentity::inherit_from(&root).tag);
+    let next_tag = if change == ReleaseChange::Params {
+        Some(
+            planned_state
+                .as_ref()
+                .and_then(|s| s.next_publish_tag.clone())
+                .unwrap_or_else(|| planned_next_tag(&root)),
+        )
+    } else {
+        None
+    };
     let identity = match &book_state {
-        super::publish_book::State::NoBook => {
-            super::delivery::PublishIdentity::new_line(super::publish_book::DEFAULT_LINE, 1)
-        }
+        super::publish_book::State::NoBook => match &next_tag {
+            Some(tag) => super::delivery::PublishIdentity::new_line(
+                super::publish_book::DEFAULT_LINE,
+                tag.clone(),
+            ),
+            None => {
+                super::delivery::PublishIdentity::new_resource(super::publish_book::DEFAULT_LINE)
+            }
+        },
         super::publish_book::State::InSync(b) | super::publish_book::State::Stale(b) => {
-            let on_disk = super::delivery::PublishIdentity::inherit_from(&root).serial;
-            super::delivery::PublishIdentity::new_line(b.catalog_id.clone(), b.next_after(on_disk))
+            match &next_tag {
+                Some(tag) => {
+                    super::delivery::PublishIdentity::new_line(b.catalog_id.clone(), tag.clone())
+                }
+                None => super::delivery::PublishIdentity::new_resource(b.catalog_id.clone()),
+            }
         }
     };
 
@@ -713,26 +831,30 @@ fn run_inner(
      *
      * 这一条专门拦"有人手工改过账本 / 并行发了两次 / 换了线"：
      * 序号一旦错代，客户端就再也分不出新旧 —— 那比"没发成"严重得多。
+     * 资源类发布没有新预设 Tag，只校验发布线一致。
      */
-    if let (Some(line), Some(disk)) = (&identity.catalog_id, identity.serial) {
-        super::audit::assert_release_identity(&book_state, line, disk)?;
+    if let Some(line) = &identity.catalog_id {
+        super::audit::assert_release_identity(&book_state, line, identity.tag.as_deref())?;
     }
 
+    let git = match repo_root.as_deref() {
+        Some(root) => super::git::Git::open(root),
+        None => super::git::Git::at_repo_root(),
+    };
+    /*
+     * **sourceCommit**：本次发布所基于的源码提交（发布开始时 HEAD）。
+     * 发布提交由本事务在它之上创建，因此这里记录的是发布提交的父提交；
+     * 发布提交自身（publishCommit）不可能写进同一笔 commit 的目录/账本里（自引用），
+     * 继续记在发布回执 / publish-history / git 历史中。工作区发布前已要求干净，
+     * 所以 HEAD 就是生成这些产物的源码快照。
+     */
+    let source_commit = git.rev_parse("HEAD").ok().filter(|s| !s.trim().is_empty());
     let meta = super::delivery::PublishMeta {
         stamp: crate::workbench::clock::now_iso8601(),
         channel: "stable".to_owned(),
         version: String::new(),
         identity: Some(identity.clone()),
-        /*
-         * **上一代**那一代目录落库的提交（只读、不联网）。写在账本里只做事后对账：
-         * 这一代自己的 sha 要 commit 之后才存在，而账本必须与目录同笔提交 ⇒ 只能滞后一代。
-         * 读不出来（没有 git / 第一次发布）就照实留空，不编。
-         */
-        commit_sha: super::git::Git::at_repo_root().last_commit_touching(&format!(
-            "{}/{}",
-            super::delivery::DELIVERY_DIR_REL,
-            super::delivery::NEW_CATALOG_FILE
-        )),
+        commit_sha: source_commit,
     };
     /*
      * ★ **落地**：manifest → catalog → source → 账本，一次跑完，且**全都在下面 stage 之前**。
@@ -753,7 +875,7 @@ fn run_inner(
     // ③½ **最终一致性核对**（发布事务的最后一道安全检查，不是第二套闸）：
     //    定稿刚按真实字节写下的 manifest / catalog 与交付根必须逐条对上、无残留。
     //    核对跑在 stage / commit 之前 —— 红了就 Err 短路，一个字节都不提交。
-    //    （清单刻意不含 ⑮ git/clean：定稿后的工作区理应带着 presets/delivery 的改动，
+    //    （清单刻意不含 ⑮ git/clean：定稿后的工作区理应带着 preset-data/production/delivery 的改动，
     //    那正是这次要提交的东西。见 `audit::finalize_consistency` 的文档。）
     let final_items = super::audit::finalize_consistency(&book, &root);
     let broken: Vec<String> = final_items
@@ -773,8 +895,18 @@ fn run_inner(
     }
 
     // 状态条那一句里就把「改了什么」说清（"7 步全绿"答不了"我改了哪几份"）
+    let preset_tag = identity.tag.clone().or_else(|| latest_preset_tag.clone());
+    let change_note = if change == ReleaseChange::Resources {
+        format!(
+            "本次是资源修订（不占用预设批次号，预设批次仍 {}）。",
+            preset_tag.as_deref().unwrap_or("未发布")
+        )
+    } else {
+        String::new()
+    };
     let summary = format!(
-        "已生成 {} 份、定稿 {} 份产物。本次变化：新增 {} · 修改 {} · 删除 {} · 未变化 {}。",
+        "{}已生成 {} 份、定稿 {} 份产物。本次变化：新增 {} · 修改 {} · 删除 {} · 未变化 {}。",
+        change_note,
         gen.written.len(),
         out.files,
         changes.added,
@@ -798,28 +930,26 @@ fn run_inner(
         revision: Some(delivered.revision.clone()),
         changes: Some(changes),
         changed_files,
-        // 这一代是这条线的第几号 —— 客户端判定"谁新"唯一可比的数
-        publish_serial: Some(identity.serial.unwrap_or(0)),
+        // 这一代的正式 Tag —— 客户端身份唯一依据（资源修订不分配新 Tag）
+        publish_tag: identity.tag.clone(),
+        release_kind: Some(change.as_str().to_owned()),
+        preset_tag,
         catalog_id: identity.catalog_id.clone(),
     };
 
     // ④ 本地 git：白名单 stage → commit → push。
-    let git = match repo_root {
-        Some(root) => super::git::Git::open(root),
-        None => super::git::Git::at_repo_root(),
-    };
     let branch = git.branch()?;
     report.branch = Some(branch.clone());
 
     // stage 的候选 = 交付产物根 + 台账 + 结构签名 + 资产定义（与生成 / 定稿写的同一批）。
     // ★ 台账（built.json）必须进 commit：生成事务直接落盘的那份记录与交付产物同代，
     //   缺了它，main 上就是「产物新、台账旧」，干净检出（CI）的已生成判据必红。
-    let candidates = vec![
-        "presets/delivery/".to_owned(),
-        "workbench/built.json".to_owned(),
-        "presets/structure-signatures.toml".to_owned(),
-        "presets/assets.toml".to_owned(),
-    ];
+    /* 候选清单直接取 `STAGE_ALLOWLIST` 的唯一一份（含 `release-index.jsonl` 真源），
+    不再在本处手抄第二份 —— 否则新增产物路径时会出现"白名单放行但候选没收"的漏提交。 */
+    let candidates: Vec<String> = super::git::STAGE_ALLOWLIST
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
     let staged = git.stage_allowed(&candidates)?;
     report.committed_paths = staged.clone();
 
@@ -827,7 +957,7 @@ fn run_inner(
      * ★ **"上一笔 commit 还没推出去"的幂等恢复**（2026-10-28）。
      *
      * 场景：上次 commit 成功、push 失败（断网 / token 过期 / 远端拒绝）。这时本地 HEAD
-     * 已经带着 `publishSerial = N` 的目录与账本，只是远端还停在 N-1。
+     * 已经带着正式 Tag 的目录与账本，只是远端当前功能分支还停在上一代 Tag。
      *
      * 若照常往下走，会出现两件事都很糟：
      * - 内容没变 ⇒ `!has_staged()` ⇒ 回"产物无变化"，**账本却已经是 N** —— 用户以为没发成，
@@ -1251,7 +1381,7 @@ pub enum MirrorStatus {
 /// PR 合并之后把主线数据同步一份到第二个云端源上 —— **幂等、不额外开 PR**。
 ///
 /// ★ 为什么这是一件必须单独报出来的事：客户端的数据源读的就是**仓库里的
-/// `presets/delivery/`**。所以"合进 GitHub 的 main"与"客户端读的那个源上的 main
+/// `preset-data/production/delivery/`**。所以"合进 GitHub 的 main"与"客户端读的那个源上的 main
 /// 也有这一版"是**两件事** —— 2026-10-06 的那次事故正是前者成了、后者没成，
 /// 而回执七步全绿（详见 `docs/PUBLISH-ARCHITECTURE.md` 与当日台账）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1970,6 +2100,24 @@ mod tests {
         assert!(
             gui.contains("internal_root(&app)") && gui.contains("history_root.as_deref()"),
             "工作台必须把 AppHandle 的数据根传给内核"
+        );
+    }
+
+    /// 兼容规则表与 Catalog 必须进同一笔 commit 的白名单。
+    /// 少任何一个，交付快照就会出现「新规则配旧 Catalog」或反过来 ——
+    /// git commit 本身是原子的，但前提是两个文件都在同一笔 stage 里。
+    #[test]
+    fn compat_rules_and_catalog_are_in_one_commit() {
+        let src = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src/workbench/app/publish_tx.rs"),
+        )
+        .expect("读得到 publish_tx.rs");
+        let prod = src.split("#[cfg(test)]").next().expect("有生产段");
+        assert!(
+            prod.contains("\"preset-data/production/delivery/\".to_owned()")
+                && prod.contains("\"presets/structure-signatures.toml\".to_owned()"),
+            "规则表和交付 Catalog 必须在同一笔发布提交里"
         );
     }
 }

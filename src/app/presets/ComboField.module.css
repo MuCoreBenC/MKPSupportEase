@@ -1,0 +1,138 @@
+/* 组合框（可输入 + 可选）—— 与 PresetTable 的归属控件同一件，见 ComboField.tsx */
+
+.comboHold {
+  position: relative;
+  flex: 1 1 180px;
+  min-width: 0;
+  display: flex;
+}
+
+.comboInput {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 30px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-solid);
+  font: inherit;
+  font-size: var(--fs-body);
+  color: var(--text-1);
+}
+
+.comboInput:focus {
+  outline: none;
+  border-color: var(--text-2);
+}
+
+/* 右侧展开箭头：形状与翻转都由 `ui.selectCaret` 给（闭着朝下、开列翻成朝上），
+   这里只管那颗 22px 的点击热区与居中 */
+.comboCaret {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.comboCaret:hover {
+  color: var(--text-2);
+}
+
+/* 候选浮层：白卡（不是黑色）、圆角、投影；项与边缘留白、项间留缝 */
+.comboMenu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 160px;
+  max-height: 280px;
+  padding: 8px;
+  overflow-y: auto;
+  /* 滚到边界别再往下传（滚轮漏给后面的表格/页面很难受，见 FieldPopover 的 wheel 兜底） */
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-lift);
+}
+
+.comboEmpty {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.comboItem {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.comboItem:hover {
+  background: var(--surface-sunken);
+}
+
+.comboItem[data-on='true'] {
+  background: var(--accent-soft);
+}
+
+/* 选中勾：仅当前项可见 */
+.comboCheck {
+  flex-shrink: 0;
+  width: 14px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--accent-deep);
+  visibility: hidden;
+}
+
+.comboItem[data-on='true'] .comboCheck {
+  visibility: visible;
+}
+
+.comboText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.comboTitle {
+  min-width: 0;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comboSub {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.comboRight {
+  flex-shrink: 0;
+  padding-left: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}

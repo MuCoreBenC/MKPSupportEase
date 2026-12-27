@@ -26,7 +26,7 @@ use crate::runtime::release_info::UpdateChannel;
 use crate::workbench::app::git::Git;
 use crate::workbench::app::platform::{ReleaseSpec, ReleaseUpdate, RemoteRelease};
 
-use super::platforms::{tag_of, ArtifactFact, PRODUCT};
+use super::platforms::{tag_of, ArtifactFact, Platform, PRODUCT};
 use super::staging::{self, Targets};
 use super::state::{ReleaseState, Snapshot};
 
@@ -235,46 +235,62 @@ pub fn commit_manifest(
     repo_root: &Path,
     version: &str,
     channel: UpdateChannel,
+    declared: &[&'static Platform],
     notes: &str,
     url: &str,
     facts: &[ArtifactFact],
     targets: &Targets<'_>,
     summary: &mut Vec<String>,
+    base_ref: &str,
+    pr_base: &str,
 ) -> Result<(String, Vec<String>), AppError> {
-    let previous = super::manifest::published_info(repo_root, channel)?;
     let gh = match (&targets.github_owner, &targets.github_repo) {
         (Some(o), Some(r)) => Some((o.clone(), r.clone())),
         _ => None,
     };
-    let text = super::manifest::render(
-        version,
-        channel,
-        notes,
-        url,
-        facts,
-        previous.as_ref(),
-        &targets.gitee_owner,
-        &targets.gitee_repo,
-        gh.as_ref(),
-    )?;
     let branch = super::manifest::branch_name(version);
     let current = git.branch().unwrap_or_default();
     if current != branch {
         if git.branch_exists(&branch)? {
             git.switch(&branch)?;
         } else {
-            /* ★ 从 origin/main 起，不从当前 HEAD 起：否则 PR 会把本地别的提交带进来 */
-            git.switch_new_at(&branch, "origin/main")?;
+            /* ★ 从发布基底起，不从当前 HEAD 起：否则 PR 会把本地别的提交带进来 */
+            git.switch_new_at(&branch, pr_base)?;
         }
     }
     /* ★ **切完分支再写盘**：先写会让工作区带一份未提交的清单，checkout 直接被拒
     （断点续跑最常见的现场：上一趟写完清单就被打断）。 */
-    let rel = super::manifest::write(repo_root, channel, &text)?;
-    summary.push(format!("已写 {rel}"));
-    let staged = git.stage_allowed_in(
-        std::slice::from_ref(&rel),
-        &crate::workbench::app::git::RELEASE_STAGE_ALLOWLIST,
-    )?;
+    /* 每声明平台一份清单 + 一份分离签名，全部同笔写盘。另一平台的清单根本不碰 ——
+    于是可以只发 Windows，macOS 那份连字节都不动。 */
+    let mut rels: Vec<String> = Vec::new();
+    for platform in declared {
+        let platform_facts: Vec<ArtifactFact> = facts
+            .iter()
+            .filter(|f| f.platform == platform.id)
+            .cloned()
+            .collect();
+        let previous = super::manifest::published_info(repo_root, channel, platform.id, base_ref)?;
+        let text = super::manifest::render(
+            version,
+            channel,
+            platform,
+            notes,
+            url,
+            &platform_facts,
+            previous.as_ref(),
+            &targets.gitee_owner,
+            &targets.gitee_repo,
+            gh.as_ref(),
+        )?;
+        let sig = super::signing::sign_manifest(&text)?;
+        let rel = super::manifest::write(repo_root, channel, platform.id, &text)?;
+        let sig_rel = super::manifest::write_signature(repo_root, &rel, &sig)?;
+        summary.push(format!("已写 {rel} + {sig_rel}"));
+        rels.push(rel);
+        rels.push(sig_rel);
+    }
+    let staged =
+        git.stage_allowed_in(&rels, &crate::workbench::app::git::RELEASE_STAGE_ALLOWLIST)?;
     /* 提交的是**整个索引**：别人事先 stage 的文件会跟着进这一笔，这里拦下来 */
     let outside: Vec<String> = git
         .staged_names()?
@@ -343,9 +359,10 @@ pub fn snapshot_after(
     git: &Git,
     version: &str,
     channel: UpdateChannel,
+    base_ref: &str,
 ) -> Result<Snapshot, AppError> {
     let mut snap = Snapshot::default();
-    staging::fill_snapshot(t, version, channel, git, &mut snap)?;
+    staging::fill_snapshot(t, version, channel, git, base_ref, &mut snap)?;
     Ok(snap)
 }
 

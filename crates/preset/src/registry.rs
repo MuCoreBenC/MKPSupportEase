@@ -337,10 +337,10 @@ mod tests {
             "快照应有 ~74 条，实测 {}",
             reg.params.len()
         );
-        // c888a5e（分组结构编辑）删掉了 settings tab 与它的组件卡，真源现在是 7 个。
+        // 页签结构：偏移与高度 / 擦料 / 涂胶 / 切换 / 更多 / 内部参数。
         assert!(
-            reg.tabs.len() >= 7,
-            "快照应有 7 个 tabs，实测 {}",
+            reg.tabs.len() >= 6,
+            "快照应有至少 6 个 tabs，实测 {}",
             reg.tabs.len()
         );
 

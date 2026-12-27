@@ -24,6 +24,8 @@ export interface Capsule {
   title?: string
   /** 固定宽度（作者 2026-10-06：按钮宽度不随文字换态变化） */
   fixed?: boolean
+  /** 操作引导的锚点（`data-tour` 的值，见 `app/onboard/tours.ts`） */
+  tour?: string
 }
 
 interface CardFrameProps {
@@ -42,7 +44,16 @@ interface CardFrameProps {
    * 不然眉标题的 y 会跟着变 —— 那条"全站同坐标"就破了（见 .eyebrow 的注释）。
    * accent = 绿底浅色一档（校准卡的「打开模型」是这一步的主入口，作者 10-03）。
    */
-  topAction?: { label: string; onClick: () => void; accent?: boolean }
+  topAction?: {
+    label: string
+    onClick: () => void
+    accent?: boolean
+    /**
+     * 操作引导的锚点（`data-tour` 的值，见 `app/onboard/tours.ts`）。
+     * 传了这颗按钮就成为那一趟引导的某一站；不传 = 不参与引导。
+     */
+    tour?: string
+  }
   /**
    * 卡片右上角的一小块（首页校准卡的预设 pill 走这里）：绝对定位、不占位，
    * 右缘跟 --chrome-x 与"给露出卡让位"那一段（--chrome-peek）对齐，
@@ -65,7 +76,7 @@ interface CardFrameProps {
 /** 点击不让它拿焦点：拿了焦点浏览器会把它滚进可视区，整页就跟着挪。键盘 Tab 不受影响 */
 const noFocus = (e: { preventDefault: () => void }) => e.preventDefault()
 
-function Pill({ label, onClick, primary, arrow, back, on = true, disabled, title, fixed }: Capsule) {
+function Pill({ label, onClick, primary, arrow, back, on = true, disabled, title, fixed, tour }: Capsule) {
   return (
     <button
       type="button"
@@ -74,6 +85,7 @@ function Pill({ label, onClick, primary, arrow, back, on = true, disabled, title
       data-primary={primary && !disabled ? 'true' : undefined}
       data-disabled={disabled ? 'true' : undefined}
       data-fixed={fixed ? 'true' : undefined}
+      data-tour={tour}
       tabIndex={on && !disabled ? 0 : -1}
       disabled={disabled}
       data-tip={title}
@@ -139,6 +151,7 @@ export default function CardFrame({
                 type="button"
                 className={s.topBtn}
                 data-accent={topAction.accent ? 'true' : undefined}
+                data-tour={topAction.tour}
                 onMouseDown={noFocus}
                 onClick={topAction.onClick}
               >

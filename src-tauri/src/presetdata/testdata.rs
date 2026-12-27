@@ -137,6 +137,8 @@ pub(crate) fn minimal_presets_tree() -> MinimalTree {
         ),
     );
 
+    write(root, "tutorials.toml", "# 最小树没有教程\n");
+
     write(
         root,
         "layout_schema.toml",

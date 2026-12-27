@@ -8,6 +8,12 @@
   min-width: 0;
 
   /*
+   * 页签文字 / 图标互切的那条缓动（全站折叠、下划线同一族）。时长由 TSX 给
+   * `--tab-morph-ms`（`tabMotion.ts` 的 `TAB_MORPH_MS`），这里只管曲线。
+   */
+  --tab-ease: cubic-bezier(0.32, 0.72, 0.24, 1);
+
+  /*
    * 底边那条分隔（2026-10-15 作者：「拐角有个很明显的分割的那个不同的颜色」）。
    *
    * 原来写的是 `border-bottom: 1px solid var(--hover-1)` + `box-shadow: 0 1px 0
@@ -41,18 +47,19 @@
    * 必须彻底修好」）。
    *
    * 来路：后处理那一屏的 `.layer` 早先铺满**整扇窗**，标题栏被它整个盖住：鼠标落在
-   * 标题栏上时命中的是遮罩，`onMouseDown` 的拖窗根本收不到事件。现在它铺的是
-   * **内容区**，但「跑着」那一态仍有一条拖窗带要接管标题栏。
+   * 标题栏上时命中的是遮罩，`onMouseDown` 的拖窗根本收不到事件。现在它只铺
+   * **内容区**，标题栏不再有任何覆盖层。
    * 这条一破，表现就是作者说的「有时候拖不动」。
    *
-   * 现在把标题栏抬到 **93**（压过后处理层 92，仍低于窗控键 94 / 拖窗带 95）：
+   * 标题栏是 **99999**：全站最高，任何层都不许盖住它（作者 2026-11-24：
+   * 「标题栏是要最高的，标题栏一定要 99999」）。于是：
    *   · 任何后处理状态（跑着 / 问句 / 结果）标题栏都能拖、页签都点得着；
-   *   · 「跑着」那一态由 `dragShield`（95）接管标题栏；Windows 上它**给窗控键让出
-   *     右边那一格**，于是那三颗键照旧能按（见 `PostProcessModal.module.css`）；
+   *   · 模态框里点开的放大层（95）盖过框，但盖不到标题栏；
+   *   · 窗控键（94）与更新面板（91）住在这一层里，随它一起在最上；
    *   · 普通模态框（40，portal 到内容区）本来就盖不到标题栏 —— 口径统一。
    * 层表见 `App.module.css` 头注释。
    */
-  z-index: 93;
+  z-index: var(--z-titlebar);
 
   /*
    * ★ 顶栏整条**不可选**（2026-10-14 作者：「这些不要可以拖选，其他地方的拖选也不能
@@ -65,6 +72,23 @@
    */
   user-select: none;
   -webkit-user-select: none;
+}
+
+/*
+ * **骨架还在屏上时，真标题栏让位**（2026-12-06 作者：「我希望它标题栏和内容是同时的，
+ * 要不然就一起慢，要不然就一起快」）。
+ *
+ * 真标题栏挂得比首页内容早；不藏的话就是「顶栏已经换成真的、下面还是骨架」。
+ * `index.html` 在样式表之前给 `<html>` 挂 `data-booting`，`bootSkeleton.ts` 收起骨架的
+ * **同一次同步写入**里摘掉它 —— 真标题栏与真内容同一帧出现，骨架那条假顶栏也在同一帧
+ * 退场。屏幕上任何一帧都只有一套标题栏。
+ *
+ * 用 `visibility` 而不是 `display`：标题栏那一格的高度属于外壳的 flex 布局，藏一下
+ * 不能让它退出布局（否则下面整片会往上跳）。代价是加载那几百毫秒拖不了窗 ——
+ * 这段时间屏幕上本来就是骨架，拖窗没有去处。
+ */
+html[data-booting='1'] .bar {
+  visibility: hidden;
 }
 
 /* 底边那条渐隐分隔线（见上面 .bar 的注释：为什么不用 mask） */
@@ -101,16 +125,6 @@
   padding-right: 0;
 }
 
-.bar[data-platform='macos'] .tabs {
-  flex: 0 1 auto;
-  margin-left: auto;
-  justify-content: flex-end;
-}
-
-/* 迷你档中段让给拖动区，间距收一点 */
-.bar[data-density='mini'] {
-  gap: 12px;
-}
 
 /*
  * ★★★ macOS：**密度档不许挪 MKP**（2026-10-29 作者：「左上角 MKP 那三个字总是在变化，
@@ -124,10 +138,6 @@
  * 字标与页签之间那点 gap 不参与"放不放得下"（见上面 `.bar[data-platform='macos'] .tabs`）。
  * Windows 那条留着 12 —— 那边字标贴左内衬，gap 只影响页签，不是这件事。
  */
-.bar[data-platform='macos'][data-density='mini'] {
-  gap: 16px;
-}
-
 /* 系统交通灯的占位块。宽度由 TSX 给（MAC_LIGHTS_INSET），
    高度不用管 —— 灯是系统画在窗口图层上的，不在我们的 DOM 里 */
 .lightsInset {
@@ -140,10 +150,11 @@
  * 作者要的观感是「感觉那种可以按压的感觉」，且**不要引导层**（「没必要出提示那种太繁琐了，
  * 就很简单，让用户自己摸索到就算了。可能一开始它会发光，或者闪一下」）。
  *
- * ⇒ 三条一起给，够了就收手：
- *   ① 悬停：底色浮一层 + 字色提一档（**不换字号/字重**，否则会挤动右边那排页签）；
+ * ⇒ 四条一起给，够了就收手：
+ *   ① 悬停：底色浮一层 + 指针换成手型（它是按钮，不是标题栏上的装饰字）；
  *   ② 按压：`transform: scale(0.96)` —— 这是"可按压"最直接的信号，比换色更本能；
- *   ③ 入场：首屏轻轻"亮一下"（一次就完，不循环 —— 循环会变成干扰源）。
+ *   ③ 入场：首屏轻轻"亮一下"（一次就完，不循环 —— 循环会变成干扰源）；
+ *   ④ 拖窗期间：上面 ①② 全部撤掉（见文件末尾 `body[data-window-dragging]` 那段）。
  *
  * ★★★ 绝不能改 `font-size` / `letter-spacing` / `padding` 的任何状态值：
  * 它是 `.bar` 里参与 flex 的一项，宽度一动，**右边那排页签和那条滑动下划线**全跟着跳
@@ -168,7 +179,9 @@
   /* ↑ `padding` 是**唯一**会影响盒模型的属性，但它是**常量**（不随状态变），
      所以宽度稳定；它只是让"可点区域"比字本身大一圈，好点。 */
 
-  cursor: default; /* 标题栏里几乎所有东西都是 default，突然冒个手型反而突兀 */
+  /* 指针语言由 `[data-clickable='true']` 那条给（手型）：字标是按钮。
+     底色这份仍是箭头 —— 将来若它不再可点，别处悬停不该冒出"能按"的暗示。 */
+  cursor: default;
   transition:
     background-color 0.14s ease,
     color 0.14s ease,
@@ -180,6 +193,7 @@
    想再"提一档"只能加字重/描边，那会改宽度 ⇒ 挤动右边页签（见上面那段账）。 */
 .logo[data-clickable='true']:hover {
   background: var(--hover-1);
+  cursor: pointer;
 }
 
 .logo[data-clickable='true']:active {
@@ -210,9 +224,13 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
   background: transparent;
 }
 
-/* 入场"亮一下"：一次，不循环。`forwards` 把终态按在"完全不着色"上，
-   不留残影（这是全站那条"fill:forwards 会把元素永久按在透明"的相反用法 ——
-   这里终态恰恰就是透明，所以安全）。 */
+/* 入场"亮一下"：一次，不循环。
+ *
+ * ★★★ **不能带 `both` / `forwards`**：动画跑着的那些值优先级高于普通声明，
+ *   带着 fill 就是"这一条 `background` 永远由动画说了算" —— 于是 `:hover` 那层底色
+ *   **一次都出不来**（作者报的"悬停没有背景"就是这个）。
+ *   不带 fill 时：起播前用基础值（`transparent`）、跑完回到基础值（同一个 `transparent`），
+ *   像素与原来的终态一模一样，只是把悬停那层让出来了。 */
 @keyframes logo-nudge {
   0% {
     background: transparent;
@@ -226,31 +244,131 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
 }
 
 .logo[data-clickable='true'] {
-  animation: logo-nudge 1.1s ease-out 0.55s 1 both;
+  animation: logo-nudge 1.1s ease-out 0.55s 1;
 }
 
+/*
+ * 页签条**靠右钉着**（两平台同一套）。
+ *
+ * ★ 2026-12-06：后处理胶囊挪到了左边（MKP 旁边）。页签条自己 `flex: 1` 吃满剩下的
+ *   宽度、内容右对齐，于是左边那枚胶囊出现 / 消失只改变这条可用宽度，
+ *   **页签按钮的位置一个像素都不动**（作者：「我不想这些按钮会左右移动变化」）。
+ *   左边多出来的空档照旧是拖动区（点击事件由按钮吃，空白处交给 `useTitlebarDrag`）。
+ */
 .tabs {
   flex: 1;
   position: relative;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
   min-width: 0;
   overflow: hidden;
   height: 100%;
 }
 
-/* 扁平选中态：只有文字色 + 2px 下划线 */
+/*
+ * 扁平选中态：只有文字色 + 2px 下划线。
+ *
+ * `overflow: hidden` 是切档动画的底座：标签收起 / 图标展开时，内容被裁在按钮自己的
+ * 宽度里，不会先溢出、再被上层裁掉。
+ */
 .tab {
   position: relative;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
   height: 100%;
   padding: 0 12px;
+  overflow: hidden;
   font-size: 13px;
   font-weight: 500;
   color: var(--text-3);
   white-space: nowrap;
   transition: color 0.14s ease;
+}
+
+/*
+ * 图标槽：**常驻**，文字档里宽 0、透明；图标档里宽 15px、不透明。
+ * 宽度用显式 px（不是 auto）—— 只有显式值才过渡得动。
+ */
+.tabIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    width var(--tab-morph-ms, 240ms) var(--tab-ease),
+    opacity var(--tab-morph-ms, 240ms) var(--tab-ease);
+}
+
+/*
+ * 标签：文字档 `width: auto`（按内容走），图标档收到 0。
+ * 收起 / 展开那一段的宽度由 TSX 的 WAAPI 从**量到的真宽**过渡到 0 / 自然宽 ——
+ * 这里不挂 `max-width`，也就不需要在拖窗口时每帧重写变量。
+ */
+.tabLabel {
+  display: inline-block;
+  width: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: opacity var(--tab-morph-ms, 240ms) var(--tab-ease);
+}
+
+/*
+ * **宽度尺子**：与页签同字号 / 同内衬的一排文字，绝对定位、不可见、不参与布局。
+ * 宽度 = 文字页签放得下时至少要多少（判据见 TSX 的 `TAB_ICONS` 那段）。
+ */
+/* 胶囊原位的常驻测量锚：给后处理 morph 当收起终点，本身不画、不占位 */
+.chipSlot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  /* 胶囊往 MKP 靠一点：真胶囊和 morph 终点锚一起左移 */
+  margin-left: -8px;
+}
+.chipAnchor {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 71px;
+  height: 24px;
+  transform: translateY(-50%);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ruler {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  gap: 2px;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 图标档：标签收到 0（仍留在 DOM 里，读屏与过渡都还要它） */
+.tabs[data-icon='true'] .tabLabel {
+  width: 0;
+  opacity: 0;
+}
+
+/* 没有图标映射的页签：图标档里仍显示文字，不许变成空白按钮 */
+.tabs[data-icon='true'] .tabLabel[data-text] {
+  width: auto;
+  opacity: 1;
+}
+
+.tabs[data-icon='true'] .tabIcon {
+  width: 15px;
+  opacity: 1;
 }
 
 .tab:hover {
@@ -263,59 +381,86 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
 }
 
 /*
- * 滑动下划线（2026-10-05）：一条常驻指示条，替代原来 active 页签的 ::after ——
- * 那样换页签是「那边消失、这边出现」，快速连点看着在眨；现在 transform 从旧位
- * 滑到新位。位置 / 宽度由 TSX 量出来（内衬读页签自己的 padding，compact / mini /
- * fluid 三档自动跟随），这里只管皮。transition 常开：换页签是那一下滑动，拉窗、
- * 换密度是柔顺跟随；首次挂载带着终值出现，没有从 0 滑出来的动画。
- * bottom: -1px 与旧 ::after 同几何，该被 .tabs 的 overflow 裁掉的部分照样裁，
- * 落点和原来完全一致。
+ * 滑动下划线：一条常驻指示条，挂在**标题栏**上而不是页签条里 —— 左边胶囊出现 /
+ * 收起只改页签条左缘，页签按钮钉在右边没动；挂在页签条里会让 transform 白改一次，
+ * 被自己的过渡演成横向滑动。位置 / 宽度由 TSX 量 DOM 直接写上来。
+ * 首帧带着终值出现，没有从 0 滑出来的动画。
+ */
+/*
+ * 下划线是一条 **1px 宽的条，用 scaleX 拉成实际宽度**（`transform-origin` 在左端）。
+ *
+ * 不写 `width` 是为了拖窗口时省掉一次布局：每帧改宽度会让浏览器重新排一次
+ * （哪怕只是绝对定位的一小条，也可能带出一次全文档 layout pass）；`transform`
+ * 只走合成，40 多个节点里最常动的这一条不再碰布局。
+ * 高度 1px 不受 scaleX 影响，还是原来的粗细。
  */
 .indicator {
   position: absolute;
-  bottom: -1px;
+  bottom: 0;
   left: 0;
-  height: 2px;
+  width: 1px;
+  height: 1px;
   background: var(--accent);
   pointer-events: none;
-  transition:
-    transform 170ms cubic-bezier(0.32, 0.72, 0.24, 1),
-    width 170ms cubic-bezier(0.32, 0.72, 0.24, 1);
+  transform-origin: 0 50%;
+  transition: transform 170ms var(--tab-ease);
 }
 
-.bar[data-density='compact'] .tab {
-  padding: 0 9px;
-  font-size: 12px;
+/*
+ * 首帧不播（与 `.tabs[data-motion='off']` 同一件事，2026-12-06 作者：
+ * 「这个会突然从左边出现」）。
+ *
+ * 指示条锚在**标题栏**的 `left: 0`（不是页签条），量测写进 `transform` 之前它就是
+ * 左端那 1px 一点 —— 挂载这一帧带着 170ms 过渡写下去，看到的就是一条绿线
+ * **从窗口左端飞到当前页签底下**。所以第一次量测（`motionReady` 还是 false）
+ * 关掉过渡，直接在终位出现。
+ */
+.indicator[data-motion='off'] {
+  transition: none;
 }
 
-/* mini（600 最小窗）与 compact 同一套收紧 —— 文字页签在窄窗也放得下
-   （mini 曾整条换成图标页签，2026-10-04 退役：文字版放得下，不再收图标） */
-.bar[data-density='mini'] .tab {
-  padding: 0 9px;
-  font-size: 12px;
+/*
+ * 切档那一段（`morph`）：页签宽度正在连续变化，下划线**不走过渡**，由
+ * `ResizeObserver` 每帧量活动按钮的真实矩形直接写上来 —— 长度 / 位置就是
+ * 「起始 → 终止」的连续插值。走过渡的话，每帧新目标都会把 170ms 重新起步，
+ * 看起来就是先变长、再变短、再变长。
+ */
+.indicator[data-morph='true'] {
+  transition: none;
 }
 
-/* 连续模式：页签内边距与字号随标题栏宽度平滑变化，抵消 compact 档位跳变 */
-.bar[data-fluid='true'] .tabs {
-  --tab-pad: clamp(9px, 1.1vw, 12px);
-  --tab-size: clamp(12px, 1.2vw, 13px);
+/*
+ * 拖窗口（连续 resize）期间：下划线也**不走过渡**。
+ *
+ * 它的位置是每帧量出来的，但 170ms 的过渡会让它一直追着新位置跑 —— 拖动时看起来
+ * 总是慢半拍、和上面的字错开。`data-resizing` 由 TSX 在 resize 事件里挂 160ms
+ * （防抖），松手后恢复；换页签的滑动不受影响。
+ */
+.bar[data-resizing='true'] .indicator {
+  transition: none;
 }
 
-.bar[data-fluid='true'] .tab {
-  padding: 0 var(--tab-pad);
-  font-size: var(--tab-size);
+/* 首帧不播：挂载时的量测在 paint 之前，这一帧把过渡关掉，不许页签自己演一段 */
+.tabs[data-motion='off'] .tab,
+.tabs[data-motion='off'] .tabIcon,
+.tabs[data-motion='off'] .tabLabel {
+  transition: none;
 }
 
-@supports (width: 1cqw) {
-  .bar[data-fluid='true'] {
-    container-type: inline-size;
+/* 系统说别动：切档与换页都一步到位 */
+@media (prefers-reduced-motion: reduce) {
+  .tab,
+  .tabIcon,
+  .tabLabel,
+  .indicator {
+    transition: none;
   }
-
-  .bar[data-fluid='true'] .tabs {
-    --tab-pad: clamp(9px, 1.1cqw, 12px);
-    --tab-size: clamp(12px, 1.2cqw, 13px);
-  }
 }
+
+/*
+ * 图标档与文字档用**同一套内衬**：切档时按钮宽度只由「标签收起 + 图标展开」决定，
+ * 内衬不变 ⇒ 宽度单调变化，下划线不会先鼓一下再缩。
+ */
 
 
 /* 全屏子视图（报告）的标题：替代整条页签条 */
@@ -347,11 +492,9 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
 
      94 还多压过一样东西：窗口内侧那圈 resize 命中条（93）—— 正常状态下这三颗键
      优先于命中条（贴窗口最上沿那一块是"点关闭"而不是"改大小"）。
-     跑着的时候后处理那一屏会铺一条 95 的拖窗带；它在 Windows 上**只铺到这三颗键
-     左边**（右边让出 `3 × --winctrl-w`）—— 于是后处理期间窗口照旧拖得动，而这三颗
-     键也照旧按得着（见 `postprocess/PostProcessModal.module.css` 的 `.dragShield`） */
-  position: relative;
-  z-index: 94;
+     它们住在标题栏（99999）里，随标题栏一起在所有内容层之上。 */
+     position: relative;
+     z-index: var(--z-window-controls);
 
   /* 下边同理：.bar 的 1px border-bottom 吃掉了内容盒最后一行，
      stretch 只能填到 37px。负外边距把 margin box 撑回 38px，

@@ -4,6 +4,7 @@
  */
 
 import { HOTSPOTS } from '../../calib/precise-calibration.generated'
+import { HOTSPOTS as RING_HOTSPOTS } from '../../calib/xy-ring.generated'
 
 type Spot = (typeof HOTSPOTS)[number]
 
@@ -68,3 +69,11 @@ const built = build()
 
 /** 热区 id → 这一格代表哪个轴、加多少 */
 export const LADDER = built.pick
+
+/** 圆环阵列板（xy-ring）的热区 id → 同时给出的 X / Y 偏移增量（mm） */
+export const RING_DELTA: Record<string, { x: number; y: number }> = Object.fromEntries(
+  RING_HOTSPOTS.map((h) => [h.id, { x: h.dx, y: h.dy }]),
+)
+
+/** 圆环阵列全部热区（供按 X/Y 增量反查热区） */
+export const RING_SPOTS: readonly { id: string; dx: number; dy: number }[] = RING_HOTSPOTS

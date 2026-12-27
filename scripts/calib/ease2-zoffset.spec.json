@@ -1,0 +1,77 @@
+{
+  "name": "ease2-zoffset",
+  "plateLayerZ": 0.0213,
+  "plateMinArea": 100,
+  "glyphMaxArea": 8,
+  "hitGrow": 0.5,
+  "simplifyTol": 0.02,
+  "activeTheme": "浅色",
+  "themes": {
+    "浅色": {
+      "--calib-bg": "#fbfcfd",
+      "--calib-plate-fill": "#e6e6e6",
+      "--calib-plate-stroke": "#c6c6c8",
+      "--calib-plate-width": "0",
+      "--calib-pad-fill": "#f7f7f7",
+      "--calib-pad-stroke": "#c6c6c6",
+      "--calib-pad-width": "0.18",
+      "--calib-mark-fill": "#c7c7cc",
+      "--calib-mark-stroke": "#00000000",
+      "--calib-mark-width": "0",
+      "--calib-glyph-fill": "#3a3a3c",
+      "--calib-glyph-stroke": "#00000000",
+      "--calib-glyph-width": "0",
+      "--calib-sel-fill": "#3a3a3a",
+      "--calib-sel-stroke": "#3a3a3a",
+      "--calib-sel-width": "0.18"
+    },
+    "深色": {
+      "--calib-bg": "#1c1c1e",
+      "--calib-plate-fill": "#3b3b3b",
+      "--calib-plate-stroke": "#48484a",
+      "--calib-plate-width": "0",
+      "--calib-pad-fill": "#333333",
+      "--calib-pad-stroke": "#4c4c4c",
+      "--calib-pad-width": "0.18",
+      "--calib-mark-fill": "#4a4a4c",
+      "--calib-mark-stroke": "#00000000",
+      "--calib-mark-width": "0",
+      "--calib-glyph-fill": "#c7c7cc",
+      "--calib-glyph-stroke": "#00000000",
+      "--calib-glyph-width": "0",
+      "--calib-sel-fill": "#5e5e5e",
+      "--calib-sel-stroke": "#9c9c9c",
+      "--calib-sel-width": "0.18"
+    }
+  },
+  "hotspotGroups": [
+    {
+      "kind": "grid",
+      "prefix": "zu",
+      "role": "pad",
+      "axis": "z",
+      "x0": 2.95,
+      "y0": 20.05,
+      "w": 9.166,
+      "h": 9.166,
+      "dx": 11.0,
+      "dy": 0,
+      "count": 10,
+      "values": [1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2]
+    },
+    {
+      "kind": "grid",
+      "prefix": "zd",
+      "role": "pad",
+      "axis": "z",
+      "x0": 2.95,
+      "y0": 6.65,
+      "w": 9.166,
+      "h": 9.166,
+      "dx": 11.0,
+      "dy": 0,
+      "count": 10,
+      "values": [0.1, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7, -0.8]
+    }
+  ]
+}

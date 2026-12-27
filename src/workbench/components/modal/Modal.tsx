@@ -29,12 +29,15 @@
  * 判据是「关掉之后还要不要回来」，不是「内容多不多」。
  */
 
-import { useEffect, useRef } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import { useContext, useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { FocusScope } from '@radix-ui/react-focus-scope'
+import { applyBackgroundInert } from '../../../components/a11y/focusBoundary'
 import { modalShortcutGate, modalStack } from './shortcutGate'
 import s from './Modal.module.css'
 import { track } from '../../../app/log/track'
+import { ModalOwnerContext, useModalSession } from '../../../components/modal/modalSession'
 
 export interface ModalProps {
   open: boolean
@@ -97,7 +100,7 @@ export default function Modal({
   headerExtra,
   size = 'md',
   bodyScroll = true,
-  closeOnScrim = true,
+  closeOnScrim = false,
   host = null,
   footLead,
   closeTitle,
@@ -106,6 +109,7 @@ export default function Modal({
   children,
 }: ModalProps) {
   const boxRef = useRef<HTMLDivElement>(null)
+  const scrimRef = useRef<HTMLDivElement>(null)
   /* 关掉之后焦点要还回去，不然键盘用户会掉到文档开头 */
   const returnTo = useRef<HTMLElement | null>(null)
   /** 开框时领的栈序号 —— Esc 只归最上面那层（嵌套框见 modalStack） */
@@ -113,6 +117,21 @@ export default function Modal({
 
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  const { owner, active: ownerActive } = useContext(ModalOwnerContext)
+  const ownsScrim = useModalSession({
+    open,
+    owner,
+    active: ownerActive,
+    close: () => closeRef.current(),
+  })
+
+  /* 最上层可见框才锁焦点 / 画背景 inert，与 Esc 栈同一判据 */
+  const isFocusOwner = open && ownerActive && ownsScrim
+  useEffect(() => {
+    if (!isFocusOwner) return
+    applyBackgroundInert(scrimRef.current)
+    return () => applyBackgroundInert(null)
+  }, [isFocusOwner])
 
   /* 与客户端同一处收口：开哪扇框、关哪扇框进 ui.log */
   const titleRef = useRef(title)
@@ -125,7 +144,7 @@ export default function Modal({
 
   /* 快捷键闸 + 栈序号：开一票、关一票 —— 外壳的 Cmd+Z / Cmd+S 在 blocking() 时装没听见 */
   useEffect(() => {
-    if (!open) return
+    if (!open || !ownerActive) return
     modalShortcutGate.enter(shellShortcuts)
     const token = modalStack.push()
     stackToken.current = token
@@ -134,7 +153,7 @@ export default function Modal({
       modalStack.pop(token)
       stackToken.current = null
     }
-  }, [open, shellShortcuts])
+  }, [open, ownerActive, shellShortcuts])
 
   useEffect(() => {
     if (!open) {
@@ -144,14 +163,15 @@ export default function Modal({
       if (back !== null && document.body.contains(back)) back.focus()
       return
     }
+    if (!ownerActive) return
     const active = document.activeElement
     returnTo.current = active instanceof HTMLElement ? active : null
     /* 焦点进框里 —— 打开了却还停在外面，Esc 之外的键都打到背后去了 */
     boxRef.current?.focus()
-  }, [open])
+  }, [open, ownerActive])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || !ownerActive) return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return
       /* 嵌套框只关最上面那层 —— 底下的框连着人家正在改的东西 */
@@ -161,46 +181,23 @@ export default function Modal({
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open])
+  }, [open, ownerActive])
 
   if (!open) return null
 
-  /** Tab 锁在框内：到最后一个就回到第一个，反之同理 */
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Tab') return
-    const box = boxRef.current
-    if (box === null) return
-    const able = [
-      ...box.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    ]
-    if (able.length === 0) return
-    const first = able[0]
-    const last = able[able.length - 1]
-    if (first === undefined || last === undefined) return
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault()
-      last.focus()
-      return
-    }
-    if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
-
-  /** 遮罩那一块。`host` 给了就 portal 过去 —— 其余行为（焦点、Esc、Tab 锁）照旧 */
+  /** 遮罩那一块。`host` 给了就 portal 过去 —— 焦点锁交给 Radix FocusScope，其余照旧 */
   const scrim = (
     <div
+      ref={scrimRef}
       className={s.scrim}
       role="presentation"
+      data-scrim-owner={ownsScrim ? 'true' : 'false'}
       onMouseDown={(e) => {
         /* 只认落在遮罩自己身上的那一下 —— 从框里开始拖到外面松手不算 */
-        if (closeOnScrim && e.target === e.currentTarget) onClose()
+        if (closeOnScrim && ownsScrim && e.target === e.currentTarget) onClose()
       }}
     >
-      <div
+      <FocusScope
         ref={boxRef}
         className={s.box}
         data-size={size}
@@ -208,7 +205,10 @@ export default function Modal({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        onKeyDown={onKeyDown}
+        trapped={isFocusOwner}
+        loop={isFocusOwner}
+        onMountAutoFocus={(e) => e.preventDefault()}
+        onUnmountAutoFocus={(e) => e.preventDefault()}
       >
         <header className={s.head}>
           <span className={s.headText}>
@@ -237,7 +237,7 @@ export default function Modal({
             {footer}
           </footer>
         )}
-      </div>
+      </FocusScope>
     </div>
   )
 
@@ -253,7 +253,7 @@ export default function Modal({
    * 抽屉在它下面（20），其余浮层（90 那层里的兄弟）不受影响 —— 这一层只装模态框。
    */
   const mounted = (
-    <div className={s.hostLayer}>
+    <div className={s.hostLayer} data-modal-active={ownerActive ? 'true' : 'false'}>
       {scrim}
     </div>
   )

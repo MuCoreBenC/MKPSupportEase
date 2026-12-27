@@ -8,6 +8,7 @@
 //! 三者的保留由 [`rotation`] 统一执行（14 天 + 总 20 MiB）；导出前的路径 / IP 打码在
 //! [`redact`]，打包命令在 `ipc::diagnostics`。
 pub mod hook_log;
+pub mod op;
 pub mod redact;
 pub mod rotation;
 pub mod tracing;

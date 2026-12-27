@@ -26,18 +26,17 @@
  * 换源换的是环境变量 —— 于是"换源"不必给这条命令另开一条 argv 路径。
  * 参数仍然优先（手敲命令时照旧 `--root` 说了算）。
  *
- * # 发布序号自动 +1（2026-10-30）
+ * # 开发快照身份（2026-12-10 起，旧 bump-serial 退役）
  *
- * `PRESET_TEST_BUMP_SERIAL=1`（或 `--bump-serial`）时，返回的 `catalog.json` 里
- * `publishSerial` 往前拨一格 —— **只改响应，盘上一个字节不动**。
+ * `--channel development`（或默认开发模式）时，返回的 `catalog.json` 显式声明
+ * `sourceChannel=development` + `developmentRevision`，并给 `assetReleases` 的每项
+ * 换成开发快照 Tag（`dev-<revision>-<assetKey>`）—— **只改响应，盘上一个字节不动**。
  *
- * 为什么要拨：客户端手上那份目录和这份源同号、内容却不同 ⇒ 逐文件判据给
- * `Inconsistent`（"那一代目录不再唯一"），看着像坏了。拨一格就成了正常的
- * "云端发了下一版"。工作台那颗「启动」按钮默认带上这个开关。
+ * 为什么不再拨正式号：正式身份已是 Tag，没有序号可拨。开发源反复生成新内容时，
+ * 客户端靠开发快照身份判「这是新快照」⇒ 正常更新，不再误报正式源的数据异常。
+ * 开发快照与正式 Tag 共用同一套解析/SHA/兼容/下载逻辑，只是身份来源不同。
  *
- * ★ **`publishedAt` 不跟着拨**。它是"这一代目录实际发布的时刻"，只做展示
- *   （`based_on` 不拿它判新旧）。拿请求时刻顶上去，界面上的「云端新版」会每刷新
- *   一次就变一个时间 —— 用户没法判断那到底是不是自己发的一版。
+ * ★ `publishedAt` 不改写：它是发布时刻，只做展示。
  *
  * 起好之后可以把它填进「设置 → 高级设置 → 预设数据源 → 自定义地址」，
  * 或者用 `npm run dev:test-update` 让 dev 脚本自动注入。
@@ -46,14 +45,14 @@
  *
  * `--local-release [目录]`（或 `PRESET_TEST_LOCAL_RELEASE`）打开一份**覆盖层**：
  * 请求 `/delivery/<名字>` 时**先在本地发布目录里找**，找到就用它，找不到才回落到
- * 仓库里的 `presets/delivery/`。默认目录是 `target/local-release`
+ * 仓库里的 `preset-data/production/delivery/`。默认目录是 `target/local-release`
  * （由 `scripts/local-release.mjs` 写）。
  *
  * 这样"测一次更新"不用发版：本地清单里那支 zip 就是刚编出来的 `.app.zip`，
  * 客户端照旧走 catalog / manifest / 寻址 / SHA / 下载 / 替换那条真链。
  *
  * ★ **只改响应，盘上一个字节不动**（与 `--bump-serial` 同一个口径）：
- *   `presets/delivery/release-preview.json` 是发过的产物，不许为了测试去改它。
+ *   `preset-data/production/delivery/release-preview.json` 是发过的产物，不许为了测试去改它。
  *
  * ★ **不引任何依赖**（`node:http` + `node:fs`）：它是个测试脚手架，不该进 package.json
  * 的依赖树，也不该被 `check-zero-network.mjs`（那份只扫 `src-tauri/src` 与 `src/api`）
@@ -76,12 +75,15 @@ const argOf = (name, fallback) => {
 
 const PORT = Number(argOf('--port', process.env.PRESET_TEST_PORT ?? 8787))
 const HOST = argOf('--host', '127.0.0.1')
-/* 端哪一份：`--root` 参数 → `PRESET_TEST_ROOT`（工作台换源走这一条）→ 仓库里的 presets */
+/* 端哪一份：`--root` 参数 → `PRESET_TEST_ROOT`（工作台换源走这一条）→ 仓库正式交付的发布根
+   （presets/ 的唯一正式交付面是 preset-data/production/delivery；filesRoot=".." 的上一级是 production） */
 const ROOT = resolve(
-  argOf('--root', process.env.PRESET_TEST_ROOT ?? join(HERE, '..', '..', 'presets')),
+  argOf('--root', process.env.PRESET_TEST_ROOT ?? join(HERE, '..', '..', 'preset-data', 'production')),
 )
-/* 发布序号 +1：见文件头那段 —— 只改响应，不改盘上的字节 */
-const BUMP = argv.includes('--bump-serial') || process.env.PRESET_TEST_BUMP_SERIAL === '1'
+/* 开发渠道：显式声明 sourceChannel=development + 开发快照身份。
+   旧 --bump-serial / PRESET_TEST_BUMP_SERIAL 已退役，不再存在。 */
+const DEV_CHANNEL = argOf('--channel', '') === 'development'
+const DEV_REVISION = argOf('--dev-revision', `dev-${Date.now().toString(36)}`)
 
 /* 本地发布覆盖层：`--local-release [目录]` → `PRESET_TEST_LOCAL_RELEASE` → 关。
    给了这一格，`/delivery/<名字>` 会**先**去那份目录里找（找到就顶掉仓库里那一份）。 */
@@ -144,12 +146,20 @@ const server = createServer((req, res) => {
   }
   readFile(target).then(
     (buf) => {
-      /* 序号 +1：只碰 `catalog.json` 这一份响应的一格，其余字节原样 */
-      if (BUMP && target.endsWith(`${sep}catalog.json`)) {
+      /* 只碰 `catalog.json` 这一份响应，其余字节原样（盘上一个字节不动） */
+      if (DEV_CHANNEL && target.endsWith(`${sep}catalog.json`)) {
         try {
           const catalog = JSON.parse(buf.toString('utf8'))
-          /* 只拨号，不碰 `publishedAt`：那个时刻属于发布，不属于这次请求（见文件头那段） */
-          catalog.publishSerial = Number(catalog.publishSerial ?? 1) + 1
+          /* 开发渠道：身份来自快照 ID，不是正式 Tag；每次 generate 得到新快照身份。
+             客户端据此判正常更新，不误报正式源的数据异常。 */
+          catalog.sourceChannel = 'development'
+          catalog.developmentRevision = DEV_REVISION
+          if (Array.isArray(catalog.assetReleases)) {
+            catalog.assetReleases = catalog.assetReleases.map((r) => ({
+              ...r,
+              tag: `dev-${DEV_REVISION}-${r.assetKey ?? 'asset'}`,
+            }))
+          }
           buf = Buffer.from(JSON.stringify(catalog, null, 2), 'utf8')
         } catch {
           /* 读不出 JSON 就照原样端出去 —— 客户端那边会如实说"目录读不出来"，
@@ -199,7 +209,7 @@ server.listen(PORT, HOST, () => {
       console.log('')
       console.log('\u001b[33m⚠ 本地发布已就绪，但这次**没打开覆盖**\u001b[0m')
       console.log(`  ${DEFAULT_LOCAL_ROOT} 里有 ${manifest}，可是现在端的是仓库里那份`)
-      console.log('  presets/delivery/ —— 客户端「重新检查」看到的还是已发布的那一版。')
+      console.log('  preset-data/production/delivery/ —— 客户端「重新检查」看到的还是已发布的那一版。')
       console.log('  要测更新请这样起：npm run preset-source:dev -- --local-release')
       console.log('')
     }

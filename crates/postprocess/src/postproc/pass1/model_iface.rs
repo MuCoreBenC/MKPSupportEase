@@ -6,6 +6,7 @@
 use crate::gcode::{MARKER_ZJUMP_INTERNAL, MARKER_ZJUMP_START, extract_coord};
 
 use super::ironing_facts::MergeStats;
+use super::path_source::{PathSource, uniform_sources};
 
 /// 私有 bbox（Go 小写 bbox；与 geom::BBox 不同，仅本模块与 glue_block 用）。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -58,7 +59,7 @@ pub(crate) fn bbox_of_lines(lines: &[String]) -> IfaceBbox {
 }
 
 /// `calcBBoxIoU`（model_z_map.go:60）。
-fn calc_bbox_iou(a: IfaceBbox, b: IfaceBbox) -> f64 {
+pub(crate) fn calc_bbox_iou(a: IfaceBbox, b: IfaceBbox) -> f64 {
     if a.min_x > a.max_x || b.min_x > b.max_x {
         return 0.0;
     }
@@ -105,7 +106,7 @@ fn expand_bbox_by_centroid(b: IfaceBbox, radius: f64) -> IfaceBbox {
     }
 }
 
-fn bbox_distance(a: IfaceBbox, b: IfaceBbox) -> f64 {
+pub(crate) fn bbox_distance(a: IfaceBbox, b: IfaceBbox) -> f64 {
     let mut gap_x = (a.min_x - b.max_x).max(b.min_x - a.max_x);
     let mut gap_y = (a.min_y - b.max_y).max(b.min_y - a.max_y);
     gap_x = gap_x.max(0.0);
@@ -120,7 +121,7 @@ fn bbox_overlaps(a: IfaceBbox, b: IfaceBbox) -> bool {
     a.min_x <= b.max_x && a.max_x >= b.min_x && a.min_y <= b.max_y && a.max_y >= b.min_y
 }
 
-fn merge_bbox(a: IfaceBbox, b: IfaceBbox) -> IfaceBbox {
+pub(crate) fn merge_bbox(a: IfaceBbox, b: IfaceBbox) -> IfaceBbox {
     IfaceBbox {
         min_x: a.min_x.min(b.min_x),
         min_y: a.min_y.min(b.min_y),
@@ -265,21 +266,22 @@ pub(crate) fn convert_internal_jumps(iface: &[String]) -> Vec<String> {
 ///
 /// 第二个返回值是**事后统计**（[`MergeStats`]）：它只是把这里本来就算出来的 `cov`
 /// 与配对数顺手带出去给执行记录，判定与输出行序列不受任何影响。
-pub(crate) fn build_per_model_iface(
+/// 逐模型合并熨烫 / 支撑面路径，并返回逐行来源（熨烫组=SupportIroning，
+/// 支撑面组=SupportInterface，插入的标记=Other），供发射层按行决定是否压模型豁免。
+pub(crate) fn build_per_model_iface_with_sources(
     iface_ironing: &[String],
     iface_moisture: &[String],
     threshold: f64,
     suppress_expand: f64,
     suppress_expand_mode: &str,
-) -> (Vec<String>, MergeStats) {
+) -> (Vec<String>, Vec<PathSource>, MergeStats) {
     let ironing_groups = group_consecutive_segments(split_iface_by_model(iface_ironing));
     let moisture_groups = group_consecutive_segments(split_iface_by_model(iface_moisture));
 
     if ironing_groups.is_empty() {
-        return (
-            convert_internal_jumps(iface_moisture),
-            MergeStats::default(),
-        );
+        let lines = convert_internal_jumps(iface_moisture);
+        let sources = uniform_sources(&lines, PathSource::SupportInterface);
+        return (lines, sources, MergeStats::default());
     }
 
     let effective_threshold = threshold;
@@ -400,13 +402,16 @@ pub(crate) fn build_per_model_iface(
 
     // Phase 3：构建结果 —— 先保留的支撑面，后未跳过的熨烫面
     let mut result: Vec<String> = Vec::new();
+    let mut sources: Vec<PathSource> = Vec::new();
     for (mi, m_grp) in moisture_groups.into_iter().enumerate() {
         if moisture_covered[mi] {
             continue;
         }
         if !result.is_empty() {
             result.push(MARKER_ZJUMP_START.to_string());
+            sources.push(PathSource::Other);
         }
+        sources.extend(vec![PathSource::SupportInterface; m_grp.len()]);
         result.extend(m_grp);
     }
     for (ii, i_grp) in ironing_groups.into_iter().enumerate() {
@@ -415,11 +420,13 @@ pub(crate) fn build_per_model_iface(
         }
         if !result.is_empty() {
             result.push(MARKER_ZJUMP_START.to_string());
+            sources.push(PathSource::Other);
         }
+        sources.extend(vec![PathSource::SupportIroning; i_grp.len()]);
         result.extend(i_grp);
     }
 
-    (result, MergeStats { min_coverage })
+    (result, sources, MergeStats { min_coverage })
 }
 
 // parseFloat（model_z_map.go:140）在 原口径无消费者，未移植。
@@ -451,5 +458,25 @@ mod tests {
         let segs = split_iface_by_model(&[]);
         assert_eq!(segs.len(), 1);
         assert!(segs[0].is_empty());
+    }
+
+    /// 混合结果必须逐行标明来源：支撑面组 SupportInterface、熨烫组 SupportIroning、
+    /// 组间跳转标记 Other；不能因为这一层用过熨烫就整层标成熨烫。
+    #[test]
+    fn mixed_merge_returns_per_line_sources() {
+        let ironing = lines(&["G1 X10 Y10 E1.0", "G1 X20 Y10 E1.0"]);
+        let moisture = lines(&["G1 X0 Y0 E2.0", "G1 X5 Y0 E2.0"]);
+        let (out, sources, _) =
+            build_per_model_iface_with_sources(&ironing, &moisture, 10.0, 0.0, "bbox");
+        assert_eq!(out.len(), sources.len());
+        assert_eq!(out.len(), 5, "两组 + 一个组间跳转标记: {out:?}");
+        assert_eq!(out[0], "G1 X0 Y0 E2.0");
+        assert_eq!(sources[0], PathSource::SupportInterface);
+        assert_eq!(sources[1], PathSource::SupportInterface);
+        assert_eq!(out[2], MARKER_ZJUMP_START);
+        assert_eq!(sources[2], PathSource::Other);
+        assert_eq!(out[3], "G1 X10 Y10 E1.0");
+        assert_eq!(sources[3], PathSource::SupportIroning);
+        assert_eq!(sources[4], PathSource::SupportIroning);
     }
 }

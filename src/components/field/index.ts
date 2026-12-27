@@ -11,7 +11,13 @@
  *             types（字段长什么样）、value（TOML 原文 ⇄ 强类型）
  */
 
-export type { FieldControlType, FieldForm, FieldOption, FieldSchema } from './types'
+export type {
+  FieldControlType,
+  FieldForm,
+  FieldOption,
+  FieldSchema,
+  FieldZeroSemantics,
+} from './types'
 export type { FieldRaw } from './value'
 export { boolOf, decimalsOf, isNum, numOf, rawOfBool, rawOfNum } from './value'
 

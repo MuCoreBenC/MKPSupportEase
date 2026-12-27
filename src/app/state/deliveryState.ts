@@ -38,9 +38,7 @@
  *                                  首页「复制后处理脚本」（`--Toml` 的候选）
  */
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
-
-import { api } from '../../api'
+import { useSyncExternalStore } from 'react'
 
 let revision = 0
 const listeners = new Set<() => void>()
@@ -52,6 +50,11 @@ const listeners = new Set<() => void>()
 export function deliveryMutated(): void {
   revision += 1
   for (const listener of listeners) listener()
+}
+
+/** 投递面当前代次（同步读）。写完立刻重读的那一方用它记下"这一代已经对过账" */
+export function deliveryRevisionNow(): number {
+  return revision
 }
 
 /** 投递面代次。放进 effect 依赖里：变了就重读你自己那一路 */
@@ -89,6 +92,11 @@ export function sourceMutated(): void {
   for (const listener of sourceListeners) listener()
 }
 
+/** 数据源代次（同步读）。测试与写完立即重读的调用方用它记账 */
+export function sourceRevisionNow(): number {
+  return sourceRevision
+}
+
 /** 数据源代次。放进 effect 依赖里：变了就按新地址重来一遍 */
 export function useSourceRevision(): number {
   return useSyncExternalStore(
@@ -102,109 +110,78 @@ export function useSourceRevision(): number {
   )
 }
 
-/* ---------- 预设页偏好代次（2026-10-20） ---------- */
-
-let presetPrefsRevision = 0
-const presetPrefsListeners = new Set<() => void>()
-
 /**
- * 上一次读回来的那一档（进程内存镜像）：几个组件同时订阅时不必各读一遍，
- * 后挂载的也不至于先闪一下"关"。**真值仍在后端那一格**（`presets.copiesFollowCloud`）。
- */
-let presetPrefsValue = false
-/**
- * 「下载之后自动设为使用中」的内存镜像（2026-11-18）。
- * 出厂按**开**算 —— 与 `presets/client-defaults.toml` 的 `[Client]` 段一致。
- */
-let presetAutoUseValue = true
-
-/**
- * **预设页那一格偏好改过了**（设置页写完「复制出来的也跟着云端更新」就调）。
+ * **数据源变了之后的唯一广播口**（换镜像 / 自定义地址 / 更新分支都走这里）。
  *
- * # 为什么单开一条，不并进 `deliveryMutated`
- *
- * 那一条是"盘上摆布变了"，会引着预设页把**整个目录那一路都重读一遍**（那一路里
- * 有网络）；而这一格改的只是"账本怎么算" —— 重读的范围只有**本机文件 + 身份账本**
- * （都是扫盘，不发网络）。拿那一条代次就为重读一句话多付一次目录往返。
- *
- * 与它们同一条边界：只广播一个代次，不存任何数据。
+ * `sourceMutated()` 让预设页按新源重来一遍（恢复"本次运行只检查一次"那道闸、重读来源身份
+ * 与目录）；`deliveryMutated()` 让所有读投递面的页面重读。更新分支改的是同一份
+ * `PresetSource` 的 ref，来源身份会变，所以与换镜像同一条广播 —— 漏发就会看到
+ * 设置里换了分支、预设页「当前来源」还挂着旧分支（2026-12-21 作者截图）。
  */
-export function presetPrefsMutated(): void {
-  presetPrefsRevision += 1
-  for (const listener of presetPrefsListeners) listener()
+export function sourceChanged(): void {
+  sourceMutated()
+  deliveryMutated()
+  catalogMutated()
 }
 
+/* ---------- 预设目录代次（2026-12-24） ---------- */
+
+let catalogRevision = 0
+const catalogListeners = new Set<() => void>()
+
 /**
- * 预设页偏好代次。放进 effect 依赖里：变了就把"本地文件 + 身份账本"重新读一遍
- * （代次 0 = 还没有人动过这一格）。
+ * 预设目录换了一代 —— 刷新按钮 / 自动巡检 / 换源 / 换分支 / 下载前自动补齐之后广播。
+ *
+ * 读目录的 `useCatalog()`（教程 / 资产 / 机型）与「打开模型」的缓存对照都接这条，
+ * 目录一换代它们自己重读（此前只有预设页自己变，别的页还停在旧目录上）。
  */
-export function usePresetPrefsRevision(): number {
+export function catalogMutated(): void {
+  catalogRevision += 1
+  for (const listener of catalogListeners) listener()
+}
+
+/** 目录代次（同步读） */
+export function catalogRevisionNow(): number {
+  return catalogRevision
+}
+
+/** 目录代次。放进 effect 依赖里：变了就重读你自己那一路 */
+export function useCatalogRevision(): number {
   return useSyncExternalStore(
     (listener) => {
-      presetPrefsListeners.add(listener)
+      catalogListeners.add(listener)
       return () => {
-        presetPrefsListeners.delete(listener)
+        catalogListeners.delete(listener)
       }
     },
-    () => presetPrefsRevision,
+    () => catalogRevision,
   )
 }
 
-/**
- * 「复制出来的也跟着云端更新」**当前那一档**（2026-10-20；进设置页读一次，改了就广播）。
- *
- * 出厂（还没读回来）按**关**算 —— 与后端 `copies_follow_cloud` 解析 `None` 的那一档一致：
- * 复制件是独立的一份，不认云端。这一格只决定界面**画不画那枚「有新版」**；
- * 真正的排除在后端（身份账本 / 逐参数更新账两个出口），两边判据同一个来源。
- *
- * 代次一变就重读（`usePresetPrefsRevision`），所以设置页改完不必再叫预设页做什么。
- */
-export function useCopiesFollowCloud(): boolean {
-  const revision = usePresetPrefsRevision()
-  const [on, setOn] = useState(() => presetPrefsValue)
-  useEffect(() => {
-    let alive = true
-    void api.getCopiesFollowCloud().then(
-      (v) => {
-        presetPrefsValue = v
-        if (alive) setOn(v)
-      },
-      (e: unknown) => {
-        /* 读不出来就保持上一次那一档（出厂 = 关）—— 不抛、不挡页面 */
-        console.error('读「复制出来的也跟着云端更新」失败', e)
-      },
-    )
-    return () => {
-      alive = false
-    }
-  }, [revision])
-  return on
-}
+/* ---------- 客户端偏好整体重置代次（「恢复默认」） ---------- */
+
+let clientPrefsResetRevision = 0
+const clientPrefsResetListeners = new Set<() => void>()
 
 /**
- * 「下载之后自动设为使用中」**当前那一档**（2026-11-18；进预设页读一次，改了就广播）。
- *
- * 出厂（还没读回来）按**开**算 —— 与 `presets/client-defaults.toml` 的 `[Client]` 段一致。
- * 读者只有预设页那一颗「下载」：开 ⇒ 取回本机之后接着设为使用中。
+ * 客户端那几格偏好被整体清回"没选过"（设置页「恢复默认」）。
+ * 设置页自己那些只在挂载时读一次的格（数据源 / 自动清理 / 自动检查更新 / 联网）
+ * 靠这条代次重读；主题 / 语言由 `appStateMutated()`，预设偏好由 `presetPrefsMutated()`。
  */
-export function useAutoUseAfterDownload(): boolean {
-  const revision = usePresetPrefsRevision()
-  const [on, setOn] = useState(() => presetAutoUseValue)
-  useEffect(() => {
-    let alive = true
-    void api.getAutoUseAfterDownload().then(
-      (v) => {
-        presetAutoUseValue = v
-        if (alive) setOn(v)
-      },
-      (e: unknown) => {
-        /* 读不出来就保持上一次那一档（出厂 = 开）—— 不抛、不挡页面 */
-        console.error('读「下载后自动使用」失败', e)
-      },
-    )
-    return () => {
-      alive = false
-    }
-  }, [revision])
-  return on
+export function clientPrefsResetMutated(): void {
+  clientPrefsResetRevision += 1
+  for (const listener of clientPrefsResetListeners) listener()
+}
+
+/** 客户端偏好重置代次。放进 effect 依赖里：变了就重读盘上那一格 */
+export function useClientPrefsResetRevision(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      clientPrefsResetListeners.add(listener)
+      return () => {
+        clientPrefsResetListeners.delete(listener)
+      }
+    },
+    () => clientPrefsResetRevision,
+  )
 }

@@ -56,10 +56,14 @@ fn ko3_five_states_and_three_numbers() {
         ],
     );
     // 云端现在：改了 speed_limit / wiper_y / wipetower_speed，
-    // 加了 user_dry_time，删了 nozzle_cooling_flag
+    // 加了 glue_pass_count，删了 nozzle_cooling_flag
     let cloud = preset(
         &["speed_limit = 65", "MKP_retract = 0"],
-        &["wiper_y = 40", "wipetower_speed = 25", "user_dry_time = 5"],
+        &[
+            "wiper_y = 40",
+            "wipetower_speed = 25",
+            "glue_pass_count = 2",
+        ],
     );
 
     let diffs = diff(&local, Some(&base), &cloud).expect("比差异");
@@ -96,10 +100,10 @@ fn ko3_five_states_and_three_numbers() {
     );
 
     // ④ 云端新增
-    let d = find(&diffs, "wiping.user_dry_time");
+    let d = find(&diffs, "wiping.glue_pass_count");
     assert_eq!(d.state, DiffState::CloudAdded);
     assert_eq!(d.local, None, "本地副本里没有这一项");
-    assert_eq!(d.cloud, Some(EditValue::Int(5)));
+    assert_eq!(d.cloud, Some(EditValue::Int(2)));
 
     // ⑤ 云端移除
     let d = find(&diffs, "wiping.nozzle_cooling_flag");

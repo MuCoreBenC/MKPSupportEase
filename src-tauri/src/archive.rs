@@ -38,7 +38,7 @@ use time::OffsetDateTime;
 
 use crate::error::AppError;
 
-/// 一次归档的三件套落点。
+/// 一次归档的落点（原件 / 产物 / 执行记录 + 内核源码快照 + 诊断记录）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchivePaths {
     /// 处理前的原文件副本（[`begin`] 写）。
@@ -47,6 +47,10 @@ pub struct ArchivePaths {
     pub output: PathBuf,
     /// 执行记录（[`write_meta`] 写）。
     pub meta: PathBuf,
+    /// 编译期内核源码快照（[`crate::kernel_snapshot::write_to`] 写）。
+    pub kernel_src: PathBuf,
+    /// 涂胶高度判定诊断记录（JSON；成功 / 失败都写）。
+    pub diag: PathBuf,
 }
 
 /// 归档根：`<用户根>/gcode_history`。`None` = 这台机器上没有数据根
@@ -79,6 +83,45 @@ pub fn display_stamp(now: OffsetDateTime) -> String {
     now.format(fmt).unwrap_or_default()
 }
 
+/// 同一份 G-code 多次切片的**短尾号**（4 位大写字母/数字，36^4 ≈ 168 万种）。
+///
+/// 同一个模型反复切片时切片器临时文件名相同（如 `.51968.14.gcode`），报告列表与
+/// 后处理窗口都会重名、无法对照日志/归档。用本次开始时刻的纳秒做一次混合散列，
+/// 取 4 位 base36；同一趟的 Hello / 归档记录 / 报告摘要都用同一个值。
+pub fn run_tag_at(now: OffsetDateTime) -> String {
+    const ALPHABET: &[u8; 36] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let mut x = now.unix_timestamp_nanos() as u64;
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51afd7ed558ccd);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xc4ceb9fe1a85ec53);
+    x ^= x >> 33;
+    let mut v = x % 1_679_616; // 36^4
+    let mut out = [b'0'; 4];
+    for slot in out.iter_mut().rev() {
+        *slot = ALPHABET[(v % 36) as usize];
+        v /= 36;
+    }
+    out.iter().map(|&b| b as char).collect()
+}
+
+/// 给输入文件名加短尾号：`.51968.14.gcode` → `.51968.14-7K2Q.gcode`。
+///
+/// 尾号加在扩展名之前（不改扩展名，仍是合法的 `.gcode` 显示名）；原临时文件路径不动。
+pub fn display_gcode_name(input: &Path, tag: &str) -> String {
+    let name = input
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if name.is_empty() || tag.is_empty() {
+        return name;
+    }
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => format!("{}-{}{}", &name[..dot], tag, &name[dot..]),
+        _ => format!("{name}-{tag}"),
+    }
+}
+
 /// 三件套的公共前缀（**纯函数**，判据直接咬它）：
 /// `<history_root>/<YYYY-MM-DD>/<剔点原名>_<YYYYMMDD_HHMMSS>`。
 pub fn base_path(history_root: &Path, input: &Path, now: OffsetDateTime) -> PathBuf {
@@ -98,27 +141,36 @@ fn with_suffix(base: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// 三件套的文件名后缀 —— 字面量**只许有这一处**（[`begin`] 拼它，
+/// 一条记录的文件名后缀 —— 字面量**只许有这一处**（[`begin`] 拼它，
 /// 自动清理 [`crate::retention`] 按它把散文件归回同一条记录）。
 pub const ORIGINAL_SUFFIX: &str = "_original.gcode";
 /// 见 [`ORIGINAL_SUFFIX`]。判据顺序有讲究：`_original.gcode` 也以 `.gcode` 结尾，
 /// 所以要**先长的后短的**（[`record_base`]）。
 pub const OUTPUT_SUFFIX: &str = ".gcode";
+/// 见 [`ORIGINAL_SUFFIX`]。内核源码快照（确定性 gzip）。
+pub const KERNEL_SRC_SUFFIX: &str = "_kernel-src.tar.gz";
+/// 见 [`ORIGINAL_SUFFIX`]。涂胶高度判定诊断记录（JSON）。
+pub const DIAG_SUFFIX: &str = "_diag.json";
 /// 见 [`ORIGINAL_SUFFIX`]。
 pub const META_SUFFIX: &str = "_meta.json";
 
-/// 三件套里任意一个文件名 → 这条记录的公共前缀（基名）。不是三件套的名字 ⇒ `None`。
+/// 记录里任意一个文件名 → 这条记录的公共前缀（基名）。不是记录文件 ⇒ `None`。
 ///
 /// 自动清理拿它把同一条记录的几个文件**归回一组**（删就整条删）——
 /// 与 [`base_path`] 拼出来的是同一份后缀，不是第二处自拼的字符串。
 pub fn record_base(file_name: &str) -> Option<&str> {
-    if let Some(base) = file_name.strip_suffix(ORIGINAL_SUFFIX) {
-        return Some(base);
+    for suffix in [
+        ORIGINAL_SUFFIX,
+        KERNEL_SRC_SUFFIX,
+        DIAG_SUFFIX,
+        META_SUFFIX,
+        OUTPUT_SUFFIX,
+    ] {
+        if let Some(base) = file_name.strip_suffix(suffix) {
+            return Some(base);
+        }
     }
-    if let Some(base) = file_name.strip_suffix(META_SUFFIX) {
-        return Some(base);
-    }
-    file_name.strip_suffix(OUTPUT_SUFFIX)
+    None
 }
 
 /// 处理前：建齐目录并把**原件**写进归档。
@@ -136,6 +188,8 @@ pub fn begin(
         original: with_suffix(&base, ORIGINAL_SUFFIX),
         output: with_suffix(&base, OUTPUT_SUFFIX),
         meta: with_suffix(&base, META_SUFFIX),
+        kernel_src: with_suffix(&base, KERNEL_SRC_SUFFIX),
+        diag: with_suffix(&base, DIAG_SUFFIX),
     };
     if let Some(dir) = paths.original.parent() {
         std::fs::create_dir_all(dir).map_err(|e| {
@@ -171,63 +225,28 @@ pub fn write_meta(paths: &ArchivePaths, meta: &Meta) -> Result<(), AppError> {
     crate::fsx::atomic::atomic_write_json(&paths.meta, meta)
 }
 
-/// **最近一次处理用的是哪个切片器进程**（2026-10-20）—— 引导层认"我刚才切的那一份"
-/// 的取数口（见 [`Meta::slicer_pid`]）。
-///
-/// # 怎么找"最近"
-///
-/// - 日期目录名是 `YYYY-MM-DD`，**字典序 = 时间序** ⇒ 倒着排即可；
-/// - 同一天里按文件名倒序（名字尾巴是 `YYYYMMDD_HHMMSS`，同样是字典序）；
-/// - ★ **只认 `accept` 认下的 pid**：进程号会失效（切片器重启 / 关掉），
-///   旧记录里那个号可能已经不属于任何切片器了 —— 判"它还是不是切片器"是**调用方**
-///   的事（那半在 `crate::ax`），这里只负责按时间倒序把它递过去。
-///   ⇒ 于是"最近那条记录的号已经死了"时会自然落到**上一条还活着**的记录上。
-///
-/// # 代价
-///
-/// 只翻最近 [`SCAN_LIMIT`] 份记录（再多就没有意义了：越旧越不可能还在跑），
-/// 每份只读一个 JSON 的 `slicer_pid` 一格。
-pub fn latest_slicer_pid(history_root: &Path, accept: impl Fn(i32) -> bool) -> Option<i32> {
-    let mut days: Vec<_> = std::fs::read_dir(history_root)
-        .ok()?
-        .flatten()
-        .filter(|d| d.path().is_dir())
-        .map(|d| d.file_name().to_string_lossy().into_owned())
-        .collect();
-    days.sort_unstable();
-    days.reverse();
-
-    let mut seen = 0usize;
-    for day in days {
-        let mut metas: Vec<_> = std::fs::read_dir(history_root.join(&day))
-            .ok()?
-            .flatten()
-            .filter(|f| f.file_name().to_string_lossy().ends_with(META_SUFFIX))
-            .map(|f| f.file_name().to_string_lossy().into_owned())
-            .collect();
-        metas.sort_unstable();
-        metas.reverse();
-        for name in metas {
-            if seen >= SCAN_LIMIT {
-                return None;
-            }
-            seen += 1;
-            let text = std::fs::read_to_string(history_root.join(&day).join(&name)).ok()?;
-            let pid = serde_json::from_str::<serde_json::Value>(&text)
-                .ok()?
-                .get("slicerPid")
-                .and_then(|v| v.as_i64())
-                .and_then(|v| i32::try_from(v).ok());
-            if let Some(pid) = pid.filter(|p| accept(*p)) {
-                return Some(pid);
-            }
-        }
-    }
-    None
+/// 写涂胶高度判定诊断记录（成功 / 失败 / 取消都走它）。
+pub fn write_diagnostics(paths: &ArchivePaths, json: &str) -> Result<(), AppError> {
+    crate::fsx::atomic::atomic_write(&paths.diag, json.as_bytes())
 }
 
-/// 认"最近那份"时最多翻几条记录（见 [`latest_slicer_pid`]）。
-const SCAN_LIMIT: usize = 30;
+/// 参数快照标识：预设 TOML 原文的 SHA-256（与 G-code 文件头里那格同源）。
+///
+/// 只认原文内容，不读当前盘上预设；同一次处理里钩子在进管线前算一次、
+/// 归档写 `detail.snapshot.presetSha256` 时再算一次，两边输入是同一份文本。
+pub fn preset_text_sha256(text: &str) -> String {
+    let mut h = sha2::Sha256::new();
+    h.update(text.as_bytes());
+    format!("{:x}", h.finalize())
+}
+
+impl ParamSnapshot {
+    /// 给参数快照补上预设原文标识（`presetSha256`）。
+    pub fn with_preset_sha256(mut self, text: Option<&str>) -> Self {
+        self.preset_sha256 = text.map(preset_text_sha256);
+        self
+    }
+}
 
 /// 一份文件的事实（`detail.inputFile` / `detail.outputFile`）。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -259,6 +278,15 @@ pub fn invocation() -> Invocation {
     }
 }
 
+/// 管线步骤内部的子阶段耗时（当前 pass1 提供：`contact-index` / `main-scan` /
+/// `glue-prepare` / `glue-emit`）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepPhaseFact {
+    pub id: &'static str,
+    pub elapsed_ms: u64,
+}
+
 /// 一条管线步骤的账。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -268,6 +296,9 @@ pub struct PipelineStep {
     pub message: String,
     pub elapsed_ms: u64,
     pub status: PipelineStatus,
+    /// 步内子阶段耗时（新增可选键；旧记录没有 ⇒ 空数组不进 JSON）。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub phases: Vec<StepPhaseFact>,
     /// 这一步自报的多行事实（照旧版 `pipeline[].detail` 的形状：`\n` 分行，
     /// 报告页在步骤名下铺小字）。没有素材的步不写这个键。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -310,6 +341,14 @@ impl PipelineStep {
             message: t.message.clone(),
             elapsed_ms: t.elapsed_ms,
             status,
+            phases: t
+                .phases
+                .iter()
+                .map(|p| StepPhaseFact {
+                    id: p.id,
+                    elapsed_ms: p.elapsed_ms,
+                })
+                .collect(),
             detail,
             detail_lines,
         }
@@ -426,6 +465,8 @@ pub struct SlicerFacts {
     pub machine_preset_name: String,
     pub process_preset_name: String,
     pub filament_type: String,
+    /// 耗材事实（每槽材料 / 实际用槽 / 界面槽 / 提醒档位），报告回放与开场表同源。
+    pub material_facts: postprocess::postproc::material_facts::MaterialFacts,
     pub nozzle_diameter: f64,
     /// **层高**（2026-11-04）：原来这一格只在 `snapshot.ir` 里（回放那条链去解
     /// PascalCase 才拿得到），失败那趟没有快照 ⇒ 回放屏一直是「—」。
@@ -461,6 +502,9 @@ pub struct ParamSnapshot {
     /// 「报告页面能看到这些对应的错误」）—— 缺项不报错，但结果一定不是用户想的那样。
     #[serde(default)]
     pub missing: Vec<String>,
+    /// 预设原文 SHA-256（参数快照标识；与输出 G-code 文件头 `paramSnapshot=` 同一格）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset_sha256: Option<String>,
 }
 
 /// 文件事实 + 统计 + 打印时间（报告页详情区的那几块）。
@@ -506,6 +550,9 @@ pub struct Detail {
     /// 同一套习惯）。普通模型那一趟恒为 `null`。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub calibration: Option<CalibrationFacts>,
+    /// 本次后处理的 10 条动作事实（`detail.actions`）。旧记录 / 失败记录缺键 ⇒ 前端 10 行全 `—`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actions: Option<postprocess::pipeline::PostprocActions>,
     /// **参数快照**（`detail.snapshot`，2026-10-21）：预设 TOML 读到的全量参数 + IR 终态。
     ///
     /// 只加不改：旧记录没有这个键 ⇒ 报告页整组不摆（不编）。
@@ -517,6 +564,14 @@ pub struct Detail {
     /// 写明「本次是调试模式」以及用了哪几个位置与速度。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub debug: Option<DebugFacts>,
+    /// **涂胶 Z 下限钳制事实**（`detail.zClamp`，2026-12-24）：只统计涂胶/校准块里
+    /// 低于 0.1mm 被钳到 0.1mm 的行，不影响模型正常打印。旧记录没有这个键 ⇒ 不摆。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub z_clamp: Option<postprocess::pipeline::zclamp::ZClampFacts>,
+    /// **校准档表来源事实**（`detail.calibrationTable`，2026-12-24）：本次用的是
+    /// 出厂份还是 OTA 份、实际 sha256、是否回落及原因。旧记录没有这个键 ⇒ 不摆。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calibration_table: Option<crate::runtime::calib_table::CalibrationTableFacts>,
 }
 
 /// 调试那一趟的参数（见 [`Detail::debug`]）。
@@ -581,7 +636,26 @@ pub struct CalibrationFacts {
     /// 该档声明的标称外形 `[宽, 高]`。
     pub footprint: Option<[f64; 2]>,
     /// 最终采用的校准身份（`ZOffset` / `Precise` / `Rough` / `Repetition`；无 = `null`）。
+    ///
+    /// 多块盘时按 `+` 拼起来（`ZOffset+Precise`）—— 旧消费方按字符串读，不必改；
+    /// 逐块细节在 [`Self::plates`]。
     pub mode: Option<String>,
+    /// 多块盘时逐块的认档结果（顺序即执行顺序）；单块盘只有一项，旧记录是 `null`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plates: Option<Vec<CalibrationPlateFacts>>,
+}
+
+/// 一块校准板的认档结果（[`CalibrationFacts::plates`] 的一项）。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibrationPlateFacts {
+    /// 这一块用的身份（`ZOffset` / `Precise` / `Rough` / `Repetition`）。
+    pub mode: String,
+    /// 这一块自己的实测包围盒 `[xMin, xMax, yMin, yMax]`。
+    pub measured: Option<[f64; 4]>,
+    pub profile_id: Option<String>,
+    pub tolerance: Option<f64>,
+    pub footprint: Option<[f64; 2]>,
 }
 
 /// **挪塔这件事的记录**（2026-10-18）。
@@ -621,7 +695,151 @@ pub struct RelocationRecord {
     pub before: Option<postprocess::postproc::disk::collision::CollisionFacts>,
 }
 
+/// **写这一份记录的内核**：哪一版、哪个提交、哪次编译 —— 写盘那一刻定格。
+///
+/// 后处理内核与客户端是**同一次编译**（`crates/postprocess` 静态链进同一个 exe），
+/// 所以"内核版本"就是 `APP_VERSION`、"编译时刻"就是主程序 exe 的 mtime。
+///
+/// ★ **必须写进记录，不许读的时候现算**：用户装了新版之后，当前 exe 的 mtime
+///   会冒充旧记录的内核时刻 —— 那是在撒谎。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KernelStamp {
+    /// `Cargo.toml` 的版本号（唯一真值，`0.0.19-preview.2` 这种）
+    pub version: String,
+    /// 构建时那个提交（带 `-dirty` = 编的时候工作区有未提交改动）
+    pub commit: String,
+    /// 主程序 exe 的 mtime（`YYYY-MM-DD HH:MM:SS +08:00`；读不到是 `unknown`）
+    pub built_at: String,
+}
+
+impl KernelStamp {
+    /// 这一刻跑着的那个内核。
+    pub fn current() -> Self {
+        Self {
+            version: crate::runtime::structure::APP_VERSION.to_owned(),
+            commit: crate::GIT_COMMIT.to_owned(),
+            built_at: crate::exe_modified_local(),
+        }
+    }
+}
+
+/// **内核源码快照记录**（`_meta.json` 顶层 `kernelSnapshot`，2026-12-20）。
+///
+/// 只加不改：旧记录没有这一格 ⇒ 读到 `None` ⇒ 报告页/复现工具按"没有快照"处理。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KernelSnapshotRecord {
+    pub available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dirty: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build_kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
+}
+
+impl KernelSnapshotRecord {
+    /// 由编译期快照身份 + 记录目录里的文件名组装。
+    pub fn from_current(file: Option<String>) -> Self {
+        let info = crate::kernel_snapshot::KernelSnapshotInfo::current();
+        Self {
+            available: info.available,
+            id: info.id,
+            sha256: info.sha256,
+            file,
+            size_bytes: info.size_bytes,
+            file_count: info.file_count,
+            commit: info.commit,
+            dirty: info.dirty,
+            diff_sha256: info.diff_sha256,
+            version: info.version,
+            build_kind: info.build_kind,
+            unavailable_reason: info.unavailable_reason,
+        }
+    }
+
+    pub fn unavailable(reason: String) -> Self {
+        Self {
+            available: false,
+            id: None,
+            sha256: None,
+            file: None,
+            size_bytes: None,
+            file_count: None,
+            commit: None,
+            dirty: None,
+            diff_sha256: None,
+            version: None,
+            build_kind: None,
+            unavailable_reason: Some(reason),
+        }
+    }
+}
+
+/// **涂胶高度诊断记录**（`_meta.json` 顶层 `diagnostics`，2026-12-20）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsRecord {
+    pub schema_version: u32,
+    /// `ok` / `failed` / `unavailable`
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocks: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moves: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
 /// 一份执行记录（`_meta.json`）。
+/// 一次无进度等待（看门狗早警 / 收尾汇总用）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressStallFact {
+    pub step: String,
+    pub waited_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fraction: Option<f32>,
+}
+
+/// 本次处理的进度间隔统计（新增可选键；旧记录没有）。
+///
+/// 用于事后优化：`longestGapMs` 是全过程中相邻两条真实进度事件之间最长的空窗，
+/// `stalls` 是达到 2 分钟早警阈值时留下的现场（步骤 / 当时比例 / 已等待时长）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressTimingRecord {
+    pub events: u64,
+    pub longest_gap_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub longest_gap_step: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub longest_gap_fraction: Option<f32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stalls: Vec<ProgressStallFact>,
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Meta {
@@ -634,6 +852,10 @@ pub struct Meta {
     pub machine_type: String,
     pub preset_path: String,
     pub gcode_path: String,
+    /// **报告/窗口里显示的 G-code 名**：原名末尾加 4 位短尾号（`.51968.14-7K2Q.gcode`）。
+    /// 旧记录没有这一格 ⇒ 读口退回 `gcodePath` 的文件名（原样不改）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gcode_display_name: Option<String>,
     /// **3MF 模型名**（`帕姆.3mf` → `帕姆`）—— 钩子在 G-code 还在切片器临时目录里时
     /// 从旁边的 `origin.txt` / 同名 zip / `_temp_1.config` 取（三级兜底，见
     /// `postprocess::gcode::model_name`），过了那一刻就永远拿不到了。
@@ -658,6 +880,12 @@ pub struct Meta {
     ///
     /// **只加不改**：旧记录没有这个键 ⇒ 读到 `null`。
     pub build: Option<String>,
+    /// **写这一份记录的内核**（[`KernelStamp`]，2026-12-06）：版本 / 提交 / 编译时刻。
+    ///
+    /// 与上一格 `build` 同一次编译、两种说法：`build` 是与启动日志同一串的调试指纹
+    /// （带档位），这一格是给人看的三格结构化事实；报告页标题下显示的是它。
+    /// **只加不改**：旧记录没有这个键 ⇒ 读口退回从 `build` 拆出提交与编译时刻。
+    pub kernel: Option<KernelStamp>,
     pub invocation: Invocation,
     /// 写记录**那一刻**渲好的句子（这一趟的语言）。
     ///
@@ -693,6 +921,12 @@ pub struct Meta {
     pub collision: Option<postprocess::postproc::disk::collision::CollisionFacts>,
     /// **挪塔记录**（2026-10-18）：走到了那一问才有，别的一律 `null`。
     pub relocation: Option<RelocationRecord>,
+    /// **无稀疏层擦料塔记录**（顶层 `noSparseTower`）：开关关着 / 没走这条路 ⇒ 不写这个键。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_sparse_tower: Option<postprocess::postproc::compact_tower::CompactTowerRecord>,
+    /// **统一擦料塔事务记录**（压缩/非压缩碰撞、跳过无塔运动层、挪塔与复检）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tower_txn: Option<postprocess::postproc::tower_txn::TowerTxnRecord>,
     /// **模型俯视几何**（2026-10-27）：报告页擦料塔那一栏的俯视图拿它画"模型在板上
     /// 占哪一块"—— 与碰撞那一屏同一套画法、同一个来源（内核 `model_map_facts`）。
     ///
@@ -711,23 +945,50 @@ pub struct Meta {
      * 而要画的恰恰是被裁掉的那一部分。别的失败 / 成功记录一律 `null`。
      */
     pub boundary: Option<BoundaryRecord>,
+    /// 本次处理的内核源码快照（2026-12-20；旧记录没有此键）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kernel_snapshot: Option<KernelSnapshotRecord>,
+    /// 本次处理的涂胶高度判定诊断（2026-12-20；旧记录没有此键）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<DiagnosticsRecord>,
+    /// 进度事件间隔 / 长等待摘要（2026-12-20；旧记录没有此键）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress_timing: Option<ProgressTimingRecord>,
     pub detail: Detail,
+}
+
+/// 越界俯视图里塔的真实形状（与报告页 `TowerCoreSvg` 同一份输入）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoundaryTower {
+    pub outer_structure: String,
+    pub body_mm: f64,
+    pub rib_width: f64,
+    pub rib_extra_length: f64,
+    pub rib_fillet_wall: bool,
+    pub sheath_base_expand: f64,
 }
 
 /// 越界那一趟的几何（见 [`Meta::boundary`]）。
 ///
 /// **两套坐标系，别混**：
 /// - `pieces[].polygon / bbox` 是**喷嘴坐标**（切片器里看到的位置）；
-/// - `limit` 是**笔尖坐标**下的允许范围（判据用的那一份）；
-/// - `pen` 是笔尖相对喷嘴的偏移 —— 界面用 `piece + pen` 画笔尖那一层，
-///   用 `limit − pen` 把"笔尖会越界的那部分模型"染红。三处用的是同一份事实。
+/// - `limit` 是判据用的允许范围；
+/// - `pen` 有值才代表这一趟判的是涂胶路径（笔尖坐标）—— 界面用 `piece + pen`
+///   画笔尖那一层、用 `limit − pen` 染红；没有涂胶路径时它是 `null`，两样都不画。
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BoundaryRecord {
-    /// 判据用的允许范围（mm，**笔尖坐标**）：`_001` 是机型打印范围，`_002` 是涂胶范围。
+    /// 判据用的允许范围（mm）：`_001` 是机型打印范围，`_002` 是涂胶范围。
     pub limit: postprocess::postproc::disk::collision::Box4,
-    /// 笔尖相对喷嘴的偏移（mm）：`[x_offset, y_offset]`。
-    pub pen: [f64; 2],
+    /// 笔尖相对喷嘴的偏移（mm）：`[x_offset, y_offset]`；没有涂胶路径时为 `None`。
+    pub pen: Option<[f64; 2]>,
+    /// 内核真正判超界的那一点（判据坐标系）；界面只标它所在的那一块。
+    pub offender: Option<[f64; 2]>,
+    /// 擦料塔的判据框（机器坐标）；有塔就给，界图一起画出来。
+    pub tower_bbox: Option<postprocess::postproc::disk::collision::Box4>,
+    /// 塔的真实形状：前端直接拿它画 `TowerCoreSvg`，不再另画一个红矩形。
+    pub tower_shape: Option<BoundaryTower>,
     /// **每块模型**一条：轮廓（凸包，**喷嘴坐标**）+ 框 + 把这块挪进范围的位移。
     ///
     /// 分块的理由（2026-11-19 作者）：多个模型要各自一个箭头，不是整盘一个框。
@@ -778,6 +1039,8 @@ pub struct ReportFacts<'a> {
     ///   开场表本来就是"头部自报优先、其次预设 IR"，把它的结果搬过来即可，
     ///   不新造第二条判据。
     pub nozzle_diameter: f64,
+    /// 这一份的耗材事实，成功 / 失败两条归档路径都带（与开场表同一份）。
+    pub material_facts: postprocess::postproc::material_facts::MaterialFacts,
     /// 输入头部刮出来的 5 个事实（内核 `HeaderFacts`）。
     pub header: &'a postprocess::pipeline::HeaderFacts,
     /// 校准模式串（非校准模式是空串）。
@@ -789,8 +1052,8 @@ pub struct ReportFacts<'a> {
     pub preset_params: Option<&'a std::collections::BTreeMap<String, String>>,
     /// 这一份预设里**读不出来的参数**（中文名，相对最初的原文镜像比；空 = 一项不缺）。
     pub preset_missing: &'a [String],
-    /// 第 7 步认档的回执（实测尺寸 / 命中档 / 容差）。非校准件是 `None`。
-    pub calibration_receipt: Option<&'a postprocess::postproc::calibration::CalibrationReceipt>,
+    /// 第 7 步认档的回执（实测尺寸 / 命中档 / 容差），一块一条。非校准件为空。
+    pub calibration_receipt: &'a [postprocess::postproc::calibration::CalibrationReceipt],
     /// **这一趟挪过塔的记录**（2026-11-04）—— 「避让检查」那一组据此多一行
     /// 「已挪塔 X/Y → X/Y（多少 mm）」。
     ///
@@ -820,6 +1083,7 @@ impl ReportFacts<'_> {
             params,
             ir,
             missing: self.preset_missing.to_vec(),
+            preset_sha256: None,
         })
     }
 
@@ -906,6 +1170,7 @@ impl ReportFacts<'_> {
             machine_preset_name: self.header.machine_preset_name.clone(),
             process_preset_name: self.header.process_preset_name.clone(),
             filament_type: ir.filament.filament_type.clone(),
+            material_facts: self.material_facts.clone(),
             nozzle_diameter: self.nozzle_diameter,
             layer_height: self.layer_height,
             slicer_ironing_enabled: self.header.slicer_ironing_enabled,
@@ -1081,7 +1346,7 @@ impl ReportFacts<'_> {
                 /* 这一步原来恒为 `None`（只跑 dry-run、什么事实都不留）。现在把认档结果
                 摆出来：**成功那趟也写** —— 否则"为什么这次用了加长版的基准"没法解释。
                 只写事实，不写结论（结论在 `detail.calibration` 那一组里）。 */
-                let r = self.calibration_receipt?;
+                let r = self.calibration_receipt.first()?;
                 let mut lines = Vec::new();
                 if let Some(b) = r.measured {
                     lines.push(line(
@@ -1506,6 +1771,10 @@ mod tests {
             .ends_with("63288.1_20261009_220851_original.gcode"));
         assert!(paths.output.ends_with("63288.1_20261009_220851.gcode"));
         assert!(paths.meta.ends_with("63288.1_20261009_220851_meta.json"));
+        assert!(paths
+            .kernel_src
+            .ends_with("63288.1_20261009_220851_kernel-src.tar.gz"));
+        assert!(paths.diag.ends_with("63288.1_20261009_220851_diag.json"));
         assert_eq!(
             std::fs::read_to_string(&paths.original).unwrap(),
             "G1 X1\n",
@@ -1522,6 +1791,8 @@ mod tests {
             format!("{base}_original.gcode"),
             format!("{base}.gcode"),
             format!("{base}_meta.json"),
+            format!("{base}_kernel-src.tar.gz"),
+            format!("{base}_diag.json"),
         ] {
             assert_eq!(record_base(&name), Some(base), "{name} 归不回同一条记录");
         }
@@ -1563,9 +1834,10 @@ mod tests {
                 layer_height: 0.2,
                 /* 与 hook 那条"头部自报优先"同值：这份夹具的 IR 里是 0.4 */
                 nozzle_diameter: self.ir.machine.nozzle_diameter,
+                material_facts: postprocess::postproc::material_facts::MaterialFacts::default(),
                 header: &self.header,
                 calibration_mode: "",
-                calibration_receipt: None,
+                calibration_receipt: &[],
                 /* 判据不摆快照（要摆的那条专门测，见 `snapshot_carries_toml_and_ir`） */
                 preset_params: None,
                 preset_missing: &[],
@@ -1824,7 +2096,7 @@ mod tests {
             tolerance: Some(0.5),
             footprint: Some((119.58, 16.063)),
         };
-        facts.calibration_receipt = Some(&receipt);
+        facts.calibration_receipt = std::slice::from_ref(&receipt);
 
         let lines = facts.step_detail_lines(Step::CalibCheck).unwrap();
         let box_line = lines
@@ -1839,57 +2111,6 @@ mod tests {
             .expect("命中档位那一行要在");
         assert_eq!(hit.args.get("id").map(String::as_str), Some("zoffset-ext"));
         assert_eq!(hit.args.get("tol").map(String::as_str), Some("0.5"));
-    }
-
-    /// ★★ **最近一次处理用的是哪个切片器**（2026-10-20）：按时间倒序挑，且只认
-    /// `accept` 认下的号 —— 切片器重启后旧号就废了，那时该落到**上一条还活着**的记录。
-    #[test]
-    fn latest_slicer_pid_picks_the_newest_live_one() {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(d.path().join("2026-10-19")).unwrap();
-        std::fs::create_dir_all(d.path().join("2026-10-20")).unwrap();
-        let write = |day: &str, name: &str, pid: Option<i32>| {
-            let pid = pid.map(|p| p.to_string()).unwrap_or("null".to_owned());
-            std::fs::write(
-                d.path().join(day).join(name),
-                format!(r#"{{"schemaVersion":2,"startedAt":"","slicerPid":{pid}}}"#),
-            )
-            .unwrap();
-        };
-        write("2026-10-19", "a_20261019_100000_meta.json", Some(111));
-        write("2026-10-20", "b_20261020_090000_meta.json", Some(222));
-        /* 最新的一条（同一天里名字最大） */
-        write("2026-10-20", "c_20261020_093000_meta.json", Some(333));
-
-        /* 全都认 ⇒ 拿最新的 333 */
-        assert_eq!(latest_slicer_pid(d.path(), |_| true), Some(333));
-        /* 最新那条号已经"不是切片器了" ⇒ 落到上一条还活着的 222 */
-        assert_eq!(latest_slicer_pid(d.path(), |p| p != 333), Some(222));
-        /* 一条都不认 ⇒ None（不是随便挑一个） */
-        assert_eq!(latest_slicer_pid(d.path(), |_| false), None);
-    }
-
-    /// **旧记录没有 `slicerPid` 这个键**（只加不改那一档）⇒ 读到 `null`，
-    /// 跳过它继续往前找，而不是报错、也不是编一个号。
-    #[test]
-    fn records_without_the_key_are_skipped_not_faked() {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(d.path().join("2026-10-20")).unwrap();
-        std::fs::write(
-            d.path()
-                .join("2026-10-20")
-                .join("new_20261020_093000_meta.json"),
-            r#"{"schemaVersion":2,"startedAt":""}"#,
-        )
-        .unwrap();
-        std::fs::write(
-            d.path()
-                .join("2026-10-20")
-                .join("old_20261020_090000_meta.json"),
-            r#"{"schemaVersion":2,"startedAt":"","slicerPid":777}"#,
-        )
-        .unwrap();
-        assert_eq!(latest_slicer_pid(d.path(), |_| true), Some(777));
     }
 
     /// 校准模式没跑过碰撞检测（`need_collision_check`）—— 细节**不许**写"无碰撞"，
@@ -1950,9 +2171,15 @@ mod tests {
             machine_type: "A1".into(),
             preset_path: "/p/A1-fastv3.3.toml".into(),
             gcode_path: "/tmp/.63288.1.gcode".into(),
+            gcode_display_name: None,
             model_name: Some("帕姆".into()),
             slicer_pid: Some(4242),
             build: Some("client · abc1234 · 编译于 2026-11-08 11:10:23 +08:00".into()),
+            kernel: Some(KernelStamp {
+                version: "0.0.19-preview.2".into(),
+                commit: "abc1234".into(),
+                built_at: "2026-11-08 11:10:23 +08:00".into(),
+            }),
             invocation: Invocation {
                 exe: "SupportEase.exe".into(),
                 args: vec!["--Gcode".into()],
@@ -1971,6 +2198,7 @@ mod tests {
                 message: "正在读取文件...".into(),
                 elapsed_ms: 96,
                 status: PipelineStatus::Complete,
+                phases: Vec::new(),
                 detail: Some("读取 909465 行".into()),
                 detail_lines: Some(vec![StepLine {
                     key: "report.line.readLines",
@@ -1992,12 +2220,19 @@ mod tests {
                 model_boxes: Vec::new(),
                 model_polygons: Vec::new(),
                 model_outlines: Vec::new(),
+                model_raster: None,
                 forbidden_zones: Vec::new(),
             }),
             relocation: None,
+            no_sparse_tower: None,
+            tower_txn: None,
             /* 成功记录没有越界几何 */
             boundary: None,
+            kernel_snapshot: None,
+            diagnostics: None,
+            progress_timing: None,
             detail: Detail {
+                actions: None,
                 debug: None,
                 input_file: FileFact {
                     path: "/tmp/.63288.1.gcode".into(),
@@ -2016,6 +2251,8 @@ mod tests {
                 slicer: Some(facts.slicer()),
                 calibration: None,
                 snapshot: None,
+                z_clamp: None,
+                calibration_table: None,
             },
         };
         let v = serde_json::to_value(&meta).unwrap();
@@ -2030,6 +2267,7 @@ mod tests {
             "gcodePath",
             "modelName",
             "build",
+            "kernel",
             "invocation",
             "warnings",
             "warningRefs",
@@ -2044,6 +2282,12 @@ mod tests {
             v["build"], "client · abc1234 · 编译于 2026-11-08 11:10:23 +08:00",
             "构建指纹原样进记录（\"明明修了还在\"时看这一格）"
         );
+        assert_eq!(
+            v["kernel"]["version"], "0.0.19-preview.2",
+            "内核版本进记录（报告页标题下那一行读它）"
+        );
+        assert_eq!(v["kernel"]["commit"], "abc1234");
+        assert_eq!(v["kernel"]["builtAt"], "2026-11-08 11:10:23 +08:00");
         assert_eq!(v["pipeline"][0]["id"], "input");
         assert_eq!(v["pipeline"][0]["elapsedMs"], 96);
         assert_eq!(v["pipeline"][0]["status"], "complete");
@@ -2059,6 +2303,78 @@ mod tests {
         );
         assert!(v["detail"]["tower"]["towerLayers"].is_number());
         assert!(v["detail"]["slicer"]["nozzleDiameter"].is_number());
+    }
+
+    #[test]
+    fn pipeline_phases_and_progress_timing_serialize_as_optional_additions() {
+        let step = PipelineStep {
+            id: "pass1",
+            message: "第一遍扫描: 99%".into(),
+            elapsed_ms: 3074,
+            status: PipelineStatus::Complete,
+            phases: vec![
+                StepPhaseFact {
+                    id: "contact-index",
+                    elapsed_ms: 646,
+                },
+                StepPhaseFact {
+                    id: "glue-emit",
+                    elapsed_ms: 119,
+                },
+            ],
+            detail: None,
+            detail_lines: None,
+        };
+        let v = serde_json::to_value(&step).unwrap();
+        assert_eq!(v["phases"][0]["id"], "contact-index");
+        assert_eq!(v["phases"][0]["elapsedMs"], 646);
+        /* 没有子阶段的步骤不写空数组（旧记录形态不变） */
+        let old = PipelineStep {
+            phases: Vec::new(),
+            ..step
+        };
+        let ov = serde_json::to_value(&old).unwrap();
+        assert!(ov.get("phases").is_none());
+
+        let timing = ProgressTimingRecord {
+            events: 3,
+            longest_gap_ms: 120_000,
+            longest_gap_step: Some("pass1".into()),
+            longest_gap_fraction: Some(0.16),
+            stalls: vec![ProgressStallFact {
+                step: "pass1".into(),
+                waited_ms: 120_000,
+                fraction: Some(0.16),
+            }],
+        };
+        let tv = serde_json::to_value(&timing).unwrap();
+        assert_eq!(tv["longestGapMs"], 120_000);
+        assert_eq!(tv["longestGapStep"], "pass1");
+        assert_eq!(tv["stalls"][0]["waitedMs"], 120_000);
+    }
+
+    /// **内核三格是这一刻跑着的那一个**：版本取 `Cargo.toml` 唯一真值，
+    /// 编译时刻取主程序 exe 的 mtime（不是 build.rs 那一刻），提交取构建期刻的。
+    ///
+    /// 这条拦的是"把版本手抄一份"与"读不到时间就编一个"两种退化。
+    #[test]
+    fn the_kernel_stamp_is_this_build_not_a_guess() {
+        let k = KernelStamp::current();
+        assert_eq!(
+            k.version,
+            crate::runtime::structure::APP_VERSION,
+            "内核版本必须与 CARGO_PKG_VERSION 同源"
+        );
+        assert_eq!(k.commit, crate::GIT_COMMIT);
+        assert_ne!(
+            k.built_at, "unknown",
+            "读不到 exe mtime：检查 fingerprint 换算"
+        );
+        assert!(
+            k.built_at.ends_with("+08:00"),
+            "编译时刻是带偏移的中国时间，实际 `{}`",
+            k.built_at
+        );
     }
 
     /// 熨烫组按**契约键名**落盘 —— 前端 `ReportIroningFacts` 读的就是这几个名字。
@@ -2105,6 +2421,31 @@ mod tests {
         assert_eq!(display_stamp(now), "2026-10-09 22:08:51");
     }
 
+    /// 显示名短尾号：4 位大写字母/数字；同一模型两次切片尾号不同；加在扩展名前。
+    #[test]
+    fn display_gcode_name_gets_a_short_unique_tag() {
+        let a = datetime!(2026-12-21 12:58:51 +8);
+        let b = a + time::Duration::milliseconds(137);
+        let ta = run_tag_at(a);
+        let tb = run_tag_at(b);
+        assert_eq!(ta.len(), 4);
+        assert!(ta
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()));
+        assert_ne!(ta, tb, "相邻两次切片的尾号必须不同");
+
+        assert_eq!(
+            display_gcode_name(Path::new("/tmp/.51968.14.gcode"), "7K2Q"),
+            ".51968.14-7K2Q.gcode"
+        );
+        assert_eq!(
+            display_gcode_name(Path::new("plain.gcode"), "A0BC"),
+            "plain-A0BC.gcode"
+        );
+        assert_eq!(display_gcode_name(Path::new("noext"), "A0BC"), "noext-A0BC");
+        assert_eq!(display_gcode_name(Path::new(""), "A0BC"), "");
+    }
+
     /// 记录写盘后能被读回来（原子写的闭环）。
     #[test]
     fn write_meta_round_trips() {
@@ -2120,11 +2461,14 @@ mod tests {
             machine_type: String::new(),
             preset_path: String::new(),
             gcode_path: "/tmp/x.gcode".into(),
+            gcode_display_name: None,
             // 三级兜底都没拿到 ⇒ 落 null（**不是缺键**：报告页读口按同一把尺子取它）
             model_name: None,
             slicer_pid: Some(99),
             // 旧记录没有这一格 ⇒ 落 null（报告页读口按同一把尺子取它）
             build: None,
+            // 同上：旧记录没有内核三格，读口退回从 `build` 拆
+            kernel: None,
             invocation: invocation(),
             warnings: Vec::new(),
             /* 旧记录那一档：没有指代这一格 ⇒ 落 `null`（读口退回按原文反查键） */
@@ -2141,7 +2485,13 @@ mod tests {
             /* 这一段钉的是"旧记录"那一档：越界几何那一格是后来才有的 ⇒ `null` */
             boundary: None,
             relocation: None,
+            no_sparse_tower: None,
+            tower_txn: None,
+            kernel_snapshot: None,
+            diagnostics: None,
+            progress_timing: None,
             detail: Detail {
+                actions: None,
                 debug: None,
                 input_file: FileFact {
                     path: "/tmp/x.gcode".into(),
@@ -2160,6 +2510,8 @@ mod tests {
                 slicer: None,
                 calibration: None,
                 snapshot: None,
+                z_clamp: None,
+                calibration_table: None,
             },
         };
         write_meta(&paths, &meta).expect("写记录");

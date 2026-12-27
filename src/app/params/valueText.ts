@@ -94,7 +94,7 @@ export function autoLabel(
   tr: Tr,
   opts?: { lookup?: (key: string) => string; unit?: string },
 ): string | null {
-  if (def.field.zeroMeansAuto !== true) return null
+  if (def.field.zeroMeansAuto !== true && def.field.zeroSemantics !== 'Auto') return null
   const n = autoNumber(def, opts?.lookup)
   if (n === null) return tr('params.row.auto')
   const text = formatNum(String(n), displayDecimals(def.unit, def.field.step))
@@ -117,9 +117,17 @@ export function valueText(
   if (raw === '') return tr('params.value.empty')
   if (def === undefined) return raw
   /* 0 有专门含义的字段：读作「自动」而不是 `0.00`（否则等于告诉用户"不挤出"） */
-  if (def.field.zeroMeansAuto === true && raw.trim() !== '' && Number(raw) === 0) {
+  if (
+    (def.field.zeroMeansAuto === true || def.field.zeroSemantics === 'Auto') &&
+    raw.trim() !== '' &&
+    Number(raw) === 0
+  ) {
     const auto = autoLabel(def, tr, { lookup, unit: def.unit ?? undefined })
     if (auto !== null) return auto
+  }
+  /* 注册表登记 0 = 关闭的数值字段：照已有关闭文案显示，不改原文 */
+  if (def.field.zeroSemantics === 'Disabled' && raw.trim() !== '' && Number(raw) === 0) {
+    return tr('params.value.off')
   }
   if (def.field.control === 'switch') {
     return raw === 'true' ? tr('params.value.on') : tr('params.value.off')

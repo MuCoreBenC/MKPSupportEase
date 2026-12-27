@@ -136,8 +136,13 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "IroningCoverageThreshold" => ConfigVal::F64(w.ironing_coverage_threshold),
         "IroningKeepout" => ConfigVal::F64(w.ironing_keepout),
         "IroningKeepoutMode" => ConfigVal::Str(w.ironing_keepout_mode.clone()),
+        "GlueEdgeEnabled" => ConfigVal::Bool(w.glue_edge_enabled?),
         "GlueEdgeLines" => ConfigVal::I64(w.glue_edge_lines),
+        "GlueEdgeLiftHeight" => ConfigVal::F64(w.glue_edge_lift_height?),
         "GlueEdgeLift" => ConfigVal::F64(w.glue_edge_lift),
+        "GlueEdgeSkipEnabled" => ConfigVal::Bool(w.glue_edge_skip_enabled.unwrap_or(false)),
+        "GlueEdgeSkipMargin" => ConfigVal::F64(w.glue_edge_skip_margin),
+        "GlueContactRegionOnly" => ConfigVal::Bool(w.glue_contact_region_only),
         "PrimeTriggerLayers" => ConfigVal::I64(w.prime_trigger_layers),
         "PrimeEnabled" => ConfigVal::Bool(w.prime_enabled),
         "DiskStaggerMode" => ConfigVal::Str(w.disk_stagger_mode.clone()),
@@ -145,8 +150,28 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "DiskStaggerMaxAngle" => ConfigVal::F64(w.disk_stagger_max_angle),
         "DiskStaggerSwingMode" => ConfigVal::Str(w.disk_stagger_swing_mode.clone()),
         "GluePassCount" => ConfigVal::I64(w.glue_pass_count),
+        "GlueGroupMode" => ConfigVal::Str(w.glue_group_mode.clone()),
+        "GlueGroupGap" => ConfigVal::F64(w.glue_group_gap),
+        "GlueGroupSpeedMode" => ConfigVal::Str(w.glue_group_speed_mode.clone()),
+        "GlueGroupSpeedThreshold" => ConfigVal::F64(w.glue_group_speed_threshold),
+        "GlueGroupSpeedLinearEnd" => ConfigVal::F64(w.glue_group_speed_linear_end),
+        "GlueGroupSpeedLong" => ConfigVal::F64(w.glue_group_speed_long),
+        "GlueGroupWaitMode" => ConfigVal::Str(w.glue_group_wait_mode.clone()),
+        "GlueGroupWaitEnabled" => ConfigVal::Bool(w.glue_group_wait_enabled.unwrap_or(false)),
+        "GlueGroupWaitSeconds" => ConfigVal::F64(w.glue_group_wait_seconds),
+        "GlueGroupWaitByLengthEnabled" => {
+            ConfigVal::Bool(w.glue_group_wait_by_length_enabled.unwrap_or(false))
+        }
+        "GlueGroupWaitByLengthMode" => ConfigVal::Str(w.glue_group_wait_by_length_mode.clone()),
+        "GlueGroupWaitThreshold" => ConfigVal::F64(w.glue_group_wait_threshold),
+        "GlueGroupWaitLinearEnd" => ConfigVal::F64(w.glue_group_wait_linear_end),
+        "GlueGroupWaitLongSeconds" => ConfigVal::F64(w.glue_group_wait_long_seconds),
+        "GlueSmallAreaDwellSeconds" => ConfigVal::F64(w.glue_small_area_dwell_seconds),
+        "GlueSmallAreaDwellMaxLength" => ConfigVal::F64(w.glue_small_area_dwell_max_length),
         "GlueZLiftHeight" => ConfigVal::F64(w.glue_z_lift_height),
         "GlueZLiftHeightFirstLayers" => ConfigVal::F64(w.glue_z_lift_height_first_layers),
+        "GlueZLiftSpeed" => ConfigVal::F64(w.glue_z_lift_speed),
+        "GlueZDescendSpeed" => ConfigVal::F64(w.glue_z_descend_speed),
         "BedGlueSpeedMode" => ConfigVal::Str(w.bed_glue_speed_mode.clone()),
         "BedGlueSpeed" => ConfigVal::F64(w.bed_glue_speed),
         "GlueTravelSpeedMode" => ConfigVal::Str(w.glue_travel_speed_mode.clone()),
@@ -188,8 +213,50 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "TowerRibSpeed" => ConfigVal::Str(w.tower_rib_speed.clone()),
         "TowerRibSpeedValue" => ConfigVal::F64(w.tower_rib_speed_value),
         "TowerCustomLayerHeight" => ConfigVal::Str(w.tower_custom_layer_height.clone()),
+        "TowerSmoothTransition" => ConfigVal::Bool(w.tower_smooth_transition),
+        "TowerNoSparseLayers" => ConfigVal::Bool(w.tower_no_sparse_layers),
+        "TowerNoSparseClearanceMargin" => ConfigVal::F64(w.tower_no_sparse_clearance_margin),
+        "TowerNoSparseSupportPurge" => ConfigVal::Bool(w.tower_no_sparse_support_purge),
+        "TowerNoSparseSupportBalcony" => ConfigVal::Bool(w.tower_no_sparse_support_balcony),
+        "TowerNoSparseSupportBalconyLayers" => {
+            ConfigVal::I64(w.tower_no_sparse_support_balcony_layers)
+        }
+        "TowerNoSparseSupportBalconyLength" => {
+            ConfigVal::F64(w.tower_no_sparse_support_balcony_length)
+        }
+        "TowerNoSparseSupportBalconyInside" => {
+            ConfigVal::F64(w.tower_no_sparse_support_balcony_inside)
+        }
+        "TowerNoSparseSupportWipeLength" => ConfigVal::F64(w.tower_no_sparse_support_wipe_length),
+        "TowerNoSparseSupportWipeInside" => ConfigVal::F64(w.tower_no_sparse_support_wipe_inside),
+        "TowerNoSparseSupportMinHeight" => ConfigVal::F64(w.tower_no_sparse_support_min_height),
+        "TowerNoSparseSupportWipePick" => {
+            ConfigVal::Str(w.tower_no_sparse_support_wipe_pick.clone())
+        }
+        "TowerNoSparseSupportBalconySpeed" => {
+            ConfigVal::F64(w.tower_no_sparse_support_balcony_speed)
+        }
+        "TowerNoSparseSupportWipeSpeed" => ConfigVal::F64(w.tower_no_sparse_support_wipe_speed),
+        "TowerNoSparseSupportWipeShape" => {
+            ConfigVal::Str(w.tower_no_sparse_support_wipe_shape.clone())
+        }
+        "TowerNoSparseSupportWipeWidth" => ConfigVal::F64(w.tower_no_sparse_support_wipe_width),
+        "TowerNoSparseSupportLineSpacing" => ConfigVal::F64(w.tower_no_sparse_support_line_spacing),
+        "TowerNoSparseSupportExtrudeScale" => {
+            ConfigVal::F64(w.tower_no_sparse_support_extrude_scale)
+        }
+        "TowerNoSparseSupportSkipTower" => ConfigVal::Bool(w.tower_no_sparse_support_skip_tower),
+        "TowerNoSparseSupportSkipTowerSeconds" => {
+            ConfigVal::F64(w.tower_no_sparse_support_skip_tower_seconds)
+        }
+        "TowerNoSparseSupportSkipRetractMode" => {
+            ConfigVal::Str(w.tower_no_sparse_support_skip_retract_mode.clone())
+        }
+        "TowerNoSparseSupportSkipRetract" => ConfigVal::F64(w.tower_no_sparse_support_skip_retract),
+        "TowerNoSparseSupportSkipPrime" => ConfigVal::F64(w.tower_no_sparse_support_skip_prime),
         "TowerWipeMode" => ConfigVal::Str(w.tower_wipe_mode.clone()),
         "TowerSafeZOffset" => ConfigVal::F64(w.tower_safe_z_offset),
+        "TowerLeaveWipeSpeed" => ConfigVal::F64(w.tower_leave_wipe_speed),
         "TowerTravelSpeed" => ConfigVal::F64(w.tower_travel_speed),
         // ADR-007：0 视为未设置，进校验面的值是 registry 默认 1.0（Go 在 map 构造时替换）
         "TowerFirstLayerFlow" => ConfigVal::F64(if w.tower_first_layer_flow == 0.0 {
@@ -391,6 +458,130 @@ mod tests {
         zero_wiper.wiping.wiper_x = 0.0;
         validate_config(&zero_wiper).expect("wiper_x = 0 与今天一致：第一层不管");
         validate_against_registry(&zero_wiper, &reg, "A1", None).expect("零值豁免");
+    }
+
+    #[test]
+    fn tower_no_sparse_support_new_params_ranges_from_registry() {
+        let reg = load_param_registry();
+        let cfg = cfg_from(
+            "tower_no_sparse_support_balcony = true\n\
+             tower_no_sparse_support_balcony_layers = 3\n\
+             tower_no_sparse_support_balcony_length = 2.0\n\
+             tower_no_sparse_support_balcony_inside = 0.3\n\
+             tower_no_sparse_support_wipe_length = 2.0\n\
+             tower_no_sparse_support_wipe_inside = 0.3\n\
+             tower_no_sparse_support_min_height = 20.0\n",
+        );
+        validate_against_registry(&cfg, &reg, "A1", None).expect("边界内参数应通过");
+
+        let mut margin_ok = cfg_from("tower_no_sparse_clearance_margin = 5.0\n");
+        validate_against_registry(&margin_ok, &reg, "A1", None).expect("余量下限 5.0 应通过");
+        margin_ok.wiping.tower_no_sparse_clearance_margin = 50.0;
+        validate_against_registry(&margin_ok, &reg, "A1", None).expect("余量上限 50.0 应通过");
+        let mut bad_margin = cfg_from("tower_no_sparse_clearance_margin = 4.9\n");
+        assert_eq!(
+            msg(validate_against_registry(&bad_margin, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_clearance_margin value 4.9 is out of range [5, 50]"
+        );
+        bad_margin.wiping.tower_no_sparse_clearance_margin = 50.1;
+        assert_eq!(
+            msg(validate_against_registry(&bad_margin, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_clearance_margin value 50.1 is out of range [5, 50]"
+        );
+
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_balcony_layers = 6;
+        assert_eq!(
+            msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_support_balcony_layers value 6 is out of range [2, 5]"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_balcony_length = 10.1;
+        assert_eq!(
+            msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_support_balcony_length value 10.1 is out of range [0, 10]"
+        );
+        // 0~10mm 内合法（含 0 与 10）。
+        let mut ok = cfg_from("");
+        ok.wiping.tower_no_sparse_support_balcony_length = 10.0;
+        ok.wiping.tower_no_sparse_support_wipe_length = 0.0;
+        validate_against_registry(&ok, &reg, "A1", None).expect("0~10mm 应合法");
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_balcony_inside = -0.1;
+        assert_eq!(
+            msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_support_balcony_inside value -0.1 is out of range [0, 3]"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_wipe_length = 10.1;
+        assert_eq!(
+            msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err()),
+            "param wiping.tower_no_sparse_support_wipe_length value 10.1 is out of range [0, 10]"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_wipe_inside = 3.1;
+        assert!(
+            validate_against_registry(&bad, &reg, "A1", None).is_err(),
+            "擦料线内嵌超过 3 应被拒"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_min_height = 101.0;
+        assert!(
+            validate_against_registry(&bad, &reg, "A1", None).is_err(),
+            "最小高出塔高超过 100 应被拒"
+        );
+
+        // 速度 / 形状 / 宽度 / 线距 / 挤出倍率 / 跳过塔 / 回抽参数的范围与枚举。
+        let mut ok = cfg_from(
+            "tower_no_sparse_support_balcony_speed = 30\n\
+             tower_no_sparse_support_wipe_speed = 30\n\
+             tower_no_sparse_support_wipe_shape = \"u\"\n\
+             tower_no_sparse_support_wipe_width = 1.6\n\
+             tower_no_sparse_support_line_spacing = 0.38\n\
+             tower_no_sparse_support_extrude_scale = 1.0\n\
+             tower_no_sparse_support_skip_tower = true\n\
+             tower_no_sparse_support_skip_tower_seconds = 5.0\n\
+             tower_no_sparse_support_skip_retract_mode = \"custom\"\n\
+             tower_no_sparse_support_skip_retract = -0.5\n\
+             tower_no_sparse_support_skip_prime = 1.0\n",
+        );
+        validate_against_registry(&ok, &reg, "A1", None).expect("新参数默认值应通过");
+        ok.wiping.tower_no_sparse_support_balcony_speed = 4.9;
+        assert!(validate_against_registry(&ok, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_wipe_speed = 301.0;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_wipe_shape = "x".to_string();
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_wipe_width = 10.1;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_line_spacing = 2.1;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_extrude_scale = 5.1;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_skip_tower_seconds = 121.0;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_skip_retract_mode = "x".to_string();
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_skip_retract = 0.5;
+        let err = msg(validate_against_registry(&bad, &reg, "A1", None).unwrap_err());
+        assert!(
+            err.contains("[-5, 0]"),
+            "回抽量应为负值且范围 [-5, 0]：{err}"
+        );
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_skip_retract = -5.1;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
+        let mut bad = cfg_from("");
+        bad.wiping.tower_no_sparse_support_skip_prime = 10.1;
+        assert!(validate_against_registry(&bad, &reg, "A1", None).is_err());
     }
 
     /// 原来第一层写死区间的那 5 个键，现在由**注册表**拦 —— 断言的是「拦得住」，换的是「谁拦的」。

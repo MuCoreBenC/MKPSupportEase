@@ -44,20 +44,19 @@ npm run dev:test-update          # 服务 + tauri dev（源自动指过来）
 ★ 8787 上已经有东西时（上一轮留下的服务、你手动起的一份），它会**起之前先探端口**，
 把占用者（谁、PID）摆出来并给一颗「停掉它」；停掉之后「启动」才解禁。
 
-### 发布序号自动 +1
+### 开发快照身份（旧 bump-serial 已退役）
 
-`PRESET_TEST_BUMP_SERIAL=1`（或 `--bump-serial`，工作台按钮默认带）时，返回的
-`catalog.json` 里 `publishSerial` 往前拨一格 —— **只改响应，盘上一个字节不动**。
+`--channel development`（`npm run dev:test-update` 默认带）时，返回的 `catalog.json`
+显式声明 `sourceChannel=development` + `developmentRevision`，并把 `assetReleases`
+每项的 tag 换成开发快照身份 —— **只改响应，盘上一个字节不动**。
 
-为什么要拨：客户端手上那份目录和这份源同号、内容却不同 ⇒ 逐文件判据给
-`Inconsistent`（"那一代目录不再唯一"），看着像坏了。拨一格就成了正常的
-"云端发了下一版" —— **判据一个字都没放宽**，只是这份模拟源自称发过一版。
+为什么不再拨号：正式身份已是 Tag，没有全局序号可拨。开发源反复生成新内容时，
+客户端靠快照身份判「这是新快照」⇒ 正常更新，不再误报正式源的数据异常。
+开发与正式共用同一套解析 / SHA / 兼容 / 下载逻辑，只是身份来源不同。
 
-★ `publishedAt` **不跟着拨**：它是"这一代目录实际发布的时刻"，只做展示
-（`based_on` 不拿它判新旧）。拿请求时刻顶上去，界面上的「云端新版」会每刷新
-一次就变一个时间。
+★ `publishedAt` 不改写：它是发布时刻，只做展示。
 
-★ 所以：**改完东西 → 重新生成一次 → 客户端点「检查更新」**，就能看见新版。
+★ **改完东西 → 重新生成一次 → 客户端点「检查更新」**，就能看见新版。
 不用发布、不用提交、不用派生任何副本。
 
 ---
@@ -82,7 +81,7 @@ npm run preset-source:dev -- --local-release
 3. 写 `release-preview.json`，`asset.url` 指向 `http://127.0.0.1:8787/delivery/<那支 zip>`。
 
 服务端带 `--local-release` 时对 `/delivery/<名字>` **先查这份目录**，查到就顶掉仓库里
-那一份 —— **只改响应，`presets/delivery/` 一个字节不动**。
+那一份 —— **只改响应，`preset-data/production/delivery/` 一个字节不动**。
 
 ★ **版本号默认取"包里那个版本的下一个预览号"**（`0.0.10-preview.2` → `preview.3`）。
 不这么干的话界面上一张卡都不会出现：客户端只摆**比当前构建新**的候选，而

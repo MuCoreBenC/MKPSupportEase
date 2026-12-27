@@ -34,7 +34,7 @@
 | `postproc.` | 74 | 后处理进度 / 静默档 / 通知 | `src/app/postprocess/*` |
 | `calib.` | 48 | 校准页 | `src/app/calib/*` |
 | `import.` | 26 | 导入 | `src/app/import/*` |
-| `guide.` | 20 | 引导卡 | `src/app/guide/*` |
+| `guide.` | 20 | 保存后提示 / 图片教程 | `src/app/guide/*` |
 | `update.` | 17 | 更新检查与进度 | `src/app/components/UpdateIndicator.tsx` |
 | `tabs.` | 12 | 外壳页签 | `src/app/components/TopTabs.tsx` |
 | `field.` | 10 | 字段控件（数值 / 开关 / 选项） | `src/components/field/*` |

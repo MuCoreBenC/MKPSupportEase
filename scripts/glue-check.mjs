@@ -11,10 +11,10 @@
  *   R1 白落  落笔后没有任何有效位移，紧接着又抬起来         —— 多一套抬/落
  *   R2 贴面飞 落笔状态下一段 XY 位移 > 5mm                   —— 笔尖压着表面走
  *   R3 白抬  抬起来之后整段空走的净位移 = 0                  —— 抬了却没走
- *   R4 丢圆弧 涂胶块内一条 G2/G3 都没有                      —— 路径被拉直（需 --original 才判）
+ *   R4 丢圆弧 涂胶块内一条 G2/G3 都没有                      —— 路径被拉直
  *
  * 用法：
- *   node scripts/glue-check.mjs <导出.gcode> [--original <原始.gcode>] [--json]
+ *   node scripts/glue-check.mjs <导出.gcode> [--json]
  *
  * 退出码：0 = 全部通过；1 = 有违规（CI 可挂）；2 = 参数/读文件出错。
  */
@@ -25,13 +25,10 @@ const LANDING_TRAVEL_MM = 5 // R2 的「长」——只是体检阈值，不是�
 const EPS = 1e-6
 
 function parseArgs(argv) {
-  const out = { file: '', original: '', json: false }
+  const out = { file: '', json: false }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
-    if (a === '--original') {
-      out.original = argv[i + 1] ?? ''
-      i += 1
-    } else if (a === '--json') {
+    if (a === '--json') {
       out.json = true
     } else if (!out.file) {
       out.file = a
@@ -62,11 +59,13 @@ function scan(text) {
     if (s.startsWith(';MKP_BEGIN paint')) {
       inPaint = true
       block += 1
+      events.push({ kind: 'block', line: i + 1, block })
       const m = /z=([\d.]+)/.exec(s)
       layer = m ? Number(m[1]) : NaN
       continue
     }
     if (s.startsWith(';MKP_END paint') || s.startsWith(';MKP_BEGIN swap')) {
+      events.push({ kind: 'block', line: i + 1, block })
       inPaint = false
       continue
     }
@@ -92,9 +91,10 @@ function scan(text) {
       const dir = nz > z + EPS ? 'up' : nz < z - EPS ? 'down' : 'same'
       z = nz
       events.push({ kind: 'z', line: i + 1, z: nz, dir, layer, block })
-      continue
-    }
-    if (nx === null && ny === null) continue
+      // Z 与 XY 同行时不能只记 Z：切片器常写 `G1 X… Y… Z…`，
+      // 丢掉 XY 会让 R1/R2/R3 少算位移、误报白落 / 漏报贴面飞。
+      if (nx === null && ny === null) continue
+    } else if (nx === null && ny === null) continue
 
     const px = nx ?? x
     const py = ny ?? y
@@ -154,6 +154,13 @@ function check(events) {
   }
 
   for (const e of events) {
+    if (e.kind === 'block') {
+      // 每个涂胶块的落 / 抬状态彼此独立，上一块尾部的状态不能带进下一块。
+      closeLand('end')
+      landed = false
+      lift = null
+      continue
+    }
     if (e.kind === 'z') {
       if (e.dir === 'down' && isLandedZ(e)) {
         closeLand('down')
@@ -199,7 +206,7 @@ function check(events) {
 function main() {
   const args = parseArgs(process.argv.slice(2))
   if (!args.file) {
-    console.error('用法：node scripts/glue-check.mjs <导出.gcode> [--original <原始.gcode>] [--json]')
+    console.error('用法：node scripts/glue-check.mjs <导出.gcode> [--json]')
     process.exit(2)
   }
 

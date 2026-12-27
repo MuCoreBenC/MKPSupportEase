@@ -59,17 +59,21 @@ import { api, errorText } from '../../api'
 import { activePresetSnapshot, appStateMutated, useActivePreset } from '../state/appState'
 import {
   deliveryMutated,
+  deliveryRevisionNow,
+  useCatalogRevision,
   useDeliveryRevision,
-  usePresetPrefsRevision,
   useSourceRevision,
 } from '../state/deliveryState'
+import { presetPrefEnabled, usePresetPref, usePresetPrefsRevision } from '../state/presetPrefs'
 import { draftMutated, useDraftRevision } from '../state/draftState'
+import { draftShowsUnsaved, draftViewOf } from '../state/draftSummary'
 import type {
   ActivePreset,
   CopyToSlicerOutcome,
   ArchivedFile,
   CommittedDraft,
   DownloadOutcome,
+  DownloadReceipt,
   DownloadTick,
   Machine,
   CloudVersion,
@@ -82,8 +86,17 @@ import type {
   LocalFileIdentity,
   LocalPresetIdentity,
 } from '../../api'
-import type { SlicerTarget } from '../../api/contract'
-import { isAppError } from '../../api/contract'
+import type {
+  SlicerTarget,
+  AssetResolution,
+  PresetAssetRelease,
+  PresetCompatibilityRule,
+} from '../../api/contract'
+import { CLIENT_ASSET_CAPABILITIES } from '../../api/assetCapabilities'
+import { clientPreviewRangeTextOf, clientRangeTextOf } from './versionRangeText'
+import { refreshRemoteCatalog, type CatalogRefreshResult } from '../shared/catalogRefresh'
+
+export type { CatalogRefreshResult }
 import { useLocale, useT } from '../../i18n'
 import { localizeMachines } from '../shared/dataLabel'
 import { STORAGE } from '../../api/storageKeys'
@@ -92,19 +105,21 @@ import type { DeliveryPresetSource } from './presetTree'
 import {
   applySlicerFilters,
   archivedIds,
-  branchOf,
   buildPresetTree,
   catalogKindToFileKind,
   cloudRows,
-  identityRefOf,
+  filterCountsOf,
   localRows,
   machineNode,
   machinesInScope,
   slicerFilterValues,
+  sourceKeyOf,
+  sourceLabelOf,
 } from './presetTree'
+import { derivePresetActionOf } from './presetDerivedState'
 import type {
-  BranchFilter,
   PresetCloudRow,
+  PresetFilterCounts,
   PresetKindAxis,
   PresetLocalRow,
   PresetRowsInput,
@@ -117,7 +132,15 @@ import type {
   PresetFileState,
   LocalPresetFile,
   PresetVersionInput,
+  SourceFilter,
 } from './presetTree'
+
+/** 台账角标菜单里的一条来源；`count` 是本机属于这条来源的文件数 */
+export interface SourceOption {
+  key: string
+  label: string
+  count: number
+}
 
 export interface PresetData {
   loading: boolean
@@ -136,6 +159,8 @@ export interface PresetData {
    * 因此它**不改目录、不落页级错误**（作者定的产品规则 B：列表照常，只在预设页出现一句提示）。
    */
   needsNewerClient: boolean
+  /** 本机当前预设文件解析失败（文件坏 / 缺字段），与云端目录代次无关 */
+  localPresetUnreadable: boolean
 
   /**
    * 交付预设：目录（catalog）登记的交付预设全量 + 下载区（`mkp/`）现况。
@@ -201,6 +226,7 @@ export interface PresetData {
    * 来源是 `api.getPresetDraftSummary()`；参数页那边一动值就广播（`draftState`）。
    */
   draftPath: string | null
+
   /**
    * **备注覆盖账**（`api.getPresetRemarks()`，键 = 文件身份）：用户改过的副标题。
    * **只有本地表读它**（云端表只读工作台那句 —— 本地改动不许影响云端显示）：
@@ -215,9 +241,11 @@ export interface PresetData {
   setRemark: (key: string, remark: string | null) => Promise<void>
   /**
    * **改一份用户预设的归属**（机型 / 版本）：文件头那两行换成新值，
-   * 回来重读本地文件。机型必须目录里登记的；**版本可自定义**（后端校验机型）。
+   * 回来重读本地文件。机型与版本都可自定义；目录里对得上时用规范写法。
    */
   setLocalMachineVersion: (path: string, machineId: string, versionId: string) => Promise<void>
+  /** 旧摘要副本重绑到当前完整开发快照身份；正文不动 */
+  rebindDevSnapshot: (path: string) => Promise<void>
   /**
    * 正在使用的**唯一那一条**：从底账（`run/active-preset.json`）读出来的，
    * **全表最多一份**，`null` = 一套都还没应用（**不是错误**）。
@@ -241,7 +269,7 @@ export interface PresetData {
    */
   refreshLocal: () => Promise<void>
   /**
-   * **手动向云端要一次目录**（「云端」表那一颗刷新按钮，2026-11-11）。
+   * **手动向云端要一次目录**（预设页那一颗统一刷新按钮，本地与云端两页签共用）。
    *
    * 自动那一趟一整个运行期只走一次（`checkBootstrapOnce`），用户在工作台发了新版
    * 之后不重启就看不到 —— 这一颗把那趟再走一遍，判据与自动那条**完全同源**：
@@ -276,7 +304,7 @@ export interface PresetData {
    *   后端拿这串带前缀的名字去**交付目录**里找，报「目录里没有 presets-local/…」，
    *   本地表那颗「使用」**一份都点不动**。文件名与路径是两个参数，这里必须分开传。
    */
-  apply: (fileName: string, path: string) => Promise<void>
+  apply: (fileName: string, path: string, contentId?: string | null, opId?: string) => Promise<void>
   /**
    * **把交付预设那一份取到本机**（2026-10-09 改判）—— 云端表那两个动作（下载 / 更新）共用它。
    *
@@ -287,7 +315,12 @@ export interface PresetData {
    * 返回值说清这次到底做成了什么（提示条照它说）。
    */
   /** `renameIfTaken`（a04）：撞名时用户点过「导入」再传 `true` —— 自动改名落一份新的 */
-  fetchCloud: (fileName: string, renameIfTaken?: boolean) => Promise<FetchCloudResult>
+  fetchCloud: (
+    fileName: string,
+    renameIfTaken?: boolean,
+    releaseVersion?: string | null,
+    opId?: string,
+  ) => Promise<FetchCloudResult>
   /**
    * **撤销应用** —— 把"当前使用的那一条"撤掉（`api.clearActivePreset()`），然后重读底账。
    *
@@ -326,7 +359,12 @@ export interface PresetData {
     fileName: string,
     onTick?: (tick: DownloadTick) => void,
     place?: boolean,
-  ) => Promise<boolean>
+    opId?: string,
+  ) => Promise<DownloadReceipt>
+  /** 下载前的统一资产解析，与首页套餐共用同一后端命令；索引未发布时返回空结果 */
+  resolveForDownload: (
+    requests: Array<{ assetKind: 'mkp' | 'slicer'; assetKey: string }>,
+  ) => Promise<import('../../api/contract').AssetResolution[]>
   /**
    * **一次处理多份**（批量补齐 / 批量更新）。
    *
@@ -380,7 +418,7 @@ export interface PresetData {
    *
    * `null` = 这一份不认云端（复制出来的那一份，且那个开关关着）。
    */
-  presetSync: (path: string, fetchMissing?: boolean) => Promise<PresetParamSync | null>
+  presetSync: (path: string, fetchMissing?: boolean, opId?: string) => Promise<PresetParamSync | null>
   /**
    * **把逐参数的处理结果一次性写进本地文件**：`adopt` = 用云端新版值、`hold` = 保持本地值。
    * 结构保真地改那几项，写完**重读本地文件**。
@@ -388,7 +426,7 @@ export interface PresetData {
    * ★ 这是「更新」唯一的写入口：**没点确认之前一个字节都不写** ——
    * 无冲突的项自动 adopt、冲突的项按用户选择，全部决定凑齐了才调它一次。
    */
-  applyParamDecisions: (path: string, decisions: ParamDecision[]) => Promise<void>
+  applyParamDecisions: (path: string, decisions: ParamDecision[], opId?: string) => Promise<void>
   /**
    * **重命名一份用户文件**（第十层）：只改名字，字节一个不动。回来**重读本地文件**
    * （列表立刻以磁盘为准），顺手重读使用中指针（它正指着这一份时会跟着改）。
@@ -446,14 +484,13 @@ export interface PresetFeed {
   /** 目录指纹（两端共用契约的 revision；旧世界的"包版本"没有对应物，指纹更诚实） */
   version: string | null
   /**
-   * **发布线身份**（目录的 `catalogId`）+ **这条线的第几号**（`publishSerial`）。
+   * **发布线身份**（目录的 `catalogId`）+ **这条线的第几号**（`publishTag`）。
    *
    * 两格**同生同死**（后端 `Catalog::parse` 拒收只有一格的目录），这里也按一组传：
    * 要么都有、要么都 `null`（= 老目录 / 随包旧版，判不出"第几号"）。
    * 详情面板「发布线」那一行读它；判定（要不要更新）不读它 —— 那在 Rust 侧。
    */
   catalogLine: string | null
-  catalogSerial: number | null
   /**
    * **发布时刻**（catalog 的 `publishedAt`，RFC3339 / UTC）—— 云端表「时间」列的来源，
    * 显示时由前端转本机时区。`null` = 这份目录没带（随包 bootstrap 目录、或旧版发布的
@@ -464,6 +501,23 @@ export interface PresetFeed {
    * 未知」那次误导的根源。改名之后它与目录里那一格同名，读的人不会认错来源。
    */
   publishedAt: string | null
+  /** 数据源通道：official / development；由数据源显式声明 */
+  sourceChannel: string | null
+  /** 发布索引与兼容规则：资产版本选择的唯一输入，前端不自行比较版本 */
+  assetReleases: PresetAssetRelease[]
+  compatibilityRules: PresetCompatibilityRule[]
+  /** 后端统一解析出的可下载版本：`资产类型:资产键` → 解析结果；没解析出不编 */
+  assetResolutions: Record<string, AssetResolution>
+  structureSignature: string | null
+  /** 当前结构规则对应的客户端适用范围（只读展示；判定在后端） */
+  clientRangeText: string | null
+  /** 当前结构规则对应的测试版 / dev 展示范围 */
+  clientPreviewRangeText: string | null
+  /** 文件名 → 这一份产物写出来的时刻（目录 `generatedAtByFile`）；老目录没有 ⇒ 空表 */
+  generatedAtByFile: Record<string, string>
+  /** 交付快照来源更新时间与追溯 commit；缺 = 未知 */
+  sourceUpdatedAt: string | null
+  sourceUpdatedCommit: string | null
   /** 目录里登记的交付文件（**预设页认的那两类**：MKP + 切片器；源头已按 kind 分好类别） */
   presets: DeliveryPresetSource[]
   /** 下载区（`mkp/`）里已有、**且与目录登记一致**的（`PresetFileState = ok`） */
@@ -487,13 +541,34 @@ export interface PresetFeed {
 const EMPTY_PRESET_FEED: PresetFeed = {
   version: null,
   publishedAt: null,
+  sourceChannel: null,
+  assetReleases: [],
+  compatibilityRules: [],
+  assetResolutions: {},
+  structureSignature: null,
+  clientRangeText: null,
+  clientPreviewRangeText: null,
+  generatedAtByFile: {},
+  sourceUpdatedAt: null,
+  sourceUpdatedCommit: null,
   /* 还没读到目录 ⇒ 发布身份也不知道（不是"没有身份"，是"还没问"） */
   catalogLine: null,
-  catalogSerial: null,
   presets: [],
   localPresets: [],
   stale: [],
   localUids: [],
+}
+
+/** 「云端发布」时间只认有效 Tag 的 publishedAt；撤回的 Tag 与目录 publishedAt 都不顶替。 */
+function latestTagPublishedAt(releases: PresetAssetRelease[] | undefined): string | null {
+  return (
+    (releases ?? [])
+      .filter((r) => r.status == null || r.status === 'active')
+      .map((r) => r.publishedAt)
+      .filter((s) => typeof s === 'string' && s.length > 0)
+      .sort()
+      .at(-1) ?? null
+  )
 }
 
 /**
@@ -513,6 +588,8 @@ interface BootstrapResult {
   changed: boolean
   /** 远端有更新但**本客户端读不懂**（`NOT_SUPPORTED`）—— 列表照常，只多一句提示 */
   needsNewerClient: boolean
+  /** 本机当前预设文件解析失败 —— 要去云端重下，不是升级客户端 */
+  localUnreadable: boolean
 }
 
 /**
@@ -524,46 +601,46 @@ interface BootstrapResult {
  *
  * 失败（没网 / 没配源 / 坏档）照抛给调用方 —— 那一句由页面用提示条说，这里不吞。
  */
-export type CatalogRefreshResult = 'same' | 'synced' | 'unreadable'
-
 /**
  * 进入「预设」后的**后台检查**一次远端目录（第十七刀；第三刀下半补 readable / 读不懂那一路）。
  *
  * 判据（作者 2026-10-02，2026-10-04 补）：
  *
- *   - **只检查目录这一代**（`checkRemoteUpdate`：`revision` 内容指纹 + `publishSerial`
+ *   - **只检查目录这一代**（`checkRemoteUpdate`：`revision` 内容指纹 + `publishTag`
  *     发布身份，任一前进 = 有新目录），不碰任何预设文件；
  *   - 有变化才 `applyRemoteUpdate` —— 换的是**本地那一份 catalog**（旧目录自动归档），
  *     **绝不自动下载预设文件**（用户点了"下载"才下）；
  *   - ★ 远端这一代**读不懂**时（`readable === false`，或 `applyRemoteUpdate` 抛回
  *     `NOT_SUPPORTED`）：**不换目录、不报错**，只把 `needsNewerClient` 立起来 ——
- *     预设页那句"此预设需要更新版 SupportEase"由它开（作者定的产品规则 B）；
+ *     预设页那句「云端这一代目录当前客户端读不了」由它开（作者定的产品规则 B）；
  *   - 本次运行只做一次（`checkedBootstrapThisRun`）；
  *   - 其余失败**静默**：没内置源 / 没联网 / 远端还没部署都是开发期的正常状态，
  *     不许因此让预设页报错或弹提示（启动零网络那条纪律的延伸：这里只是"路过时问一声"）。
  */
 async function checkBootstrapOnce(): Promise<BootstrapResult> {
-  const idle: BootstrapResult = { changed: false, needsNewerClient: false }
+  const idle: BootstrapResult = {
+    changed: false,
+    needsNewerClient: false,
+    localUnreadable: false,
+  }
   if (checkedBootstrapThisRun) return idle
   checkedBootstrapThisRun = true
   try {
-    const check = await api.checkRemoteUpdate()
-    if (check.upToDate) return idle
-    /*
-     * 先看能力再落盘：`readable === false` 时**根本不去 apply**（落盘前拦，
-     * 后端那层也会再拦一道并回 NOT_SUPPORTED —— 两道闸说同一件事）。
-     */
-    if (!check.readable) return { changed: false, needsNewerClient: true }
-    await api.applyRemoteUpdate()
-    return { changed: true, needsNewerClient: false }
-  } catch (e: unknown) {
-    /*
-     * `NOT_SUPPORTED` = 远端这一代读不懂（**不是失败**，是"我太旧了"）：
-     * 不当页级错误、不改目录，只立起那句提示。
-     */
-    if (isAppError(e) && e.code === 'NOT_SUPPORTED') {
-      return { changed: false, needsNewerClient: true }
+    /* 被动巡检（不依赖用户点按钮）：当前在用预设能不能被本客户端解析。
+       读不出来是**那份文件**的问题，只提示重新下载，不说客户端旧。 */
+    const activeSupported = await api.checkActivePresetSupport().catch(() => true)
+    if (!activeSupported) {
+      return { changed: false, needsNewerClient: false, localUnreadable: true }
     }
+
+    /* 与手动刷新**同一条内核**：只比目录这一代、读不懂不落盘、换代才广播 */
+    const outcome = await refreshRemoteCatalog()
+    return {
+      changed: outcome === 'synced',
+      needsNewerClient: outcome === 'unreadable',
+      localUnreadable: false,
+    }
+  } catch {
     /* 没配源 / 离线 / 远端没部署 / 坏档：都不该让预设页出问题 —— 静默略过 */
     return idle
   }
@@ -621,6 +698,8 @@ export function usePresetData(importRevision = 0): PresetData {
   const [localIds, setLocalIds] = useState<string[]>([])
   /* 远端这一代读不懂（NOT_SUPPORTED）：独立于 `error`，不挡列表、只开一句提示 */
   const [needsNewerClient, setNeedsNewerClient] = useState(false)
+  /* 本机当前预设文件解析失败：提示重新下载，不指向软件更新 */
+  const [localUnreadable, setLocalUnreadable] = useState(false)
   /* 本地文件：用户自己的预设（`presets-local/`）。盘当底账 —— 首屏读一次；产生它的动作在下一层 */
   const [localPresets, setLocalPresets] = useState<LocalPresetFile[]>([])
   /* 使用中指针：AppState 唯一客户端订阅 —— 本页是写方之一，但快照同样只从客户端来 */
@@ -707,6 +786,32 @@ export function usePresetData(importRevision = 0): PresetData {
        */
       api.getPresetSource().catch(() => null),
     ])
+    /*
+     * 可下载版本只问后端解析器（首页下载与主按钮走同一出口），前端不照 assetReleases
+     * 自己挑——当前客户端的字段能力会让它回落到旧版，那正是截图里 0.0.20.7 的来源。
+     * 解析不出来就不显示这一格，不编一个"可下载版本"。
+     */
+    const resolutionRequests = [
+      ...new Map(
+        catalog.files.flatMap((f): [string, { assetKind: 'mkp' | 'slicer'; assetKey: string }][] => {
+          const kind = catalogKindToFileKind(f.kind)
+          if (kind === null) return []
+          const assetKey = f.versionId === '' ? f.machineId : `${f.machineId}/${f.versionId}`
+          return [
+            [
+              `${kind}:${assetKey}`,
+              {
+                assetKind: kind === 'mkp_preset' ? 'mkp' : 'slicer',
+                assetKey,
+              },
+            ],
+          ]
+        }),
+      ).values(),
+    ]
+    const resolutions = await api
+      .resolveAssetVersions(resolutionRequests, CLIENT_ASSET_CAPABILITIES)
+      .catch(() => [] as AssetResolution[])
     setArchived(keep)
     setCloudVersions(versions)
     /*
@@ -781,14 +886,25 @@ export function usePresetData(importRevision = 0): PresetData {
     const staleList = listed.filter((p) => p.state === 'old' || p.state === 'tampered')
     return {
       version: catalog.revision,
-      /* 发布时刻跟着目录走：随包 / 旧版目录没有这一格 → null（界面照实说未知） */
-      publishedAt: catalog.publishedAt ?? null,
+      /* 云端发布 = 有效 Tag 的发布时间；没有 Tag 记录就 null（界面照实说未知） */
+      publishedAt: latestTagPublishedAt(catalog.assetReleases),
+      sourceChannel: catalog.sourceChannel ?? null,
+      assetReleases: catalog.assetReleases ?? [],
+      compatibilityRules: catalog.compatibilityRules ?? [],
+      assetResolutions: Object.fromEntries(
+        resolutions.map((r) => [`${r.assetKind}:${r.assetKey}`, r]),
+      ),
+      structureSignature: catalog.structureSignature ?? null,
+      clientRangeText: clientRangeTextOf(catalog),
+      clientPreviewRangeText: clientPreviewRangeTextOf(catalog),
+      generatedAtByFile: catalog.generatedAtByFile ?? {},
+      sourceUpdatedAt: catalog.sourceUpdatedAt ?? null,
+      sourceUpdatedCommit: catalog.sourceUpdatedCommit ?? null,
       /*
        * **发布身份两格一组**（2026-10-28）：后端保证同生同死，这里不再各自兜底 ——
        * 只有一格就当没有（那种目录本来就过不了解析）。
        */
       catalogLine: catalog.catalogId ?? null,
-      catalogSerial: catalog.publishSerial ?? null,
       presets: listed,
       localPresets: localList,
       stale: staleList,
@@ -808,11 +924,14 @@ export function usePresetData(importRevision = 0): PresetData {
    * 读失败照抛（调用方决定怎么说）——失败不写快照，保持上一份。
    */
   const readSeqRef = useRef(0)
+  /** 最近一次重读对过的投递面代次。写命令返回前自己读一次时记下它，effect 就不必再双读 */
+  const feedReadRevisionRef = useRef(-1)
   const readPresetFeedInto = useCallback(async (): Promise<void> => {
     const seq = ++readSeqRef.current
     const next = await readPresetFeed()
     if (seq !== readSeqRef.current) return
     setDelivery(next)
+    feedReadRevisionRef.current = deliveryRevisionNow()
   }, [readPresetFeed])
 
   /*
@@ -882,6 +1001,28 @@ export function usePresetData(importRevision = 0): PresetData {
     })
   }, [])
 
+  /*
+   * 使用中预设换机型时，把筛选跟过去（作者：默认该显示刚才正在用的那一台）。
+   * 页面常驻不重挂载，`applyTree` 只在挂载 / 换代时落地一次，之后 active 变了筛选停在旧机型。
+   * 首次落地仍归 applyTree：这里只认「见过的机型换了」——手动点选只改 at 不改 active，
+   * 不会被覆盖；换代重读时 active 没变，也不打断用户当前的选择。
+   */
+  const activeMachineId = active?.machineId ?? ''
+  const activeVersionId = active?.versionId ?? ''
+  const seenActiveMachineRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (activeMachineId === '') return
+    const live = machines.find((m) => m.id === activeMachineId)
+    /* 目录还没读到这台（首屏两路异步）：等 machines 到位再判，不提前记 seen */
+    if (live === undefined) return
+    const prev = seenActiveMachineRef.current
+    seenActiveMachineRef.current = activeMachineId
+    if (prev === null || prev === activeMachineId) return
+    const version = live.versions.find((v) => v.id === activeVersionId) ?? live.versions[0]
+    if (version === undefined) return
+    setAt({ machineId: live.id, versionId: version.id })
+  }, [activeMachineId, activeVersionId, machines])
+
   useEffect(() => {
     let alive = true
 
@@ -898,9 +1039,8 @@ export function usePresetData(importRevision = 0): PresetData {
       setLocalPresets(localPresets)
       setLocalIndex(index)
       setRemarks(marks)
-      setDraftPath(
-        draft !== null && draft.dirty && draft.changed > 0 ? (draft.path ?? null) : null,
-      )
+      const draftView = draftViewOf(draft)
+      setDraftPath(draftShowsUnsaved(draftView) ? draftView.path : null)
 
       if (!alive) return
       await applyTree(treeRead)
@@ -936,6 +1076,7 @@ export function usePresetData(importRevision = 0): PresetData {
           if (!alive) return
           /* 远端读不懂：立起那句提示（列表照常，不动 error、不动目录） */
           setNeedsNewerClient(boot.needsNewerClient)
+          setLocalUnreadable(boot.localUnreadable)
           if (boot.changed) {
             /* 目录换过了，重读一遍（同一条出口，代次守卫管着先后） */
             await readPresetFeedInto().catch(() => {})
@@ -996,11 +1137,20 @@ export function usePresetData(importRevision = 0): PresetData {
   const deliveryRevision = useDeliveryRevision()
   useEffect(() => {
     if (!ready) return
-    /* 走那条带守卫的出口（`readPresetFeedInto`）：这次重读与首屏 / 换目录后的重读
-       并发时，晚发起的那次才算数 —— 旧读晚回来不许覆盖新快照 */
-    void readPresetFeedInto().catch(() => {
-      /* 读不到就保持旧数据 —— 与首屏同一条纪律：不把这一路升格成整页错误 */
-    })
+    /*
+     * 写命令返回前若已显式重读过这一代（`feedReadRevisionRef`），这里就不再读一遍 ——
+     * 那次重读就在广播之后，正是为了让行状态赶在守卫释放前刷新。
+     * 别的页写的（首页下载并使用等）本页没读过，仍从这条订阅重读。
+     */
+    if (feedReadRevisionRef.current < deliveryRevision) {
+      void readPresetFeedInto().catch(() => {
+        /* 读不到就保持旧数据 —— 与首屏同一条纪律：不把这一路升格成整页错误 */
+      })
+      /* 数据变更后被动巡检：下载进来的预设若不被本客户端支持，主动立提示 */
+      void api.checkActivePresetSupport().then((ok) => {
+        setLocalUnreadable(!ok)
+      }).catch(() => {})
+    }
     /*
      * **本地文件也要重读**：投递面变了 = 云端那一份的字节可能刚被取回来（「使用」按需取回、
      * 「另存为本地预设」也会先取一份），而 `presets-local/` own 目录里也可能刚多出一份
@@ -1064,14 +1214,14 @@ export function usePresetData(importRevision = 0): PresetData {
     if (!ready) return
     void api
       .getPresetDraftSummary()
-      /* `dirty` 这一道**必须**在（2026-10-19）：`begin_preset_edit` 一打开就写出草稿文件，
-         "只打开过、一个字没改"也会有一份摘要 —— 不看不脏，那枚橙点会当场误亮。
-         契约与头注的口径都是"**真改过才算**"（`PresetDraftSummary.dirty`）。 */
-      .then((d) =>
-        setDraftPath(d !== null && d.dirty && d.changed > 0 ? (d.path ?? null) : null),
-      )
+      /* 改没改只认后端那格 `state`：`begin_preset_edit` 一打开就写出草稿文件，
+         "只打开过、一个字没改"是 `clean` —— 那枚橙点不会误亮。 */
+      .then((d) => {
+        const view = draftViewOf(d)
+        setDraftPath(draftShowsUnsaved(view) ? view.path : null)
+      })
       .catch(() => {
-        /* 读不到就保持上一眼看到的 —— 一个标记不值得把列表带崩 */
+        /* 读失败保留上一眼看到的标记 —— 不把未知当成没有草稿去清掉它 */
       })
   }, [draftRevision, ready])
 
@@ -1103,6 +1253,7 @@ export function usePresetData(importRevision = 0): PresetData {
       const boot = await checkBootstrapOnce().catch(() => null)
       if (!alive || boot === null) return
       setNeedsNewerClient(boot.needsNewerClient)
+      setLocalUnreadable(boot.localUnreadable)
       /* 无论换没换目录都重读一遍：新源的自述与它登记的文件可能全都不同 */
       await readPresetFeedInto().catch(() => {})
       await readLocalPresets().catch(() => {})
@@ -1117,6 +1268,30 @@ export function usePresetData(importRevision = 0): PresetData {
       alive = false
     }
   }, [sourceRevision, readPresetFeedInto, readLocalPresets, readTree, applyTree])
+
+  /*
+   * 目录换代（手动刷新 / 后台巡检 / 换源 / 下载前自动补齐）→ 预设页的交付表与机型树也重读。
+   * 本页自己按刷新按钮时 `refreshCatalog` 已经读过一遍，这里多跑一趟是幂等的；
+   * 关键是**别的路径**把目录换掉时也不能让预设页停在旧目录上。
+   */
+  const catalogRevision = useCatalogRevision()
+  const catalogRevRef = useRef(catalogRevision)
+  useEffect(() => {
+    if (catalogRevision === catalogRevRef.current) return
+    catalogRevRef.current = catalogRevision
+    let alive = true
+    void (async () => {
+      await readPresetFeedInto().catch(() => {})
+      await readLocalPresets().catch(() => {})
+      if (!alive) return
+      await readTree()
+        .then(applyTree)
+        .catch(() => {})
+    })()
+    return () => {
+      alive = false
+    }
+  }, [catalogRevision, readPresetFeedInto, readLocalPresets, readTree, applyTree])
 
   /*
    * **对外只说"重读本地那一侧"**（2026-10-20）：切进「云端」那一页时要它刷新那三态，
@@ -1134,19 +1309,19 @@ export function usePresetData(importRevision = 0): PresetData {
    * 由页面说话（`same` / `synced` / `unreadable`）；失败照抛，不在这里吞。
    */
   const refreshCatalog = useCallback(async (): Promise<CatalogRefreshResult> => {
-    const check = await api.checkRemoteUpdate()
-    if (check.upToDate) {
+    /* 与打开模型框**同一条内核**：只比目录这一代、读不懂不落盘、换代才广播 */
+    const outcome = await refreshRemoteCatalog()
+    if (outcome === 'same') {
       /* 同一代：只把本机那一侧对一眼（扫盘 + 账本，不再发第二条网络） */
-      await readLocalPresets().catch(() => {})
+      await readLocalPresets()
       setNeedsNewerClient(false)
       return 'same'
     }
-    if (!check.readable) {
-      /* 读不懂就不换目录（与自动那条同一道闸）—— 页面去开「需升级」那句 */
+    if (outcome === 'unreadable') {
+      /* 读不懂就不换目录 —— 页面去开「需升级」那句 */
       setNeedsNewerClient(true)
       return 'unreadable'
     }
-    await api.applyRemoteUpdate()
     setNeedsNewerClient(false)
     /* 目录换了：两张表都以新目录为准重读（同一条出口，代次守卫管着先后） */
     await readPresetFeedInto().catch(() => {})
@@ -1214,11 +1389,14 @@ export function usePresetData(importRevision = 0): PresetData {
    * 不 catch：失败要传到页面上说出来（没下载就应用、SHA 对不上这两种失败
    * 就是从这里冒上去的）。
    */
-  const apply = useCallback(async (fileName: string, path: string) => {
+  const apply = useCallback(
+    async (fileName: string, path: string, contentId?: string | null, opId?: string) => {
     /* 用户线：**文件名与路径分开传**（后端认 origin=local + path 那道闸，见接口注释） */
-    await api.applyActivePreset(fileName, 'local', path)
+    await api.applyActivePreset(fileName, 'local', path, contentId, opId)
     appStateMutated()
-  }, [])
+    },
+    [],
+  )
 
   const clearApply = useCallback(async () => {
     await api.clearActivePreset()
@@ -1240,6 +1418,8 @@ export function usePresetData(importRevision = 0): PresetData {
       return await api.copyToSlicer(fileName, slicer, account)
     } finally {
       setSlicerCopied(await api.getSlicerCopied())
+      /* 切片器那份也是投递面的一部分：BBS 页的「我们发的」认同一本代次 */
+      deliveryMutated()
     }
   }, [])
 
@@ -1247,10 +1427,11 @@ export function usePresetData(importRevision = 0): PresetData {
    * 交付预设那一路的「下载」：走新世界下载管道，落进下载区 `mkp/`。
    * 不 catch：失败传给页面说出来，与 `apply` / `copy` 同一条规矩。（「应用」走上面那一个。）
    *
-   * 写完**只广播**（`deliveryMutated()`）：本页与别的页都从订阅里重读那一路 ——
-   * 这里是"写下 / 移出投递面"的四个出口之一，不再各自显式重读一次（单一触发路径）。
+   * 写完广播并**在本命令里等本页重读完成**：行状态赶在动作守卫释放前刷新，
+   * 右键菜单再点同一个动作时已读到"本地已有"，不会再进第二次下载。
+   * 别的页仍从订阅里重读（订阅见 `feedReadRevisionRef` 那一段）。
    *
-   * ★ 2026-11-18：下载**同时放进切片器**（后端 `download_runtime_file` 里那一手）。
+   * ★ 下载**同时放进切片器**（后端 `download_runtime_file` 里那一手）。
    * 回来重读「已放入」，并把结论交回页面 —— 提示条按它说实话：放进了 / 本机没有
    * 切片器目录、得自己点「放入」。
    *
@@ -1262,21 +1443,20 @@ export function usePresetData(importRevision = 0): PresetData {
       fileName: string,
       onTick?: (tick: DownloadTick) => void,
       place = true,
-    ): Promise<boolean> => {
-      let placed = false
+      opId?: string,
+    ): Promise<DownloadReceipt> => {
       try {
-        await api.downloadCatalogFile(fileName, onTick, place)
+        return await api.downloadCatalogFile(fileName, onTick, place, opId)
       } finally {
         /* 成没成都广播：`deliver` 是"先归档旧份、再换新"，失败也可能动过盘 ——
            宁可多读一次，不赌"失败 = 没变"（与首页 `applyCurrent` 同一条） */
         deliveryMutated()
+        await readPresetFeedInto().catch(() => {})
         const copied = await api.getSlicerCopied().catch(() => null)
         if (copied !== null) setSlicerCopied(copied)
-        placed = copied?.includes(fileName) ?? false
       }
-      return placed
     },
-    [],
+    [readPresetFeedInto],
   )
 
   /*
@@ -1288,13 +1468,20 @@ export function usePresetData(importRevision = 0): PresetData {
    * **不广播 app-state**：这条命令一个应用状态都不碰（不设当前使用、不碰草稿）。
    */
   const fetchCloud = useCallback(
-    async (fileName: string, renameIfTaken = false): Promise<FetchCloudResult> => {
-      const done = await api.fetchCloudPreset(fileName, renameIfTaken)
+    async (
+      fileName: string,
+      renameIfTaken = false,
+      releaseVersion?: string | null,
+      opId?: string,
+    ): Promise<FetchCloudResult> => {
+      const done = await api.fetchCloudPreset(fileName, renameIfTaken, releaseVersion, opId)
       deliveryMutated()
+      /* 重读失败要回话，不能留一张旧表让用户以为下载没生效 */
+      await readPresetFeedInto()
       await readLocalPresets()
       return done
     },
-    [readLocalPresets],
+    [readLocalPresets, readPresetFeedInto],
   )
 
   /*
@@ -1320,9 +1507,15 @@ export function usePresetData(importRevision = 0): PresetData {
   const commitTextDraft = useCallback(async () => {
     const done = await api.commitTextDraft()
     await readLocalPresets()
+    /*
+     * 整份写回改了盘上字节与来源记录：投递面那一账要跟着走，
+     * 本页与别的页对这一份的判定才会一起翻过来。
+     */
+    deliveryMutated()
+    await readPresetFeedInto().catch(() => {})
     draftMutated()
     return done
-  }, [readLocalPresets])
+  }, [readLocalPresets, readPresetFeedInto])
 
   /*
    * **「云端更新」那条链**（2026-10-10）：读差异账 + 把用户的处理结果**一次性**写进本地文件。
@@ -1331,24 +1524,32 @@ export function usePresetData(importRevision = 0): PresetData {
    * 前端不拼 TOML、不猜冲突；「更新」那个流程（无冲突自动采用、冲突让用户选）见 `PagePresets`。
    */
   const presetSync = useCallback(
-    (path: string, fetchMissing = false) => api.getPresetParamSync(path, fetchMissing),
+    (path: string, fetchMissing = false, opId?: string) =>
+      api.getPresetParamSync(path, fetchMissing, undefined, opId),
     [],
   )
 
   const applyParamDecisions = useCallback(
-    async (path: string, decisions: ParamDecision[]) => {
+    async (path: string, decisions: ParamDecision[], opId?: string) => {
       /*
        * `decisions` 可以是空的（2026-10-20「应用 0 项」）—— 那一样是写：
        * 值一个不动，云端的注释 / 新字段 / 时间戳与来源记录推进（「有新版」就此收场）。
        */
-      await api.applyPresetParamDecisions(path, decisions)
+      await api.applyPresetParamDecisions(path, decisions, undefined, opId)
       await readLocalPresets()
+      /*
+       * 来源记录推进到云端当前版 ⇒ 云端行那份认领要翻成「本地已有」。
+       * 投递面广播 + 本页重读（带代次守卫），让预设页与别的页一起翻状态。
+       */
+      deliveryMutated()
+      /* 更新已落盘却重读失败 ⇒ 让调用方照实报错，不许停在旧状态 */
+      await readPresetFeedInto()
       /* 盘上那份刚被改过（大小与时刻变了）—— 列表标记顺手对一眼 */
       draftMutated()
       /* 决定账（状态账）也动了 —— 云端更新那一段的读法跟着刷新 */
       appStateMutated()
     },
-    [readLocalPresets],
+    [readLocalPresets, readPresetFeedInto],
   )
 
   /*
@@ -1470,7 +1671,7 @@ export function usePresetData(importRevision = 0): PresetData {
   /*
    * **改一份用户预设的归属**（机型 / 版本）：写完重读本地文件 ——
    * 归属是文件头里那两行，重读之后列表的机型 / 版本两列以文件为准。
-   * 机型必须目录里登记的；版本可自定义（不认识的照原文显示）。
+   * 机型与版本都可自定义（不认识的照原文显示）。
    *
    * ★★ 2026-10-14 补 `deliveryMutated()`：改的是**文件头那两行**（真写盘），
    *   而归属正是预设抽屉**分组的依据**（`localPickerRows` 按 `basedOn*`/`machineId` 摊组）
@@ -1481,6 +1682,22 @@ export function usePresetData(importRevision = 0): PresetData {
       await api.setLocalPresetMachineVersion(path, machineId, versionId)
       await readLocalPresets()
       deliveryMutated()
+      /*
+       * 归属就是「当前生效」那条的身份：前端也重读一次底账（桌面端事件与它去重），
+       * 浏览器 mock 没有事件，靠这句让首页 / 抽屉同帧换版本。
+       */
+      appStateMutated()
+    },
+    [readLocalPresets],
+  )
+
+  /** 旧摘要副本重绑到当前完整开发快照：只改来源记录，正文不动。 */
+  const rebindDevSnapshot = useCallback(
+    async (path: string) => {
+      await api.rebindDevSnapshot(path)
+      await readLocalPresets()
+      deliveryMutated()
+      appStateMutated()
     },
     [readLocalPresets],
   )
@@ -1493,9 +1710,10 @@ export function usePresetData(importRevision = 0): PresetData {
     async (fileNames: string[], onTick?: (tick: DownloadTick) => void, place = true) => {
       const outcomes = await api.downloadCatalogFiles(fileNames, onTick, place)
       deliveryMutated()
+      await readPresetFeedInto().catch(() => {})
       return outcomes
     },
-    [],
+    [readPresetFeedInto],
   )
 
   const machineId = at?.machineId ?? ''
@@ -1507,6 +1725,7 @@ export function usePresetData(importRevision = 0): PresetData {
     loading: error === null && !ready,
     error,
     needsNewerClient,
+    localPresetUnreadable: localUnreadable,
     machines: machinesShown,
     machineId,
     versionId,
@@ -1533,6 +1752,13 @@ export function usePresetData(importRevision = 0): PresetData {
     archived,
     cloudVersions,
     downloadPreset,
+    /**
+     * 下载前的统一资产解析（与首页套餐共用同一后端命令）。
+     * 页面只传资产身份，版本/Tag/兼容性由唯一解析器决定；索引未发布时返回空结果。
+     */
+    resolveForDownload: (
+      requests: Array<{ assetKind: 'mkp' | 'slicer'; assetKey: string }>,
+    ) => api.resolveAssetVersions(requests, CLIENT_ASSET_CAPABILITIES),
     downloadPresetBatch,
     beginTextEdit,
     readLocalOriginText,
@@ -1554,6 +1780,7 @@ export function usePresetData(importRevision = 0): PresetData {
     remarks,
     setRemark,
     setLocalMachineVersion,
+    rebindDevSnapshot,
   }
 }
 
@@ -1675,7 +1902,7 @@ export interface PresetPage {
    * 落 localStorage，纯前端排序。★ 不是集合 —— 顺序是有意义的，见 `PINNED_KEY` 那段。
    */
   pinned: string[]
-  togglePin: (pinKey: string) => void
+  togglePin: (pinKey: string, legacyKeys?: string[]) => void
 
   /**
    * 表头那一列怎么排（2026-10-16 作者：每列都能点）。落会话 —— 与搜索词同一条理由
@@ -1711,16 +1938,21 @@ export interface PresetPage {
   setQuery: (next: string) => void
   searching: boolean
   /**
-   * 本地表的**分支筛选**（当前分支 / 全部 / 没有来源）。
-   *
-   * `branches.length < 2` 时页面不渲染这个下拉 —— 只有一个分支的用户看不到它。
+   * 本地表的**来源筛选**（当前来源 / 全部 / 没有来源 / 指定来源）。
+   * 默认只显示当前来源 + 没有来源的文件；其他来源默认藏起来。
    */
-  branchFilter: BranchFilter
-  setBranchFilter: (next: BranchFilter) => void
-  /** 本机出现过的来源分支（含当前这一支），已排序 */
-  branches: string[]
-  /** 当前源的分支；自建源没有 ref ⇒ `null` */
-  currentBranch: string | null
+  sourceFilter: SourceFilter
+  setSourceFilter: (next: SourceFilter) => void
+  /** 本机出现过的完整来源身份（含当前这一条），按显示名排序 */
+  sources: SourceOption[]
+  /** 当前源的完整身份；没配源 ⇒ `null` */
+  currentSource: string | null
+  /** 默认档下被藏起来的其他来源文件数；0 时台账不给入口 */
+  hiddenSourceCount: number
+  /** 没有来源记录的文件数，供「没有来源」那一档显示 */
+  unfiledCount: number
+  /** 筛选菜单右侧的数字：机型数按当前来源档算，来源数按当前机型档算 */
+  filterCounts: PresetFilterCounts
 
   /**
    * 切片器的喷嘴 / 层高筛选。MKP 没有这两个字段 ——
@@ -1756,6 +1988,10 @@ export interface PresetPage {
 export function usePresetPage(data: PresetData): PresetPage {
   /* 两张表要措辞（行上的「下载区 mkp · …」那种），所以这一层也要取当前语言 */
   const tr = useT()
+  const locale = useLocale()
+  /* 复制件是否跟云端：同一份共享快照；读不到/读失败时按「不跟随」保守派生（不写回偏好） */
+  const copiesPref = usePresetPref('copiesFollowCloud')
+  const copiesFollowCloud = presetPrefEnabled(copiesPref)
   /*
    * 搜索词与两条分段控件都记在会话里：切到参数页对一眼再回来，不该复位成「MKP / 本地」
    * 并把搜索词清空（见 useSessionState 的理由）。默认落在 MKP + 本地 —— 用户打开这一页
@@ -1778,11 +2014,11 @@ export function usePresetPage(data: PresetData): PresetPage {
   const [kind, setKind] = useSessionState<PresetKindAxis>('presets.kind', 'mkp')
   const [scope, setScope] = useSessionState<PresetScopeAxis>('presets.scope', 'local')
   /*
-   * 本地表按**来源分支**筛。默认「当前分支 + 没有来源」—— 只有一个分支时这个下拉
-   * 根本不出现，普通用户看不到分支这回事。
+   * 本地表按**完整来源身份**筛。默认「当前来源 + 没有来源」—— 别的来源仍在盘上，
+   * 但默认不列；只有台账角标出现时用户才有机会看到它们。
    */
-  const [branchFilter, setBranchFilter] = useSessionState<BranchFilter>(
-    'presets.branch',
+  const [sourceFilter, setSourceFilter] = useSessionState<SourceFilter>(
+    'presets.source',
     'current',
   )
   /* 切片器的喷嘴 / 层高筛选。空串 = 「全部」。落会话：切页对一眼回来不该复位 */
@@ -1838,11 +2074,19 @@ export function usePresetPage(data: PresetData): PresetPage {
     key: 'name',
     dir: 'family',
   })
+  /* 旧会话里存的是 `time` / `publishedTime`；表头已换成 `displayTime`，归一一次 */
+  useEffect(() => {
+    if ((sort.key as string) === 'time' || (sort.key as string) === 'publishedTime') {
+      setSort({ ...sort, key: 'displayTime' })
+    }
+  }, [sort, setSort])
   /* ★ `useSessionState` 的 setter 只收值（不收 updater），所以这里读当前 `sort` 现算 */
   const toggleSort = useCallback(
     (key: PresetSortKey) => {
       const next = ((): PresetSortDir => {
-        if (sort.key !== key) return key === 'time' ? 'desc' : 'asc'
+        if (sort.key !== key) {
+          return key === 'displayTime' ? 'desc' : 'asc'
+        }
         /* 同一列再点：名称列走三循环，别的列只在升 / 降之间换 */
         if (key !== 'name') return sort.dir === 'asc' ? 'desc' : 'asc'
         if (sort.dir === 'family') return 'asc'
@@ -1853,12 +2097,14 @@ export function usePresetPage(data: PresetData): PresetPage {
     [sort, setSort],
   )
 
-  const togglePin = useCallback((pinKey: string) => {
+  const togglePin = useCallback((pinKey: string, legacyKeys?: string[]) => {
     setPinned((now) => {
       /* 新建一个数组而不是改原来那个：React 靠引用变化才重画这张表 */
-      const next = now.includes(pinKey)
-        ? /* 取消置顶：删掉它，其余的相对顺序不动 */
-          now.filter((k) => k !== pinKey)
+      const keys = [pinKey, ...(legacyKeys ?? [])]
+      const pinnedNow = keys.some((k) => now.includes(k))
+      const next = pinnedNow
+        ? /* 取消置顶：删掉当前键与旧 contentId/路径别名，其余相对顺序不动 */
+          now.filter((k) => !keys.includes(k))
         : /* 置顶：**追加到末尾** —— 末尾 = 最近一次点的（显示时倒过来读，它就在最前） */
           [...now, pinKey]
       writePinned(next)
@@ -1877,25 +2123,53 @@ export function usePresetPage(data: PresetData): PresetPage {
   )
 
   /*
-   * **本机出现过的来源分支**（含当前这一支）—— 只决定"要不要给下拉"。
-   *
-   * 只有一个分支时不出现任何分支控件：普通用户不该知道分支是什么。
+   * 菜单右侧的数字按"另一列维持当前值"算，与本地表同一套判据
+   * （类型档 / 机型归属 / 来源 / 搜索词）。
    */
-  const branchInfo = useMemo(() => {
-    const seen = new Set<string>()
+  const filterCounts = useMemo(
+    () =>
+      filterCountsOf(data.local, {
+        machineIds: data.machines.map((m) => m.id),
+        machineId: data.machineId,
+        sourceFilter,
+        currentSource: data.sourceIdentity ?? null,
+        kind,
+        query: deferredQuery,
+      }),
+    [data, deferredQuery, kind, sourceFilter],
+  )
+
+  /*
+   * **本机出现过的完整来源**（含当前这一条）—— 决定菜单里有哪些档。
+   * 按身份原文去重：同一 ref、不同仓库或自建源地址/端口/目录都算不同来源。
+   * 行尾的数字是**当前机型档下**的，不是全盘数。
+   */
+  const sourceInfo = useMemo(() => {
+    const keys = new Set<string>()
     for (const f of data.local) {
-      const ref = branchOf(f.basedOnFacts)
-      if (ref !== null) seen.add(ref)
+      const key = sourceKeyOf(f.basedOnFacts)
+      if (key !== null) keys.add(key)
     }
-    const current = identityRefOf(data.sourceIdentity)
-    if (current !== null) seen.add(current)
-    return { branches: [...seen].sort((a, b) => a.localeCompare(b)), current }
-  }, [data.local, data.sourceIdentity])
+    const current = data.sourceIdentity ?? null
+    if (current !== null) keys.add(current)
+    const sources: SourceOption[] = [...keys]
+      .map((key) => ({
+        key,
+        label: sourceLabelOf(key) ?? key,
+        count: filterCounts.source.byKey[key] ?? 0,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+    const hiddenSourceCount =
+      current === null ? 0 : sources.reduce((n, s) => n + (s.key === current ? 0 : s.count), 0)
+    return { current, sources, hiddenSourceCount }
+  }, [data.local, data.sourceIdentity, filterCounts])
 
   /* 两张表的输入是同一份 —— 拼一次，两个纯函数各取所需 */
   const input = useMemo(
     (): PresetRowsInput => ({
       machines,
+      locale,
+      allMachineIds: data.machines.map((m) => m.id),
       machineId: data.machineId,
       local: data.local,
       localIndex: data.localIndex,
@@ -1909,20 +2183,23 @@ export function usePresetPage(data: PresetData): PresetPage {
       pinned,
       sort,
       deliveryPresets: data.delivery.presets,
+      assetReleases: data.delivery.assetReleases,
+      assetResolutions: data.delivery.assetResolutions,
+      generatedAtByFile: data.delivery.generatedAtByFile,
       cloudVersions: data.cloudVersions,
       localPresets: data.delivery.localPresets,
       stalePresets: data.delivery.stale,
       presetVersion: data.delivery.version,
       releaseAt: data.delivery.publishedAt,
+      sourceUpdatedAt: data.delivery.sourceUpdatedAt,
       /* 发布身份两格一组：详情里「发布线 · 第几号」那一行用（老目录两格都 null） */
       catalogLine: data.delivery.catalogLine,
-      catalogSerial: data.delivery.catalogSerial,
       sourceIdentity: data.sourceIdentity,
       remarks: data.remarks,
-      branchFilter,
+      sourceFilter,
     }),
     /* `data` 一个就够（`data.xxx` 都在它下面 —— 单列出来 eslint 会报"多余"） */
-    [data, copiedSet, kind, localSet, machines, pinned, deferredQuery, sort, branchFilter],
+    [data, copiedSet, kind, localSet, machines, locale, pinned, deferredQuery, sort, sourceFilter],
   )
 
   /*
@@ -1948,23 +2225,20 @@ export function usePresetPage(data: PresetData): PresetPage {
    *   切片器   看 `presetState`：未下载 / 旧版本 / 内容异常（三档都是"要处理"）
    */
   const pending = useMemo(() => {
-    const rows = cloudBase.rows.filter((r) =>
-      r.localState !== undefined
-        ? r.localState === 'none' || r.localState === 'stale'
-        : r.origin === 'preset' && r.presetState !== undefined && r.presetState !== 'ok',
-    )
+    /* 统计条与操作列读同一动作结论：不再按 localState / presetState 自己数一遍 */
+    const actions = cloudBase.rows.map((row) => ({
+      row,
+      facts: derivePresetActionOf(row, copiesFollowCloud),
+    }))
+    const rows = actions.filter(({ facts }) => facts.action !== 'none')
     return {
-      fileNames: rows.map((r) => r.fileName),
-      missing: rows.filter((r) =>
-        r.localState !== undefined ? r.localState === 'none' : r.presetState === 'missing',
-      ).length,
-      stale: rows.filter((r) =>
-        r.localState !== undefined ? r.localState === 'stale' : r.presetState === 'old',
-      ).length,
-      tampered: rows.filter((r) => r.presetState === 'tampered').length,
+      fileNames: rows.map(({ row }) => row.fileName),
+      missing: rows.filter(({ facts }) => facts.action === 'download').length,
+      stale: rows.filter(({ facts }) => facts.action === 'update').length,
+      tampered: rows.filter(({ row, facts }) => facts.untrusted || row.presetState === 'tampered').length,
       total: rows.length,
     }
-  }, [cloudBase.rows])
+  }, [cloudBase.rows, copiesFollowCloud])
 
   /*
    * 切片器的喷嘴 / 层高：可选项从**没筛过**的当前表里取（筛过的行会让选项一个个消失），
@@ -2040,11 +2314,14 @@ export function usePresetPage(data: PresetData): PresetPage {
     query,
     setQuery,
     searching: query.trim() !== '',
-    /* 分支筛选：只有一个分支时页面不渲染它（`branches.length` 由页面判断） */
-    branchFilter,
-    setBranchFilter,
-    branches: branchInfo.branches,
-    currentBranch: branchInfo.current,
+    /* 来源筛选：默认只显示当前来源；角标与菜单只在有其他来源文件/筛选生效时出现 */
+    sourceFilter,
+    setSourceFilter,
+    sources: sourceInfo.sources,
+    currentSource: sourceInfo.current,
+    hiddenSourceCount: sourceInfo.hiddenSourceCount,
+    unfiledCount: filterCounts.source.unfiled,
+    filterCounts,
     slicerFilters: {
       nozzles: slicerValues.nozzles,
       allLayers: slicerValues.layers,

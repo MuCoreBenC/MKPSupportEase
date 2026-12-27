@@ -18,7 +18,7 @@
  *
  * 卡片顺序、卡片标题、行标签、选项用词**全部照客户端**（`src/app/settings/**`）：
  * 同一个设置在两边叫两个名字时，配默认值的人对不上号（作者 2026-11-18 点过名）。
- * 客户端里那些**没有偏好**的入口（备份与恢复、最近删除、打开日志目录、导出日志…）
+ * 客户端里那些**没有偏好**的入口（备份与恢复、最近删除、打开日志目录、导出诊断包…）
  * 不在这页上 —— 它们不是"能配的默认值"。
  */
 import { useCallback, useEffect, useState } from 'react'
@@ -63,7 +63,7 @@ const GROUPS: EditGroup[] = [
     id: 'slicer',
     title: '切片与引导',
     desc: '打开模型用哪个应用',
-    sections: [{ note: '', keys: ['Slicer', 'GuideShow'] }],
+    sections: [{ note: '', keys: ['Slicer', 'GuideShow', 'OnboardShow'] }],
   },
   {
     id: 'postproc',
@@ -100,7 +100,18 @@ const GROUPS: EditGroup[] = [
     id: 'glue',
     title: '热床预涂胶',
     desc: '可能划伤打印板',
-    sections: [{ note: '', keys: ['BedGlueEnabled', 'BedGlueAllModels'] }],
+    sections: [
+      {
+        note: '',
+        keys: [
+          'BedGlueEnabled',
+          'BedGlueAllModels',
+          'BedGlueSpeedMmS',
+          'BedGluePreheatTempC',
+          'BedGlueWaitSeconds',
+        ],
+      },
+    ],
   },
   {
     id: 'presets',
@@ -134,6 +145,9 @@ const NUM_META: Record<string, { unit: string; step: number; min: number; max: n
   CalibrationSafeLiftMm: { unit: 'mm', step: 1, min: 6, max: 20 },
   ZCalibrationDwellSec: { unit: '秒', step: 1, min: 1, max: 20 },
   XyCalibrationDwellSec: { unit: '秒', step: 1, min: 1, max: 3 },
+  BedGlueSpeedMmS: { unit: 'mm/s', step: 1, min: 5, max: 100 },
+  BedGluePreheatTempC: { unit: '°C', step: 1, min: 1, max: 70 },
+  BedGlueWaitSeconds: { unit: '秒', step: 1, min: 0, max: 300 },
 }
 
 /**

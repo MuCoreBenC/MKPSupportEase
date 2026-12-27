@@ -156,17 +156,88 @@
   cursor: default;
 }
 
+/* ---- 备份那一页的「连同预设一起备份」 ----
+ * 形制照导出框的 `.zipRow`（跨模块不能直接引用，数值照抄）：
+ * 左边两行（题 + 一句小字），右边一颗开关；它摆在路径胶囊**上面**。
+ */
+
+/* 恢复页选了 zip 后那句说明书摘要（像备份页的结果回执一样先给人看"这份里有什么"） */
+.restoreSummary {
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+/* 备份 / 恢复三项：整行可点的勾选卡片（替换原 Switch） */
+.pickCard {
+  width: 100%;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.pickCard:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+
+.pickCard[data-on='true'] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.pickCard:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pickBox {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.pickCard[data-on='true'] .pickBox {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 .pickText {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-/* ---- 备份那一页的「连同预设一起备份」 ----
- * 形制照导出框的 `.zipRow`（跨模块不能直接引用，数值照抄）：
- * 左边两行（题 + 一句小字），右边一颗开关；它摆在路径胶囊**上面**。
- */
+.pickTitle {
+  font-size: var(--fs-body);
+  line-height: 1.4;
+  color: var(--text-1);
+}
+
+.pickHint {
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  color: var(--text-3);
+}
 
 .switchRow {
   display: flex;

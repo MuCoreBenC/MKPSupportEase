@@ -28,6 +28,8 @@ pub mod probe;
 #[cfg(test)]
 mod rehearsal;
 pub mod seal;
+/// **软件发布清单签发**：私钥只在发布机 / CI，缺它拒绝发布。
+pub mod signing;
 pub mod staging;
 pub mod state;
 #[cfg(test)]
@@ -45,7 +47,7 @@ use crate::workbench::app::platform::{Hosting, RemoteRelease, RemoteReview, Revi
 use crate::workbench::app::publish_tx::{resolve_target, PublishTarget};
 use crate::workbench::app::version;
 
-use platforms::{host_platform_id, tag_of, ArtifactFact, Platform, PLATFORMS};
+use platforms::{host_platform_id, tag_of, ArtifactFact, Platform};
 use state::{Phase, PlatformStage, ReleaseState, Snapshot};
 
 /// 一轮发布能停在哪（验收时模拟中断用；正常跑就一直做完）。
@@ -78,7 +80,11 @@ pub struct ReleaseOptions {
     pub confirmed: bool,
     #[serde(default)]
     pub stop_after: Option<StopAfter>,
-    /// 只处理这一个平台（验收时"先做 Windows 再换机器做 Mac"用它）
+    /// **本次声明要发的平台**（`["windows"]` 就只发 Windows，macOS 那份清单与产物不动）。
+    /// 空/未指定 = 全平台（兼容老调用与演练夹具）。
+    #[serde(default)]
+    pub platforms: Option<Vec<String>>,
+    /// 旧字段（验收时只处理一个平台）：兼容保留，实际语义并入 `platforms`。
     #[serde(default)]
     pub only_platform: Option<String>,
 }
@@ -109,6 +115,12 @@ pub struct ReleaseReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review: Option<RemoteReview>,
     pub dry_run: bool,
+    /// 发布基底 ref：stable=origin/main，preview=当前工作分支
+    pub base_ref: Option<String>,
+    /// 目标数据空间：production / development
+    pub target_space: Option<String>,
+    /// 清单落点相对路径
+    pub manifest_rel: Option<String>,
 }
 
 /* ---------- 远端通道 ---------- */
@@ -165,11 +177,28 @@ pub fn inspect(
     p: &Ports,
     version: &str,
     channel: UpdateChannel,
+    declared: &[&'static Platform],
 ) -> Result<ReleaseState, AppError> {
     let t = targets(p);
+    let base = manifest::release_base(channel, &git.branch().unwrap_or_default());
     let mut snap = Snapshot::default();
-    staging::fill_snapshot(&t, version, channel, git, &mut snap)?;
-    Ok(state::derive(version, channel, &snap))
+    staging::fill_snapshot(&t, version, channel, git, &base.ref_name, &mut snap)?;
+    Ok(state::derive(version, channel, declared, &snap))
+}
+
+/// `ReleaseOptions` 里的平台声明（新字段优先；老 `only_platform` 兼容）。
+fn declared_of(opts: &ReleaseOptions) -> Result<Vec<&'static Platform>, AppError> {
+    if let Some(ids) = opts.platforms.as_deref().filter(|v| !v.is_empty()) {
+        return platforms::declared_platforms(Some(ids));
+    }
+    if let Some(only) = opts
+        .only_platform
+        .as_deref()
+        .filter(|v| !v.trim().is_empty())
+    {
+        return platforms::declared_platforms(Some(&[only.to_owned()]));
+    }
+    platforms::declared_platforms(None)
 }
 
 /* ---------- 主流程 ---------- */
@@ -210,43 +239,69 @@ pub fn run_with(
         .to_owned();
     let channel = opts.channel.unwrap_or(UpdateChannel::Stable);
     check_channel_shape(&version, channel)?;
+    let declared = declared_of(opts)?;
+    let base = manifest::release_base(channel, &git.branch().unwrap_or_default());
 
     let mut summary: Vec<String> = Vec::new();
     let mut pending: Vec<String> = Vec::new();
 
     summary.push(format!(
-        "发布通道：代码仓 {} / 发布仓 {}",
-        p.code.platform, p.release.platform
+        "发布通道：{} · 代码仓 {} / 发布仓 {}",
+        channel.wire(),
+        p.code.platform,
+        p.release.platform
+    ));
+    summary.push(format!(
+        "基底 {} · 空间 {} · 清单 {}",
+        base.ref_name, base.space, base.manifest_rel
     ));
 
-    /* 冻结源：main 的 tip。版本号必须已经在那一笔上（版本号 PR 先合）
-    ★ 演练（--dry-run）不 fetch：那会改本地 refs（含 prune），"一个字节都没动"里
-    也该包括本地。用现有的 origin/main 就够回答"这一版能不能发"。 */
-    if !opts.dry_run {
+    /* stable 钉 origin/main（版本须先合主线）；preview 用当前工作分支 tip，
+    不 fetch、不合并，允许分支上直接发测试版。dry-run 全程零写入。 */
+    if !opts.dry_run && channel == UpdateChannel::Stable {
         git.fetch("origin")?;
     }
-    let tip = git.rev_parse("origin/main")?;
+    let tip = git.rev_parse(&base.ref_name)?;
     let tip_version = version_at(repo_root, &tip)?;
     if tip_version != version {
         return Err(AppError::invalid_argument(format!(
-            "origin/main 上是 {tip_version}，要发的是 {version} —— 版本号那一笔还没合进主线"
+            "{} 上是 {tip_version}，要发的是 {version} —— 版本号那一笔还没到发布基底",
+            base.ref_name
         )));
     }
 
     let t = targets(p);
     let mut snap = Snapshot::default();
-    staging::fill_snapshot(&t, &version, channel, &git, &mut snap)?;
-    let mut st = state::derive(&version, channel, &snap);
+    staging::fill_snapshot(&t, &version, channel, &git, &base.ref_name, &mut snap)?;
+    let mut st = state::derive(&version, channel, &declared, &snap);
 
     if opts.dry_run {
         summary.push("演练：一个字节都没动".to_owned());
-        return Ok(report(&st, summary, pending, None, None, None, true));
+        return Ok(report(
+            &st,
+            summary,
+            pending,
+            None,
+            None,
+            None,
+            true,
+            Some(&base),
+        ));
     }
 
     /* 已封版：重跑只核对（不重建暂存面、不重传、不重打 tag） */
     if st.phase == Phase::Sealed {
         summary.push("这一代已封版：再跑只核对，不重复上传、不重复建 tag".to_owned());
-        return Ok(report(&st, summary, pending, None, None, None, false));
+        return Ok(report(
+            &st,
+            summary,
+            pending,
+            None,
+            None,
+            None,
+            false,
+            Some(&base),
+        ));
     }
 
     /* ---------- 逐阶段推进 ---------- */
@@ -259,6 +314,13 @@ pub fn run_with(
         } else {
             snap.source_commit().cloned().unwrap_or_else(|| tip.clone())
         };
+        /* 机械闸：**新建冻结**前必须源码 CI 全绿；已冻结的断点续跑不重查
+        （tag 已锁定那笔，此时再查到的可能是后续修复的 CI，反而不对应）。 */
+        let tag = platforms::staging_tag_of(&version);
+        let already_frozen = git.tag_exists(&tag)?;
+        if !already_frozen {
+            wait_source_ci(p, &source, &mut summary)?;
+        }
         let (tag, created) = staging::ensure_staging_tag(&git, &version, &source)?;
         summary.push(if created {
             format!("已冻结源码 {}（{tag}）", short(&source))
@@ -268,11 +330,29 @@ pub fn run_with(
         staging::ensure_gitee_staging(&t, &version, &source, &opts.notes)?;
         staging::ensure_github_draft(&t, &version, &source, &opts.notes)?;
         summary.push("暂存面就绪（Gitee staging tag + GitHub 草稿）".to_owned());
-        refresh(&t, &git, &version, channel, &mut snap, &mut st)?;
+        refresh(
+            &t,
+            &git,
+            &version,
+            channel,
+            &declared,
+            &base.ref_name,
+            &mut snap,
+            &mut st,
+        )?;
     }
     if stop == StopAfter::Freeze {
         pending.push("下一趟：构建各平台".to_owned());
-        return Ok(report(&st, summary, pending, None, None, None, false));
+        return Ok(report(
+            &st,
+            summary,
+            pending,
+            None,
+            None,
+            None,
+            false,
+            Some(&base),
+        ));
     }
 
     /* ② 构建 + 暂存：只补没齐的平台 */
@@ -282,12 +362,7 @@ pub fn run_with(
         .ok_or_else(|| AppError::internal("状态里没有冻结源码（暂存 tag 丢了）"))?;
     let mut built: Vec<ArtifactFact> = Vec::new();
     let worktree = build::worktree_dir(repo_root, &source);
-    for pf in PLATFORMS {
-        if let Some(only) = opts.only_platform.as_deref() {
-            if pf.id != only {
-                continue;
-            }
-        }
+    for pf in &declared {
         let ps = st.platforms.iter().find(|x| x.id == pf.id);
         if matches!(
             ps.map(|x| x.stage),
@@ -329,17 +404,35 @@ pub fn run_with(
             &mut summary,
         )?;
         built.extend(facts);
-        refresh(&t, &git, &version, channel, &mut snap, &mut st)?;
+        refresh(
+            &t,
+            &git,
+            &version,
+            channel,
+            &declared,
+            &base.ref_name,
+            &mut snap,
+            &mut st,
+        )?;
     }
     if stop == StopAfter::Staging {
         pending.push("下一趟：生成并合并清单 PR".to_owned());
-        return Ok(report(&st, summary, pending, None, None, None, false));
+        return Ok(report(
+            &st,
+            summary,
+            pending,
+            None,
+            None,
+            None,
+            false,
+            Some(&base),
+        ));
     }
 
     /* ③ 清单：基底取 origin/main，按平台整组写全 */
     let mut seal_facts: Vec<ArtifactFact> = Vec::new();
     if st.phase == Phase::Staged {
-        let mut facts = facts_for_manifest(&snap, &built, &version)?;
+        let mut facts = facts_for_manifest(&snap, &built, &version, &declared)?;
         /* 封版要把同一批字节再传一遍：每一份都得在本机有文件（换机器续跑时从暂存面补） */
         for f in facts.iter_mut() {
             *f = staging::ensure_local(&t, &version, f, repo_root)?;
@@ -356,11 +449,14 @@ pub fn run_with(
             repo_root,
             &version,
             channel,
+            &declared,
             &opts.notes,
             &url,
             &facts,
             &t,
             &mut summary,
+            &base.ref_name,
+            &base.source_branch,
         )?;
         if staged_paths.is_empty() {
             summary.push("清单内容已在分支上（这一趟没有新提交）".to_owned());
@@ -368,8 +464,14 @@ pub fn run_with(
         /* 不论这一趟有没有新提交：只要 main 上的清单还没覆盖这一代，就把那份 PR 合掉。
         （断点续跑最常见的现场就是"上一趟推到 PR 就被打断"，这一趟没有新变化。） */
         if st.manifest.version.as_deref() != Some(version.as_str()) || !st.manifest.complete {
-            let review =
-                open_or_reuse_review(p, &branch, &version, !staged_paths.is_empty(), &mut summary)?;
+            let review = open_or_reuse_review(
+                p,
+                &branch,
+                &version,
+                !staged_paths.is_empty(),
+                &mut summary,
+                &base.source_branch,
+            )?;
             let review = wait_checks(p, &review, &mut summary)?;
             let merged = p.code_hosting.merge_review(
                 &ReviewId {
@@ -381,14 +483,41 @@ pub fn run_with(
             )?;
             let state_text = format!("{:?}", merged.state);
             summary.push(format!("清单 PR #{} 已合并（{state_text}）", merged.number));
-            git.switch("main")?;
-            git.pull_ff("origin", "main")?;
+            git.switch(&base.source_branch)?;
+            /*
+             * 合并后必须把本地目标分支刷到远端刚合进去的那一笔，否则紧接着的
+             * `refresh()` 仍按旧 HEAD 派生状态，preview 会误判"清单没合"。
+             * stable 前面已 fetch；preview 不在开头 fetch（dry-run 零写入），
+             * 所以这里 fetch 的是真实发布路径的目标分支，不碰 main。
+             */
+            if channel == UpdateChannel::Preview {
+                git.fetch("origin")?;
+            }
+            git.pull_ff("origin", &base.source_branch)?;
         }
-        refresh(&t, &git, &version, channel, &mut snap, &mut st)?;
+        refresh(
+            &t,
+            &git,
+            &version,
+            channel,
+            &declared,
+            &base.ref_name,
+            &mut snap,
+            &mut st,
+        )?;
     }
     if stop == StopAfter::Manifest {
         pending.push("下一趟：封版（打正式 tag + 发布正式 Release）".to_owned());
-        return Ok(report(&st, summary, pending, None, None, None, false));
+        return Ok(report(
+            &st,
+            summary,
+            pending,
+            None,
+            None,
+            None,
+            false,
+            Some(&base),
+        ));
     }
 
     /* ④ 封版 */
@@ -402,7 +531,7 @@ pub fn run_with(
             seal_facts.clone()
         } else {
             /* 走到这里说明③没跑（清单早已合并）：facts 也要带本地文件才能重传 */
-            let mut f = facts_for_manifest(&snap, &built, &version)?;
+            let mut f = facts_for_manifest(&snap, &built, &version, &declared)?;
             for one in f.iter_mut() {
                 *one = staging::ensure_local(&t, &version, one, repo_root)?;
             }
@@ -429,7 +558,16 @@ pub fn run_with(
             .with_detail(problems.join("；")));
         }
         seal::cleanup(&t, &git, &version, &mut summary)?;
-        refresh(&t, &git, &version, channel, &mut snap, &mut st)?;
+        refresh(
+            &t,
+            &git,
+            &version,
+            channel,
+            &declared,
+            &base.ref_name,
+            &mut snap,
+            &mut st,
+        )?;
         return Ok(report(
             &st,
             summary,
@@ -438,6 +576,7 @@ pub fn run_with(
             github,
             None,
             false,
+            Some(&base),
         ));
     }
 
@@ -449,24 +588,36 @@ pub fn run_with(
     } else {
         pending.push(st.next.clone());
     }
-    Ok(report(&st, summary, pending, None, None, None, false))
+    Ok(report(
+        &st,
+        summary,
+        pending,
+        None,
+        None,
+        None,
+        false,
+        Some(&base),
+    ))
 }
 
 fn staging_tag(version: &str) -> String {
     platforms::staging_tag_of(version)
 }
 
+#[allow(clippy::too_many_arguments)] // 刷新状态要的上下文（目标/仓/版本/通道/声明平台/基底/快照/状态）都是不可省的
 fn refresh(
     t: &staging::Targets<'_>,
     git: &Git,
     version: &str,
     channel: UpdateChannel,
+    declared: &[&'static Platform],
+    base_ref: &str,
     snap: &mut Snapshot,
     st: &mut ReleaseState,
 ) -> Result<(), AppError> {
     *snap = Snapshot::default();
-    staging::fill_snapshot(t, version, channel, git, snap)?;
-    *st = state::derive(version, channel, snap);
+    staging::fill_snapshot(t, version, channel, git, base_ref, snap)?;
+    *st = state::derive(version, channel, declared, snap);
     Ok(())
 }
 
@@ -525,6 +676,7 @@ fn build_platform(
             &p.code.repo,
             &started,
             prefer,
+            source_commit,
             deadline,
             summary,
         )?;
@@ -547,9 +699,10 @@ fn facts_for_manifest(
     snap: &Snapshot,
     built: &[ArtifactFact],
     version: &str,
+    declared: &[&'static Platform],
 ) -> Result<Vec<ArtifactFact>, AppError> {
     let mut out: Vec<ArtifactFact> = Vec::new();
-    for (pf, kind, name) in platforms::planned_artifacts(version) {
+    for (pf, kind, name) in platforms::planned_artifacts_for(version, declared) {
         if let Some(f) = built.iter().find(|f| f.name == name) {
             out.push(f.clone());
             continue;
@@ -601,10 +754,11 @@ fn open_or_reuse_review(
     version: &str,
     allow_create: bool,
     summary: &mut Vec<String>,
+    pr_base: &str,
 ) -> Result<RemoteReview, AppError> {
-    if let Some(r) = p
-        .code_hosting
-        .find_open_review(&p.code.owner, &p.code.repo, branch, "main")?
+    if let Some(r) =
+        p.code_hosting
+            .find_open_review(&p.code.owner, &p.code.repo, branch, pr_base)?
     {
         summary.push(format!("复用已开着的清单 PR #{}", r.number));
         return Ok(r);
@@ -618,7 +772,7 @@ fn open_or_reuse_review(
         owner: p.code.owner.clone(),
         repo: p.code.repo.clone(),
         head: branch.to_owned(),
-        base: "main".to_owned(),
+        base: pr_base.to_owned(),
         title: manifest::pr_title(version),
         body: format!(
             "由发布内核写的这一代清单（{}）。\n\n合并之后客户端才看得到新版本；\
@@ -628,6 +782,45 @@ fn open_or_reuse_review(
     })?;
     summary.push(format!("已开清单 PR #{}", r.number));
     Ok(r)
+}
+
+/// **冻结前的机械闸**：源码那一笔的 CI 必须全绿才允许冻结。
+///
+/// 顺序是硬的：先 CI 全绿 → 再冻结源码 → 再构建包。反过来（先冻结、后修 CI）
+/// 会让 CI 期间修的东西进不了包（2026-12-22 真机：发出的 0.8 停在冻结那笔）。
+/// `Pending` 等、`Failed`/`None`/`Unknown` 拒 —— 没 CI 不等于通过。
+fn wait_source_ci(p: &Ports, source: &str, summary: &mut Vec<String>) -> Result<(), AppError> {
+    use crate::workbench::app::platform::ChecksSummary;
+    let deadline = Instant::now() + Duration::from_secs(35 * 60);
+    let mut last = String::new();
+    loop {
+        let got = p
+            .code_hosting
+            .commit_checks(&p.code.owner, &p.code.repo, source)?;
+        match got {
+            ChecksSummary::Passed => {
+                summary.push(format!("源码 {} CI 全绿，允许冻结", short(source)));
+                return Ok(());
+            }
+            ChecksSummary::Failed => {
+                return Err(AppError::io(format!(
+                    "源码 {} 的 CI 红了 —— 先修好、推上去、等 CI 全绿再发版",
+                    short(source)
+                )));
+            }
+            other => {
+                let note = format!("等源码 CI（{}）：{other:?}", short(source));
+                if note != last {
+                    summary.push(note.clone());
+                    last = note;
+                }
+            }
+        }
+        if Instant::now() > deadline {
+            return Err(AppError::io("等源码 CI 超时"));
+        }
+        std::thread::sleep(Duration::from_secs(15));
+    }
 }
 
 /// 等清单 PR 的 CI 全绿。
@@ -671,6 +864,7 @@ fn wait_checks(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn report(
     st: &ReleaseState,
     summary: Vec<String>,
@@ -679,6 +873,7 @@ fn report(
     github: Option<RemoteRelease>,
     review: Option<RemoteReview>,
     dry_run: bool,
+    base: Option<&manifest::ReleaseBase>,
 ) -> ReleaseReport {
     ReleaseReport {
         version: st.version.clone(),
@@ -698,6 +893,9 @@ fn report(
         github_release: github,
         review,
         dry_run,
+        base_ref: base.map(|b| b.ref_name.clone()),
+        target_space: base.map(|b| b.space.to_owned()),
+        manifest_rel: base.map(|b| b.manifest_rel.to_owned()),
     }
 }
 
@@ -793,6 +991,7 @@ pub struct ReleasePreflight {
 pub async fn wb_release_state(
     app: tauri::AppHandle,
     version: Option<String>,
+    platforms: Option<Vec<String>>,
 ) -> Result<ReleaseState, AppError> {
     let root = crate::fsx::paths::internal_root(&app)?;
     let repo = crate::workbench::paths::repo_root();
@@ -804,7 +1003,8 @@ pub async fn wb_release_state(
         crate::ipc::traced("wb_release_state", |_| {
             let git = Git::open(&repo);
             let p = ports(&root)?;
-            inspect(&git, &p, &want, UpdateChannel::Stable)
+            let declared = platforms::declared_platforms(platforms.as_deref())?;
+            inspect(&git, &p, &want, UpdateChannel::Stable, &declared)
         })
     })
     .await
@@ -816,6 +1016,7 @@ pub async fn wb_release_state(
 pub async fn wb_release_preflight(
     app: tauri::AppHandle,
     version: Option<String>,
+    platforms: Option<Vec<String>>,
 ) -> Result<ReleasePreflight, AppError> {
     let root = crate::fsx::paths::internal_root(&app)?;
     let repo = crate::workbench::paths::repo_root();
@@ -829,8 +1030,12 @@ pub async fn wb_release_preflight(
             let git = Git::open(&repo);
             let p = ports(&root);
             let mut items: Vec<PreflightItem> = Vec::new();
+            let declared = platforms::declared_platforms(platforms.as_deref()).unwrap_or_default();
             let (state, has_account) = match &p {
-                Ok(p) => (inspect(&git, p, &want, UpdateChannel::Stable).ok(), true),
+                Ok(p) => (
+                    inspect(&git, p, &want, UpdateChannel::Stable, &declared).ok(),
+                    true,
+                ),
                 Err(e) => {
                     items.push(PreflightItem {
                         id: "account".to_owned(),

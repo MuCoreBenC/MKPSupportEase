@@ -117,7 +117,7 @@ function watchSource(server, repoRoot) {
 }
 
 /** 一个根目录里那个文件（`/assets/<rel>` 的 `<rel>`）。越界一律拒 */
-function resolveRequest(root, req) {
+function resolveRequest(root, req, nextOnMiss = false) {
   const rel = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname).replace(/^\/+/, '')
   if (rel === '' || rel.includes('\\')) return { error: [400, '空路径或反斜杠'] }
   if (rel.split('/').some((s) => s === '' || s === '.' || s === '..')) {
@@ -127,7 +127,9 @@ function resolveRequest(root, req) {
   // 顺序要紧：**先问"在不在"，再问"越没越界"** —— `isInside` 走的是 realpath，
   // 而 realpath 对不存在的路径会抛（于是"没这个文件"会被错报成"越界"）。
   // 反过来的风险没有：真的存在、只是指向根外的符号链接，下面那道照样拦。
-  if (!existsSync(full) || !statSync(full).isFile()) return { error: [404, `没有这个文件：${rel}`] }
+  if (!existsSync(full) || !statSync(full).isFile()) {
+    return nextOnMiss ? { missing: true } : { error: [404, `没有这个文件：${rel}`] }
+  }
   // 比真实路径（防符号链接绕过）——与 Rust 侧 resolve_in 同一句话
   if (!isInside(root, full)) return { error: [403, '越出资产根'] }
   return { full }
@@ -140,10 +142,11 @@ function resolveRequest(root, req) {
  * （方法 / 路径形状 / realpath 收口 / 必须是文件）。传进来的根由调用方决定
  * （客户端 = 交付根，工作台 = 源目录，见文件头）。
  */
-function serveAssetsFrom(server, root) {
+function serveAssetsFrom(server, root, nextOnMiss = false) {
   server.middlewares.use(ASSETS_URL_PREFIX.slice(0, -1), (req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next()
-    const { full, error } = resolveRequest(root, req)
+    const { full, error, missing } = resolveRequest(root, req, nextOnMiss)
+    if (missing === true) return next()
     if (error !== undefined) {
       res.statusCode = error[0]
       res.setHeader('Content-Type', 'text/plain; charset=utf-8')
@@ -187,10 +190,14 @@ export function mkpAssets({ workbench }) {
 
     configureServer(server) {
       watchSource(server, repoRoot)
-      const root = workbench
-        ? join(repoRoot, SOURCE_ROOT_REL)
-        : join(repoRoot, OUTPUT_ROOT_REL, OUTPUT_ASSETS_SUBDIR)
-      serveAssetsFrom(server, root)
+      if (workbench) {
+        serveAssetsFrom(server, join(repoRoot, SOURCE_ROOT_REL))
+        return
+      }
+      /* 客户端 dev 的交付根只放随包图；浏览器演示里的云端引导图回源目录兜一下，
+         让 mock 的 `/assets/guides/…` 真有图 —— 打包时这一兜不存在（见 closeBundle）。 */
+      serveAssetsFrom(server, join(repoRoot, OUTPUT_ROOT_REL, OUTPUT_ASSETS_SUBDIR), true)
+      serveAssetsFrom(server, join(repoRoot, SOURCE_ROOT_REL))
     },
 
     closeBundle() {

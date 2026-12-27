@@ -93,6 +93,12 @@ const EDITABLE: &[Spec] = &[
         label: "保存参数后的重新切片提示",
         kind: Kind::Bool,
     },
+    Spec {
+        section: Section::Client,
+        key: "OnboardShow",
+        label: "操作引导",
+        kind: Kind::Bool,
+    },
     /* ---- 后处理：通知与显示 ---- */
     Spec {
         section: Section::Client,
@@ -116,6 +122,30 @@ const EDITABLE: &[Spec] = &[
         section: Section::Prefs,
         key: "GlueBottomEnabled",
         label: "支撑面底面涂胶",
+        kind: Kind::Bool,
+    },
+    Spec {
+        section: Section::Prefs,
+        key: "SuppressAmsUnload",
+        label: "屏蔽 AMS 退料",
+        kind: Kind::Bool,
+    },
+    Spec {
+        section: Section::Prefs,
+        key: "DirectSkipLoad",
+        label: "直接校准不装料",
+        kind: Kind::Bool,
+    },
+    Spec {
+        section: Section::Prefs,
+        key: "DirectSkipBedLeveling",
+        label: "直接校准跳过调平",
+        kind: Kind::Bool,
+    },
+    Spec {
+        section: Section::Prefs,
+        key: "EndStageRetractEnabled",
+        label: "收尾收笔",
         kind: Kind::Bool,
     },
     Spec {
@@ -167,6 +197,12 @@ const EDITABLE: &[Spec] = &[
         label: "XY 轴校准停留时间",
         kind: Kind::Number,
     },
+    Spec {
+        section: Section::Prefs,
+        key: "CalibrationTowerWipeEnabled",
+        label: "校准打擦料塔",
+        kind: Kind::Bool,
+    },
     /* ---- 下方支撑余量 ---- */
     Spec {
         section: Section::Prefs,
@@ -192,6 +228,24 @@ const EDITABLE: &[Spec] = &[
         key: "BedGlueAllModels",
         label: "所有模型首层也涂",
         kind: Kind::Bool,
+    },
+    Spec {
+        section: Section::Prefs,
+        key: "BedGlueSpeedMmS",
+        label: "预涂胶速度",
+        kind: Kind::Number,
+    },
+    Spec {
+        section: Section::Prefs,
+        key: "BedGluePreheatTempC",
+        label: "预热温度",
+        kind: Kind::Number,
+    },
+    Spec {
+        section: Section::Prefs,
+        key: "BedGlueWaitSeconds",
+        label: "预涂胶后等待时间",
+        kind: Kind::Number,
     },
     /* ---- 预设 ---- */
     Spec {
@@ -299,6 +353,10 @@ fn value_of_prefs(prefs: &postprocess::ir::PrefsIr, key: &str) -> Option<Value> 
         "UnderSupportMm" => Value::from(prefs.under_support_mm),
         "GlueBottomEnabled" => Value::Bool(prefs.glue_bottom_enabled),
         "SkipVibrationCalibration" => Value::Bool(prefs.skip_vibration_calibration),
+        "SuppressAmsUnload" => Value::Bool(prefs.suppress_ams_unload),
+        "DirectSkipLoad" => Value::Bool(prefs.direct_skip_load),
+        "DirectSkipBedLeveling" => Value::Bool(prefs.direct_skip_bed_leveling),
+        "EndStageRetractEnabled" => Value::Bool(prefs.end_stage_retract_enabled),
         "BeginStageRetractEnabled" => Value::Bool(prefs.begin_stage_retract_enabled),
         "BeginStageRetractZLiftMm" => Value::from(prefs.begin_stage_retract_z_lift_mm),
         "CalibrationSafeLiftMm" => Value::from(prefs.calibration_safe_lift_mm),
@@ -306,6 +364,9 @@ fn value_of_prefs(prefs: &postprocess::ir::PrefsIr, key: &str) -> Option<Value> 
         "XyCalibrationDwellSec" => Value::from(prefs.xy_calibration_dwell_sec),
         "BedGlueEnabled" => Value::Bool(prefs.bed_glue_enabled),
         "BedGlueAllModels" => Value::Bool(prefs.bed_glue_all_models),
+        "BedGlueSpeedMmS" => Value::from(prefs.bed_glue_speed_mm_s),
+        "BedGluePreheatTempC" => Value::from(prefs.bed_glue_preheat_temp_c),
+        "BedGlueWaitSeconds" => Value::from(prefs.bed_glue_wait_seconds),
         "AutoTowerPosition" => Value::String(
             match prefs.auto_tower_position {
                 TowerRelocateModeIr::Off => "off",
@@ -314,6 +375,7 @@ fn value_of_prefs(prefs: &postprocess::ir::PrefsIr, key: &str) -> Option<Value> 
             }
             .to_owned(),
         ),
+        "CalibrationTowerWipeEnabled" => Value::Bool(prefs.calibration_tower_wipe_enabled),
         _ => return None,
     })
 }

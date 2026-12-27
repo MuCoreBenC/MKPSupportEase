@@ -1,43 +1,28 @@
-import { useEffect, useState } from 'react'
 import type { RefObject } from 'react'
 
-/** 界面密度档位。ultra=超宽屏，wide=宽屏完整，compact=日常窗口，mini=角落小窗 */
-export type Density = 'ultra' | 'wide' | 'compact' | 'mini'
+/*
+ * 全站固定一套版式（2026-12-06 作者：「统一吧……有那种跳变的感觉，我不算很喜欢」）。
+ *
+ * 密度永远 `compact` —— 也就是按窗口最小宽 600 设计的那一套。窗口更宽时列宽 /
+ * 面板宽度照常伸缩，但字号、间距、列数、单双栏都不再变；1080 不再是断点。
+ *
+ * 类型与 hook 的壳保留：各页仍读 `data-density`、CSS 仍按 `[data-density='compact']`
+ * 分组，只是不再有宽档。
+ */
+export type Density = 'wide' | 'compact'
 
-export const DENSITY_BREAKPOINTS = { ultra: 1600, wide: 1080, compact: 640 } as const
+export const DENSITY_BREAKPOINTS = { wide: 1080 } as const
 
 export function pickDensity(width: number): Density {
-  if (width >= DENSITY_BREAKPOINTS.ultra) return 'ultra'
-  if (width >= DENSITY_BREAKPOINTS.wide) return 'wide'
-  if (width >= DENSITY_BREAKPOINTS.compact) return 'compact'
-  return 'mini'
+  void width
+  return 'compact'
 }
 
 /**
- * 观测容器实测宽度得出密度档位。
- * 用 ResizeObserver 而非 @media，使同一组件能在任意尺寸容器内正确渲染，
- * 便于在一屏内并排预览三种形态。
+ * 观测容器宽度的口子保留（调用方签名不变），但档位恒为 compact。
+ * 里面的 ResizeObserver 随之退休 —— 拖窗口不再因为"跨档"重渲染一次。
  */
 export function useDensity(ref: RefObject<HTMLElement>): Density {
-  const [density, setDensity] = useState<Density>('wide')
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-
-    const apply = (width: number) => {
-      const next = pickDensity(width)
-      setDensity((prev) => (prev === next ? prev : next))
-    }
-
-    apply(el.getBoundingClientRect().width)
-
-    const ro = new ResizeObserver((entries) => {
-      apply(entries[0].contentRect.width)
-    })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref])
-
-  return density
+  void ref
+  return 'compact'
 }

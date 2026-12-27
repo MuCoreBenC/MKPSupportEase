@@ -36,7 +36,7 @@ import { createServer, connect as netConnect } from 'node:net'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const exe = resolve(process.argv[2] || join(ROOT, 'target/debug/mkp-support-ease.exe'))
 const FIX = join(ROOT, 'crates/postprocess/tests/fixtures/dev')
-const PRESET = join(ROOT, 'presets/delivery/mkp/presets/A1-fast261111.toml')
+const PRESET = join(ROOT, 'preset-data/production/delivery/mkp/presets/A1-fast261111.toml')
 const MODEL_Z = join(ROOT, 'presets/assets/models/ZOffset_Calibration_ext.3mf')
 const MODEL_COMBINED = join(ROOT, 'presets/assets/models/Calibration_Combined.3mf')
 

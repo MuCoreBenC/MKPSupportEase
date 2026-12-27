@@ -84,6 +84,13 @@ export const REVEAL_LABEL_KEY: StringKey =
   PLATFORM === 'windows' ? 'presets.page.revealWindows' : 'presets.page.revealMac'
 
 /*
+ * 同一颗按钮、但本机还没有这份文件时的那句话：先把文件取回来，再显示它。
+ * 分开一句是因为"打开文件夹"在没有文件时只会点开一个空目录（「打开模型」框里那颗）。
+ */
+export const DOWNLOAD_REVEAL_LABEL_KEY: StringKey =
+  PLATFORM === 'windows' ? 'openModel.downloadRevealWindows' : 'openModel.downloadRevealMac'
+
+/*
  * 页脚「没有鼠标就…」那一句：Windows 有 Shift+F10 和菜单键，mac 两样都没有
  * ⇒ mac 写 Ctrl+点按（作者 2026-10-30 追问后定的两条）。
  */

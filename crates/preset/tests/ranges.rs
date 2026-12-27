@@ -86,6 +86,8 @@ const UNKNOWN_KEYS: &[&str] = &[
     "zeroMeansAuto",
     /* 「那个自动值怎么算」（2026-11-13）：同上，纯显示侧 */
     "autoValue",
+    /* 零值语义登记：客户端参数格显示用，本 crate 不读 */
+    "zeroSemantics",
 ];
 
 #[test]

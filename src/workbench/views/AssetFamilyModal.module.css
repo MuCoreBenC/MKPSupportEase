@@ -1,0 +1,336 @@
+/* 同族选择台 + 压缩弹窗共用的一套样式（2026-12-04）。颜色走工作台 token。 */
+
+.wrap {
+  display: grid;
+  /* 左宽右窄：族员表要摆「文件 / 时间 / 尺寸体积」，右边只是大图 + 参数 */
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 16px;
+  /*
+   * **定高用 px 夹一下 vh**：纯 vh 会跟着窗口一起变 —— 拖窗口边缘时大图每一帧都重新
+   * 采样（作者：「改变软件的宽度比较卡」）。窗口高过 620 之后这块尺寸就不再动。
+   */
+  height: min(620px, 86vh);
+  min-height: 320px;
+  overflow: hidden;
+}
+
+@media (width <= 860px) {
+  .wrap {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--w-fs-sm);
+}
+
+.thThumb {
+  width: 76px;
+}
+
+.thTag {
+  width: 56px;
+}
+
+.thTime {
+  width: 84px;
+}
+
+.thOps {
+  width: 92px;
+  text-align: right;
+}
+
+/* 排序条：一族里"谁最新 / 谁最大"是挑图时最先要问的两句 */
+.sortBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--w-line);
+}
+
+.sortField {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--w-fs-sm);
+}
+
+.count {
+  font-size: 11px;
+  color: var(--w-t3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 时间列：等宽数字，一起读才不晃 */
+.time {
+  color: var(--w-t2);
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--w-t3);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--w-line);
+}
+
+.row {
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--w-hover, rgba(47, 107, 255, 0.06));
+}
+
+.row[data-on='yes'] {
+  background: rgba(47, 107, 255, 0.1);
+  outline: 1px solid #2f6bff;
+  outline-offset: -1px;
+}
+
+.row td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--w-line);
+  vertical-align: middle;
+}
+
+.thumb {
+  width: 64px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: repeating-conic-gradient(#e9eaec 0% 25%, #fff 0% 50%) 50% / 12px 12px;
+  display: block;
+}
+
+/* 文件名可能很长：中间截断会看不清后缀，所以靠右省略 */
+.rel {
+  color: var(--w-t1);
+  font-family: var(--w-font-mono, ui-monospace, Menlo, monospace);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  border: 1px solid var(--w-line);
+  color: var(--w-t2);
+  white-space: nowrap;
+}
+
+.tag[data-tag='当前'] {
+  border-color: #2f6bff;
+  color: #2f6bff;
+}
+
+.tag[data-tag='原图'] {
+  border-color: #1f9d55;
+  color: #1f9d55;
+}
+
+/* 尺寸 / 体积 / 格式：够宽一行，窄了自己换行 */
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--w-t3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 右侧预览：中灰底（阴影与裁切在中性底上才看得准） */
+.preview {
+  /* 本身是个按钮（点开看大图）：按钮默认长相全部抹掉 */
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  cursor: zoom-in;
+  display: flex;
+  /* 图在上、这行数字在下 */
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  /* 透明就是透明：衬棋盘格，别用实色把 PNG 的透明区盖成白/灰 */
+  background: repeating-conic-gradient(#e9eaec 0% 25%, #fff 0% 50%) 50% / 12px 12px;
+  border-radius: 8px;
+  min-height: 180px;
+  min-width: 0;
+}
+
+/* 图下面那行：这张图自己的尺寸与体积 */
+.cap {
+  font-size: var(--w-fs-sm);
+  color: var(--w-t2);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * 大图不许把参数挤到看不见的地方（作者：「只看到预览图，下面这些参数都没看到，
+ * 就出现生成并采用了，很容易误触」）。高度让给参数，想看细节点开大图。
+ * 定 px 而不是 vh：拖窗口时这张图不再每帧重采样。
+ */
+.big {
+  max-width: 100%;
+  max-height: 220px;
+  display: block;
+}
+
+.hint {
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+/* 两列各自的排布：左表在上、右侧「大图 + 面板」竖着排。
+   高度由 `.wrap` 定死，两列**各自滚**（到头不把滚动链传给另一列或外壳） */
+.left,
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* 左侧族员表自己滚；右侧只有参数那一块滚，大图钉在上面当参照 */
+.left {
+  padding-right: 4px;
+}
+
+.side {
+  overflow: hidden;
+  padding-right: 4px;
+}
+
+/* 滚动时别把大图/输入框压扁 */
+.left > *,
+.side > * {
+  flex: none;
+}
+
+/* 行上两颗按钮并排；换行会让「删」掉到下一行，看着像另一个操作 */
+.ops {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.ops .btn + .btn {
+  margin-left: 6px;
+}
+
+/* ---- 压缩弹窗 ---- */
+
+/* 参数区：吃剩下高度、自己滚（大图钉在上面） */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* 两格一行：格式 / 尺寸这种短选项不必各占一行（省下来的高度给参数看得见） */
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--w-fs-sm);
+}
+
+.label {
+  color: var(--w-t2);
+}
+
+.inputWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--w-line);
+  border-radius: 8px;
+  padding: 0 8px;
+  height: 28px;
+  background: var(--w-surface);
+}
+
+.input {
+  width: 72px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--w-t1);
+  font-size: var(--w-fs-sm);
+  text-align: right;
+}
+
+.unit {
+  font-size: var(--w-fs-sm);
+  color: var(--w-t3);
+}
+
+/* 源是左边选中的那一行，这里只显示（不再给第二个下拉） */
+.ro {
+  color: var(--w-t1);
+  font-family: var(--w-font-mono, ui-monospace, Menlo, monospace);
+  font-size: 12px;
+  text-align: right;
+  word-break: break-all;
+  max-width: 70%;
+}
+
+/* 预览按钮：贴右，单独一行（作者：「预览按钮放右边」） */
+.previewRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.btn,
+.btnPrimary {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: var(--w-fs-sm);
+  cursor: pointer;
+  border: 1px solid var(--w-line);
+  background: var(--w-surface);
+  color: var(--w-t1);
+}
+
+.btn:disabled,
+.btnPrimary:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.btnPrimary {
+  background: #2f6bff;
+  border-color: #2f6bff;
+  color: #fff;
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background: #1f55d6;
+}

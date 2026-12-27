@@ -43,9 +43,9 @@
 .wrap[data-layout='row'] > .legend {
   grid-area: 2 / 2 / 3 / 3;
   align-self: end;
-  /* 竖排：图例在右栏一行一条，不挤在图底下 */
-  flex-direction: column;
-  gap: 6px;
+  /* 横排：三项排一行，右栏装不下才折行 */
+  flex-direction: row;
+  gap: 4px 12px;
 }
 
 /* 画布：宽度跟着容器，高度按比例（aspectRatio 由组件按尺寸写到 style 上）
@@ -114,12 +114,21 @@
 }
 
 /* 塔的**目标位置**虚框（挪塔那一屏）：虚线灰、比判据框轻 —— 它是"将会在哪"，不是"现在在哪" */
+/* 预设/原本塔位的虚线方框（此前误用未定义的 `--ink-2` ⇒ 一直不显示，改回有效色） */
 .ghost {
   fill: none;
-  stroke: var(--ink-2);
+  stroke: var(--text-2);
   stroke-width: 1.5;
   stroke-dasharray: 4 3;
-  opacity: 0.6;
+  opacity: 0.75;
+  vector-effect: non-scaling-stroke;
+}
+
+/* 细实线箭头（线 + 三角镞，与无稀疏层俯视图 `.relocArrow` 同口径） */
+.fineArrow {
+  fill: var(--text-1);
+  stroke: var(--text-1);
+  stroke-width: 1.4px;
   vector-effect: non-scaling-stroke;
 }
 
@@ -287,12 +296,28 @@
 }
 
 /* 实测包围盒（校准件画布）：细虚线参考框，压在模型层下面 */
+/* 走线投影（内核预先渲染好的 PNG）：透明底、模型灰 / 支撑绿两色线，只负责"看得见怎么走的" */
+.raster {
+  pointer-events: none;
+  image-rendering: auto;
+}
+
 .guide {
   fill: none;
   stroke: var(--text-3);
   stroke-width: 0.8;
   stroke-dasharray: 3 3;
   opacity: 0.8;
+}
+
+/* 当时真实跑过的校准空驶描线：亮天蓝、与绿床和灰轮廓分开；
+   non-scaling-stroke 让缩略图与放大层都是清晰 1px（不随 mm 缩放变糊） */
+.calibStrokes line {
+  stroke: #38bdf8;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  opacity: 0.9;
 }
 
 /* 判据框：碰撞按这一块算（与塔的真实形状同一个外沿，所以画成虚线压在上面） */
@@ -372,6 +397,12 @@
 .swGuide {
   background: transparent;
   border: 1px dashed var(--text-3);
+}
+
+/* 校准空驶描线（与图上的亮天蓝线同色） */
+.swCalibStroke {
+  background: transparent;
+  border: 1px solid #38bdf8;
 }
 
 .swHit {

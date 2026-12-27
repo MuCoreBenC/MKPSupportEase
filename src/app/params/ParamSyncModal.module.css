@@ -15,8 +15,26 @@
  */
 
 .syncBox {
-  /* 比 `md` 档（480）宽一截，又不至于像 `lg`（760）那样横 */
-  min-width: min(560px, 100%);
+  /*
+   * 宽度随内容走：折叠时只要放得下两张概览卡，展开成逐条列表再平滑变宽。
+   * `data-size=lg` 仍挂在框上（滚动 / 层级规则照旧），这里只 override 宽度。
+   */
+  min-width: 0;
+  width: min(560px, 100%);
+  transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1);
+  /* 这一框的内容左右各再多让一点，比标题栏 / 底栏的通用内衬宽一档 */
+  --sync-inset: calc(var(--box-inset) + 10px);
+}
+
+/* 展开任一节才需要那 760px —— 与 AutoHeight 的内容展开同一个节奏 */
+.syncBoxWide {
+  width: min(760px, 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .syncBox {
+    transition: none;
+  }
 }
 
 /*
@@ -30,7 +48,7 @@
 
 .empty {
   margin: 0;
-  padding: 18px var(--box-inset);
+  padding: 18px var(--sync-inset);
   font-size: var(--fs-label);
   color: var(--text-3);
 }
@@ -43,7 +61,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px var(--box-inset) 9px;
+  padding: 6px var(--sync-inset) 9px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -90,7 +108,7 @@
 
 /* 小组标题：把那一组**为什么分开**说一句，不是装饰 */
 .groupLabel {
-  padding: 12px var(--box-inset) 5px;
+  padding: 12px var(--sync-inset) 5px;
   font-size: var(--fs-label);
   color: var(--text-3);
 }
@@ -122,8 +140,11 @@
   grid-template-columns: 16px minmax(0, 1fr) auto;
   column-gap: 12px;
   align-items: baseline;
-  padding: 8px var(--box-inset);
+  padding: 8px var(--sync-inset);
   border-bottom: 1px solid var(--line);
+  /* 整行都是拖选目标（与预设列表同一套手感） */
+  cursor: pointer;
+  user-select: none;
 }
 
 .row:last-child {
@@ -159,10 +180,10 @@
   border-bottom-color: transparent;
 }
 
-/* 勾选框那一列换成一枚绿勾：位置对齐，但它按不动 */
+/* 勾选框那一列换成一枚绿勾 SVG：位置对齐，但它按不动 */
 .doneMark {
   align-self: center;
-  font-size: var(--fs-label);
+  display: flex;
   color: #2f7d59;
 }
 
@@ -190,10 +211,10 @@
   color: var(--accent);
 }
 
-/* 上次「保持原样」那几项：不上色（什么也没改），只留一枚灰记号与灰标签 */
+/* 上次「保持原样」那几项：不上色（什么也没改），只留一枚灰横杠图标与灰标签 */
 .heldMark {
   align-self: center;
-  font-size: var(--fs-label);
+  display: flex;
   color: var(--text-3);
 }
 
@@ -297,13 +318,14 @@
 }
 
 /*
- * 「确认后」那一格：标签 + 值，与参数名同一条基线，右缘对齐。
+ * 「确认后」那一格：标签 + 值，在整行高度上垂直居中，右缘对齐。
  *
  * 勾 / 不勾当场换值，也换这一格的轻重：勾上 = 主文字色 + 半档加粗
  * （用 `--state-bold` 描边，不用 `font-weight` —— 状态不许改变盒子尺寸），
  * 不勾 = 次级文字色。字重常量化，切换时右缘不跳。
  */
 .after {
+  align-self: center;
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -340,42 +362,166 @@
   color: var(--text-2);
 }
 
-/* 底栏两颗：与全稿一致的「次动作 / 主动作」 */
-.ghost {
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: none;
+/*
+ * 这一版的变化：左右并排两张卡片。
+ * 折叠态卡片撑得住（有标签 / 大字结论 / 副标题三层），展开后列表限高滚动、整体不撑高。
+ */
+.overview {
+  padding: 14px var(--sync-inset) 18px;
+}
+
+.overviewTitle {
+  margin: 0 0 10px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.changeCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.changeCard {
+  /* 右列给展开钮留位；钮本身绝对定位相对**整张卡**居中，不受内容行数影响 */
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  align-content: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  min-height: 92px;
+  padding: 13px 15px 12px;
+  border: none;
+  border-radius: var(--r-md);
+  background: var(--card-face);
   font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    min-height 220ms ease,
+    padding 220ms ease;
+}
+
+.changeCard:hover {
+  background: var(--hover-1);
+}
+
+.changeCard[aria-expanded='true'] {
+  background: var(--accent-soft);
+}
+
+/*
+ * 展开的参数明细内容多、框会变高：上方卡片压矮一档腾地方。
+ * 只在 data-compact='true'（展开「参数值」且有逐条内容）时生效 —— 展开「说明与字段」不压。
+ */
+.overview[data-compact='true'] .changeCard {
+  min-height: 54px;
+  padding: 9px 15px;
+}
+
+/* 标签 / 大字 / 副标题都住第一列 */
+.changeCardTop,
+.changeCardValue,
+.changeCardSub {
+  grid-column: 1;
+}
+
+.changeCardTop {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.changeCardLabel {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+/* 展开钮：相对整张卡垂直居中，不跟标签 / 内容的行数走 */
+.changeChevron {
+  position: absolute;
+  top: 50%;
+  right: 15px;
+  transform: translateY(-50%);
+  color: var(--text-3);
+  transition: transform 140ms ease;
+}
+
+.changeCard[aria-expanded='true'] .changeChevron {
+  transform: translateY(-50%) rotate(90deg);
+}
+
+.changeCardValue {
+  font-size: var(--fs-metric);
+  line-height: 1.15;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  transition: font-size 220ms ease;
+}
+
+.overview[data-compact='true'] .changeCardValue {
+  font-size: 15px;
+}
+
+.changeCardSub {
+  margin-top: auto;
+  max-height: 16px;
+  overflow: hidden;
+  font-size: calc(var(--fs-label) - 0.5px);
+  color: var(--text-3);
+  opacity: 1;
+  transition:
+    max-height 220ms ease,
+    opacity 140ms ease;
+}
+
+.overview[data-compact='true'] .changeCardSub {
+  max-height: 0;
+  opacity: 0;
+}
+
+.changeDetail {
+  padding: 6px var(--sync-inset) 14px;
+}
+
+.noteList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.noteRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: var(--fs-label);
+}
+
+.noteTag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--hover-1);
+  color: var(--text-3);
+  font-size: 10px;
+}
+
+.noteName {
+  color: var(--text-2);
+}
+
+.noteVals {
+  margin-left: auto;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.changeNote {
+  margin: 0;
   font-size: var(--fs-label);
   color: var(--text-2);
-  cursor: pointer;
+  line-height: 1.6;
 }
-
-.ghost:hover {
-  background: var(--bg-2);
-  color: var(--text-1);
-}
-
-.primary {
-  height: 28px;
-  padding: 0 14px;
-  border: 1px solid var(--text-1);
-  border-radius: var(--r-sm);
-  background: var(--text-1);
-  font: inherit;
-  font-size: var(--fs-label);
-  color: var(--bg-1);
-  cursor: pointer;
-}
-
-.primary:disabled {
-  border-color: var(--line-strong);
-  background: var(--bg-2);
-  color: var(--text-3);
-  cursor: default;
-}
-
-/* （底栏那颗 `.primary` 现在自己就是**反色配对**（`--text-1` 底 + `--bg-1` 字），
-   深浅一条规则全成立，不需要按主题另写补丁。） */

@@ -12,13 +12,6 @@ import { applyTheme, readStoredTheme } from './app/state/theme'
  *
  * 试验场的入口挂的是预览器外壳（窗口尺寸预设 + 稿号下拉 + 报告开关），那一层不搬 ——
  * 真窗口由 Tauri 管，稿号在产品里不存在。
- *
- * ★ **引导窗口走的是同一个 index.html**（2026-10-15）：那一扇窗是 Rust 侧现开的
- * （`ipc::guide::guide_show`），URL 上带 `?guide=1`。这里按它分流：
- *
- * - 引导窗口只挂 `GuideCard`（一张小卡片），**不把整个 App 拖起来** —— 它是跟着
- *   用户"保存了参数"那一瞬间冒出来的，慢一拍就指不到东西了（动态 import 就是为这个）；
- * - 主窗口照旧挂 App，行为与以前一字不差。
  */
 const host = document.getElementById('root')
 if (!host) throw new Error('index.html 里没有 #root')
@@ -41,16 +34,6 @@ if (import.meta.env.PROD) {
   window.addEventListener('contextmenu', (e) => e.preventDefault(), true)
 }
 
-const isGuide = new URLSearchParams(window.location.search).get('guide') === '1'
-
-/*
- * ★★ 引导窗口必须是**真透明**的（2026-10-15）：`global.css` 给 `body` 铺了一层不透明的
- * 渐变 —— 那是**主窗口**的底。引导窗口跟主窗口共用同一份样式，于是整扇窗也被铺满，
- * 卡片旁边那支白箭头就"没有了"。判据挂到 `html` 上，由 `global.css` 里那条
- * `html[data-guide] body { background: none }` 收口。
- */
-if (isGuide) document.documentElement.dataset.guide = '1'
-
 /*
  * ★★ 首帧主题（2026-10-28，作者截图：深色系统下"刚打开先白一下"）。
  *
@@ -66,6 +49,32 @@ if (isGuide) document.documentElement.dataset.guide = '1'
 applyTheme(readStoredTheme())
 
 void (async () => {
+  const query = new URLSearchParams(window.location.search)
+  /*
+   * 客户端模态框预览（`/?modal=list` / `/?modal=<场景>`，dev-only）。
+   * 与 `?pp=` 分开：后处理那一屏已有自己的场景与调参台，这里不重复做。
+   */
+  if (import.meta.env.DEV && query.has('modal')) {
+    const [{ default: ModalPreview }, { default: ModalTuner }, { hideBootSkeleton }] =
+      await Promise.all([
+        import('./dev/ModalPreview'),
+        import('./dev/ModalTuner'),
+        import('./app/bootSkeleton'),
+      ])
+    /* `list` 不再铺一长列 —— 直接落到第一扇可渲染的框，右侧面板切场景 */
+    if (query.get('modal') === 'list') {
+      window.location.replace('/?modal=about')
+      return
+    }
+    createRoot(host).render(
+      <>
+        <ModalPreview />
+        <ModalTuner />
+      </>,
+    )
+    hideBootSkeleton()
+    return
+  }
   /*
    * 后处理弹框的预览清单（`/?pp=list`，只在开发构建里）：那一屏在浏览器里到不了，
    * `mock.ts` 按 `?pp=<名字>` 造快照；清单页把全部场景列出来，省得记名字。
@@ -80,26 +89,19 @@ void (async () => {
     hideBootSkeleton()
     return
   }
-  if (isGuide) {
-    /*
-     * ★★ **引导窗口得自己落一次 `data-theme`**（2026-10-15）：这一扇窗**不跑 appState**
-     * （下面那行注释说了为什么），所以主窗口那条"读 AppState 的 theme 格 → 落
-     * `<html data-theme>`"在这儿**根本不会发生**。结果是那张卡片只认**系统**深浅：
-     * 用户在设置里选了「深色」而 macOS 还是浅色时，卡片是白的（与主窗口对不上）。
-     *
-     * ★ 解析那一句不在这儿重写一遍 —— 取 `state/theme` 里那唯一一份（同一句判据
-     * 两个窗口共用；各写一遍就是两个不同源的判据，迟早对不上）。
-     */
-    const [{ api }, { applyTheme }] = await Promise.all([
-      import('./api'),
-      import('./app/state/theme'),
-    ])
-    /* 读不到（mock / 首次）就按「跟随系统」—— `null` 正是那一档 */
-    applyTheme(await api.getTheme().catch(() => null))
-
-    const { default: GuideCard } = await import('./app/guide/GuideCard')
-    createRoot(host).render(<GuideCard />)
-    return
+  /*
+   * `?pp=<场景>` 的调参台：只在开发构建里挂，和 App 同一个预览快照，但自己的
+   * React root 挂在 body —— 外层 `.window` 带 transform，面板放里面 fixed 会失效。
+   */
+  if (import.meta.env.DEV) {
+    const pp = new URLSearchParams(window.location.search).get('pp')
+    if (pp !== null && pp !== 'list') {
+      void import('./dev/PpTuner').then(({ default: PpTuner }) => {
+        const mount = document.createElement('div')
+        document.body.appendChild(mount)
+        createRoot(mount).render(<PpTuner />)
+      })
+    }
   }
   /*
    * ★★ 首帧的**语言与主题**在挂 React 之前就问好（2026-10-31）。
@@ -157,4 +159,31 @@ void (async () => {
       <App />
     </StrictMode>,
   )
+
+  /*
+   * dev-only：浏览器里用 `?devscene=open-model-sha-mismatch` 触发一格开发台界面
+   * （真机上由工作台开发台发 `dev-preview`）。样例错与 `devfault::fault_error` 同形，
+   * 码一致 ⇒ 琥珀色「怎么解决」块按码出现；只服务本机预览，正式构建里没人调。
+   */
+  if (import.meta.env.DEV) {
+    const devscene = query.get('devscene')
+    if (devscene !== null) {
+      void import('./api/mock').then(({ emitMockEvent }) => {
+        window.setTimeout(() => {
+          emitMockEvent('dev-preview', {
+            scene: devscene,
+            error:
+              devscene === 'open-model-sha-mismatch'
+                ? {
+                  code: 'SHA_MISMATCH',
+                  message: 'Calibration_Combined.3mf 与目录登记的校验码对不上（E_DELIVERY_STALE_001）',
+                  messageCode: 'E_DELIVERY_STALE_001',
+                  traceId: '-',
+                }
+                : null,
+          })
+        }, 400)
+      })
+    }
+  }
 })()

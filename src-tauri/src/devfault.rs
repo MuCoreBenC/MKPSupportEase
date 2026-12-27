@@ -62,10 +62,8 @@ pub struct ArmedFault {
     pub error: AppError,
 }
 
-/// 演示用的两个 revision —— 界面那句会原样摆出来（形状真、值是演示值）。
-///
-/// 为什么编一对：故障注入本来就是"造一个假故障"，而那一句的**骨架**
-/// （"本机目录停在 X，云端已是 Y"）要看得见才验得了版面。
+/// 演示用的两个 revision —— 只为喂 `sha_mismatch_sentence` 的 `stale` 分支（形状真、值是演示值）。
+/// 界面那句不摆 revision，只说"文件与校验码对不上"。
 const DEMO_REMOTE: &str = "638456a9";
 const DEMO_LOCAL: &str = "6374b7ce";
 
@@ -78,9 +76,9 @@ pub fn faults() -> Vec<DevFault> {
         DevFault {
             id: "delivery-stale".to_owned(),
             method: "downloadCatalogFile".to_owned(),
-            label: "目录过期（要重启）".to_owned(),
-            note: "云端出了新版、本机目录还是旧的。装了之后点「从云端获取」就会中 —— \
-                   界面给「怎么解决」那块（关掉软件再打开一次）"
+            label: "文件与校验码对不上".to_owned(),
+            note: "目录版本不同、但文件与校验码对不上。装了之后点「从云端获取」就会中 —— \
+                   界面给「怎么解决」那块（说明是云端校验值没同步）"
                 .to_owned(),
             group: "delivery".to_owned(),
             group_label: "交付下载".to_owned(),

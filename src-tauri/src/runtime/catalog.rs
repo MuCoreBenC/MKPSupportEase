@@ -2,7 +2,7 @@
 //!
 //! # 它是谁的产物
 //!
-//! 发布构建（`cargo run --bin gen-catalog`）从**层①**（`<repo>/presets` 的源 TOML +
+//! 发布构建（`npm run presets -- generate --all`）从**层①**（`<repo>/presets` 的源 TOML +
 //! `crates/preset/assets/presets` 的交付产物真字节）构建出来，落成
 //! `src/runtime/catalog.generated.json` 编进二进制（**层②**），首启释放进
 //! `<appDataDir>/catalog.json`（**层③**）。层③的运行时只读释放下来的那一份。
@@ -33,7 +33,7 @@
 //! 所以 `publishedAt` 由**发布侧写**（工作台 `write_catalog_json`，与 manifest 的
 //! `updated` 同一个戳），随目录字节走到每台客户端。两条边界：
 //!
-//! - **随包 bootstrap 目录不带它**：`gen-catalog` 的产物必须逐字节可复现
+//! - **随包 bootstrap 目录不带它**：单一生成器 的产物必须逐字节可复现
 //!   （`embedded_matches_rebuild` 钉着），而且"随包"没有发布事件 —— 编一个就是撒谎；
 //!   那种目录在界面上照实说「未知」；
 //! - **不进 revision 输入**：同内容重发指纹不变，检查更新不该被一次重发惊动；
@@ -41,6 +41,7 @@
 
 use postprocess::diag::messages;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -52,6 +53,10 @@ use crate::presetdata::{Asset, Bundle, Dimensions, LayoutTab, MachineVersion, Pa
 /// 目录格式的代次。读到的文件比这新 → `CORRUPTED`（程序老）；比这旧同理（文件是旧程序写的，
 /// 这一版还没有那种文件，判据先立着）
 pub const CATALOG_SCHEMA: u32 = 1;
+
+/// 交付面给 0.0.18 的兼容携带值：最后一次旧体系的 `publishSerial`。
+/// 只让旧端"有这一格"从而能读目录；新端不拿它做身份、判定或时间，也不进 revision。
+pub const LEGACY_DELIVERY_PUBLISH_SERIAL: u64 = 2;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,6 +85,16 @@ pub struct Catalog {
     /// 与 `assets` 同一类东西：进 catalog = 云端可消费 ⇒ 改组不用重编客户端。
     #[serde(default)]
     pub groups: Vec<crate::presetdata::Group>,
+    /// **图片教程**（`presets/tutorials.toml`）：标题 / 步骤 / 有序图片页，四语文案随目录下发。
+    /// 客户端 TutorialModal 只按 id 取，不认识文案在代码里的哪个键。
+    #[serde(default)]
+    pub tutorials: Vec<crate::presetdata::Tutorial>,
+    /// 引导图的极小占位图：资产 id → `data:image/webp;base64,…`。
+    ///
+    /// 由生成时按资产真字节生成，随目录下发；客户端只拿它铺底，不拿它当成品图。
+    /// 老目录没有这一格 ⇒ 空字典（缺图时照旧往下落，不白屏）。
+    #[serde(default)]
+    pub asset_lqip: BTreeMap<String, String>,
     /// 套餐定义（一版一套：MKP 与配套 BBS 的成套配发关系）
     #[serde(default)]
     pub bundles: Vec<Bundle>,
@@ -93,6 +108,11 @@ pub struct Catalog {
     /// 一份交付文件。`path` 是相对**内部根**的落点 —— 下载它就该落到那（铁律 3：
     /// 没下载就没有；下载了才出现在 `mkp/`）
     pub files: Vec<CatalogFile>,
+    /// 文件名 → 这一份产物**写出来**的时刻（内核产物头 `# generated_at`）。
+    /// 交付产物是确定性字节、不带那一行，所以生成时从内核产物读出来随目录下发；
+    /// 不是发布时间、不是下载时间，缺的那一份不进这张表，界面照实写「未知」。
+    #[serde(default)]
+    pub generated_at_by_file: BTreeMap<String, String>,
     /// **结构代次签名**（`runtime::structure`）——「这批数据是什么结构」的机器真值。
     ///
     /// 客户端拿它跟自己的 `SUPPORTED_SIGNATURES` 对：命中就说明"这个构建有读懂它的
@@ -103,6 +123,10 @@ pub struct Catalog {
     /// 它是结构的函数，内容不变它就不变，没理由惊动"检查更新"。
     #[serde(default)]
     pub structure_signature: String,
+    /// **当前交付快照的字段清单**（由 `runtime::structure` 从类型探针生成）——
+    /// 工作台用它解释"某客户端为什么兼容/不兼容"；不进 `revision_of`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_manifest: Option<super::structure::FieldManifest>,
     /// **最低正式客户端版本**（`presets/structure-signatures.toml` 里登记的）——
     /// "读得懂这一代的最老那个正式版"。`None` = 规则表还没登记这一代
     /// （发布闸会拦住，所以**发出去的目录里不会缺它**）。
@@ -118,23 +142,162 @@ pub struct Catalog {
     ///
     /// 路径、品牌、机型集合相同**都不证明**是同一条线（作者 2026-10-28）：两个独立目录
     /// 恰好长一样，也会是不同的演化。所以它只能由发布账本（
-    /// `presets/delivery/publish-serial.json`）持有并被抄进这里，不从别处推。
+    /// `preset-data/production/delivery/publish-tag.json`）持有并被抄进这里，不从别处推。
     ///
     /// **不进 [`revision_of`]**：与 `published_at` 同一条理由 —— 它不描述目录内容。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
-    /// **单调发布序号**：只有正式发布事务（`workbench::app::delivery::publish_into`）
-    /// 才能让它 +1，`gen-catalog` / 生成只沿用上一次发布的值。
-    ///
-    /// 它回答的是 `revision` 回答不了的那个问题：**发布有没有往前走**。
-    /// `revision` 是内容指纹（SHA，不可比较大小）；这里才是顺序。回滚 = 一次新的发布
-    /// （serial 继续 +1，而 `revision` 回到旧值），所以序号只增不减。
-    ///
-    /// 与 [`Catalog::catalog_id`] **同生同死**（只有一个 ⇒ 目录是坏的，见 [`Catalog::parse`]）。
-    ///
-    /// **不进 [`revision_of`]**。
+    /// 旧端兼容携带的 `publishSerial`（见 `LEGACY_DELIVERY_PUBLISH_SERIAL`）。
+    /// 新端不使用它；不进 `revision_of`、不进身份、不进时间口径。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publish_serial: Option<u64>,
+    /// **数据源通道**：`official` / `development`。由数据源显式声明，不靠地址或分支推断。
+    /// 正式/开发同为同版本异构时分叉判定（正式→`Inconsistent`，开发→正常更新）。
+    /// **不进 [`revision_of`]**（关于发布的元数据）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_channel: Option<String>,
+    /// 开发修订标识。开发快照每次生成新值；正式发布目录不带这一格。
+    /// **不进 [`revision_of`]**。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub development_revision: Option<String>,
+    /// 发布索引：各资产的可下载正式版本。客户端只读它来发现可用版本，
+    /// 不在运行时枚举 Git Tag。**不进 `revision_of`** —— 它是发布元数据
+    /// （与 正式 Tag 同类），纳入会让每次重算的指纹对不上。
+    #[serde(default)]
+    pub asset_releases: Vec<AssetRelease>,
+    /// 兼容性规则的目录侧副本（从结构规则表派生），随目录下发供客户端判定。
+    /// 进 [`revision_of`]：规则变化必须被"检查更新"看见。
+    #[serde(default)]
+    pub compatibility_rules: Vec<CompatibilityRule>,
+    /// 来源更新时间：交付快照中实际数据最近一次变更的 Git 提交时间。
+    /// 由生成阶段算好烘焙进目录；不进 [`revision_of`]，服务器重启/重新生成都不改。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_updated_at: Option<String>,
+    /// 与上面对应的完整 commit SHA，供追溯究竟是哪一次数据变更。
+    /// 不进 [`revision_of`]。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_updated_commit: Option<String>,
+    /// 逐资产 Git 来源快照（键 = `files[].path`）。生成阶段才有；旧目录缺这一格 ⇒ 空表。
+    /// 不进 [`revision_of`]。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub asset_source_snapshots: BTreeMap<String, super::source_snapshot::AssetSourceSnapshot>,
+}
+
+/// 资产类型。两类独立管理版本：MKP 按客户端兼容性选择，切片器直接取最新。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AssetKind {
+    Mkp,
+    Slicer,
+}
+
+/// 发布状态。撤回版本保留历史但不参与推荐。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReleaseStatus {
+    #[default]
+    Active,
+    Withdrawn,
+    Invalid,
+}
+
+/// 一份正式资产发布（发布索引条目）。Tag 是正式身份，SHA 证明字节。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetRelease {
+    pub asset_kind: AssetKind,
+    pub asset_key: String,
+    /// 正式身份：MKP 为 `preset-v…`，切片器为 `slicer-YYYYMMDD[.N]`
+    pub tag: String,
+    /// 该版本发布时所基于的源码提交（sourceCommit，发布提交的父提交），便于追溯
+    pub commit_sha: String,
+    /// 可读版本号，如 `0.19.1.8` / `3`
+    pub version: String,
+    /// 仅 MKP：所属客户端版本系列（快速筛选用）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_client_version: Option<String>,
+    /// 仅 MKP：结构版本 + 必需能力（最终判据）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compatibility: Option<Compatibility>,
+    /// 这一条发布自己的字段清单；缺省时沿用目录顶层 fieldManifest。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_manifest: Option<super::structure::FieldManifest>,
+    /// 这一版的真实字节路径；回落到旧版本时按它取字节，不用当前目录路径冒充。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    pub sha256: String,
+    /// 历史字节大小；回落旧候选时按它核对下载。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// 这条发布面向哪些客户端版本；空 = 不限（普通体系照旧）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_client_versions: Vec<String>,
+    /// 内容变化类型：unchanged / valueChange / capabilityAdd / breakingDelete / parameterValueRemoved。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub content_kind: String,
+    /// 使用这份发布必须存在的字段；缺任何一个都不允许下载。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_fields: Vec<String>,
+    /// 这一版发布自带的客户端版本范围；`None` = 旧产物，判定时才回落目录规则（并标来源）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_version_range: Option<ClientVersionRange>,
+    /// 这一版要求的结构签名（`structure-signatures.toml` 的 signature）；`None` = 不声明。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_structure_signature: Option<String>,
+    #[serde(default)]
+    pub status: ReleaseStatus,
+    pub published_at: String,
+}
+
+/// 一版发布**自己声明**的客户端版本范围（版本段的唯一真值）。
+///
+/// 只在 `min`/`max` 都缺时才算“没声明”；`targets` 仍由 `AssetRelease.target_client_versions`
+/// 承载（精确名单优先于区间），这里不重复一份。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientVersionRange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_exclusive: Option<String>,
+}
+
+/// 兼容判据：结构版本 + 必需能力。客户端版本提示只作快速筛选。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Compatibility {
+    pub schema_version: u32,
+    #[serde(default)]
+    pub required_capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_version_hint: Option<String>,
+}
+
+/// 目录侧兼容性规则条目（从结构规则表派生的单一真值副本）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompatibilityRule {
+    pub signature: String,
+    pub schema_version: u32,
+    #[serde(default)]
+    pub required_capabilities: Vec<String>,
+    /// 基线旧字段（删除/改形态才算真不兼容）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub baseline_fields: Vec<String>,
+    /// 仅快速筛选，不参与最终判定
+    pub min_client: String,
+    /// 客户端版本上限（不含）。空 = 无上限。
+    /// 与 `min_client` 一起决定适用范围；不进资产身份与 SHA。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_client_exclusive: Option<String>,
+    /// 测试版/dev 客户端展示用的范围下界（含）；只做展示，不参与兼容判定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_min_client: Option<String>,
+    /// 测试版/dev 客户端展示用的范围上界（不含）；只做展示，不参与兼容判定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_max_client_exclusive: Option<String>,
+    #[serde(default)]
+    pub note: String,
 }
 
 /// catalog 里 definition 的注册表部分：字段定义 + 分组元数据 + 参数摆放。
@@ -206,7 +369,7 @@ pub const REPO_ASSET_ROOT: &str = "presets/assets";
 
 /// **发布根**（`catalog.path` 的基准，即 Manifest 的 `filesRoot: ".."` 落点）—— 相对仓库根。
 ///
-/// ★ 2026-10-04 定：**发布根 = `presets/`**。交付根（`presets/delivery/`，source.json
+/// ★ 2026-10-04 定：**发布根 = `presets/`**。交付根（`preset-data/production/delivery/`，source.json
 /// 所在目录）是它的子目录；`catalog.path` 相对发布根，客户端由 Manifest 的
 /// `filesRoot` 声明跳出去 —— 锚点差异是 Resolver 的实现细节
 /// （`docs/RESOURCE-ADDRESSING-ROADMAP.md` §2.4）。
@@ -214,7 +377,7 @@ pub const REPO_PUBLISH_ROOT: &str = "presets";
 
 /// 资产在发布根下的第一段目录名：`assets/<台账 path>`。
 ///
-/// ★ **这一段不能省**：`baseUrl` = `.../presets/delivery/`，A 类资产在 `.../presets/assets/` ——
+/// ★ **这一段不能省**：`baseUrl` = `.../preset-data/production/delivery/`，A 类资产在 `.../presets/assets/` ——
 /// 兄弟目录，必须靠这个前缀跳到正确位置。见 `docs/PUBLISH-ARCHITECTURE.md` §2.2。
 const ASSET_PREFIX: &str = "assets";
 
@@ -236,6 +399,41 @@ pub mod kind {
     pub const MODEL: &str = "model";
     /// 机型图标
     pub const ICON: &str = "icon";
+    /// 引导图成品图（按资产 id + SHA 缓存，不进预设下载列表）
+    pub const GUIDE: &str = "guide";
+    /// 校准档表 OTA 份（`calibration_models.toml` 的在线副本，走 sha256 校验）
+    pub const CALIBRATION_TABLE: &str = "calibration_table";
+}
+
+/// 资产在**本机**的存储策略。
+///
+/// 这是唯一的存储判据：由 `catalog.files[].kind` 决定，下载事务、内容索引、
+/// 文本读取、状态与清理都只读它。新增资产类型必须显式落进其中一档。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StoragePolicy {
+    /// 预设正文：字节进内容仓库，运行索引记 path → sha；用户副本另算。
+    #[default]
+    Content,
+    /// 固定资产：字节直接落到 `catalog.files[].path`，不进内容仓库与索引。
+    Delivery,
+}
+
+/** 资产种类 → 本机存储策略。 */
+pub fn storage_policy(kind: &str) -> StoragePolicy {
+    match kind {
+        kind::PRESET | kind::BBS_CONFIG | kind::CALIBRATION_TABLE => StoragePolicy::Content,
+        _ => StoragePolicy::Delivery,
+    }
+}
+
+/** 资产种类 → 发布版本索引类型。固定资产没有版本线，返回 `None`。 */
+pub fn release_kind(kind: &str) -> Option<AssetKind> {
+    match kind {
+        kind::PRESET => Some(AssetKind::Mkp),
+        kind::BBS_CONFIG => Some(AssetKind::Slicer),
+        _ => None,
+    }
 }
 
 /// 资产台账里的类型 → 目录里的 kind。
@@ -244,9 +442,8 @@ pub mod kind {
 ///
 /// - `Image`：图片**不进下载面**（整机图 / 品牌图都走 `bundled` 档随包，
 ///   客户端靠构建期装配拿它们，不按 URL 取）；
-/// - `Guide`（2026-10-16）：引导图同上 —— 今天 `bundled` 随包、走
-///   `/assets/<path>` 取；**将来要按需下载时，这一行才给目录**
-///   （见 `presetdata::AssetKind::Guide` 那段）；
+/// - `Guide`（2026-12-05）：引导图走云端交付，成品图按资产 id + SHA 取；
+///   只有 `bundled` 档仍会在这里被 `dest_of_asset` 拦掉；
 /// - `MkPreset`：MKP 预设的产物文件**已经**作为 `files` 条目进来了（B 类，
 ///   生成侧算的，落点 `delivery/mkp/presets/…`）—— 台账这一条只登记「哪一版叫什么、归谁」，
 ///   再登记一份文件条目就是同一个文件两条真相（作者 2026-10-03）。
@@ -259,7 +456,8 @@ fn kind_of_asset(asset_kind: crate::presetdata::AssetKind) -> Option<&'static st
         crate::presetdata::AssetKind::Model => Some(kind::MODEL),
         crate::presetdata::AssetKind::Icon => Some(kind::ICON),
         crate::presetdata::AssetKind::Image => None,
-        crate::presetdata::AssetKind::Guide => None,
+        crate::presetdata::AssetKind::Guide => Some(kind::GUIDE),
+        crate::presetdata::AssetKind::CalibrationTable => Some(kind::CALIBRATION_TABLE),
         crate::presetdata::AssetKind::MkPreset => None,
     }
 }
@@ -282,7 +480,7 @@ fn kind_of_asset(asset_kind: crate::presetdata::AssetKind) -> Option<&'static st
 /// 所以只补这一段前缀，形状原样保留。
 ///
 /// ★ `assets/` 这一段不能省：客户端 `baseUrl` 锚在 `source.json` 所在目录
-/// （`presets/delivery/`），而 A 类资产在 `presets/assets/` —— 兄弟目录，故必须带
+/// （`preset-data/production/delivery/`），而 A 类资产在 `presets/assets/` —— 兄弟目录，故必须带
 /// `assets/` 才拼得对。见 `docs/PUBLISH-ARCHITECTURE.md` §2.2。
 fn asset_dest(asset_path: &str) -> String {
     format!("{ASSET_PREFIX}/{asset_path}")
@@ -316,13 +514,24 @@ pub fn dest_of_asset(asset: &crate::presetdata::Asset) -> Option<String> {
 /// 详见总纲 §1③「catalog 的一生：bootstrap → OTA → 当前」。
 ///
 /// `path` 是相对**内部根**的落点（铁律 3），形状统一为 `mkp/<kind 目录>/…`。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogFile {
     pub kind: String,
     /// 界面上的名字与下载时用的键。**必须唯一** —— 批量下载按它分辨"哪一份成了"
     pub file_name: String,
     pub path: String,
+    /**
+     * 云端取字节的相对路径；缺省时用 `path`。
+     *
+     * 共享资产（模型等）只有一份人工源，目录条目进三个数据空间，但字节不复制：
+     * `path` 仍是本机落点，`remotePath` 指回仓库里的唯一源。
+     */
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_path: Option<String>,
+    /// `repo` = `remotePath` 相对仓库根；缺省 = 相对 `source.json` 的 `filesRoot`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_root: Option<String>,
     /// 归属机型。**非预设类的资产没有版本概念时为空串**（空串 = 不适用，不是"没查出来"）
     pub machine_id: String,
     pub version_id: String,
@@ -334,6 +543,25 @@ pub struct CatalogFile {
 }
 
 impl CatalogFile {
+    /// 普通交付文件：远端锚就用本机落点，调用方只补业务字段。
+    pub fn new(
+        kind: impl Into<String>,
+        path: impl Into<String>,
+        file_name: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: kind.into(),
+            file_name: file_name.into(),
+            path: path.into(),
+            remote_path: None,
+            remote_root: None,
+            machine_id: String::new(),
+            version_id: String::new(),
+            sha256: None,
+            size: None,
+        }
+    }
+
     /// 下载校验的期望值。`None` **不是"校验通过"**，是"这份期望值不在这一侧"——
     /// 调用方据此跳过字节校验，交给 OTA 目录生效后的那次下载。
     pub fn expected_sha(&self) -> Option<&str> {
@@ -344,9 +572,110 @@ impl CatalogFile {
     pub fn expected_size(&self) -> Option<u64> {
         self.size
     }
+
+    /// 资产发布索引里的唯一键。
+    ///
+    /// - MKP 预设：`机型/版本`（如 `A1/STANDARD`）；
+    /// - 切片器配置：**每份配置文件独立身份**，用 `fileName`（目录保证唯一），
+    ///   不再按 `machine_id` 合并——同一机型的 0.2/0.4 两份配置必须各自有版本身份。
+    pub fn asset_key(&self) -> String {
+        if self.kind == kind::BBS_CONFIG {
+            self.file_name.clone()
+        } else if self.version_id.is_empty() {
+            self.machine_id.clone()
+        } else {
+            format!("{}/{}", self.machine_id, self.version_id)
+        }
+    }
 }
 
 impl Catalog {
+    /// 这一代目录正式发布的 Tag 集合（排序去重，作身份/换代判据）。
+    /// 空集合 = 还没发布过正式预设（随包目录 / 索引未就绪），照实说，不编。
+    pub fn asset_tags(&self) -> std::collections::BTreeSet<String> {
+        self.asset_releases
+            .iter()
+            .filter(|r| !r.tag.is_empty())
+            .map(|r| r.tag.clone())
+            .collect()
+    }
+
+    /// **当前资产自己的**正式 Tag 集合（版本判定只能用这一格；别的资产升级不代表这份有新版本）。
+    pub fn asset_tags_for(
+        &self,
+        kind: AssetKind,
+        asset_key: &str,
+    ) -> std::collections::BTreeSet<String> {
+        self.asset_releases
+            .iter()
+            .filter(|r| r.asset_kind == kind && r.asset_key == asset_key && !r.tag.is_empty())
+            .map(|r| r.tag.clone())
+            .collect()
+    }
+
+    /// 切片器文件对应的 Tag 集合：新条目按独立文件键匹配；旧日期历史按
+    /// `machine_id + 内容 SHA`（当前文件或来源记录里的 SHA）只读匹配，
+    /// 避免同一机型的两份配置互相串版本，也兼容旧本地来源记录。
+    pub fn slicer_asset_tags_for(
+        &self,
+        file: &CatalogFile,
+        source_sha: Option<&str>,
+    ) -> std::collections::BTreeSet<String> {
+        let key = file.asset_key();
+        let current_sha = file.expected_sha();
+        self.asset_releases
+            .iter()
+            .filter(|r| {
+                r.asset_kind == AssetKind::Slicer
+                    && !r.tag.is_empty()
+                    && (r.asset_key == key
+                        || (r.asset_key == file.machine_id
+                            && (current_sha.is_some_and(|s| r.sha256 == s)
+                                || source_sha.is_some_and(|s| r.sha256 == s))))
+            })
+            .map(|r| r.tag.clone())
+            .collect()
+    }
+
+    /// 交付面后向兼容投影：剔除 0.0.18 的 `Asset` 严格拒收的字段（当前只有 `variants`）。
+    /// 只改内存里的交付视图；源台账的 `variants` 仍保留，可继续切换变体。
+    pub fn project_for_delivery(&mut self) {
+        for asset in &mut self.assets {
+            asset.variants.clear();
+        }
+        /* 0.0.18 的 Catalog 没有 compatibilityRules 字段，也不是 deny_unknown_fields：
+        范围上下界不会被旧端拒收。preview 范围必须随交付目录下发，否则 dev 客户端
+        只能回退到正式范围。 */
+        for rule in &mut self.compatibility_rules {
+            rule.baseline_fields.clear();
+        }
+        /* fieldManifest 是新端工作台的判据，旧端不认识；交付面不携带。 */
+        self.field_manifest = None;
+        /* 新体系的内容语义也不属于旧端字段表，交付面剔除，避免改旧 revision。 */
+        for release in &mut self.asset_releases {
+            release.target_client_versions.clear();
+            release.content_kind.clear();
+            release.required_fields.clear();
+        }
+        /* 0.0.18 要求 catalogId 与 publishSerial 同生同死；新体系不用序号，
+        这里只补一个固定的兼容携带值，不参与身份 / 判定 / 时间。 */
+        if self.catalog_id.is_some() {
+            self.publish_serial = Some(LEGACY_DELIVERY_PUBLISH_SERIAL);
+        }
+    }
+
+    /// 「云端发布」时刻的唯一来源：当前目录里有效资产 Tag 的发布时间。
+    /// 空集合 / 没有时间 ⇒ `None`（界面照实说未知），不回落目录 `publishedAt` 或文件 mtime。
+    pub fn latest_release_published_at(&self) -> Option<String> {
+        self.asset_releases
+            .iter()
+            .filter(|r| r.status == ReleaseStatus::Active)
+            .map(|r| r.published_at.as_str())
+            .filter(|s| !s.is_empty())
+            .max()
+            .map(str::to_owned)
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Catalog, AppError> {
         let catalog: Catalog = serde_json::from_slice(bytes).map_err(|e| {
             AppError::corrupted(messages::text("ui.runtime.catalog.377", &[]))
@@ -361,44 +690,12 @@ impl Catalog {
                 ],
             )));
         }
-        /*
-         * **发布身份同生同死**（作者 2026-10-28）：只有一半 = 这份目录被谁手工改坏了。
-         *
-         * 不补救（不替它推一个 ID、也不假定 serial）—— 那种"猜一半"正是这次要根治的
-         * 毛病。老的、从来没带过这两格的目录照常读（两格都 `None` = 不知道哪条线）。
-         */
-        if catalog.catalog_id.is_some() != catalog.publish_serial.is_some() {
-            return Err(AppError::corrupted(messages::text(
-                "ui.runtime.catalog.382",
-                &[
-                    (
-                        "id",
-                        &catalog
-                            .catalog_id
-                            .clone()
-                            .unwrap_or_else(|| "catalogId 缺失".to_owned()),
-                    ),
-                    (
-                        "serial",
-                        &catalog
-                            .publish_serial
-                            .map(|n| n.to_string())
-                            .unwrap_or_else(|| "publishSerial 缺失".to_owned()),
-                    ),
-                ],
-            )));
-        }
         Ok(catalog)
     }
 
     /// **这份目录属于哪条发布线**（`None` = 不知道）。
     pub fn line(&self) -> Option<&str> {
         self.catalog_id.as_deref()
-    }
-
-    /// **这份目录是这条线的第几次发布**（`None` = 不知道；随包旧目录就是这种）。
-    pub fn serial(&self) -> Option<u64> {
-        self.publish_serial
     }
 
     /// 产物形态：pretty JSON + 结尾换行（进仓库当判据资产，diff 要能看）
@@ -445,6 +742,18 @@ impl Catalog {
             out.assets.push(asset.clone());
         }
         /*
+         * 占位图也只补空位：老目录认得这张资产、却没有 LQIP 时，随包那份可以提供；
+         * 目录里根本没有这条资产就不补 —— 不能凭空造一张"这版还没有的图"。
+         */
+        for (id, url) in &embedded.asset_lqip {
+            if out.asset_lqip.contains_key(id) {
+                continue;
+            }
+            if out.assets.iter().any(|a| a.id.eq_ignore_ascii_case(id)) {
+                out.asset_lqip.insert(id.clone(), url.clone());
+            }
+        }
+        /*
          * **分组也要兜底**（2026-10-16）：客户端靠 `catalog.groups` 挑图（不认文件名），
          * ② 若比程序旧（还没有这一组），那套引导图就会"两张图都在、却不知道哪张是浅色"
          * —— 与资产那条同一个病。补法同样保守：**id 不在 out 里**、且**成员在补完后的
@@ -461,6 +770,27 @@ impl Catalog {
             });
             if all_present {
                 out.groups.push(g.clone());
+            }
+        }
+        /*
+         * **教程也只补空位**：老目录还没有这一格（或这一条教程）时，随包那份能提供；
+         * ② 里已有的 id 一个字不动。补之前看它在补完后的 assets 里全找得到。
+         */
+        for t in &embedded.tutorials {
+            if out
+                .tutorials
+                .iter()
+                .any(|x| x.id.eq_ignore_ascii_case(&t.id))
+            {
+                continue;
+            }
+            let all_present = t.pages.iter().all(|p| {
+                out.assets
+                    .iter()
+                    .any(|a| a.id.eq_ignore_ascii_case(p.asset.trim()))
+            });
+            if all_present {
+                out.tutorials.push(t.clone());
             }
         }
         /*
@@ -499,7 +829,7 @@ impl Catalog {
     /// 从**层①**构建：`<repo>/presets`（源定义）+ `crates/preset/assets/presets`（交付产物真字节）。
     ///
     /// 产物字节取**入库**的那一份（`BUILTIN_PRESETS` 编进二进制的同一批文件）——
-    /// `presets/delivery/` 是本机 gitignore 掉的暂存，进不了 CI，不能当判据输入。
+    /// `preset-data/production/delivery/` 是本机 gitignore 掉的暂存，进不了 CI，不能当判据输入。
     /// 每个机型版本都必须配齐产物，缺一份就失败 —— 宁可红着，不让目录里出现
     /// 「版本在、文件没有」这种静默的坑（那正是要收掉的旧账）。
     pub fn build_from_repo(repo_root: &Path) -> Result<Catalog, AppError> {
@@ -537,6 +867,7 @@ impl Catalog {
         let rules = crate::runtime::structure::RuleTable::load_from_repo(repo_root)?;
         let mut catalog = catalog.finalize();
         catalog.apply_min_client(&rules);
+        catalog.source_channel = Some("official".to_owned());
         Ok(catalog)
     }
 
@@ -595,7 +926,9 @@ impl Catalog {
 
         let mut machines = Vec::new();
         let mut files = Vec::new();
+        let mut generated_at_by_file = BTreeMap::new();
         let mut missing = Vec::new();
+        let mut asset_lqip = BTreeMap::new();
 
         for m in presets.catalog.machines() {
             /*
@@ -644,6 +977,9 @@ impl Catalog {
                         continue;
                     }
                 };
+                if let Some(at) = generated_at_of(presets.root(), &file_name) {
+                    generated_at_by_file.insert(file_name.clone(), at);
+                }
                 files.push(CatalogFile {
                     kind: kind::PRESET.to_owned(),
                     path: format!("{PRESET_DEST_DIR}/{file_name}"),
@@ -652,6 +988,7 @@ impl Catalog {
                     version_id: v.id.clone(),
                     sha256,
                     size,
+                    ..Default::default()
                 });
             }
         }
@@ -680,10 +1017,19 @@ impl Catalog {
                 ));
                 continue;
             };
-            let (sha256, size) = match hashes {
-                // 发布侧：对载荷真字节算期望值
-                FileHashes::FromArtifacts => match std::fs::read(&full) {
-                    Ok(bytes) => (Some(hex(&Sha256::digest(&bytes))), Some(bytes.len() as u64)),
+            /*
+             * 引导图是图片缓存的身份来源：哪怕这一侧是随包 bootstrap 目录，也要按真字节
+             * 算出 SHA（图本体在仓库里，与发布侧是同一份字节）。预设文件的期望值仍只归
+             * 发布目录，所以那条老口径一点不动。
+             */
+            let (sha256, size) = if asset.kind == crate::presetdata::AssetKind::Guide {
+                match std::fs::read(&full) {
+                    Ok(bytes) => {
+                        if let Some(url) = lqip_data_url(&bytes) {
+                            asset_lqip.insert(asset.id.clone(), url);
+                        }
+                        (Some(hex(&Sha256::digest(&bytes))), Some(bytes.len() as u64))
+                    }
                     Err(_) => {
                         missing.push(::postprocess::diag::messages::text(
                             "ui.runtime.catalog.asset_payload_missing",
@@ -691,14 +1037,32 @@ impl Catalog {
                         ));
                         continue;
                     }
-                },
-                // 随包侧：不算 —— 期望值归 OTA 目录（见 [`CatalogFile`]）
-                FileHashes::None => (None, None),
+                }
+            } else {
+                match hashes {
+                    // 发布侧：对载荷真字节算期望值
+                    FileHashes::FromArtifacts => match std::fs::read(&full) {
+                        Ok(bytes) => (Some(hex(&Sha256::digest(&bytes))), Some(bytes.len() as u64)),
+                        Err(_) => {
+                            missing.push(::postprocess::diag::messages::text(
+                                "ui.runtime.catalog.asset_payload_missing",
+                                &[("id", &asset.id), ("path", &asset.path)],
+                            ));
+                            continue;
+                        }
+                    },
+                    // 随包侧：不算 —— 期望值归 OTA 目录（见 [`CatalogFile`]）
+                    FileHashes::None => (None, None),
+                }
             };
             files.push(CatalogFile {
                 kind: kind.to_owned(),
                 path: asset_dest(&asset.path),
                 file_name,
+                /* 共享资产只有一份人工源（presets/assets/…），交付目录不复制副本；
+                远端取字节指回仓库唯一源。 */
+                remote_path: Some(format!("presets/assets/{}", asset.path)),
+                remote_root: Some("repo".to_owned()),
                 machine_id: asset.machine_id.clone().unwrap_or_default(),
                 version_id: String::new(),
                 sha256,
@@ -718,6 +1082,8 @@ impl Catalog {
                 一起退出（作者口径 2026-11-07）。源文件照留，只是不进目录。 */
                 assets: presets.delivery_assets().into_iter().cloned().collect(),
                 groups: presets.assets.groups().to_vec(),
+                tutorials: presets.tutorials.items().to_vec(),
+                asset_lqip,
                 bundles: presets.delivery_bundles().into_iter().cloned().collect(),
                 registry: CatalogRegistry {
                     params: presets.registry.params().to_vec(),
@@ -726,8 +1092,10 @@ impl Catalog {
                 },
                 plates: presets.catalog.plates().cloned().collect(),
                 files,
+                generated_at_by_file,
                 // 两格都由 `finalize` 收口（签名从自己算；最低版本由发布侧查规则表填）
                 structure_signature: String::new(),
+                field_manifest: None,
                 min_client_version: None,
                 /*
                  * **构建出来的目录不带发布身份**（2026-10-28）：它回答不了"这是哪条线的
@@ -736,6 +1104,15 @@ impl Catalog {
                  */
                 catalog_id: None,
                 publish_serial: None,
+                /* 构建出的目录不带发布身份：通道/开发修订由发布侧或测试服务注入，
+                发布索引与兼容规则由后续阶段从 Tag / 规则表填入。 */
+                source_channel: None,
+                development_revision: None,
+                asset_releases: Vec::new(),
+                compatibility_rules: Vec::new(),
+                source_updated_at: None,
+                source_updated_commit: None,
+                asset_source_snapshots: BTreeMap::new(),
             },
             missing,
         )
@@ -748,19 +1125,39 @@ impl Catalog {
     /// 产物，拿它算出来的是上一代的结构 —— 那正好会漏掉"这一次改了结构"。
     /// 自指没问题：`structureSignature` 有 `#[serde(default)]`，它进不了必填清单。
     pub(crate) fn finalize(mut self) -> Catalog {
+        self.field_manifest = None;
         self.structure_signature = crate::runtime::structure::signature_of_catalog(&self);
+        self.field_manifest = Some(crate::runtime::structure::field_manifest_of_catalog(&self));
         self.revision = revision_of(&self);
         self
     }
 
-    /// 把规则表登记的最低客户端版本填进来（发布侧与构建侧各调一次）。
+    /// 把规则表登记的最低客户端版本与兼容性规则副本填进来（发布侧与构建侧各调一次）。
     ///
     /// **查不到就留 `None`** —— 这一层不裁决"能不能发"，那是发布闸 ⑫ 的事。
     /// 但发出去的目录不会缺它：闸红着就出不了门。
+    ///
+    /// 兼容规则副本是目录内容（进 `revision_of`），填完必须重算指纹；
+    /// `min_client_version` 本身不进指纹，但重算一并覆盖，保持指纹与内容同源。
     pub fn apply_min_client(&mut self, rules: &crate::runtime::structure::RuleTable) {
         self.min_client_version = rules
             .rule_of(&self.structure_signature)
             .map(|r| r.min_client.clone());
+        self.compatibility_rules = rules.compatibility_rules();
+        self.revision = revision_of(self);
+    }
+
+    /// 写入正式发布索引并重算指纹。索引是目录内容（进 `revision_of`）——
+    /// 发布定稿在快照 revision 之前调用它，保证写盘的字节与账本记的是同一代。
+    pub fn set_asset_releases(&mut self, releases: Vec<AssetRelease>) {
+        self.asset_releases = releases;
+        self.revision = revision_of(self);
+    }
+
+    /// 在 `project_for_delivery()` 等会改动指纹输入的操作之后重算 `revision`。
+    /// 生成候选与发布定稿必须都走这一步，否则同一份源会算出两个不同的指纹。
+    pub fn refresh_revision(&mut self) {
+        self.revision = revision_of(self);
     }
 
     /* ---------- 消费端的只读访问面（ipc/presets 的九条命令从这里出数） ---------- */
@@ -839,7 +1236,7 @@ impl Catalog {
 /// 对 definition + files 的稳定序列化取摘要。`revision` 本身不在输入里，没有自指问题。
 /// definition 在输入里：改字段定义、挪布局、换套餐，检查更新都看得见
 ///
-/// ★ **发布身份（`catalogId` / `publishSerial`）刻意不进这里**（作者 2026-10-28）：
+/// ★ **发布身份（`catalogId` / 正式 Tag）刻意不进这里**（作者 2026-10-28）：
 ///   `revision` 是内容指纹，同内容重发不许变；序号是另一件事（顺序，不是内容）。
 ///   两者混一个数，就又回到"一个字段同时回答三个问题"的老毛病。
 fn revision_of(catalog: &Catalog) -> String {
@@ -852,20 +1249,48 @@ fn revision_of(catalog: &Catalog) -> String {
         /// ★ 分组也在指纹里：改组（换成员）必须是"检查更新看得见"的一次变化 ——
         /// 不然云端换了组，客户端比 `revision` 说"已是最新"，那套图就一直是旧的
         groups: &'a [crate::presetdata::Group],
+        /// 教程同样在指纹里：改了文案 / 步骤 / 页序，客户端检查更新必须看得见
+        tutorials: &'a [crate::presetdata::Tutorial],
+        asset_lqip: &'a BTreeMap<String, String>,
         bundles: &'a [Bundle],
         registry: &'a CatalogRegistry,
         plates: &'a [crate::presetdata::Plate],
         files: &'a [CatalogFile],
+        /// 生成时间也是目录描述的一份事实：老目录没有这一格、新目录有，
+        /// 不纳入指纹的话客户端刷新会判「已是最新」，永远拿不到它。
+        generated_at_by_file: &'a BTreeMap<String, String>,
+        /// 兼容规则是目录内容：规则变了检查更新必须看得见。
+        compatibility_rules: &'a [CompatibilityRule],
+        /* 发布索引不进指纹：它是"哪个 Tag 是哪一版"的元数据（与发布身份同类），
+        不是预设内容。纳入会让每次重算因 publishedAt/commitSha 不同而 revision 永远
+        对不上，破坏发布幂等。索引变化随整份 catalog 字节下发，客户端照样读得到。 */
     }
+    /* 客户端适用范围不进内容指纹：它与资产身份独立变化（改范围不换代、不发新 Tag）。
+    指纹只看规则的身份性字段；上限值变化时目录字节随下发Refresh，revision 保持稳定。 */
+    let fingerprint_rules: Vec<CompatibilityRule> = catalog
+        .compatibility_rules
+        .iter()
+        .map(|r| CompatibilityRule {
+            max_client_exclusive: None,
+            preview_min_client: None,
+            preview_max_client_exclusive: None,
+            baseline_fields: Vec::new(),
+            ..r.clone()
+        })
+        .collect();
     let bytes = serde_json::to_vec(&Payload {
         brands: &catalog.brands,
         machines: &catalog.machines,
         assets: &catalog.assets,
         groups: &catalog.groups,
+        tutorials: &catalog.tutorials,
+        asset_lqip: &catalog.asset_lqip,
         bundles: &catalog.bundles,
         registry: &catalog.registry,
         plates: &catalog.plates,
         files: &catalog.files,
+        generated_at_by_file: &catalog.generated_at_by_file,
+        compatibility_rules: &fingerprint_rules,
     })
     .unwrap_or_default();
     hex(&Sha256::digest(&bytes))[..16].to_owned()
@@ -874,6 +1299,68 @@ fn revision_of(catalog: &Catalog) -> String {
 /// SHA256 摘要的 hex 字符串。构建器算指纹、delivery 校验落盘字节，共用这一条实现
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 从成品图生成一张 24px 级的 WebP 占位图（data URL）。
+///
+/// 这一步只在构建期跑：图本体来自 `presets/assets/`，随机性为零，同一批字节必得同一串。
+/// 失败就当没有占位图 —— 客户端那条路本来就允许缺 LQIP。
+fn lqip_data_url(bytes: &[u8]) -> Option<String> {
+    use image::{GenericImageView, ImageEncoder};
+
+    let img = image::load_from_memory(bytes).ok()?;
+    let (w, h) = img.dimensions();
+    let longest = w.max(h).max(1);
+    const MAX: u32 = 24;
+    let scale = MAX as f32 / longest as f32;
+    let nw = ((w as f32 * scale).round() as u32).max(1);
+    let nh = ((h as f32 * scale).round() as u32).max(1);
+    let small = img
+        .resize_exact(nw, nh, image::imageops::FilterType::Lanczos3)
+        .blur(0.6);
+
+    let mut out = Vec::new();
+    image::codecs::webp::WebPEncoder::new_lossless(&mut out)
+        .write_image(
+            small.to_rgba8().as_raw(),
+            small.width(),
+            small.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .ok()?;
+    Some(format!("data:image/webp;base64,{}", base64_encode(&out)))
+}
+
+/// 不带依赖的 base64 编码（LQIP 生成与图片缓存的 data URL 共用）。
+pub(crate) fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut i = 0;
+    while i + 3 <= bytes.len() {
+        let n = ((bytes[i] as u32) << 16) | ((bytes[i + 1] as u32) << 8) | bytes[i + 2] as u32;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        out.push(TABLE[(n & 63) as usize] as char);
+        i += 3;
+    }
+    match bytes.len() - i {
+        1 => {
+            let n = (bytes[i] as u32) << 16;
+            out.push(TABLE[((n >> 18) & 63) as usize] as char);
+            out.push(TABLE[((n >> 12) & 63) as usize] as char);
+            out.push_str("==");
+        }
+        2 => {
+            let n = ((bytes[i] as u32) << 16) | ((bytes[i + 1] as u32) << 8);
+            out.push(TABLE[((n >> 18) & 63) as usize] as char);
+            out.push(TABLE[((n >> 12) & 63) as usize] as char);
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+            out.push('=');
+        }
+        _ => {}
+    }
+    out
 }
 
 /// 交付文件的期望值（`sha256` / `size`）这一侧该不该算。
@@ -885,6 +1372,30 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 enum FileHashes {
     FromArtifacts,
     None,
+}
+
+/// 一份产物的生成时刻。交付产物是确定性字节、不带 `# generated_at`，
+/// 所以从同一版本的内核产物头读；读不到就 `None`，不拿发布时间或 mtime 顶。
+fn generated_at_of(presets_root: &Path, file_name: &str) -> Option<String> {
+    let repo_path = presets_root
+        .parent()
+        .map(|p| p.join("crates/preset/assets/presets").join(file_name));
+    /* 工作台影子根不在仓库下：走唯一的入库产物目录解析（只在 workbench 档编进来）。 */
+    #[cfg(feature = "workbench")]
+    let candidates = vec![
+        repo_path,
+        Some(preset::generate::assets_dir().join(file_name)),
+    ];
+    #[cfg(not(feature = "workbench"))]
+    let candidates = vec![repo_path];
+    for path in candidates.into_iter().flatten() {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if let Some(at) = preset::read::parse_generated_at_from_content(&text) {
+                return Some(at);
+            }
+        }
+    }
+    None
 }
 
 /// 一份入库产物的 `(sha256, size)`：**算不算**由 [`FileHashes`] 定，
@@ -911,12 +1422,146 @@ fn file_read(
 mod tests {
     use super::*;
 
+    #[test]
+    fn storage_policy_is_declared_by_kind() {
+        assert_eq!(
+            storage_policy(kind::PRESET),
+            StoragePolicy::Content,
+            "MKP 预设必须走内容仓库"
+        );
+        assert_eq!(
+            storage_policy(kind::BBS_CONFIG),
+            StoragePolicy::Content,
+            "BBS 预设是文本型版本资产，必须走内容仓库"
+        );
+        for k in [kind::MODEL, kind::ICON, kind::GUIDE, "font", "unknown"] {
+            assert_eq!(storage_policy(k), StoragePolicy::Delivery, "{k} 是固定资产");
+        }
+    }
+
+    #[test]
+    fn release_kind_is_only_declared_for_versioned_assets() {
+        assert_eq!(release_kind(kind::PRESET), Some(AssetKind::Mkp));
+        assert_eq!(release_kind(kind::BBS_CONFIG), Some(AssetKind::Slicer));
+        for k in [kind::MODEL, kind::ICON, kind::GUIDE, "font", "unknown"] {
+            assert_eq!(release_kind(k), None, "{k} 不进发布索引");
+        }
+    }
+
     /// 真仓库的源 + 入库产物 → 真目录。与 `embedded_matches_rebuild` 共用这条输入
     fn repo_root() -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
             .to_path_buf()
+    }
+
+    /// 生成时间从内核产物头继承，随目录下发；交付产物本身仍是确定性字节。
+    #[test]
+    fn generated_at_travels_with_the_catalog() {
+        let catalog = Catalog::build_from_repo(&repo_root()).expect("真目录构建不出来");
+        let at = catalog
+            .generated_at_by_file
+            .get("A1_MINI-fast260326.toml")
+            .expect("这份内核产物有 generated_at");
+        assert!(at.starts_with("2026-"), "真值应该是生成时刻：{at}");
+    }
+
+    #[test]
+    fn delivery_projection_removes_fields_old_clients_reject() {
+        let mut catalog = Catalog::build_from_repo(&repo_root()).expect("真目录构建不出来");
+        assert!(
+            catalog.assets.iter().any(|a| !a.variants.is_empty()),
+            "真源本来有 variants，投影才有意义"
+        );
+        let preview_range = catalog
+            .compatibility_rules
+            .iter()
+            .find(|r| r.preview_min_client.is_some())
+            .map(|r| {
+                (
+                    r.preview_min_client.clone(),
+                    r.preview_max_client_exclusive.clone(),
+                )
+            })
+            .expect("源规则表登记了 preview 范围");
+        catalog.catalog_id = Some("support-ease".to_owned());
+        catalog.project_for_delivery();
+        assert!(catalog.assets.iter().all(|a| a.variants.is_empty()));
+        assert_eq!(catalog.publish_serial, Some(LEGACY_DELIVERY_PUBLISH_SERIAL));
+        assert!(
+            catalog.compatibility_rules.iter().any(|r| (
+                r.preview_min_client.clone(),
+                r.preview_max_client_exclusive.clone()
+            ) == preview_range),
+            "交付投影后 preview 范围必须仍在，dev 客户端要靠它显示适用范围"
+        );
+        let json = catalog.to_pretty_json().unwrap();
+        assert!(!json.contains("\"variants\""));
+        assert!(json.contains("\"publishSerial\": 2"));
+    }
+
+    #[test]
+    fn cloud_publish_time_comes_from_tag_only() {
+        let catalog: Catalog = serde_json::from_str(
+            r#"{
+              "catalogSchema": 1,
+              "revision": "r",
+              "files": [],
+              "publishedAt": "2020-01-01T00:00:00Z",
+              "assetReleases": [
+                {"assetKind":"mkp","assetKey":"A1/fast","tag":"preset-v0.0.1.1","commitSha":"a","version":"0.0.1.1","sha256":"s","publishedAt":"2026-12-10T10:00:00Z"},
+                {"assetKind":"mkp","assetKey":"A1/fast","tag":"preset-v0.0.1.2","commitSha":"b","version":"0.0.1.2","sha256":"s","status":"withdrawn","publishedAt":"2026-12-11T10:00:00Z"}
+              ]
+            }"#,
+        )
+        .expect("目录 JSON 解析");
+        assert_eq!(
+            catalog.latest_release_published_at().as_deref(),
+            Some("2026-12-10T10:00:00Z"),
+            "撤回的 Tag 不参与；目录 publishedAt 不顶替"
+        );
+
+        let catalog = Catalog {
+            published_at: Some("2020-01-01T00:00:00Z".to_owned()),
+            ..Catalog::default()
+        };
+        assert_eq!(catalog.latest_release_published_at(), None);
+    }
+
+    /// 引导图是可缓存的云端资产：目录里要有真 SHA 与 LQIP；整机图仍只随包。
+    #[test]
+    fn guide_assets_are_delivered_with_hashes_and_placeholders() {
+        let catalog = Catalog::build_from_repo(&repo_root()).expect("真目录构建不出来");
+        let guides: Vec<&CatalogFile> = catalog
+            .files
+            .iter()
+            .filter(|f| f.kind == kind::GUIDE)
+            .collect();
+        assert!(guides.len() >= 4, "教程图与打开方式图都要进交付面");
+        for f in &guides {
+            assert!(f.sha256.as_ref().is_some_and(|s| s.len() == 64));
+            assert!(f.size.unwrap_or(0) > 0, "{} 该有真字节数", f.file_name);
+            assert!(f.path.starts_with("assets/guides/"));
+        }
+        for a in catalog
+            .assets
+            .iter()
+            .filter(|a| a.kind == crate::presetdata::AssetKind::Guide)
+        {
+            let lqip = catalog
+                .asset_lqip
+                .get(&a.id)
+                .unwrap_or_else(|| panic!("引导图 {} 缺占位图", a.id));
+            assert!(lqip.starts_with("data:image/webp;base64,"));
+        }
+        assert!(
+            catalog
+                .asset_lqip
+                .keys()
+                .all(|id| catalog.asset(id).is_some()),
+            "不许给台账里没有的资产造占位图"
+        );
     }
 
     #[test]
@@ -1180,9 +1825,11 @@ mod tests {
     ///
     /// 于是这条改成钉**去 SHA 之后仍成立的三件事**：
     ///   ① 每一份交付文件都有条目（去 SHA ≠ 去条目）；
-    ///   ② 条目上 `size`/`sha256` 一律 `None`（随包侧不许编期望值）；
+    ///   ② 预设 / 资产条目的 `size`/`sha256` 一律 `None`；
     ///   ③ 条目的载荷**在盘上真的存在**（`crates/preset/assets/…`）——
     ///      这条仍有价值：它防"目录列了一份没有的产物"，与 SHA 无关。
+    ///
+    /// ★ 引导图是唯一的例外：它按 SHA 缓存，字节就在随包目录里，SHA 随目录一起发。
     #[test]
     fn bundled_catalog_lists_files_without_expecting_their_bytes() {
         let catalog = Catalog::build_from_repo(&repo_root()).expect("构建不该失败");
@@ -1190,7 +1837,11 @@ mod tests {
 
         let source =
             crate::presetdata::Presets::load_from(&repo.join("presets")).expect("源读得出来");
-        for f in catalog.files.iter().filter(|f| f.kind != kind::PRESET) {
+        for f in catalog
+            .files
+            .iter()
+            .filter(|f| f.kind != kind::PRESET && f.kind != kind::GUIDE)
+        {
             assert!(
                 f.expected_sha().is_none() && f.expected_size().is_none(),
                 "随包侧不许登记期望值：{}",
@@ -1277,9 +1928,10 @@ mod tests {
         assert_eq!(catalog.brands.len(), 1, "实测 1 个品牌");
         assert_eq!(
             catalog.assets.len(),
-            33,
-            "实测 33 条资产定义（8 MKP 预设 + 5 整机图 + 1 品牌字标 + 8 BBS + 3 图标 + 6 模型
-             + 2 引导图）——
+            41,
+            "实测 41 条交付资产定义（已排除停用机型 P2S 的 3 条；含 2026-12-24 新增的
+             1 条校准档表 OTA 份与 2026-12-25 新增的 1 条引导图 guide-bambu-calib-mode）——
+             2026-11-30：Bambu Studio 后处理教程的四页截图进台账（guide 类、bundled）；
              2026-11-07：P2S 停用 ⇒ 归它的三条（外观图 / BBS / MKP 预设）一起退出目录；
              2026-10-03：整机图回到台账（bundled 档）、MKP 预设也进了台账（mkPreset 类、
              登记归属不登记路径；两者都不进 files[]）；2026-10-16：引导图进台账（guide 类、bundled）；
@@ -1393,39 +2045,26 @@ mod tests {
     ///
     /// 三支一起咬：两格都缺（老目录）照常读、只缺一个就 `CORRUPTED`、两格都在就照读。
     /// 判据只认形状，不认值 —— "哪个 ID 才算官方"是发布账本的事，不在解析层。
+    /// 序号已移除：目录身份只有 `catalogId` + `assetReleases[].tag`，缺就照实说不知道。
     #[test]
-    fn the_release_identity_is_all_or_nothing() {
+    fn the_release_identity_is_read_all_or_nothing() {
         let base = r#""catalogSchema": 1, "revision": "abc", "machines": [], "files": []"#;
 
         let neither = format!("{{ {base} }}");
-        let c = Catalog::parse(neither.as_bytes()).expect("老目录（两格都缺）照常读");
+        let c = Catalog::parse(neither.as_bytes()).expect("老目录（没身份）照常读");
         assert_eq!(c.line(), None, "没写 = 不知道是哪条线，不是默认官方");
-        assert_eq!(c.serial(), None);
+        assert!(c.asset_tags().is_empty());
 
         let id_only = format!(r#"{{ {base}, "catalogId": "support-ease" }}"#);
-        assert_eq!(
-            Catalog::parse(id_only.as_bytes()).unwrap_err().code,
-            crate::error::ErrorCode::Corrupted,
-            "只有 ID 没有序号 —— 不许替它编一个序号"
-        );
-
-        let serial_only = format!(r#"{{ {base}, "publishSerial": 7 }}"#);
-        assert_eq!(
-            Catalog::parse(serial_only.as_bytes()).unwrap_err().code,
-            crate::error::ErrorCode::Corrupted,
-            "只有序号没有 ID —— 那序号说不清属于哪条线"
-        );
-
-        let both = format!(r#"{{ {base}, "catalogId": "support-ease", "publishSerial": 7 }}"#);
-        let c = Catalog::parse(both.as_bytes()).expect("两格齐了照读");
+        let c = Catalog::parse(id_only.as_bytes()).expect("只有线身份也照读（Tag 可以还没发）");
         assert_eq!(c.line(), Some("support-ease"));
-        assert_eq!(c.serial(), Some(7));
+        assert!(c.asset_tags().is_empty(), "没发过预设 ⇒ Tag 集合为空，不编");
     }
 
     /// **发布身份不进内容指纹**：同内容重发（只有序号变）`revision` 必须不变。
     ///
-    /// 反过来咬的是"别拿序号冒充内容"：序号变了而 `revision` 一分没动 = 一次
-    /// 没有内容变化的发布（回执要说"产物无变化"，判定也据此判 `Unchanged`）。
+    /// 反过来咬的是"别拿发布元数据冒充内容"：Tag 集合 / 发布线 / 发布时刻变了而
+    /// `revision` 一分没动 = 一次没有内容变化的发布（判定据此判 `Unchanged`）。
     #[test]
     fn the_release_identity_stays_out_of_the_content_fingerprint() {
         let catalog = Catalog::build_from_repo(&repo_root()).unwrap();
@@ -1433,12 +2072,11 @@ mod tests {
 
         let mut republished = catalog.clone();
         republished.catalog_id = Some("support-ease".to_owned());
-        republished.publish_serial = Some(42);
         republished.published_at = Some("2026-10-28T00:00:00Z".to_owned());
         assert_eq!(
             revision_of(&republished),
             before,
-            "序号 / 发布线 / 发布时刻都不描述内容 —— 指纹一动，OTA 就会以为内容变了"
+            "Tag / 发布线 / 发布时刻都不描述内容 —— 指纹一动，OTA 就会以为内容变了"
         );
 
         /* 内容真的变了才许动指纹（这里改一份的字节） */
@@ -1469,6 +2107,7 @@ mod tests {
                 profile: None,
                 delivery,
                 calibration: String::new(),
+                variants: Vec::new(),
             }
         }
 

@@ -30,9 +30,10 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'
 import { announceBuild } from './build-stamp.mjs'
+import { WORKBENCH_TARGET } from './target-dirs.mjs'
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../', import.meta.url)))
-const TARGET_DIR = join(REPO_ROOT, 'target-workbench')
+const TARGET_DIR = WORKBENCH_TARGET
 
 const action = process.argv[2]
 if (action !== 'dev' && action !== 'build') {
@@ -45,6 +46,8 @@ if (action !== 'dev' && action !== 'build') {
 // tauri dev 的文件监视器清单里 —— 不关监视器，版本号一落盘 dev 就重建重启，
 // 发版事务被杀在半路（2026-10-06 真机踩的）。关掉监视器，工作台 dev 与发版
 // 互不干扰；代价只是改 Rust 代码要手动重启（前端 HMR 走 vite，不受影响）。
+// 想自动重启又不想盯版本文件，用 `npm run tauri:workbench:dev:watch`：
+// 它只盯 Rust 源码，不盯 Cargo.toml / package.json / Cargo.lock / tauri.conf.json。
 // release 那道 run-env 闸按祖先进程链实时探测监视器，就是读这一行命令行里的
 // `--no-watch` 来放行的。
 const isDev = action === 'dev'

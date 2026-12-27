@@ -14,6 +14,7 @@ import { guidesEnabled } from '../guide/guidesPref'
 import { deliveryMutated } from '../state/deliveryState'
 import { LADDER } from './plateLadder'
 import {
+  matchRing,
   matchXY,
   matchZ,
   Z_SPOT,
@@ -23,6 +24,8 @@ import {
 } from './calibAxes'
 import type { ActivePreset, AxisLimits } from '../../api/contract'
 import type { PresetState } from './usePreset'
+import type { CalibPattern } from './calibPatterns'
+import { reduceMultiPick } from './multiPick'
 
 /** 没取到预设时的范围：不设限（界面上输入框也就没有 min/max 可言） */
 const NO_LIMITS: AxisLimits = { x: {}, y: {}, z: {} }
@@ -93,8 +96,14 @@ export interface Calibration {
   zSelected: string[]
   /** XY 板上高亮的格子 */
   xySelected: string[]
+  /** 一次性板多选的高亮热区（单选模式下恒为空） */
+  multiSelected: string[]
   pickZ: (id: string) => void
   pickXY: (id: string) => void
+  /** 一次性板多选：点同一个再取消；单选模式下不生效 */
+  pickMulti: (id: string) => void
+  /** 一次性板拖选涂选：把拖过的热区统一设成指定状态（与 pickMulti 共用同一份多选） */
+  paintMulti: (id: string, shouldSelect: boolean) => void
   typeAxis: (axis: Axis, raw: string) => void
   revertAxis: (axis: Axis) => void
   /** 点「原 x.xx」：这一轴整个退回已保存值 —— 手输的与板上点出来的一起清 */
@@ -103,7 +112,13 @@ export interface Calibration {
   commitAll: () => void
 }
 
-export function useCalibration(preset: PresetState): Calibration {
+/**
+ * `pattern` 省略或为单选（新型）时，**完全走原来的单选路径**，读数与保存逐字等价；
+ * 只有传入 `pickMode === 'multi'` 的一次性板时才启用多选与归约。
+ */
+export function useCalibration(preset: PresetState, pattern?: CalibPattern): Calibration {
+  const isMulti = pattern?.pickMode === 'multi'
+  const [multiPick, setMultiPick] = useState<string[]>([])
   /* null = 还没有值。初值不能拿 mkpFull.offsets 顶 —— 那是上一台机器的数，
      一进来什么都没选就显示具体数字，看的人会以为已经替他读出来了。
      但**已就位**的预设（重挂时从跨页缓存里带来的那份 ready）就是当前真相，
@@ -141,6 +156,7 @@ export function useCalibration(preset: PresetState): Calibration {
       setSaved(null)
       setZPick(null)
       setXyPick({ x: null, y: null })
+      setMultiPick([])
       setTyped({})
       return
     }
@@ -152,9 +168,17 @@ export function useCalibration(preset: PresetState): Calibration {
     if (!same) {
       setZPick(null)
       setXyPick({ x: null, y: null })
+      setMultiPick([])
       setTyped({})
     }
   }, [preset])
+
+  /* 换图案 = 换一套热区口径，单选/多选一并作废（草稿是相对上一图的点选，跨图无意义） */
+  useEffect(() => {
+    setZPick(null)
+    setXyPick({ x: null, y: null })
+    setMultiPick([])
+  }, [pattern])
 
   /** 数值位怎么显示：有值 / 正在取 / 没有。整页只认这一个判断 */
   const view: AxisView =
@@ -181,20 +205,39 @@ export function useCalibration(preset: PresetState): Calibration {
     [limits],
   )
 
+  // 一次性板多选归约出的增量（单选模式下恒为空，不影响原路径）
+  const multiDelta = useMemo(
+    () =>
+      isMulti && pattern
+        ? reduceMultiPick(pattern.step, multiPick, {
+            deltaOf: pattern.deltaOf,
+            axisOf: pattern.axisOf,
+            orderOf: pattern.orderOf,
+          })
+        : {},
+    [isMulti, pattern, multiPick],
+  )
+
   // 草稿有两条来源：板上点出来的增量、输入框里手输的绝对值（手输优先）
   const zDelta = zPick ? (Z_SPOT.get(zPick)?.value ?? 0) : 0
-  const xDelta = xyPick.x ? (LADDER[xyPick.x]?.delta ?? 0) : 0
-  const yDelta = xyPick.y ? (LADDER[xyPick.y]?.delta ?? 0) : 0
+  const pickDelta = (id: string | null, axis: 'x' | 'y'): number => {
+    if (!id) return 0
+    const d2 = pattern?.delta2DOf?.(id)
+    if (d2) return d2[axis]
+    return LADDER[id]?.delta ?? 0
+  }
+  const xDelta = pickDelta(xyPick.x, 'x')
+  const yDelta = pickDelta(xyPick.y, 'y')
   const draft: Axes | null = useMemo(
     () =>
       saved
         ? {
-            x: clampAxis('x', typed.x ?? saved.x + xDelta),
-            y: clampAxis('y', typed.y ?? saved.y + yDelta),
-            z: clampAxis('z', typed.z ?? saved.z + zDelta),
+            x: clampAxis('x', typed.x ?? saved.x + xDelta + (multiDelta.x ?? 0)),
+            y: clampAxis('y', typed.y ?? saved.y + yDelta + (multiDelta.y ?? 0)),
+            z: clampAxis('z', typed.z ?? saved.z + zDelta + (multiDelta.z ?? 0)),
           }
         : null,
-    [saved, typed.x, typed.y, typed.z, xDelta, yDelta, zDelta, clampAxis],
+    [saved, typed.x, typed.y, typed.z, xDelta, yDelta, zDelta, multiDelta, clampAxis],
   )
 
   /*
@@ -219,6 +262,14 @@ export function useCalibration(preset: PresetState): Calibration {
   }, [draft, saved, zPick])
 
   const xySelected = useMemo(() => {
+    if (pattern?.delta2DOf) {
+      if (!saved || !draft) return []
+      const id = matchRing(
+        Number((draft.x - saved.x).toFixed(2)),
+        Number((draft.y - saved.y).toFixed(2)),
+      )
+      return id ? [id] : []
+    }
     const out: string[] = []
     for (const axis of ['x', 'y'] as const) {
       const pickedId = xyPick[axis]
@@ -231,7 +282,7 @@ export function useCalibration(preset: PresetState): Calibration {
       if (id) out.push(id)
     }
     return out
-  }, [draft, saved, xyPick])
+  }, [draft, saved, xyPick, pattern])
 
   /** 清掉某几轴的手输值 */
   const dropTyped = useCallback((...axes: Axis[]) => {
@@ -247,6 +298,7 @@ export function useCalibration(preset: PresetState): Calibration {
   const clearAll = useCallback(() => {
     setZPick(null)
     setXyPick({ x: null, y: null })
+    setMultiPick([])
     setTyped({})
   }, [])
 
@@ -268,12 +320,44 @@ export function useCalibration(preset: PresetState): Calibration {
   const pickXY = useCallback(
     (id: string) => {
       if (!canPick) return
+      /* 2D 圆环：一环同时是 X 与 Y 的增量；再点取消，手输 X/Y 一并作废 */
+      if (pattern?.delta2DOf?.(id)) {
+        setXyPick((prev) =>
+          prev.x === id && prev.y === id ? { x: null, y: null } : { x: id, y: id },
+        )
+        dropTyped('x', 'y')
+        return
+      }
       const it = LADDER[id]
       if (!it) return
       setXyPick((prev) => ({ ...prev, [it.axis]: prev[it.axis] === id ? null : id }))
       dropTyped(it.axis as Axis)
     },
-    [canPick, dropTyped],
+    [canPick, dropTyped, pattern],
+  )
+
+  /** 一次性板多选：点同一个取消；手输对应的轴清掉（归约结果来自多选，不叠手输） */
+  const pickMulti = useCallback(
+    (id: string) => {
+      if (!canPick || !isMulti || pattern === undefined) return
+      setMultiPick((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+      dropTyped(pattern.axisOf(id))
+    },
+    [canPick, isMulti, pattern, dropTyped],
+  )
+
+  /** 拖选涂选：按下第一格决定「勾 / 取消」，拖过的格统一设成同一状态，不逐个翻转 */
+  const paintMulti = useCallback(
+    (id: string, shouldSelect: boolean) => {
+      if (!canPick || !isMulti || pattern === undefined) return
+      setMultiPick((prev) => {
+        const has = prev.includes(id)
+        if (has === shouldSelect) return prev
+        return shouldSelect ? [...prev, id] : prev.filter((x) => x !== id)
+      })
+      dropTyped(pattern.axisOf(id))
+    },
+    [canPick, isMulti, pattern, dropTyped],
   )
 
   /**
@@ -304,8 +388,11 @@ export function useCalibration(preset: PresetState): Calibration {
       dropTyped(k)
       if (k === 'z') setZPick(null)
       else setXyPick((prev) => ({ ...prev, [k]: null }))
+      if (isMulti && pattern !== undefined) {
+        setMultiPick((prev) => prev.filter((id) => pattern.axisOf(id) !== k))
+      }
     },
-    [dropTyped],
+    [dropTyped, isMulti, pattern],
   )
 
   /**
@@ -320,10 +407,12 @@ export function useCalibration(preset: PresetState): Calibration {
     if (!draft) return
     const copy = preset.status === 'ready' ? preset.preset.local : null
     if (copy === null) return
+    const before = lastAxesRef.current
     setSaved(draft)
     lastAxesRef.current = draft
     setZPick(null)
     setXyPick({ x: null, y: null })
+    setMultiPick([])
     setTyped({})
     setSavedNote(true)
     void api.savePresetCalibration(copy.path, draft).then(
@@ -341,8 +430,10 @@ export function useCalibration(preset: PresetState): Calibration {
         if (guidesEnabled()) setResliceAsk(true)
       },
       () => {
-        /* 保存失败什么都不做：`savedNote` 那条绿字与控制台已经说过了，
-           这里不叠第二句，更不该在这种时候还问重切 */
+        /* 盘上没写成：把乐观置上的"已保存"退回提交前那一份，不留下假象 */
+        setSaved(before)
+        lastAxesRef.current = before
+        setSavedNote(false)
       },
     )
   }, [draft, preset])
@@ -368,8 +459,11 @@ export function useCalibration(preset: PresetState): Calibration {
     canSave,
     zSelected,
     xySelected,
+    multiSelected: multiPick,
     pickZ,
     pickXY,
+    pickMulti,
+    paintMulti,
     typeAxis,
     revertAxis,
     resetAxis,

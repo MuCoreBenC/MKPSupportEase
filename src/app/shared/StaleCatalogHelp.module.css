@@ -1,8 +1,8 @@
 /*
  * 「怎么办」那一块（见 StaleCatalogHelp.tsx 抬头那段）。
  *
- * 用 `--ask-*` 那一套色：**这不是故障，是请你做一件事** —— 与「请你挑一件」那些块
- * 同色，与红字（故障）区分开。作者要的是"给个办法"，不是再来一条报错。
+ * 用 `--warn-*` 琥珀色：**这是云端校验值没跟上的异常**，不是请用户操作 ——
+ * 与红字（故障标题）同一警示族，不拿"请你挑一件"那套绿色。
  *
  * 整块**定宽不撑框**：文案长短与调用方的框尺寸互不相干（同上一次收口的规矩）。
  */
@@ -13,10 +13,10 @@
   gap: 4px;
   margin-top: 10px;
   padding: 9px 11px;
-  border: 1px solid var(--ask-line);
+  border: 1px solid var(--warn-line);
   border-radius: var(--r-md);
-  background: var(--ask-surface);
-  color: var(--ask-ink);
+  background: var(--warn-surface);
+  color: var(--warn-ink);
 }
 
 .title {

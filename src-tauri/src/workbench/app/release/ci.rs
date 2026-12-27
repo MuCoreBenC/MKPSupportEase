@@ -62,12 +62,14 @@ pub trait Ci {
     ) -> Result<(), AppError>;
 
     /// 等这次运行跑完。
+    #[allow(clippy::too_many_arguments)]
     fn wait(
         &self,
         owner: &str,
         repo: &str,
         created_after: &str,
         prefer: Option<u64>,
+        source_commit: &str,
         deadline: Instant,
         summary: &mut Vec<String>,
     ) -> Result<WorkflowRun, AppError>;
@@ -127,6 +129,7 @@ impl Ci for ActionsCi {
         repo: &str,
         created_after: &str,
         prefer: Option<u64>,
+        source_commit: &str,
         deadline: Instant,
         summary: &mut Vec<String>,
     ) -> Result<WorkflowRun, AppError> {
@@ -136,6 +139,7 @@ impl Ci for ActionsCi {
             repo,
             created_after,
             prefer,
+            source_commit,
             deadline,
             summary,
         )
@@ -227,16 +231,24 @@ pub fn wait(
     repo: &str,
     created_after: &str,
     prefer_run: Option<u64>,
+    source_commit: &str,
     deadline: Instant,
     summary: &mut Vec<String>,
 ) -> Result<WorkflowRun, AppError> {
     let mut last_note = String::new();
     loop {
         let runs = actions.runs(owner, repo, WINDOWS_WORKFLOW)?;
-        let mine = runs.iter().find(|r| match prefer_run {
-            Some(id) => r.id == id,
-            None => created_after.is_empty() || r.created_at.as_str() >= created_after,
-        });
+        /* 先看这一笔冻结源码自己的 run：workflow_dispatch 用 source_sha 点名代码，
+        head_sha 不是当前分支 tip。别让别的 in_progress run 把等待锁死。 */
+        let mine = runs
+            .iter()
+            .find(|r| r.head_sha == source_commit)
+            .or_else(|| {
+                runs.iter().find(|r| match prefer_run {
+                    Some(id) => r.id == id,
+                    None => created_after.is_empty() || r.created_at.as_str() >= created_after,
+                })
+            });
         if let Some(run) = mine {
             if run.finished() {
                 if run.ok() {
