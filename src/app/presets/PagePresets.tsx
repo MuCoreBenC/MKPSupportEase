@@ -205,7 +205,6 @@ import { FieldLayer } from '../../components/field'
 import { Switch } from '../../components/switch'
 import { ContextMenu, useContextMenu } from '../../components/menu'
 import type { ContextMenuEntry } from '../../components/menu'
-import type { IconName } from '../../components/Icon'
 import type { Density } from '../../hooks/useDensity'
 import {
   comboOf,
@@ -335,11 +334,6 @@ const MIN_WIDTH_DELTA = 0.5
 
 interface Props {
   density: Density
-  /**
-   * 右键「在 BBS 预设查看器中打开」的出口。外壳（App）给的 ——
-   * 切 tab 的状态住在那一层，这一页只负责把目标文件名交出去。
-   */
-  onOpenBbs?: (name: string) => void
   /**
    * 「此预设需要更新版 SupportEase」那句提示里「去更新」的出口：跳到设置页的软件更新块。
    *
@@ -623,7 +617,7 @@ function findLocalRowForOpen(
   return byName.length === 1 ? byName[0] : undefined
 }
 
-export default function PagePresets({ density, onOpenBbs, onOpenSettings, pending }: Props) {
+export default function PagePresets({ density, onOpenSettings, pending }: Props) {
   const tr = useT()
   /* 存在 state 里的那些话（提示条 / 草稿出错 / 改名出错）在这里摊开：语言一换就重翻 */
   const say = useText()
@@ -3847,55 +3841,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
   }
 
   /**
-   * 「在 BBS 预设查看器中打开」的判据。
-   *
-   * 只看两件事：**是 BBS 工艺 profile**（`kind === 'bbs_profile'`）、**文件名是 .json**。
-   * MKP 配方是 toml、结构也完全不同；Orca 的 profile 虽然同源，但字段表是另一套，
-   * 那一页的 registry 对不上它 —— 与其显示一堆「未登记」，不如明说不支持。
-   * 判不出来时不弹错 —— 菜单项灰掉 + 带原因，让人知道这一行为什么不能点
-   * （灰一个项不说为什么，用户只会以为坏了）。
-   *
-   * 注意这**不保证**那一页一定找得到它：预设页走 src/api（MKP 自己的预设仓库），
-   * BBS 页走 public/bbs 与本机 BBS 目录，两边是两份清单。找不到由那一页在状态条说明。
-   */
-  const bbsWhyNot = (row: PresetTableRow): string | undefined => {
-    if (onOpenBbs === undefined) return tr('presets.page.bbs.noOutlet')
-    if (row.kind === 'mkp_preset') return tr('presets.page.bbs.mkpRecipe')
-    if (row.kind !== 'bbs_profile') return tr('presets.page.bbs.notProfile')
-    if (!row.fileName.toLowerCase().endsWith('.json')) return tr('presets.page.bbs.notJson')
-    return undefined
-  }
-
-  /*
-   * **「去工艺页面查看」**：跳去 BBS 预设查看器看这一份。
-   *
-   * # 灰着的就不出现
-   *
-   * 全站那条铁律是「禁用一定带原因」（见 `components/menu/types.ts`）—— 但那条针对的是
-   * **用户本来就该能做、这会儿被挡住**的动作（改名 / 复制 / 删除），灰着并说清为什么
-   * 是有用的。这一项不属于那一类：它只有 BBS 工艺预设（`.json`）走得了，
-   * 而 MKP 档整档都是 MKP 配方（toml）—— `bbsWhyNot` **恒**有话说 ⇒ 那一档上它永远灰着。
-   * 一个在任何行上都点不动、只为解释自己为什么点不动而存在的项，是纯噪声 ⇒ 干脆不列。
-   *
-   * # 图标由调用方给
-   *
-   * 会出现这一项的地方都挂 `presets`（书签 = 一份工艺预设）：切片器本地表，
-   * 以及切片器档的云端表（云端那批 .json 正是 BBS 工艺预设）。MKP 档整表都是
-   * toml，`bbsWhyNot` 恒有话说，这一项永远不出现，无需传。
-   */
-  const bbsEntries = (row: PresetTableRow, icon?: IconName): ContextMenuEntry[] => {
-    if (bbsWhyNot(row) !== undefined) return []
-    return [
-      {
-        id: 'bbs',
-        icon,
-        label: tr('presets.page.bbs.open'),
-        onSelect: () => onOpenBbs?.(row.fileName),
-      },
-    ]
-  }
-
-  /**
    * 「重命名」为什么不能点（第十层）。只有**本地文件**能改 ——
    * 灰一个项不说为什么，用户只会以为坏了。
    */
@@ -4236,7 +4181,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
             label: tr('presets.page.menu.copyLink'),
             onSelect: () => copyLink(row),
           },
-          ...bbsEntries(row, 'presets'),
         ] satisfies ContextMenuEntry[]
       }
       const label =
@@ -4312,7 +4256,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           label: tr('presets.page.menu.copyLink'),
           onSelect: () => copyLink(row),
         },
-        ...bbsEntries(row, 'presets'),
       ]
     }
 
@@ -4543,7 +4486,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
           label: row.pinned ? tr('presets.page.menu.unpin') : tr('presets.page.menu.pin'),
           onSelect: () => togglePin(row),
         },
-        ...bbsEntries(row),
       ]
 
       /*
@@ -4663,7 +4605,6 @@ export default function PagePresets({ density, onOpenBbs, onOpenSettings, pendin
         disabled: row.live ? undefined : tr('presets.page.menu.revealSlicerDisabled'),
         onSelect: () => runRevealSlicer(row),
       },
-      ...bbsEntries(row, 'presets'),
       { separator: true },
       /* 通用多选入口（备份 / 移入回收站共用），与 MKP 档同一段话。 */
       {

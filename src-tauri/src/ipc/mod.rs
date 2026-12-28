@@ -31,9 +31,6 @@ pub mod app;
 /// 引导图的哈希缓存读取口（不进预设下载体系）。
 pub mod assets;
 pub mod backup;
-/// **本机 BBS 工艺预设**（2026-10-13）：工艺页「本机工艺」那一档的清单与单份正文
-/// —— 试验场那个 dev 端点在桌面版里的等价物。
-pub mod bbs;
 pub mod catalog;
 /// **交互记录 + 导出日志**（2026-11-12）：界面动作进 `ui.log`；设置页那一行把三条日志流
 /// 脱敏后打成一个 zip（附 `summary.txt`）交给开发者排查。见模块头。
@@ -800,10 +797,9 @@ fn app_settings_sample(internal_root: &std::path::Path) -> Result<std::path::Pat
 ///
 /// 后处理不是别人的事：内核就在本仓库（`crates/postprocess`），这条命令由**本程序自己**
 /// 跑 —— 一个可执行物两种角色：**带 `--Toml/--Gcode` 时是切片器的后处理钩子，不带参数就是
-/// 界面**（原口径 `mkp-ssr` 也是这个形状）。这段路径没有第二种真值：开发态是
+/// 界面**。这段路径没有第二种真值：开发态是
 /// `target/debug/…`、装好了就是安装位置，只有 `current_exe()` 知道。前端**不许再写死一串**：
-/// 2026-10-09 之前首页写死的是**另一个仓库**的 exe（`G:\project\mkp-ssr\…`），
-/// 照着复制出来的命令贴进切片器必然报 `Error code: 2`（实测）。
+/// 写死一条 exe 路径拼出来的命令贴进切片器必然报 `Error code: 2`（实测）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PostProcessCommandDto {

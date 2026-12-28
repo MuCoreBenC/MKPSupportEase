@@ -69,8 +69,8 @@ const FORBIDDEN = [
   // `catalog.assets[]` 的 id → `path` → `/assets/<path>`，**源码里没有 import、也不认识文件名**
   // —— 所以这几张图在包里出现的位置就是数据里写的那个 path，**客户端不下载它**
   // （不在 catalog files[]）。
-  // `public/` 从此只剩 BBS 页元数据 `bbs/`；`public/assets/`、`src/app/assets/printers/`
-  // 与 `@client-assets` 别名三个旧落点先后退役（一个东西两个落点 = 两个答案）。
+  // `public/` 已清空；`public/assets/`、`src/app/assets/printers/` 与 `@client-assets`
+  // 别名三个旧落点先后退役（一个东西两个落点 = 两个答案）。
   // 归属的判据在 Rust 侧（`runtime::catalog::dest_of_asset`：按交付档位拦），不在这里。
 ]
 

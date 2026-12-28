@@ -1,23 +1,15 @@
-//! `build()` —— TomlConfig → Ir 的唯一翻译点（对照 ir/build.go 逐段移植）。
+//! `build()` —— TomlConfig → Ir 的唯一翻译点。
 //!
-//! 顺序与既有口径 一字不差：弃用检查 → 零值→注册表默认 → 逐字段映射 → 兼容迁移 →
+//! 顺序：弃用检查 → 零值→注册表默认 → 逐字段映射 → 兼容迁移 →
 //! 派生/回退 → 范围校验（fail fast）→ 零值兜底 clamp → 枚举归一化。
 //!
-//! 与原口径的刻意差异（逐条登记）：
-//! - **无 sink 参数**：原口径 sink 是 GUI 装配层的回退管控通道，sink=nil 时全部
-//!   检查跳过、行为 = 本实现（CLI 链路即为 nil）。Phase 3 需要时再加参数，
-//!   语义分支已在旧源码锁定。
+//! 口径要点：
+//! - **无 sink 参数**：校验不设跳过开关，一律走完整检查。
 //! - **单位换算 `* 60.0` 只发生在此文件**（gatecheck `speed_unit_conversion_only_in_ir`）。
 //! - 弃用检查的 cfg 取值不走反射：快照里 deprecated 的 8 个 configKey 逐一
-//!   手写 arm；无 arm 的 key 视同「反射找不到 → 跳过」（Go 对无此字段的
-//!   configKey 同样 continue）。
-//!
-//! 搬入 mkp-ssr 时的改动**恰好两处**（其余逐字不动）：
-//! - 下面那段 use：来源 crate 名 → 本仓库的模块路径。
-//! - 删掉本文件里的 `fill_defaults` 与 `num_strip`：内核
-//!   `crates/postprocess/src/ir/defaults.rs` 已有**逐字相同**的两份（搬入时实测 `diff` 退 0，
-//!   24 行与 30 行完全一致）。同一个函数留两份 = 同一个换算在两处发生（AGENTS.md §1.1），
-//!   迟早漂移，而漂移的表现是「改了一处、另一处照旧绿」。
+//!   手写 arm；无 arm 的 key 视同「未登记 → 跳过」。
+//! - `fill_defaults` 与 `num_strip` 由 `crates/postprocess/src/ir/defaults.rs` 统一提供；
+//!   同一个函数留两份 = 同一个换算在两处发生（AGENTS.md §1.1），迟早漂移。
 
 use crate::registry::Registry;
 use crate::{IntOrFloat, TomlConfig};
@@ -1211,9 +1203,8 @@ pub(crate) fn split_gcode_lines(s: &str) -> Vec<String> {
         .collect()
 }
 
-// `num_strip` **在这里被删掉了**（搬入 mkp-ssr 的第 2 处改动）：内核
-// `crates/postprocess/src/ir/defaults.rs` 里有逐字相同的一份（实测 `diff` 退 0、各 30 行），
-// 且 postproc 的元数据扫描本来就调那一份。本文件顶部 `use postprocess::ir::num_strip`。
+// `num_strip` 统一由 `crates/postprocess/src/ir/defaults.rs` 提供（见本文件顶部 use），
+// postproc 的元数据扫描也调那一份。
 
 fn clamp_float(v: f64, min: f64, max: f64) -> f64 {
     if v < min {

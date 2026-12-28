@@ -7,8 +7,8 @@
 | debug ID | 所属功能 | 所属页面 | 组件 | 文件 | 行号（辅助） |
 |---|---|---|---|---|---|
 | `calib.vision.open` | XY 笔尖视觉粗校准 | 校准 | PageCalib | `src/app/calib/PageCalib.tsx` | 834 |
-| `calib.vision.photos` | XY 笔尖视觉粗校准 | 校准 | VisionCalibration | `src/app/calib/VisionCalibration.tsx` | 161 |
-| `calib.vision.result` | XY 笔尖视觉粗校准 | 校准 | VisionCalibration | `src/app/calib/VisionCalibration.tsx` | 231 |
+| `calib.vision.photos` | XY 笔尖视觉粗校准 | 校准 | VisionCalibration | `src/app/calib/VisionCalibration.tsx` | 190 |
+| `calib.vision.result` | XY 笔尖视觉粗校准 | 校准 | VisionCalibration | `src/app/calib/VisionCalibration.tsx` | 277 |
 | `preset.compatibility.blocked` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2449 |
 | `preset.compatibility.compatible` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2422 |
 | `preset.compatibility.contract` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1218 |
@@ -46,7 +46,7 @@
 | `presets.compare.removecolumn` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 849 |
 | `presets.compare.save` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 1121 |
 | `presets.compare.undo` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | CompareModal | `src/app/presets/CompareModal.tsx` | 1092 |
-| `presets.page.select.compare` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PagePresets | `src/app/presets/PagePresets.tsx` | 5049 |
+| `presets.page.select.compare` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PagePresets | `src/app/presets/PagePresets.tsx` | 4990 |
 | `report.compact.boards` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 314 |
 | `report.compact.front` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 349 |
 | `report.compact.side` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 358 |

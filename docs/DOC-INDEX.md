@@ -121,7 +121,7 @@
 | 文档 | 一句话 | 为什么留 |
 | --- | --- | --- |
 | [`C14-PORT-PLAN.md`](../C14-PORT-PLAN.md) | 工作台 C14 → 产品仓移植方案 | `src/workbench/views/*` 多处引用它的 §4「待裁决清单」（那几个"没接"的动作还挂在那里） |
-| [`C15-A40-PORT-PLAN.md`](../C15-A40-PORT-PLAN.md) | 客户端 A21→A40 补齐 · 工作台 C14→C15 增量方案 | `src/api/contract.ts` 与 `src-tauri/src/ipc/bbs.rs` 引用它的 §6-2（不打包预设快照那条裁决的由来；`vite.config.ts` 那段引用 2026-10-13 随 bbsFs 退役摘掉） |
+| [`C15-A40-PORT-PLAN.md`](../C15-A40-PORT-PLAN.md) | 客户端 A21→A40 补齐 · 工作台 C14→C15 增量方案 | 历史移植方案 |
 
 > 早期"刀 / 圈"时代的交接件（`PUBLISH-KNIFE3/4-HANDOFF.md`、`HANDOFF-5-APP-UPDATE.md`、
 > `ASSET-CHAIN-HANDOFF.md`）与 `docs/` 里的历史快照件（`TWO-REPO-ALIGNMENT.md`、
@@ -132,7 +132,6 @@
 | 文档 | 管什么 |
 | --- | --- |
 | [`crates/postprocess/tests/reference/README.md`](../crates/postprocess/tests/reference/README.md) | tests/reference 与 fixtures 的证据等级声明 |
-| [`public/bbs/PROVENANCE.md`](../public/bbs/PROVENANCE.md) | public/bbs 四份 json 的来源与许可 |
 | [`scripts/preset-test-server/README.md`](../scripts/preset-test-server/README.md) | 本地官方源测试服务（把云端源指向本机） |
 
 ## 6. 冲突 / 重叠 / 重复（**待合并清单 —— 只列不并**）

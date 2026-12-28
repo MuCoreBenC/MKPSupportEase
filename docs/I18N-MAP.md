@@ -29,7 +29,7 @@
 | `params.` | 229 | 参数页（含修改历史、云端更新） | `src/app/params/*` |
 | `report.` | 199 | 报告页 | `src/app/report/*` |
 | `settings.` | 167 | 设置页（含「关于」那一节） | `src/app/settings/*` |
-| `bbs.` | 146 | 工艺页（BBS） | `src/app/bbs/*` |
+| `bbs.` | 18 | 工艺页（页壳与置顶/小窗胶囊） | `src/app/bbs/*` |
 | `home.` | 101 | 首页 | `src/app/home/*` |
 | `postproc.` | 74 | 后处理进度 / 静默档 / 通知 | `src/app/postprocess/*` |
 | `calib.` | 48 | 校准页 | `src/app/calib/*` |

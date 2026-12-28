@@ -1,17 +1,34 @@
-//! A small, isolated, round end face or witness mark is only a candidate.
-//! A photo cannot establish coplanarity, so the operator must also confirm it.
-use super::{board, Point, SIDE};
+//! An isolated small round witness mark is only a candidate contact point.
+//! The operator normally picks the visible tip directly on the rectified
+//! preview; this detector merely offers an optional automatic hint.
+use super::{board, Point};
 use image::GrayImage;
 
-pub(super) fn detect(view: &GrayImage, origin: Point) -> Option<Point> {
-    let ppm = SIDE as f64 / (2. * board::model().half);
-    let half = (18. * ppm) as usize;
-    let size = 2 * half;
-    let start = SIDE as usize / 2 - half;
-    let mut samples = Vec::with_capacity(size * size);
-    for y in start..start + size {
-        for x in start..start + size {
-            samples.push(view[(x as u32, y as u32)][0]);
+/// Full-resolution round-mark hint. `map` maps CAD mm to `gray` pixels.
+pub(super) fn detect(gray: &GrayImage, map: board::Map, origin: Point) -> Option<Point> {
+    let ppm = map.0[0].hypot(map.0[1]); // px per mm at the origin
+    let tip = dot(gray, map, origin, ppm)?;
+    // Convert the CAD point back to normalized preview coordinates.
+    Some([
+        (1. + tip[0] / board::model().half) * 0.5,
+        (1. - tip[1] / board::model().half) * 0.5,
+    ])
+}
+
+/// Isolated round witness mark (e.g. a printed dot at the contact point).
+fn dot(gray: &GrayImage, map: board::Map, origin: Point, ppm: f64) -> Option<Point> {
+    let center = map.at(origin);
+    let half = (18. * ppm) as i32;
+    let (w, h) = gray.dimensions();
+    let x0 = (center[0].round() as i32 - half).max(0);
+    let y0 = (center[1].round() as i32 - half).max(0);
+    let x1 = (center[0].round() as i32 + half).min(w as i32 - 1);
+    let y1 = (center[1].round() as i32 + half).min(h as i32 - 1);
+    let size = (x1 - x0 + 1) as usize;
+    let mut samples = Vec::with_capacity(size * (y1 - y0 + 1) as usize);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            samples.push(gray[(x as u32, y as u32)][0]);
         }
     }
     let lo = *samples.iter().min()? as f64;
@@ -34,14 +51,14 @@ pub(super) fn detect(view: &GrayImage, origin: Point) -> Option<Point> {
             stack.push(seed);
             mask[seed] = false;
             group.clear();
-            let (mut x, mut y) = (0., 0.);
+            let (mut sx, mut sy) = (0., 0.);
             while let Some(i) = stack.pop() {
                 let (a, b) = (i % size, i / size);
-                x += a as f64;
-                y += b as f64;
+                sx += a as f64;
+                sy += b as f64;
                 group.push([a as f64, b as f64]);
                 for j in [i.wrapping_sub(1), i + 1, i.wrapping_sub(size), i + size] {
-                    if mask.get(j) == Some(&true) {
+                    if j < mask.len() && mask[j] {
                         mask[j] = false;
                         stack.push(j);
                     }
@@ -52,34 +69,26 @@ pub(super) fn detect(view: &GrayImage, origin: Point) -> Option<Point> {
             if !(1.7..=1.65 * ppm).contains(&radius) {
                 continue;
             }
-            let center = [x / n, y / n];
-            let point = center.map(|v| (v + start as f64 + 0.5) / SIDE as f64);
-            if (point[0] - origin[0]).hypot(point[1] - origin[1]) * SIDE as f64 > 15. * ppm {
+            let c = [sx / n + x0 as f64, sy / n + y0 as f64];
+            let cad = map_inverse(map, c, origin);
+            if cad[0].hypot(cad[1]) > 15. {
                 continue;
             }
-            // A filled disk minimizes the normalized second moment. Reject
-            // thin ruler slots, rings, shafts, shadows merging into the rim.
             let moment = group
                 .iter()
-                .map(|[a, b]| (a - center[0]).powi(2) + (b - center[1]).powi(2))
+                .map(|[a, b]| (a - sx / n).powi(2) + (b - sy / n).powi(2))
                 .sum::<f64>();
             if 2. * moment / (n * radius * radius) > 1.10 {
                 continue;
             }
             let mut strong = 0;
-            let read = |r: f64, c: f64, s: f64| {
-                board::sample(
-                    view,
-                    [
-                        center[0] + start as f64 + r * c,
-                        center[1] + start as f64 + r * s,
-                    ],
-                )
-            };
             for k in 0..24 {
-                let (s, c) = (std::f64::consts::TAU * k as f64 / 24.).sin_cos();
-                let diff = read(radius + 1.4, c, s) - read(radius * 0.45, c, s);
-                if (if dark { diff } else { -diff }) > 38. {
+                let (sn, cs) = (std::f64::consts::TAU * k as f64 / 24.).sin_cos();
+                let outer =
+                    board::sample(gray, [c[0] + (radius + 2.) * cs, c[1] + (radius + 2.) * sn]);
+                let inner =
+                    board::sample(gray, [c[0] + radius * 0.45 * cs, c[1] + radius * 0.45 * sn]);
+                if (if dark { outer - inner } else { inner - outer }) > 38. {
                     strong += 1;
                 }
             }
@@ -87,12 +96,35 @@ pub(super) fn detect(view: &GrayImage, origin: Point) -> Option<Point> {
                 continue;
             }
             if let Some(other) = result {
-                if (other[0] - point[0]).hypot(other[1] - point[1]) * SIDE as f64 > 1.5 {
+                if (other[0] - cad[0]).hypot(other[1] - cad[1]) > 1.5 / ppm {
                     return None;
                 }
             }
-            result = Some(point);
+            result = Some(cad);
         }
     }
     result
+}
+
+fn map_inverse(map: board::Map, [x, y]: Point, origin: Point) -> Point {
+    // Solving the projective map numerically around the origin is enough for
+    // the small +/-15 mm window; two Newton steps on the homography.
+    let [a, b, c, d, e, f, g, h] = map.0;
+    let mut p = [0., 0.];
+    for _ in 0..12 {
+        let z = 1. + g * p[0] + h * p[1];
+        let u = (a * p[0] + b * p[1] + c) / z;
+        let v = (d * p[0] + e * p[1] + f) / z;
+        let du = (a - u * g) / z;
+        let dv = (e - v * h) / z;
+        let db = (b - u * h) / z;
+        let da = (d - v * g) / z;
+        let det = du * dv - db * da;
+        if det.abs() < 1e-9 {
+            return origin;
+        }
+        p[0] += (dv * (x - u) - db * (y - v)) / det;
+        p[1] += (-da * (x - u) + du * (y - v)) / det;
+    }
+    p
 }

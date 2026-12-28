@@ -1,6 +1,6 @@
 //! MKP 标记协议 v1 —— 发射端。
 //!
-//! 判据不在这里，在 `machine-motion/protocol/mkp-marks.v1.json`（SSOT）。
+//! 协议判据见 docs 中的 MKP 标记协议 v1 规范。
 //! 本模块做三件事：
 //!   ① 提供 `;MKP_BEGIN` / `;MKP_END` 的构造器（供 pass1 的涂胶块调用）；
 //!   ② [`finalize`] —— 落盘前的收尾：`ev` 重编号 + 文件头 `;MKP_INFO` + 文件尾 `;MKP_STATS`；

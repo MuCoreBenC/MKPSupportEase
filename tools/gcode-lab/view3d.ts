@@ -18,8 +18,7 @@
  * - **缩放朝画面中心**（`zoomToCursor = false`）：滚轮不改 `target`，旋转中心稳定；
  *   最小视距 0.02mm，仍然能一路推到某个面、甚至穿进去。
  * - **平移走 OrbitControls 自带的 pan**：它把相机与 target 一起挪，转起来绕的是
- *   画面中心那一点。machine-motion 那边反过来（中心钉在机器上、平移走投影 skew）——
- *   那是「一台机器」该有的手感，这里是一堆互相独立的层。
+ *   画面中心那一点 —— 这里是一堆互相独立的层，不是「一台机器」。
  * - **Shift = 精调**：三个速度一起缩到 1/6，同时左右键换手（左键平移、右键旋转）。
  * - **近裁面跟着视距走**（视距的 2%）：贴到毫米级也不裁。
  *
@@ -38,7 +37,7 @@ import { HIGHLIGHT_CHANNELS, highlightColor, isAbsoluteSegment } from './highlig
 import type { HighlightChannel, HighlightGroups } from './highlight'
 import { hex, palette } from './theme'
 
-/** Shift 档的速度倍率：与 machine-motion 同一档（滚轮一格约 0.9% 视距） */
+/** Shift 档的速度倍率（滚轮一格约 0.9% 视距） */
 const NAV_FINE = 1 / 6
 /** 滚轮一格推拉多少：OrbitControls 默认 0.95（5%/格）在本仓的机位下推不动 */
 const ZOOM_SPEED = 2.2

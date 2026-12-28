@@ -2497,59 +2497,6 @@ if (!/\.toml/.test(pillText)) {
 }
 await page.screenshot({ path: `${shotDir}/presets-pill.png` })
 
-/* ---------- 6. 跨页那一条：切片器行右键 → 「查看工艺预设」 ---------- */
-/*
- * 这一条量的是**外壳那一层**的接线：点了之后 tab 要切到工艺页（页签名 2026-10-13 从
- * 「BBS 预设」改成「工艺」；路由 id 仍是 `bbs`）。
- *
- * ★ 2026-10-13 按现状改了三处：
- *   ① 菜单项的文案沿革：「在 BBS 预设查看器中打开」→「在 BBS 中查看」（2026-10-10）→
- *      **「查看工艺预设」**（2026-10-16 作者：「在 BBS 中查看这个文案改成查看工艺预设」）；
- *   ② 灰的判据换成 `aria-disabled`（早先的 `data-on` 不用了）；
- *   ③ 挑的行必须是**切片器的工艺 profile（.json / bbs_config）** —— 原来抓的是表里第一行，
- *      那可能是「本地文件」里认不出类别的那一份，对它这一项本来就该灰着。
- *   MKP 的 `.toml` 配方**没有**这个入口（不是 BBS 工艺预设），所以这条只认切片器档。
- */
-await rad('preset-kind', 'slicer').click({ force: true })
-await page.waitForTimeout(200)
-await scope('local')
-await page.waitForTimeout(250)
-const bbsRow = page
-  .locator('main tbody tr[data-rowkey]')
-  .filter({ has: page.locator('td:not([colspan])') })
-  .filter({ hasText: 'MKPProcess A1 0.2 0.10.json' })
-  .first()
-await bbsRow.click({ button: 'right' })
-await page.waitForTimeout(200)
-const bbsItem = page.getByRole('menuitem', { name: '查看工艺预设', exact: true })
-const bbsCount = await bbsItem.count()
-/* 灰的判据两样都认：菜单项现在挂的是 `disabled` 属性（`aria-disabled` 一并兜住） */
-const bbsDisabled =
-  bbsCount > 0
-    ? (await bbsItem
-        .first()
-        .evaluate((b) => b.hasAttribute('disabled') || b.getAttribute('aria-disabled') === 'true'))
-    : null
-console.log(`\n[BBS 入口] 菜单项 ${bbsCount} 个，aria-disabled=${bbsDisabled}`)
-if (bbsCount === 0) {
-  problems.push('BBS 行右键没有「查看工艺预设」')
-} else if (bbsDisabled === true) {
-  problems.push('BBS 行的「查看工艺预设」是灰的（切片器工艺 profile 应该可点）')
-} else {
-  await bbsItem.first().click()
-  await page.waitForTimeout(350)
-  const after = await page.evaluate(() => ({
-    text: (document.querySelector('main')?.innerText ?? '').replace(/\s+/g, ' ').trim(),
-    active: document.querySelector('header nav [aria-current="page"]')?.textContent?.trim() ?? '',
-  }))
-  console.log(`[BBS 入口] 点完落在 ${after.active}：${after.text.slice(0, 80)}`)
-  if (after.active !== '工艺') {
-    problems.push(`点「查看工艺预设」之后没有切到「工艺」页（现在是 ${after.active}）`)
-  }
-}
-await page.getByRole('button', { name: '预设', exact: true }).first().click()
-await page.waitForTimeout(300)
-
 /* ---------- 7. 两档尺寸截图 ---------- */
 await page.setViewportSize({ width: 1760, height: 900 })
 await page.waitForTimeout(300)

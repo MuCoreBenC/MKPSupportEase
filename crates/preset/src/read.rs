@@ -1,8 +1,7 @@
-//! 读取面 —— 头注释正则、CRLF 两段式、错误码（对照 config/read.go）。
+//! 读取面 —— 头注释正则、CRLF 两段式、对外错误码。
 
 use crate::model::{PresetFile, TomlConfig};
-// 搬入 mkp-ssr 的唯一改动：mkp_diag → postprocess::diag（错误码本身一个字没动，
-// 它们是对外契约：E_CFG_PARSE_001 / E_TOML_PARSE_001 …）。
+// 错误码本身是对外契约：E_CFG_PARSE_001 / E_TOML_PARSE_001 …。
 use postprocess::diag::PostprocError;
 use std::path::Path;
 

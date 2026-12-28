@@ -8,8 +8,7 @@
 # 而那是迁移验收的一条判据（MIGRATION-PLAN §5 的 M1/M2）。
 #
 # `resolver = "2"`：virtual manifest 不写它会退回 resolver 1 并打警告。
-# 两个成员都是 edition 2021，所以 2 是对应档位 —— 源仓库那边是 edition 2024 + resolver 3，
-# 我们**不跟**：那要把 `rust-version` 抬到 1.97，而 1.77.2 是 Tauri 那一侧定的下限。
+# 两个成员都是 edition 2021，所以 2 是对应档位；`rust-version` 下限 1.77.2 由 Tauri 那一侧定。
 [workspace]
 resolver = "2"
 # **显式列成员，不用 `crates/*` 通配**：目录还不存在时 glob 会让 cargo 直接报
@@ -17,12 +16,8 @@ resolver = "2"
 # 而这个报错看起来像清单写错了，不像"目录还没建"。
 members = ["crates/postprocess", "crates/preset", "src-tauri"]
 
-# **为「原样复制」准备的一组字段。**
-#
-# 后处理内核那份 `Cargo.toml` 是**一个字节都不改**搬过来的（M2a 的搬运证据就是这个），
-# 而它写的是 `version.workspace = true` / `edition.workspace = true` /
-# `rust-version.workspace = true` —— 所以这几个字段必须在这里存在，
-# 取值与它原来那份**逐字一致**（源仓库根：0.2.0 / 2024 / 1.97 / 不发布）。
+# 后处理内核与预设 crate 的清单写 `version.workspace = true` /
+# `edition.workspace = true` / `rust-version.workspace = true`，所以这几个字段必须在这里存在。
 #
 # **只对写 `x.workspace = true` 的成员生效**：`src-tauri` 自己写着
 # `edition = "2021"` 与 `rust-version = "1.77.2"`，不受这里影响 ——
@@ -65,12 +60,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 # `toml` 取 **0.8**，不取更新的 1.x：后处理内核用的 `toml::Value` /
-# `toml::map::Map` / `Value::try_from` 都在 0.8 这一档。取 1.x 就得改它的代码，
-# 而 B2 那一批的搬运证据是「内容逐文件 sha256 与源一致」—— 改名与改代码
-# 不能和搬运混在同一条 diff 里（这是盘点里 B2/B3 拆两笔的同一个理由）。
-#
-# 我们自己那边用到的只有 `str::parse::<toml::Table>()` 与 `toml::to_string`，
-# 两个 API 在 0.8 上都有 —— 所以这是**单向**的让步，不需要谁改代码。
+# `toml::map::Map` / `Value::try_from` 都在 0.8 这一档，取 1.x 就得改它的代码。
+# 客户端用到的 `str::parse::<toml::Table>()` 与 `toml::to_string` 两个 API 在 0.8 上都有。
 toml = "0.8"
 
 sha2 = "0.10"

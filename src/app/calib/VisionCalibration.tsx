@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, apiSource } from '../../api'
-import type { VisionFrame, VisionMeasurement, VisionObservations, VisionResult } from '../../api'
+import type { VisionFrame, VisionMeasurement, VisionObservations, VisionPoint, VisionResult } from '../../api'
 import { Check } from '../../components/check'
 import { Modal } from '../../components/modal'
 import { useT } from '../../i18n'
@@ -19,31 +19,60 @@ function fileData(file: File): Promise<string> {
   })
 }
 
-function Preview({ frame, mode }: { frame: VisionFrame; mode: Mode }) {
+function Preview({ frame, mode, picked, onPick }: {
+  frame: VisionFrame
+  mode: Mode
+  picked?: VisionPoint
+  onPick?: (point: VisionPoint) => void
+}) {
   const tr = useT()
   const [zoom, setZoom] = useState(false)
   const [x, y] = frame.origin
-  const contact = mode === 'contact' ? frame.contact : null
+  const contact = mode === 'contact' ? (picked ?? frame.contact) : null
+  const view = zoom ? '0.3 0.3 0.4 0.4' : '0 0 1 1'
+  const [vx, vy, vw, vh] = view.split(' ').map(Number)
+  function pick(e: React.MouseEvent<SVGSVGElement>) {
+    if (!onPick) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const u = vx + ((e.clientX - rect.left) / rect.width) * vw
+    const v = vy + ((e.clientY - rect.top) / rect.height) * vh
+    onPick([Math.min(1, Math.max(0, u)), Math.min(1, Math.max(0, v))])
+  }
   return (
-    <button
-      type="button"
-      className={s.preview}
-      aria-label={tr('vision.zoom')}
-      aria-pressed={zoom}
-      onClick={() => setZoom(!zoom)}
-    >
-      <svg viewBox={zoom ? '0.3 0.3 0.4 0.4' : '0 0 1 1'}>
-        <image href={`data:image/jpeg;base64,${frame.preview}`} width="1" height="1" />
-        <g fill="none" strokeWidth="0.004">
-          {frame.marks.map(([u, v], i) => <circle key={i} cx={u} cy={v} r="0.014" stroke="#54ceff" />)}
-          <circle cx={x} cy={y} r={frame.radius} stroke="#21d993" />
-          {mode === 'shaft' && frame.axis?.sides.map(([[u, v], [a, b]], i) => (
-            <line key={i} x1={u} y1={v} x2={a} y2={b} stroke="#ff962d" />
-          ))}
-          {contact && <circle cx={contact[0]} cy={contact[1]} r="0.009" stroke="#ff962d" />}
-        </g>
-      </svg>
-    </button>
+    <div className={s.previewWrap}>
+      {onPick ? (
+        <svg className={s.preview} viewBox={view} onClick={pick} role="button" aria-label={tr('vision.pickTip')}>
+          <image href={`data:image/jpeg;base64,${frame.preview}`} width="1" height="1" />
+          <g fill="none" strokeWidth="0.004">
+            {frame.marks.map(([u, v], i) => <circle key={i} cx={u} cy={v} r="0.014" stroke="#54ceff" />)}
+            <circle cx={x} cy={y} r={frame.radius} stroke="#21d993" />
+            {contact && (
+              <>
+                <circle cx={contact[0]} cy={contact[1]} r="0.012" stroke="#ff962d" />
+                <line x1={contact[0] - 0.022} y1={contact[1]} x2={contact[0] + 0.022} y2={contact[1]} stroke="#ff962d" />
+                <line x1={contact[0]} y1={contact[1] - 0.022} x2={contact[0]} y2={contact[1] + 0.022} stroke="#ff962d" />
+              </>
+            )}
+          </g>
+        </svg>
+      ) : (
+        <button type="button" className={s.preview} aria-label={tr('vision.zoom')} aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
+          <svg viewBox={view}>
+            <image href={`data:image/jpeg;base64,${frame.preview}`} width="1" height="1" />
+            <g fill="none" strokeWidth="0.004">
+              {frame.marks.map(([u, v], i) => <circle key={i} cx={u} cy={v} r="0.014" stroke="#54ceff" />)}
+              <circle cx={x} cy={y} r={frame.radius} stroke="#21d993" />
+              {frame.axis?.sides.map(([[u, v], [a, b]], i) => (
+                <line key={i} x1={u} y1={v} x2={a} y2={b} stroke="#ff962d" />
+              ))}
+            </g>
+          </svg>
+        </button>
+      )}
+      <button type="button" className={s.zoomBtn} aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
+        {tr('vision.zoom')}
+      </button>
+    </div>
   )
 }
 
@@ -199,8 +228,25 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
               ))}
             </div>
             <div className={s.detail} aria-live="polite">
-              {frame && <Preview key={current} frame={frame} mode={mode} />}
+              {frame && (
+                <Preview
+                  key={current}
+                  frame={frame}
+                  mode={mode}
+                  picked={shot.picked}
+                  onPick={mode === 'contact'
+                    ? point => {
+                      reset()
+                      setShots(prev => prev.map((row, i) => i === current
+                        ? { ...row, picked: point } : row))
+                    }
+                    : undefined}
+                />
+              )}
               {frame && <p>{tr('vision.overlay', { count: frame.marks.length })}</p>}
+              {frame && mode === 'contact' && (
+                <p className={s.note}>{tr(shot.picked ? 'vision.tipPicked' : 'vision.pickTipHint')}</p>
+              )}
               {frame && !frame.originVerified && (
                 <p className={s.note}>{tr('vision.originInferred')}</p>
               )}

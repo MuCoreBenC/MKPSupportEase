@@ -1,13 +1,9 @@
 /*
- * 双语数据挑一册（2026-10-26）。
+ * 双语数据挑一册。
  *
  * 这里的对象**不是句子**，是数据：注册表里的参数名/说明/分组名（`labelEn` / `descEn`，
- * 住 `presets/registry/param_registry.toml`）、BBS 注册表里的 `label.zh|en`。
- * 句子住 `src/i18n`，两件事别混 —— 句子按语言"翻"，数据只是"挑"。
- *
- * 为什么要有这一个文件：同一份数据有**三条读取路径**（参数页 `useParams`、
- * 对比台 `CompareModal`、工艺页 `BbsRow`），各自抄一份挑选逻辑必然走岔
- * —— 2026-10-26 那一轮就是对比台漏了，英文界面上整片中文。
+ * 住 `presets/registry/param_registry.toml`）。句子住 `src/i18n`，两件事别混 ——
+ * 句子按语言"翻"，数据只是"挑"。
  *
  * 挑选规矩**唯一**：`en` 界面优先英文、空着回落中文；`zh-CN` 界面一律中文。
  * 回落不是妥协，是防线：数据可能还没译完，缺一条不能变成"这行没有名字"。
@@ -163,51 +159,4 @@ export function localizeMachines<
       tag: v.tag == null ? v.tag : multiLang(v.tag, { En: v.tagEn, Tw: v.tagTw, Ja: v.tagJa }, locale),
     })),
   }))
-}
-
-/**
- * BBS 注册表里的一条元信息 → 一个显示名。
- *
- * 那份数据的形状是 `label: { zh, en }`（拓竹原版的写法），**两册都在**；
- * 与 `labelEn` 那套只差一个位置，挑选规矩一模一样。
- *
- * ★ 2026-10-31 起是**四册**：`ja` / `zh_tw` 由 BBS 官方语言包
- * （`resources/i18n/{ja,zh_TW}/BambuStudio.mo`）按英文原文补进 `public/bbs/*.json`。
- * 作者口径：「这些就是 BBS 开源仓库里的」—— 术语要跟切片器一致（層高 / 積層ピッチ），
- * 不是我们另翻一遍。缺一册回落中文，同 `bi` 的防线。
- */
-export function localizeParamMeta(
-  meta: { label?: { zh?: string; en?: string; ja?: string; zh_tw?: string } | null } | null | undefined,
-  locale: Locale,
-  fallback = '',
-): string {
-  const zh = meta?.label?.zh ?? ''
-  const en = meta?.label?.en ?? ''
-  const ja = meta?.label?.ja ?? ''
-  const tw = meta?.label?.zh_tw ?? ''
-  if (locale === 'ja') return ja !== '' ? ja : zh !== '' ? zh : en !== '' ? en : fallback
-  if (locale === 'zh-TW') return tw !== '' ? tw : zh !== '' ? zh : en !== '' ? en : fallback
-  if (locale === 'en') return en !== '' ? en : zh !== '' ? zh : fallback
-  return zh !== '' ? zh : en !== '' ? en : fallback
-}
-
-/**
- * BBS 版面那一份（页签 / 分组）的名字，四册同样挑法。
- *
- * 形状是 `{ name, name_en, name_ja, name_zh_tw }` —— 与 `label` 那套只差字段位置，
- * 唯一实现放这里，免得 `bbsPanel` 再抄一份挑选。缺册回落中文。
- */
-export function bbsLayoutName(
-  item: { name?: string; name_en?: string; name_ja?: string; name_zh_tw?: string },
-  locale: Locale,
-  fallback = '',
-): string {
-  const zh = item.name ?? ''
-  const en = item.name_en ?? ''
-  const ja = item.name_ja ?? ''
-  const tw = item.name_zh_tw ?? ''
-  if (locale === 'ja') return ja !== '' ? ja : zh !== '' ? zh : en !== '' ? en : fallback
-  if (locale === 'zh-TW') return tw !== '' ? tw : zh !== '' ? zh : en !== '' ? en : fallback
-  if (locale === 'en') return en !== '' ? en : zh !== '' ? zh : fallback
-  return zh !== '' ? zh : en !== '' ? en : fallback
 }

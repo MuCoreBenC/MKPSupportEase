@@ -152,6 +152,21 @@ impl Map {
         [(a * x + b * y + c) / z, (d * x + e * y + f) / z]
     }
 
+    /// Map fitted on the thumbnail, scaled to a full-resolution image.
+    pub fn scaled(self, factor: f64) -> Self {
+        let [a, b, c, d, e, f, g, h] = self.0;
+        Self([
+            a * factor,
+            b * factor,
+            c * factor,
+            d * factor,
+            e * factor,
+            f * factor,
+            g,
+            h,
+        ])
+    }
+
     fn scale(self, [x, y]: Point) -> f64 {
         let [a, b, c, d, e, f, g, h] = self.0;
         (a * (e - f * h) - b * (d - f * g) + c * (d * h - e * g)).abs()

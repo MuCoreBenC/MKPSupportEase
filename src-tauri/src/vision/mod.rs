@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::io::Cursor;
 
 type Point = [f64; 2];
-const SIDE: u32 = 800;
+const SIDE: u32 = 1200;
 const MAX_BYTES: usize = 24 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -53,16 +53,32 @@ fn decode(bytes: &[u8]) -> Result<GrayImage, Issue> {
         return Err(Issue::Size);
     }
     let gray = reader().decode().map_err(|_| Issue::Image)?.into_luma8();
-    if w.max(h) <= 1440 {
+    if w.max(h) <= 2400 {
         return Ok(gray);
     }
-    let size = |n| n * 1440 / w.max(h);
+    let size = |n| n * 2400 / w.max(h);
     Ok(image::imageops::resize(
         &gray,
         size(w),
         size(h),
         image::imageops::FilterType::Triangle,
     ))
+}
+
+/// Downscale for the relatively coarse locator-hole search; the fine tip
+/// detector works on the full-resolution image instead.
+fn thumbnail(gray: &GrayImage) -> GrayImage {
+    let (w, h) = gray.dimensions();
+    if w.max(h) <= 1440 {
+        return gray.clone();
+    }
+    let size = |n| n * 1440 / w.max(h);
+    image::imageops::resize(
+        gray,
+        size(w),
+        size(h),
+        image::imageops::FilterType::Triangle,
+    )
 }
 
 fn pixel([x, y]: Point) -> Point {
@@ -76,12 +92,13 @@ pub fn analyze(data: &str) -> Result<Frame, Issue> {
     }
     let bytes = STANDARD.decode(data).map_err(|_| Issue::Image)?;
     let gray = decode(&bytes)?;
-    let board = board::locate(&gray)?;
+    let small = thumbnail(&gray);
+    let board = board::locate(&small)?;
     let half = board::model().half;
     let mm = half * 2. / SIDE as f64;
     let view = GrayImage::from_fn(SIDE, SIDE, |u, v| {
         let point = [(u as f64 + 0.5) * mm - half, half - (v as f64 + 0.5) * mm];
-        image::Luma([board::sample(&gray, board.map.at(point)).round() as u8])
+        image::Luma([board::sample(&small, board.map.at(point)).round() as u8])
     });
     let mut jpg = Vec::new();
     JpegEncoder::new_with_quality(&mut jpg, 88)
@@ -94,7 +111,11 @@ pub fn analyze(data: &str) -> Result<Frame, Issue> {
         radius: board::model().radius / (half * 2.),
         origin_verified: board.hole_verified,
         axis: axis::detect(&view, board.map, board.hole),
-        contact: contact::detect(&view, pixel(board.hole)),
+        contact: contact::detect(
+            &gray,
+            board.map.scaled(gray.width() as f64 / small.width() as f64),
+            board.hole,
+        ),
     })
 }
 

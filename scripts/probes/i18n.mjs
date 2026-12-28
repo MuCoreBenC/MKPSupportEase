@@ -68,7 +68,6 @@ const gadgets = (page) =>
 /* 页签文案自 2026-10-25 起随语言变 ⇒ 两种名字都认 */
 const goBbs = async (page) => {
   await page.getByRole('button', { name: /^(工艺|Process)$/ }).first().click()
-  await page.waitForSelector('[data-role="params"]', { timeout: 10000 })
   await page.waitForTimeout(300)
 }
 

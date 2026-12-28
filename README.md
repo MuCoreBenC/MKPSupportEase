@@ -25,7 +25,7 @@ MKP 打印机的桌面辅助：选机型 → 确认偏移 → 校准 Z / XY → 
 | 首页 | 选机型 → 偏移 → 校准 → 测试件，五步向导与总览（落地页） |
 | 预设 | 云端 / 本地两轴：下载、应用、逐参数对比与更新、改并写回、改名 / 另存 / 删除（进回收站） |
 | 校准 | Z / XY / 测试模型三套流程（自绘标定板，坐标来自 `src/calib/*.generated.ts`） |
-| 工艺 | Bambu Studio 工艺预设查看器（页签叫「工艺」，路由 id 仍是 `bbs`） |
+| 工艺 | 工艺与参数指引页（页签叫「工艺」，路由 id 仍是 `bbs`） |
 | 报告 | 执行归档：每次后处理的记录 + 字段面 + 导出 |
 | 设置 | 软件更新 / 外观与界面语言 / 切片器 / 引导图 / 执行记录清理 / 备份与恢复 / 高级（数据源后门） |
 
@@ -165,14 +165,6 @@ npm run check:i18n && npm run check:bundle && npm run check:artifacts
 带日期的那些（`docs/*-2026-*.md`）是过程记录与裁决现场，**只读**；更早的审计与对账
 （`PROJECT-AUDIT.md`、`DATA-INVENTORY.md`、`audit-current-state/`）是快照，别当现状。
 
-## 界面是从哪来的
-
-视觉整体移植自试验场 [`mkp-adaptive-console`](https://github.com/MuCoreBenC/mkp-adaptive-console)：
-露出卡的 peek 斜坡在 JS 算、平面层常驻合成层、clamp 连续缩放、像素对齐落位 —— 那些效果是
-大量小细节堆出来的，重写必然丢细节。大图尺寸与微移曲线要改就回试验场调，调完把固化值换进
-`src/app/heroCurves.ts`（产品仓只存固化值，没有编辑器）。
-
 ## 许可证
 
-[AGPL-3.0-only](LICENSE)。与 Bambu Studio / PrusaSlicer 同一条血脉的传染性协议：
-基于本仓库改出来的东西再分发（包括作为网络服务提供）必须同样开源。
+[MIT](LICENSE)。

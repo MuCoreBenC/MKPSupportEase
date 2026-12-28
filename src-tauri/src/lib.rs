@@ -47,7 +47,7 @@ pub mod ipc;
 /// **编译期内核源码快照**：每次后处理的执行记录旁要随附当时实际参与处理的内核源码；
 /// 内容由 `build.rs` 收集并压成确定性 gzip 嵌入，运行时不读仓库。
 pub mod kernel_snapshot;
-/// 原口径（`mkp-ssr`）数据根的只读入口 —— 报告页的执行账与模型缓存的唯一真实来源
+/// 旧版数据根的只读入口 —— 校准模型缓存的回落来源
 pub mod legacy;
 /// **后处理执行归档**：原文件 / 输出文件 / 执行记录（`_meta.json`）三件套。
 /// 落点 `<用户根>/gcode_history/<日期>/` —— 报告页的数据源（见 [`archive`] 模块头）。
@@ -601,9 +601,6 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::postprocess::answer_post_process,
         ipc::postprocess::replay_post_process_question,
         ipc::postprocess::replay_post_process_run,
-        // 工艺页「本机工艺」那一档：读本机 BBS 目录（只读；见 `ipc/bbs.rs`）
-        ipc::bbs::get_bbs_presets,
-        ipc::bbs::read_bbs_preset,
         // 预设页（A41）的真后端。读客户端自己的数据根（`appDataDir/presets`）
         ipc::presets::get_machines,
         ipc::presets::get_version_files,
@@ -867,9 +864,6 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::postprocess::answer_post_process,
         ipc::postprocess::replay_post_process_question,
         ipc::postprocess::replay_post_process_run,
-        // 工艺页「本机工艺」那一档：读本机 BBS 目录（与上面那份清单一字不差）
-        ipc::bbs::get_bbs_presets,
-        ipc::bbs::read_bbs_preset,
         // 客户端命令：**两份清单一字不差**（漏一份就是「原生机能用、工作台构建不能用」）
         ipc::presets::get_machines,
         ipc::presets::get_version_files,

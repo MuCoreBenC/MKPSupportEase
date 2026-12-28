@@ -323,8 +323,7 @@ Chromium 的连击计数被打断，双击最大化要点得极快才触发。
 - **密度档**由容器宽度决定（`useDensity`），四档 `mini / compact / wide / ultra`，
   切的是 CSS 变量，不是两套布局；
 - **大图的尺寸与位置**由窗口宽高经固化曲线算出（`src/app/heroCurves.ts`）。
-  那套值是在试验场（`mkp-adaptive-console`）用可视化曲线编辑器调出来的，产品仓只存结果；
-  要改回试验场调，别在这里手改数字；
+  固化曲线由可视化编辑器调出、经实测收敛，这里只存结果；要改就按实测重新校准；
 - **滚动条**统一在 `global.css` 里做成零占位（"幽灵滚动条"），组件里不要覆盖；
   Stylelint 有一条规则专门拦这件事；
 - `overflow` 不许写成内联 style（ESLint 的 `no-restricted-syntax` 拦），否则绕过 Stylelint 检查。

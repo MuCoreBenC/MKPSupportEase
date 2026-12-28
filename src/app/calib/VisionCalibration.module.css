@@ -78,24 +78,49 @@
   text-overflow: ellipsis;
 }
 
+.previewWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  width: min(100%, 40vh);
+}
+
 .preview {
   display: block;
-  width: min(100%, 40vh);
-  align-self: center;
+  width: 100%;
+  aspect-ratio: 1;
   padding: 0;
   border: 0;
   background: transparent;
   cursor: zoom-in;
 }
 
-.preview[aria-pressed='true'] {
-  cursor: zoom-out;
-}
-
 .preview svg {
   width: 100%;
   aspect-ratio: 1;
   display: block;
+}
+
+svg.preview {
+  cursor: crosshair;
+}
+
+.zoomBtn {
+  font: inherit;
+  color: var(--text-2);
+  background: var(--surface-sunken);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.zoomBtn[aria-pressed='true'] {
+  color: var(--text-1);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
 }
 
 .guide {

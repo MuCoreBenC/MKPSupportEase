@@ -387,40 +387,7 @@
   margin: 0 -10px;
 }
 
-/* 工艺：工具条 / 页签 / 左抽屉 + 参数分组，栏宽跟真页变量走 */
-.skBbsBody {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  gap: 18px;
-}
-
-.skBbsDrawer {
-  width: var(--bbs-drawer-w, 248px);
-  min-width: 180px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding-right: 16px;
-  border-right: 1px solid var(--hairline);
-}
-
-.skBbsMain {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.skBbsGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--hairline);
-}
-
+/* 报告页骨架里复用的参数行 */
 .skBbsRow {
   display: grid;
   grid-template-columns: var(--bbs-label-w, 10em) minmax(0, 1fr);

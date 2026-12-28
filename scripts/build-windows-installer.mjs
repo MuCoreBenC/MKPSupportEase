@@ -19,7 +19,7 @@
  *
  * # 为什么 payload 里带 LICENSE
  *
- * AGPL-3.0 要求分发时随附许可证正文。安装目录里的 `LICENSE` 就是那一份。
+ * 分发时随附许可证正文。安装目录里的 `LICENSE` 就是那一份。
  */
 
 import { spawnSync } from 'node:child_process'

@@ -22,7 +22,7 @@ import { appPaletteOf } from '../tools/stl-svg/appPalette.ts'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const STL = 'F:/工程文件/3D打印/[v2.0]A1MINI新型MKP组件全盘1026/校准模型-ZOffset Calibration.stl'
 const OUT = join(ROOT, 'src/calib/zoffset-calibration-v2.generated.ts')
-const legacy = JSON.parse(readFileSync('G:/project/mkp-adaptive-console/dist/calib/zoffset-calibration/zoffset-calibration.config.json', 'utf8'))
+const legacy = JSON.parse(readFileSync(process.env.MKP_CALIB_CONFIG ?? 'scripts/calib/zoffset-calibration.config.json', 'utf8'))
 
 const round = (v, d = 3) => Number(v.toFixed(d))
 

@@ -1210,8 +1210,6 @@ import {
   allMachines,
   allPlates,
   allPresetFiles,
-  bbsLocalTree,
-  bbsPresetText,
   catalogRegistry,
   copyToSlicerIn,
   localFileIds,
@@ -3946,23 +3944,6 @@ export const mockApi: MkpApi = {
     return removeSlicerCopiesIn(fileName)
   },
 
-  /*
-   * 本机 BBS 目录（工艺页「本机工艺」那一档）：浏览器里没有盘，给一份**演示集合**
-   * （6 份：链根 + 两个抽象中间层 + 三台机的标准档 + 一份用户档）。
-   * 清单与正文都从同一份数据推出来 —— 不会出现"列了却读不出来"。见 `mockServer/bbsLocal.ts`。
-   */
-  async getBbsPresets() {
-    return bbsLocalTree()
-  },
-
-  async readBbsPreset(scope, uid, file) {
-    const text = bbsPresetText(scope, uid, file)
-    if (text === null) {
-      throw new Error(t('mock.bbs.missingEntry', { scope, uid: uid ?? t('mock.bbs.noAccount'), file }))
-    }
-    return text
-  },
-
   async getPresetFiles() {
     return allPresetFiles()
   },
@@ -3992,7 +3973,7 @@ export const mockApi: MkpApi = {
   },
 
   /**
-   * 报告页的数据是 `mkp-ssr` 钩子落在本机的执行账 —— 浏览器里没有那棵树。
+   * 报告页的数据是后处理钩子落在本机的执行账 —— 浏览器里没有那棵树。
    * **照真机 2026-10-10 的记录原样做了一份静态夹具**（`mockServer/reports.ts`）——
    * 报告页很少有人看，先原原本本搬进预览里，以后再改。
    */

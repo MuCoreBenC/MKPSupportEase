@@ -18,15 +18,6 @@ import { mkpAssets } from './tools/assets/plugin.mjs'
 /*
  * 两个插件：react() 与随包资产流水线 mkpAssets()。
  *
- * ★ 2026-10-13：原来这里还挂着 `bbsFs()`（`/api/bbs/presets` + `/api/bbs/preset`，
- *   只在 serve 期实时读本机 BBS 目录）。**它退役了** —— 工艺页那个「本机工艺」档改走
- *   IPC（`src-tauri/src/ipc/bbs.rs`：打包后的桌面版没有 dev server，只有 IPC 一条路），
- *   浏览器预览那一边由 mock 给一份演示集合（`src/api/mockServer/bbsLocal.ts`）。
- *   试验场那份还留着 —— 那边的预览壳没有 IPC 可走，它仍然是那边唯一的数据源。
- *
- * 试验场那份还挂着 calibFs() 与 curvesFs() 两个 dev-server 插件 —— 它们提供
- * `/__calib/write`、`/__curves/write` 两个**无鉴权的写盘端点**，是标定工作台与
- * 调参面板的后端。工作台留在试验场，这两个端点绝不进产品仓。
  *
  * server 的三条也都是刻意的，别"顺手修掉"：
  * - strictPort: true —— 没有它时 5321 被占就静默跳 5322、5323…，每跑一次 dev 就多一个

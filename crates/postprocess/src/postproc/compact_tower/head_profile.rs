@@ -7,8 +7,7 @@
 //!
 //! # 测量来源（2026-12-21）
 //!
-//! 取自 `/Users/wzy/projects/machine-motion` 的 GLB 皮肤（A1 mini：`carriage.glb` +
-//! `hotend.glb`；A1：`carriage.glb`），以喷嘴针尖为原点（`machines.js` 的 `nozzle` 标定，
+//! 取自 A1 mini / A1 的 GLB 工具头模型（`carriage.glb` / `hotend.glb`），以喷嘴针尖为原点（
 //! A1 mini 含 `seatDz = -1`），把三角面投影成 0.5mm 网格取每格最低高度得到：
 //!
 //! | 档位 | 实测最低高度 (mini / A1) | 水平范围 X | 水平范围 Y |
@@ -25,7 +24,7 @@
 //! - X 横梁阈值用头部声明的 `extruder_clearance_height_to_rod`，但有效值封顶 **20mm**
 //!   （头部 25mm 再留 5mm 容错；`clearance::ROD_HEIGHT_CAP_MM`）；表里只记水平位置，
 //!   与 `dist_to_rod = 56.5` 对得上（57.1）。
-//! - **不确定性**：3D 模型尺寸来自 machine-motion 的外观级装配，作者口径是「尽可能
+//! - **不确定性**：3D 模型尺寸来自外观级装配，作者口径是「尽可能
 //!   偏向真实、但不完全可信」。表是集中可调的唯一一处：真机量完改这里即可。
 //! - 打印笔架（`printrig_*`）的 −Y 前伸不入表，沿用既有 `toolhead.offset_y` →
 //!   `front_extra` 叠加在前侧（`front_extra = true` 的档位），后侧/左右不受影响。

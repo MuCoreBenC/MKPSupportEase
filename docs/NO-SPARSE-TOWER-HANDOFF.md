@@ -103,8 +103,8 @@
   | `shroud` | `toolhead` | 4.0 | −29.0…27.5 / −17.5…71.0 |
   | `body` | `toolhead` | 23.6 | −27.9…25.7 / −15.6…64.7 |
   | `beam` | `rod` | 头部 `height_to_rod` 封顶 **20**（头部 25 留 5mm 容错） | 板宽全宽 / +35.2…+57.1（相对喷嘴的横梁 Y） |
-  - 来源：`/Users/wzy/projects/machine-motion` 的 A1 mini / A1 GLB 皮肤（`carriage.glb`、
-    `hotend.glb`、`beam.glb`），以喷嘴针尖为原点、0.5mm 栅格投影取每格最低高度；
+  - 来源：A1 mini / A1 的 GLB 工具头模型（`carriage.glb`、`hotend.glb`、`beam.glb`），
+    以喷嘴针尖为原点、0.5mm 栅格投影取每格最低高度；
     两台差 1mm 来自 `MINI_SEAT_DZ = -1`，表内取更严一侧；3D 模型是外观级近似，**真机实测后改表校准**。
   - **X 杆容错（2026-12-21 第三轮）**：头部 `extruder_clearance_height_to_rod = 25` 实际按 **20mm** 判
     （`parse_header_clearance` 里 `rod_height = min(原始值, 20)`；头部若声明更小值仍取更小值），

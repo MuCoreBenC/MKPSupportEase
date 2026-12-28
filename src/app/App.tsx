@@ -86,9 +86,7 @@ const TAB_SWITCH_COLLAPSE_MS = 90
 /**
  * 应用根组件。
  *
- * 试验场那份（AppV023 / AppA40）多两样东西，都是预览器的：`VersionProps`（稿号外壳注入的
- * platform 与 reportMode）与「报告」的全屏子视图开关。产品里窗口就是窗口、只有一个界面，所以：
- * 平台自己探测，报告页按普通页签处理。
+ * 平台自己探测，报告页按普通页签处理：窗口就是窗口、只有一个界面。
  *
  * # 页签的变动
  *
@@ -112,7 +110,7 @@ const TAB_SWITCH_COLLAPSE_MS = 90
  * 与 `shared/Skeleton` 同一条规矩：**灰条就是灰条，不预先填字**。它只在"第一次点开
  * 某一页、那一页的模块还在下载/编译"时出现；模块到了整棵换成真页面。
  */
-type PageLayout = 'list' | 'calib' | 'bbs' | 'report' | 'wizard' | 'split' | 'form'
+type PageLayout = 'list' | 'calib' | 'report' | 'wizard' | 'split' | 'form'
 
 /**
  * 每种页型一具轮廓 —— 点开「预设」看到的是一张表的形状，点开「校准」看到的是
@@ -184,43 +182,6 @@ function PageLoading({ layout }: { layout: PageLayout }) {
               ))}
             </div>
             <Skeleton width="8em" />
-          </div>
-        </>
-      )}
-      {layout === 'bbs' && (
-        <>
-          <div className={s.skRow}>
-            <Skeleton width="4em" />
-            <Skeleton width="14em" />
-            <span className={s.skGrow} />
-            <Skeleton width="12em" />
-          </div>
-          <div className={s.skRow}>
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} width={i === 1 ? '6.4em' : '4.2em'} />
-            ))}
-            <span className={s.skGrow} />
-            <Skeleton width="3.4em" />
-          </div>
-          <div className={s.skBbsBody}>
-            <div className={s.skBbsDrawer}>
-              {[0, 1, 2, 3, 4].map((i) => (
-                <Skeleton key={i} width={i === 2 ? '84%' : '66%'} />
-              ))}
-            </div>
-            <div className={s.skBbsMain}>
-              {[0, 1, 2].map((g) => (
-                <div key={g} className={s.skBbsGroup}>
-                  <Skeleton width="7em" />
-                  {[0, 1, 2, 3].map((r) => (
-                    <div key={r} className={s.skBbsRow}>
-                      <Skeleton width="10em" />
-                      <Skeleton width="14em" />
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
           </div>
         </>
       )}
@@ -474,34 +435,13 @@ export default function App() {
   }, [])
 
   /*
-   * 预设页右键「在 BBS 预设查看器中打开」要跨页带一个目标过去。
-   *
-   * 存文件名而不是存整行：BBS 页自己有一份清单，按名字查得到就选中，查不到就说一句 ——
-   * 两页的数据源不是同一份（预设页走 `src/api`，BBS 页走本机 BBS 目录），不能互相塞对象。
-   * `nonce` 是「同一个文件再点一次也要重新触发」用的，不然第二次点没反应。
-   *
-   * BBS 页（P5）接上来之后这一格有了读者 —— 它整份传下去，由那一页按文件名在
-   * 自己的清单里找（见 `src/app/bbs/PageBbs.tsx` 里那个 effect）。
-   */
-  const [pendingBbs, setPendingBbs] = useState<{ name: string; nonce: number } | null>(null)
-
-  const openBbs = useCallback((name: string) => {
-    setPendingBbs((prev) => ({ name, nonce: (prev?.nonce ?? 0) + 1 }))
-    switchTab('bbs')
-  }, [switchTab])
-
-  /*
-   * 反方向那一条（2026-10-13，工艺页 → 预设页）：工艺页「MKP 工艺」档里那几份
-   * **还没下载**的，点一下就跳过来把那一份取回去 —— 去的是预设页的
-   * 「切片器配置 → 云端」那一栏（下载在那儿）。
-   *
-   * 与 `openBbs` 同一个形状：**跨页跳转的出口由外壳给**，页面只把"我要去"交出去；
-   * `nonce` 同样是"再点一次也要重新触发"。带的那点意图（切到切片器那一栏 /
-   * 定位到某一文件）由预设页自己认（见 `PagePresets` 的 `pending`）。
+   * 跨页跳转的出口由外壳给，页面只把"我要去"交出去；`nonce` 让同一个意图连点两下
+   * 也能重新触发（值没变时 effect 不会重跑）。带的那点意图由预设页自己认
+   * （见 `PagePresets` 的 `pending`）。
    */
   const [pendingPresets, setPendingPresets] = useState<{
     nonce: number
-    /** 要定位的那一份本地文件名（首页版本胶囊跳转）；不填 = 旧的「切片器 → 云端」意图 */
+    /** 要定位的那一份本地文件名（首页版本胶囊跳转） */
     locate?: string
     /**
      * 后处理结果四格「长按满格」跳过来（2026-12-26）：打开这一份本地预设的「修改参数」。
@@ -509,11 +449,6 @@ export default function App() {
      */
     openParams?: { path: string | null; fileName: string }
   } | null>(null)
-
-  const openPresetsForSlicer = useCallback(() => {
-    setPendingPresets((prev) => ({ nonce: (prev?.nonce ?? 0) + 1 }))
-    switchTab('preset')
-  }, [switchTab])
 
   /** 首页版本胶囊 → 预设页并定位到当前这份预设（清筛选后滚动 + 闪行，见 `PagePresets`） */
   const openPresetAt = useCallback(
@@ -543,7 +478,7 @@ export default function App() {
   /*
    * 「重看引导」（设置页那一颗）：清掉走完的进度 → 换到首页 → 落到校准那一步。
    *
-   * 与 `openBbs` / `openPresetsForSlicer` 同一条规矩：**跨页跳转的出口由外壳给**，
+   * 与 `openPresetAt` 同一条规矩：**跨页跳转的出口由外壳给**，
    * 页面只把"我要重看"交出去。到首页那一步由 `PageHome` 的 `pending` 接（nonce 让
    * 连点两下也能再跳一次）。不这么做的话，人在设置页点完什么都看不见 —— 用户
    * 2026-11-30 原话：「点了要有一些效果才对」。
@@ -558,7 +493,7 @@ export default function App() {
   /*
    * 预设页那句「此预设需要更新版 SupportEase」的「去更新」出口：切到设置页。
    *
-   * ★ 它与 `openBbs` 同类 —— **跨页跳转的出口由外壳给**，页面只负责把"我要去"交出去。
+   * ★ 它与 `openPresetAt` 同类 —— **跨页跳转的出口由外壳给**，页面只负责把"我要去"交出去。
    *   为什么不在预设页自己跳：页签状态住在外壳（`tab` 在这儿），页面不该伸手改它。
    */
   /*
@@ -612,7 +547,7 @@ export default function App() {
   }, [openSettings])
 
   /*
-   * 后处理那一屏的「看报告」出口（跨页跳转的出口由外壳给，与 `openBbs` / `openSettings` 同类）。
+   * 后处理那一屏的「看报告」出口（跨页跳转的出口由外壳给，与 `openSettings` 同类）。
    * 失败也照样进报告页 —— 那一条执行记录里写着原因与错误码（见 `app/postprocess/`）。
    *
    * 报告页常驻挂载，导出框开着切走再跳回来会一直盖着内容；这个 nonce 让报告页收起它。
@@ -655,8 +590,8 @@ export default function App() {
    *     两分钟没人答就按"不跑"收场 —— 人根本没看见。设置页可以关（出厂开），
    *     读不到偏好按开处理（与静默档那条同一条取向：读不到时给人看得见的那一侧）。
    *
-   * ★ 切页的每一个入口（顶栏页签、`openBbs`、`openPresetsForSlicer`、开发台）
-   *   最终都改的是 `tab`，所以一条 effect 就够，不必逐处埋点。
+   * ★ 切页的每一个入口（顶栏页签、跨页跳转、开发台）最终都改的是 `tab`，
+   *   所以一条 effect 就够，不必逐处埋点。
    * ★ 不写盘、不发广播：档位没变，只是把它落到窗口上（见 `api.applyPin`）。
    * ★★ 问句那一格是**唯一**判据（`run.question`，钩子收掉它时归零）；不许另起
    *   一条只算页签的 effect —— 两个源各设一次 `always_on_top`，会在问句屏与
@@ -709,8 +644,7 @@ export default function App() {
    *
    * 落点与「去设置」同一条：停驻进右上角胶囊（`park`），不是 `close` —— 收起之后
    * 还得点得回来。正在等回答的那一问不收（`screenDismissed` 本来也会把它顶回来，
-   * 见 `facts.ts`）。只挂顶栏这一处：`openBbs` / `openPresetsForSlicer` 是程序
-   * 自己换页，不该顺手关掉人正看着的框。
+   * 见 `facts.ts`）。只挂顶栏这一处：跨页跳转是程序自己换页，不该顺手关掉人正看着的框。
    *
    * ★ **只在那一屏真在屏上时才收**（`!dismissed`）：已经点过「关闭」/「后台运行」的，
    *   `park` 会把那枚停驻胶囊重新叫出来 —— 用户明明关掉了，切个页签又冒出一枚
@@ -792,7 +726,6 @@ export default function App() {
               <PageSlot hidden={tab !== 'preset'} page="presets" owner="preset" layout="list">
                 <PagePresets
                   density={density}
-                  onOpenBbs={openBbs}
                   onOpenSettings={openSettings}
                   pending={pendingPresets}
                 />
@@ -800,12 +733,8 @@ export default function App() {
               <PageSlot hidden={tab !== 'calib'} page="calib" owner="calib" layout="calib">
                 <PageCalib />
               </PageSlot>
-              <PageSlot hidden={tab !== 'bbs'} page="bbs" owner="bbs" layout="bbs">
-                <PageBbs
-                  density={density}
-                  pending={pendingBbs}
-                  onNeedDownload={openPresetsForSlicer}
-                />
+              <PageSlot hidden={tab !== 'bbs'} page="bbs" owner="bbs" layout="form">
+                <PageBbs density={density} />
               </PageSlot>
               <PageSlot hidden={tab !== 'report'} page="report" owner="report" layout="report">
                 {/* 碰撞那一趟会多一句"去设置里打开智能塔位置"—— 出口由外壳给，与预设页同一条规矩 */}

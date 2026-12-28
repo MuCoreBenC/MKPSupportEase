@@ -1,9 +1,7 @@
-//! MKP 标记协议 v1 的自检判据（对照
-//! `machine-motion/protocol/mkp-marks.v1.json` 的 invariants）。
+//! MKP 标记协议 v1 的自检判据。
 //!
-//! 为什么在本仓自己实现一份迷你校验器，而不是调对方的 `tools/mkp-lint.mjs`：
-//! 那是另一个仓库的 Node 脚本，测试不该依赖它在不在、装没装。这里只覆盖
-//! 与发射端直接相关的那几条 error 级判据 —— 它们正好是 doc §3 三个坑的探针：
+//! 这里实现一份迷你校验器，只覆盖与发射端直接相关的那几条 error 级判据 ——
+//! 它们正好是协议 §3 三个坑的探针：
 //!
 //! - `PAIRED` / `NO_NESTING`（**别名区间同样参与**）→ 抓 swap#2 越界包住 `;DISK_WIPE_*`
 //! - `EV_SHAPE` → 抓 pass2 跳段把 swap#1 整段吃掉
