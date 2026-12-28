@@ -260,17 +260,19 @@
 
       /*
        * 选中那条下划线：**几何照真界面量**（`TopTabs.tsx` 的 `syncIndicator`）：
-       * 真下划线只盖「图标 + 标签」的内容宽（这里标签宽 26、左右各让 12 内衬），
-       * 贴标题栏底边 1px（y = 37..38 那一像素），而不是整颗按钮 50 宽。
-       * 颜色跟 `--accent` 同一档（见 `--boot-accent` 两套值），不然换场还会变色。
+       * 只盖「标签」的内容宽（26，不是整颗按钮 50），按格中线居中 —— 与上面
+       * 26px 的 `.boot-tab-label` 严格同宽同心；贴标题栏底边 1px（y = 37..38）。
+       * 用 `left: 50%` + `translateX(-50%)` 而不是写死 left: 12px，格宽或占位条宽
+       * 哪天改了也不会漂移。颜色跟 `--accent` 同一档（见 `--boot-accent`），换场不变色。
        */
       #boot .boot-tab.is-on::after {
         content: '';
         position: absolute;
-        left: 12px;
+        left: 50%;
         bottom: 0;
         width: 26px;
         height: 1px;
+        transform: translateX(-50%);
         background: var(--boot-accent);
       }
 

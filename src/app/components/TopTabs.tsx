@@ -16,7 +16,7 @@ import { useTitlebarDrag } from '../useTitlebarDrag'
 import { winClose, winMinimize, winToggleMaximize } from '../window'
 import type { Density } from '../../hooks/useDensity'
 import type { Platform } from '../../hooks/usePlatform'
-import { changedEnough, indicatorBox } from './indicatorGeometry'
+import { changedEnough, contentEdges, indicatorBox } from './indicatorGeometry'
 import { nextIconMode, TAB_MORPH_MS } from './tabMotion'
 import s from './TopTabs.module.css'
 
@@ -201,14 +201,13 @@ export default function TopTabs({
     const last = el.lastElementChild
     if (!(first instanceof HTMLElement) || !(last instanceof HTMLElement)) return
 
-    /* 内容左右缘（图标 + 标签相邻）：不再读 `getComputedStyle` 反推内衬。
+    /* 内容左右缘（图标 + 标签里真正有宽度的那一个）：不再读 `getComputedStyle` 反推内衬。
        基准取标题栏（`bar`）而不是页签条：左边那枚胶囊出现 / 收起会改页签条的左缘，
        但页签按钮钉在右边没动 —— 用页签条当基准就会让下划线的 transform 白改一次，
        170ms 过渡把它演成一段横向滑动。 */
     const barLeft = bar.getBoundingClientRect().left
-    const a = first.getBoundingClientRect()
-    const b = last.getBoundingClientRect()
-    const box = indicatorBox(barLeft, a.left, b.right)
+    const edges = contentEdges(first.getBoundingClientRect(), last.getBoundingClientRect())
+    const box = indicatorBox(barLeft, edges.left, edges.right)
     const prev = lastBox.current
     if (
       prev !== null &&
@@ -218,8 +217,12 @@ export default function TopTabs({
       return
     }
     lastBox.current = box
-    /* 只写 transform（x + scaleX 宽度）：不碰 width，拖窗口时不多一次布局 */
-    ind.style.transform = `translateX(${box.x}px) scaleX(${box.w})`
+    /* 写实宽 + 位移，不用 `width: 1px` + `scaleX(w)`：Windows WebView2 上
+       1px 源条被 scaleX 放大时绘制宽度会缩水（26px 的字宽只画出 ~21px），
+       绿线左缘虽对齐、右缘却短一截，看起来就偏左、没居中在「首页」下面。
+       实宽与骨架那条（index.html 的 .boot-tab.is-on::after）逐像素一致。 */
+    ind.style.width = `${box.w}px`
+    ind.style.transform = `translateX(${box.x}px)`
   }
 
   useLayoutEffect(() => {
@@ -236,6 +239,9 @@ export default function TopTabs({
     const ro = new ResizeObserver(() => latest.current())
     ro.observe(nav)
     for (const el of tabEls.current.values()) ro.observe(el)
+    /* 字体就绪后再量一次：首帧回退字体的字宽与最终字宽不同，未必会触发 RO，
+       不补这一下下划线就可能停在旧字宽上、没居中在字下面 */
+    if (document.fonts) void document.fonts.ready.then(() => latest.current())
     return () => ro.disconnect()
   }, [])
 

@@ -21,6 +21,24 @@ export function indicatorBox(barLeft: number, contentLeft: number, contentRight:
 }
 
 /**
+ * 图标槽 + 标签两个盒合成「可见内容」的左右缘。
+ *
+ * 文字档里图标槽宽 0、图标档里标签宽 0，切档过渡里两者同时有宽度：
+ * 只取**有宽度**的那一侧当边缘，下划线便与文字 / 图标严格同宽、同心。
+ * 不能拿 0 宽的图标槽 `left` 当文字左缘 —— Windows WebView 上它的矩形
+ * 会与实际文字盒错开一两像素，绿线就整体偏左、没有居中在字下面。
+ */
+export function contentEdges(
+  first: { left: number; right: number; width: number },
+  last: { left: number; right: number; width: number },
+): { left: number; right: number } {
+  return {
+    left: first.width > 0 ? first.left : last.left,
+    right: last.width > 0 ? last.right : first.right,
+  }
+}
+
+/**
  * 数值变了才算变（默认半像素容差）。
  *
  * 拖窗口时页签宽每帧都可能动零点几像素，写进去看不出差别、却会让样式/布局失效 ——

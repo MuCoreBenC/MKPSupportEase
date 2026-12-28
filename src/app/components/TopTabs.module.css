@@ -387,23 +387,25 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
  * 首帧带着终值出现，没有从 0 滑出来的动画。
  */
 /*
- * 下划线是一条 **1px 宽的条，用 scaleX 拉成实际宽度**（`transform-origin` 在左端）。
+ * 下划线用**实宽**画（宽度由 TSX 量 DOM 直接写入），位置走 translateX。
  *
- * 不写 `width` 是为了拖窗口时省掉一次布局：每帧改宽度会让浏览器重新排一次
- * （哪怕只是绝对定位的一小条，也可能带出一次全文档 layout pass）；`transform`
- * 只走合成，40 多个节点里最常动的这一条不再碰布局。
- * 高度 1px 不受 scaleX 影响，还是原来的粗细。
+ * 早先为省一次布局用过 `width: 1px` + `scaleX(w)`，但 Windows WebView2 上
+ * 1px 源条被放大后的绘制宽度会缩水：26px 的「首页」字宽只画出 ~21px，
+ * 左缘虽齐、右缘短一截，看起来就是偏左、没居中在字下面（骨架那条是实宽，
+ * 所以看着更正）。一个绝对定位的 1px 小条改 width 的布局代价可忽略，
+ * 像素准确优先；切页签时 transform 与 width 一起做 170ms 过渡。
  */
 .indicator {
   position: absolute;
   bottom: 0;
   left: 0;
-  width: 1px;
+  width: 0;
   height: 1px;
   background: var(--accent);
   pointer-events: none;
-  transform-origin: 0 50%;
-  transition: transform 170ms var(--tab-ease);
+  transition:
+    transform 170ms var(--tab-ease),
+    width 170ms var(--tab-ease);
 }
 
 /*
