@@ -1,0 +1,467 @@
+/* G-code 整块编辑器（用户端那一半，见 GcodeBlock.tsx） */
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.headLeft,
+.headRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.label {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 10px;
+  color: var(--text-3);
+  cursor: help;
+}
+
+/* tag 几何（18px 高 / 2px 圆角），不做胶囊 */
+.filled {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  font-size: calc(var(--fs-label) - 1px);
+  color: var(--accent-deep);
+}
+
+.restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-sm);
+  background: var(--warn-surface);
+  font: inherit;
+  font-size: var(--fs-label);
+  line-height: 1;
+  color: var(--warn-ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/*
+ * `↩` 的字形在字符框里天然偏上，与中文的视觉中线差半像素。
+ * 单独下移 1px 让它跟「已保存」三个字坐在同一条基线上。
+ */
+.restoreIcon {
+  display: inline-block;
+  font-size: 13px;
+  line-height: 1;
+  /* `↩` 的字形框天生偏上，下移 2px 才与「已保存」同一视觉中线（逐次微调得出） */
+  transform: translateY(2px);
+}
+
+.restore:hover {
+  /* 同 ParamRow.restore：反馈走边框加深（token 化后没有"再亮一档"的米色） */
+  border-color: var(--warn-ink);
+}
+
+.desc {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+/* 云端更新那一条：与 ParamRow 的行内提示同一套语义（底色 + 主按钮） */
+.syncBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.syncText {
+  flex: 1 1 auto;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.syncToggle,
+.syncAdopt {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.syncAdopt {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.syncAdopt:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 左右对比：两栏等宽、各自滚动；标题在上，说明哪一栏是哪一份 */
+.diff {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  /* 两栏之间留出一条明显的缝：贴在一起会看成一张表，分不清是两份 */
+  gap: 16px;
+}
+
+/* 整栏是一颗按钮：点它 = 选这一份。选中态靠边框 + 勾，不靠「点了就变」 */
+.diffPane {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  text-align: left;
+  cursor: pointer;
+}
+
+.diffPane:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.diffPicked {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-sunken));
+}
+
+.diffHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.diffTick {
+  color: var(--accent);
+  font-style: normal;
+  font-weight: 700;
+}
+
+.diffBody {
+  display: block;
+  max-height: 220px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+/* 行高锁死：两栏行数相同（LCS 对齐过），所以逐行能对齐 */
+.diffLine {
+  display: block;
+  height: 19px;
+  line-height: 19px;
+  padding: 0 6px;
+  white-space: pre;
+  color: var(--text-1);
+}
+
+/*
+ * 变化只靠**很淡的底色**标，不画竖条、不加圆角。
+ * 之前那条 3px 红竖条配圆角，看着像一排「标签」，跟等宽代码不是一套语言。
+ */
+.diffGone {
+  background: color-mix(in srgb, #c0392b 7%, transparent);
+}
+
+.diffNew {
+  background: color-mix(in srgb, #2e7d5b 9%, transparent);
+}
+
+/*
+ * 改了一行里的几个字：整行不铺底，只把掐出来的那一段铺上 —— 铺满整行等于说
+ * 「这一行全换了」，而 `G1 X1 F300;推到X8` → `G1 X1 F300;推到底` 只动了分号后面。
+ * 比整行那两档深一点（小面积，太淡就看不见）；上下内衬只在竖直方向撑开底色，
+ * 不动字的位置，两栏的字仍然逐列对齐。
+ */
+.diffHitGone {
+  background: color-mix(in srgb, #c0392b 18%, transparent);
+  padding: 2px 0;
+}
+
+.diffHitNew {
+  background: color-mix(in srgb, #2e7d5b 20%, transparent);
+  padding: 2px 0;
+}
+
+/*
+ * 对侧没有对应行：铺极淡的点阵，表示「这一格是空的」。
+ * 之前是斜纹，斜率与代码的横线打架，看着像错位；纯空白又让人以为渲染漏了。
+ */
+.diffBlank {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--text-3) 28%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 6px 6px;
+}
+
+.diffCol {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+/* 视图模式的那一句说明：这一屏不放代码，数值全在下面的字段里 */
+.viewNote {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+/* 结构错误：挡住保存的那一类，用危险色（失败就一档红，不用淡红的 danger-ink） */
+.structureError {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  font-size: var(--fs-label);
+  color: var(--danger);
+}
+
+/* 占位符：值住在上面那几格字段里，这一格只显示它代表什么，不给改 */
+.placeholder {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px dashed var(--accent);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  cursor: help;
+}
+
+/*
+ * 代码模式 = 行号槽 + 着色层 + 透明输入框（A43 移植，照工作台 C15 那套）。
+ *
+ * 三层**必须同一把尺子**：字体、字号、行高、内衬写在 `.codeTa, .codePre, .codeNum`
+ * 共用的一条里，只改一处；少一样字就错位。框高由 React 按行数算好写在行内样式上
+ * （12.5 × 1.75 一行），所以容器高度是定值，行号槽「内容比框高长」也不会把框撑开
+ * —— 超出 hidden，跟着输入框的 scrollTop 走（见 GcodeBlock 的 syncScroll）。
+ */
+.codeEd {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.codeEd:focus-within {
+  border-color: var(--accent);
+}
+
+.codeBox {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 行号槽：自己不滚，跟着输入框的 scrollTop 走 */
+.codeNum {
+  flex: none;
+  overflow: hidden;
+  color: var(--text-3);
+  border-right: 1px solid var(--line);
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;  font-variant-numeric: tabular-nums;
+}
+
+/* 三层共同的那把尺子 —— 改这里就是三层一起改，只改一层就会错位 */
+.codeTa,
+.codePre,
+.codeNum {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.75;
+  /* 不换行：着色层与输入层的折行算法不一样，折了就错位（G-code 一行一条，长了横向滚） */
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.codePre {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* 字是着色层画的 —— 输入框的字透明，看得见的颜色全在这一层 */
+  color: var(--text-1);
+  /* 只读的展示层，别拦着底下输入框的点击 */
+  pointer-events: none;
+}
+
+.codeTa {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* 字交给着色层画：只留光标与选区 */
+  color: transparent;
+  background: transparent;
+  border: 0;
+  outline: none;
+  /* 右下角的 UA 拖拽手柄写的是行内样式，改了回不去 —— 锁掉 */
+  resize: none;
+  caret-color: var(--text-1);
+  overflow: auto;
+}
+
+.codeTa:disabled {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+/* 选区照旧给一层底色 —— 字透明，选区里看到的还是着色层那些颜色 */
+.codeTa::selection {
+  background: var(--accent-soft);
+}
+
+/*
+ * 上色的三类（`arg` / 空白不上色，跟着正文色走）：
+ * 指令给工作台蓝、`[AUTO]` 变量给橙（与 --warn 同源：都是「这里不是字面量」的记号）、
+ * 注释压成灰斜体（真数据里是中文，`L803;此处使喷嘴降温`）。
+ */
+.tokCmd {
+  color: #2f74dd;
+  font-weight: 600;
+}
+
+.tokVar {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.tokCmt {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+.lines {
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: var(--r-sm);
+}
+
+.line:hover {
+  /* 行悬停"提亮一层"：原先是写死的白 60%（深色里整行发亮），改走 --glass */
+  background: var(--glass);
+}
+
+.no {
+  width: 20px;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmd {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.param {
+  width: 76px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-1);
+}
+
+.param:focus,
+.param:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* 不认识的行：整行纯文本，不拆 */
+.plain {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: pre-wrap;
+}

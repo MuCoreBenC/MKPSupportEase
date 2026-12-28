@@ -1,0 +1,538 @@
+/* 行的内边距与最小高度照用户端那一版，不动 */
+
+.wrap,
+.wrapOpen {
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * 分隔线走显式的 `data-sep`（由 ParamCard 摆行时给）—— 树把行隔进各自的分支容器里，
+ * `+` 相邻选择器到处断。排在前一个**行**后面才有线，分支容器的边界用留白。
+ */
+[data-sep] {
+  border-top: 1px solid var(--line);
+}
+
+/*
+ * 展开详情的那一行整体压一点底色，跟没展开的行区分开。
+ * 修「点开了之后背景没变，有点突兀」：原来 2% 的中性灰在宽松行距上根本读不出来
+ * （工作台的做法是打开的行铺 12% 主色底，一眼可见）——这里换成用户端自己的
+ * --accent-soft（绿 12%），「这一条正开着」在同一眼之内看见，语义与工作台同位。
+ */
+.wrapOpen {
+  background: var(--accent-soft);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 60px;
+  padding: 10px 18px;
+  font-size: var(--fs-body);
+}
+
+/* 名称那一块是按钮：点它展开详情。看着不像按钮（无边框无底色），但能点、能聚焦 */
+.left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px 4px 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  /*
+   * **行名可拖选**（2026-10-20 作者：「这个标题我要可以选」）。
+   *
+   * 这一块整个住在一个 `<button>` 里，而 global.css 那条 `button { user-select: none }`
+   * 把它压住了 —— 这里显式打开（类选择器压过元素选择器）。名字下面的橙字提示与
+   * 云端差异也是给人看的字，跟着一起可选；`?` 是装饰（共用 Tip 圈，aria-hidden），仍关着。
+   * 前缀与标准成对写，理由见 global.css 的「拖选（selection）的划分」。
+   */
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.left:hover .label {
+  color: var(--accent-deep);
+}
+
+/* 行悬停时 `?` 一起转强调色；圈是共用件，靠稳定钩子 data-tip-dot 选中 */
+.left:hover [data-tip-dot] {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
+/* 聚焦不再另画一圈：行的开合看展开箭头与子块，不需要描边 */
+.left:focus-visible {
+  outline: none;
+}
+
+.labelWrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 第一行：行名 + `?`（共用 Tip 圈，间距由圈自身的 margin-left 给）—— 后面那几行注记各占满一行 */
+.head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.label {
+  color: var(--text-1);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * 已弃用的行（2026-10-02）：行名划一条红线 + 字压暗。
+ * 判据落在行容器 `[data-dep]`，这里只负责长相 —— 划线用 line-through 加红色，
+ * 与「灰色的线不明显」那句对齐（作者点名要红线）。
+ */
+[data-dep] .label {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger-ink);
+  text-decoration-thickness: 1.5px;
+}
+
+/*
+ * 改不动（条件关着）的行名压一档 —— 灰底分支里「这一行改不动」除了控件置灰和那句
+ * 橙字，行名本身也退半步，跟启用行拉开。弃用的行另有 data-dep（划线），两者可叠。
+ */
+[data-off] .label {
+  color: var(--text-3);
+}
+
+/*
+ * 档位隐含值（快速档下的那四行）：看得见、压暗、点一下即切自定义。
+ * 只压控件那一段，行名照常 —— 与 blocked 的置灰观感一致，但不 disabled。
+ */
+.modeLock {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.modeLock:hover {
+  opacity: 0.7;
+}
+
+/* 弃用徽章：永远横着，控件左边那一枚 */
+.depBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-sm);
+  /* 淡红面 / 墨走 token（2026-10-12 深色第二遍）：写死的浅粉底在深色里是一块发亮的粉斑 */
+  background: var(--danger-surface);
+  color: var(--danger-ink);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 展开详情里的「状态」那一格：与弃用徽章同色系，一眼串起来 */
+.ddDep {
+  margin: 0;
+  color: var(--danger-ink);
+  line-height: 1.6;
+}
+
+/* 改不动的原因：写清是哪个条件参数控制的 */
+.note {
+  font-size: calc(var(--fs-label) - 0.5px);
+  /* 琥珀墨走 token：写死的棕字在深底上几乎读不出 */
+  color: var(--warn-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * 云端更新（2026-10-09）：交付预设改过这一项、而我还没处理。
+ *
+ * 用琥珀色系 —— 与「需先让 XXX 等于 …」那种"换个条件就能用"的提示同族（都是"还有事没完"），
+ * 又与弃用那枚红章分得开。这一行只说事实（云端旧值 → 新值），动作住在右边那一格。
+ */
+.syncNote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: calc(var(--fs-label) - 0.5px);
+  white-space: nowrap;
+}
+
+.syncBadge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  /* 琥珀面 / 墨走 token（2026-10-12 深色第二遍） */
+  background: var(--warn-surface);
+  color: var(--warn-ink);
+  font-weight: 500;
+}
+
+.syncDiff {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--warn-ink);
+}
+
+/* 已采用（还在草稿里）：绿色那档 —— 与"这一版我收了"同一语气，但比"待处理"安静 */
+.syncBadgeAdopted {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: #2f7d59;
+  font-weight: 500;
+}
+
+[data-theme='dark'] .syncBadgeAdopted {
+  color: var(--accent);
+}
+
+/* 已保持：灰章 —— 它没有改任何东西，不该有颜色 */
+.syncBadgeHold {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-2);
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+/* 处理过的那一项：一枚极淡的章，说明云端这一版已经不是"待处理"了 */
+.syncDecided {
+  font-size: calc(var(--fs-label) - 0.5px);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 「用新值」：这一行上唯一会把值改掉的动作，按主色调画 */
+.syncBtn {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-sm);
+  background: var(--warn-surface);
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--warn-ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.syncBtn:hover:not(:disabled) {
+  /* 反馈走边框加深（原来靠"再亮一档的米色底"，token 化后没有那一档；
+     加深边框在深浅两套里都成立） */
+  border-color: var(--warn-ink);
+}
+
+.syncBtn:disabled {
+  border-color: var(--line-strong);
+  background: var(--bg-2);
+  color: var(--text-3);
+  cursor: default;
+}
+
+.syncBtn:focus-visible {
+  outline: none;
+  border-color: var(--warn-ink);
+  box-shadow: inset 0 0 0 1px var(--warn-ink);
+}
+
+/* 「保持本地」：不写任何东西的那一个，按次色调画（它比「用新值」轻） */
+.syncBtnGhost {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.syncBtnGhost:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--bg-2);
+}
+
+.syncBtnGhost:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.syncBtnGhost:focus-visible {
+  outline: none;
+  border-color: var(--line-strong);
+}
+
+.right {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/*
+ * 只读态的值（2026-10-16 两态）：纯文本，不出现控件 —— 与参数对比台的只读值
+ * （`.ro`：--fs-body / --text-2）同一长相。数字右对齐（一列数字可比大小，
+ * 与 `.edNum` 的只读对齐口径同一条）。
+ */
+.roVal {
+  font-size: var(--fs-body);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/*
+ * 数字步进器的外壳（见 ParamRow.tsx 里的说明）：
+ * 132px 定宽，箭头永远靠右；进入编辑（聚焦）数值靠左 —— 只读态照旧右对齐，
+ * 一列数字右对齐才好比大小。改在这一层壳上，不动共用件的 `.input`，别处不受影响。
+ */
+.edNum {
+  display: inline-flex;
+  width: 132px;
+  min-width: 0;
+}
+
+.edNum > * {
+  width: 100%;
+  min-width: 0;
+}
+
+.edNum input {
+  flex: 1 1 auto;
+}
+
+.edNum input:focus {
+  text-align: left;
+}
+
+.restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-sm);
+  background: var(--warn-surface);
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--warn-ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.restore:hover {
+  /* 同 .syncBtn：反馈走边框加深（token 化后没有"再亮一档"的米色） */
+  border-color: var(--warn-ink);
+}
+
+.restore:focus-visible {
+  outline: none;
+  border-color: var(--warn-ink);
+  box-shadow: inset 0 0 0 1px var(--warn-ink);
+}
+
+/* ---------- 展开的详情 ---------- */
+
+/*
+ * **两栏**（2026-10-20）：左边照旧是"这一项是什么"，右边那块空白给"云端改成什么"
+ * （作者：「你在右边这个有空白的地方啊……就在这里显示我原本的值，云端的值是多少」）。
+ * 没有云端更新时右下那一栏不渲染，版面与以前一样。
+ */
+.detailWrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.detail {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  /* 72px：标签列要盛得下「上次保存前」五个字 —— 64px 会挤成两行（作者 2026-10-21） */
+  grid-template-columns: 72px 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 2px 18px 14px;
+  font-size: var(--fs-label);
+}
+
+/*
+ * **展开详情里的字可以拖选**（2026-10-20 作者：「我希望这些内容可以拖选」）。
+ *
+ * 全局那层 `body { user-select: none }` 是为了去掉"网页感"（判据见 global.css 的
+ * 「拖选（selection）的划分」），而这一块恰好全是给人抄的东西：说明、取值范围、
+ * 类型、字段名、已保存值、默认值、作用域。
+ *
+ * 写法照本仓库的「选区边界」口径（PresetTable.module.css 末尾那段真机取证）：
+ * **容器与文本层逐格点名，不指望继承** —— Safari 把 `user-select` 当非继承属性，
+ * 只写一层在真机上会漏。这一块里没有"点它 / 拖它"的件（按钮由全局那条 none 管住），
+ * 拖出来就是一段连续文本，可以整段复制。
+ */
+.detail,
+.dt,
+.dd,
+.ddDep,
+.ddKey,
+.cloudPane,
+.cloudList dt,
+.cloudList dd,
+.cloudState {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* 右栏：云端这一项的三方对照 + 用回我的值 */
+.cloudPane {
+  flex: 0 0 232px;
+  margin: 2px 18px 14px 0;
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+  font-size: var(--fs-label);
+}
+
+.cloudTitle {
+  margin: 0 0 6px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.cloudList {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cloudList dd {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.cloudState {
+  margin: 8px 0 0;
+  color: var(--text-3);
+  line-height: 1.5;
+}
+
+.cloudState[data-state='adopt'] {
+  color: #2f7d59;
+}
+
+[data-theme='dark'] .cloudState[data-state='adopt'] {
+  color: var(--accent);
+}
+
+.cloudRevert {
+  margin-top: 8px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.cloudRevert:hover {
+  border-color: var(--warn-ink);
+  color: var(--warn-ink);
+}
+
+.dt {
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.dd {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.ddKey {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-2);
+  word-break: break-all;
+}
+
+[data-density='compact'] .row {
+  min-height: 52px;
+  padding: 8px 12px;
+  gap: 10px;
+}
+
+[data-density='compact'] .detail {
+  grid-template-columns: 56px 1fr;
+  padding: 2px 12px 12px;
+}
+
+/* mini 档窄：右栏收一档，别把左边那七格挤成一条缝 */
+[data-density='compact'] .detailWrap {
+  gap: 12px;
+}
+
+[data-density='compact'] .cloudPane {
+  flex-basis: 188px;
+  margin: 2px 12px 12px 0;
+  padding-left: 12px;
+}
+
+/*
+ * 「类型」那一格里包里的原词：`bool` / `string` 这种 —— 中文说法在前，
+ * 原词压淡跟在后面。作者点名要的就是原词（「string，bool 之类的」）。
+ */
+.typeKey {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}

@@ -1,0 +1,68 @@
+/* 校准件较旧说明页：无色调容器，靠字重 / 分隔线 / 行布局分层。 */
+
+.note {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+  text-align: left;
+  color: var(--text-1);
+}
+
+/* 首句：加粗大字 + 下方一条横线分区（与说明页横线分区同款），
+ * 不套底色块、不画竖色条、不用琥珀色调 */
+.head {
+  margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-1);
+  font-size: calc(var(--fs-body) + 2px);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.body {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.7;
+  color: var(--text-1);
+}
+
+/* 分隔线一行：档表日期在左、去校准页在右 */
+.metaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.meta {
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.goCalib {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.goCalib:hover {
+  border-color: var(--accent);
+}
+
+.goCalib:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}

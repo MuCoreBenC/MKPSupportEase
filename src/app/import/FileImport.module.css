@@ -1,0 +1,146 @@
+/*
+ * 通用导入入口（第十二层）自己的形状：拖拽遮罩 + 结果条 + 重名改名那一格。
+ * 全局 token（颜色 / 圆角 / 字号）见 src/styles；这里只写这一层的东西。
+ */
+
+/* ---------- 拖拽遮罩（覆盖整个外壳；不吃事件，drop 要落到窗口监听上） ---------- */
+
+.veil {
+  position: absolute;
+  inset: 0;
+  z-index: 55;
+  display: grid;
+  place-items: center;
+  background: rgb(20 30 42 / 14%);
+  pointer-events: none;
+}
+
+.veilText {
+  margin: 0;
+  padding: 10px 18px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-solid);
+  color: var(--text-2);
+  font-size: var(--fs-body);
+}
+
+/* ---------- 导入结果（模态框里的明细列表） ---------- */
+
+/*
+ * 2026-10-13：结果从"标签栏下面那条 in-flow 横幅"搬进**模态框**（作者：「上面这个什么
+ * 横幅也是改成模态框」）——横幅原来把内容整体压低一截；现在只占一层浮层，
+ * 关闭即还。标题与主句走 Modal 的 title / subtitle，这里只剩逐份明细。
+ */
+.bannerLines {
+  margin: 0;
+  padding: 0 0 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bannerLine {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  line-height: 1.55;
+}
+
+/* ---------- 重名改名那一格 ---------- */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rowCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+}
+
+.rowHead {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.rowHead b {
+  color: var(--text-1);
+}
+
+.rowInput {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-label);
+  color: var(--text-1);
+}
+
+.rowInput:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.rowErr {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  /* 同 .bannerBad：琥珀面 / 墨走 token */
+  background: var(--warn-surface);
+  color: var(--warn-ink);
+  font-size: var(--fs-label);
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+/* ---------- 抽屉底部那两颗（与预设页抽屉同一副形状） ---------- */
+
+.ghost {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.ghost:hover {
+  border-color: var(--text-3);
+}
+
+.primary {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  color: #fff;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.primary:hover {
+  filter: brightness(1.05);
+}
+
+.primary:disabled {
+  opacity: 0.55;
+  cursor: default;
+  filter: none;
+}

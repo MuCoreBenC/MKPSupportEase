@@ -1,0 +1,51 @@
+{
+  "annoSchema": 2,
+  "id": "bambu-advanced",
+  "name": "打开高级并切到其他",
+  "assetIds": [
+    "guide-bambu-advanced"
+  ],
+  "size": {
+    "w": 3104,
+    "h": 1838
+  },
+  "marks": [
+    {
+      "step": 2,
+      "at": {
+        "left": 18.3,
+        "top": 52.8,
+        "width": 4.35,
+        "height": 2.7
+      },
+      "note": "打开高级模式",
+      "style": {
+        "radius": 2.5,
+        "stroke": 1.0,
+        "badge": 9.0,
+        "labelSize": 8.0,
+        "labelPos": "top"
+      },
+      "label": "高级"
+    },
+    {
+      "step": 3,
+      "at": {
+        "left": 16.05,
+        "top": 61.1,
+        "width": 2.25,
+        "height": 2.7
+      },
+      "note": "切到其他页签",
+      "style": {
+        "radius": 2.5,
+        "stroke": 1.0,
+        "badge": 9.0,
+        "labelSize": 8.0,
+        "labelPos": "right"
+      },
+      "label": "其他"
+    }
+  ],
+  "updatedAt": "2026-12-23T00:00:00Z"
+}

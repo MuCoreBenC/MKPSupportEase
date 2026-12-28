@@ -1,0 +1,41 @@
+{
+  "annoSchema": 2,
+  "id": "bambu-calib-mode",
+  "name": "后处理进度选先打印再校准",
+  "assetIds": [
+    "guide-bambu-calib-mode"
+  ],
+  "size": {
+    "w": 1892,
+    "h": 1374
+  },
+  "marks": [
+    {
+      "step": 7,
+      "at": {
+        "left": 61.7,
+        "top": 75.2,
+        "width": 13.8,
+        "height": 5.4
+      },
+      "note": "先打印，再校准按钮",
+      "style": {
+        "radius": 10.0,
+        "stroke": 1.0,
+        "badge": 9.0,
+        "labelSize": 8.0
+      }
+    }
+  ],
+  "texts": [
+    {
+      "text": "第一次校准选这个",
+      "at": {
+        "left": 59.0,
+        "top": 81.2
+      },
+      "size": 9.5
+    }
+  ],
+  "updatedAt": "2026-12-23T00:00:00Z"
+}

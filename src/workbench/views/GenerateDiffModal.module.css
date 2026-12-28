@@ -1,0 +1,350 @@
+/*
+ * 生成前确认模态框的样式。
+ *
+ * 两栏（清单 + 详情）在窄窗里退成一栏（清单在上、详情在下）—— 用容器查询按**框自己**
+ * 的宽度断，不问窗口档位（工作台里同一个件可能被摆在不同宽处）。
+ */
+
+.panes {
+  container-type: inline-size;
+  display: flex;
+  gap: 0;
+  /* 框内高度封顶，两栏各自滚 —— 免得一份几百行的 diff 把模态框顶穿。
+     这里必须是 flex 不能是 grid：grid 的 auto 行在 max-height 约束下仍按
+     内容高算（超出被 overflow 裁掉、栏内永远不出滚动条 —— 完整视图一展开
+     就滚不动），flex 会把栏压进容器高，栏自己出滚动条。 */
+  max-height: min(74vh, 760px);
+  border: 1px solid var(--w-line);
+  border-radius: var(--w-r-card);
+  overflow: hidden;
+}
+
+/* ---------- 左：文件清单 ---------- */
+
+.list {
+  flex: 0 1 260px;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  overflow: auto;
+  /* 滚到头断在这，不许链到背后页面（与 Modal 遮罩的 contain 同一件事） */
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--w-line);
+  background: var(--w-card-inner);
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--w-line);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover {
+  background: var(--w-hover);
+}
+
+.itemOn,
+.itemOn:hover {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.itemName {
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--w-t1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.counts {
+  display: inline-flex;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 增 / 删两行的字色：取 `--w-diff-*-ink`（深色那边提亮过 —— 深绿 / 深红压在
+   深底上读不出来） */
+.add {
+  color: var(--w-diff-add-ink);
+}
+
+.del {
+  color: var(--w-diff-del-ink);
+}
+
+/* 三档状态的小字 */
+.state_added,
+.state_modified,
+.state_unchanged {
+  font-weight: 500;
+}
+
+.state_added {
+  color: var(--w-diff-add-ink);
+}
+
+.state_modified {
+  color: var(--w-diff-mod-ink);
+}
+
+.state_unchanged {
+  color: var(--w-t3);
+}
+
+/*
+ * 「本次生成不动」那一档（发布时定稿 / 软件发布链，2026-10-07 加）。
+ * 压淡是**故意的**：它们混在清单里，但这一次生成一个字节都不碰它们。
+ */
+.stateFrozen {
+  color: var(--w-t3);
+  font-weight: 500;
+}
+
+.itemFrozen .itemName {
+  color: var(--w-t3);
+}
+
+/*
+ * 清单里的一组（「预设产物」/「目录与清单」）。
+ * 2026-10-07 加：生成不只写 toml —— 目录与清单那几份也在这一栏里列出来
+ * （作者：「我希望它还能显示一个会变化的 Json」），两组分开才读得出谁是谁。
+ */
+.listGroup {
+  padding: 7px 12px 6px;
+  border-bottom: 1px solid var(--w-line);
+  background: var(--w-card-inner);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--w-t3);
+}
+
+/* 「N 份无变化」的可折叠组头 */
+.groupToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--w-line);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--w-t3);
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupToggle:hover {
+  background: var(--w-hover);
+}
+
+/* 组头那颗箭头不在本表：它是客户端共享的 `ui.disclosureCaret`（闭着朝右 / 摊开朝下） */
+
+/* ---------- 右：详情（行级 diff） ---------- */
+
+.detail {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* 滚的是里面那层 `.detailScroll` —— 概览条要固定在这一层右侧（不跟着内容滚） */
+  overflow: hidden;
+}
+
+.detailScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.detailHead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--w-line);
+  background: var(--w-card);
+}
+
+.detailName {
+  font-family: var(--w-mono, ui-monospace, Menlo, monospace);
+  font-size: 12.5px;
+  color: var(--w-t1);
+}
+
+.detailMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+
+
+/* ---------- 头部：「完整 / 对比」切换 ---------- */
+
+/* 两段小切换，住在模态框标题行右侧（Modal 的 headerExtra 工具位） */
+.viewToggle {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--w-line-strong);
+  border-radius: var(--w-r-btn, 6px);
+}
+
+.viewBtn {
+  padding: 4px 12px;
+  border: 0;
+  background: var(--w-card);
+  font: inherit;
+  font-size: 12px;
+  color: var(--w-t2);
+  cursor: pointer;
+}
+
+.viewBtn + .viewBtn {
+  border-left: 1px solid var(--w-line);
+}
+
+.viewBtn:hover {
+  color: var(--w-t1);
+}
+
+.viewBtnOn,
+.viewBtnOn:hover {
+  background: var(--accent-soft);
+  font-weight: 500;
+  color: var(--accent);
+}
+
+/* ---------- 空态 / 错误 ---------- */
+
+.empty {
+  margin: 0;
+  padding: 16px 14px;
+  font-size: 12.5px;
+  color: var(--w-t3);
+}
+
+/* 报错块：淡红那一套走 `--danger-surface` / `--danger-ink` + `--dep-red-line`
+   （`c14tokens.css` 两套都给了）。硬编码的话深色里就是一块**浅色**的红底浮在深底上 */
+.error {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--dep-red-line);
+  border-radius: var(--w-r-card);
+  background: var(--danger-surface);
+  font-size: 12.5px;
+  color: var(--danger-ink);
+}
+
+/* ---------- 底部 ---------- */
+
+/* 说明小字。按钮本体用 c14.module.css 的标准 .btn / .btnPrimary（全工作台一种长相），
+   撑开用它的 .grow —— 这里不再自养第二套按钮。 */
+.footNote {
+  font-size: 12px;
+  color: var(--w-t3);
+}
+
+/* ---------- 窄框：两栏退成一栏 ---------- */
+
+@container (max-width: 560px) {
+  .panes {
+    flex-direction: column;
+    max-height: none;
+  }
+
+  .list {
+    flex: none;
+    max-height: 180px;
+    border-right: 0;
+    border-bottom: 1px solid var(--w-line);
+  }
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.summary {
+  margin: 0;
+  font-size: 13px;
+  color: var(--w-t1);
+}
+
+.resultGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.resultHead {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--w-t2);
+}
+
+.resultList {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resultItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--w-mono, ui-monospace, Menlo, monospace);
+  font-size: 12px;
+  color: var(--w-t1);
+}
+
+.dotWritten,
+.dotUnchanged,
+.dotSkipped {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+/* 图例那三颗小圆点：写 / 未变 / 跳过 —— 与清单里的字色同一支 token，
+   深浅两套都不会跑偏 */
+.dotWritten {
+  background: var(--w-diff-add-ink);
+}
+
+.dotUnchanged {
+  background: var(--w-t-off);
+}
+
+.dotSkipped {
+  background: var(--w-warn);
+}

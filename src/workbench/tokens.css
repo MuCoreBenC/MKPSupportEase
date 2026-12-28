@@ -1,0 +1,212 @@
+/**
+ * 工作台的视觉规范（doc §7「视觉规范」）。
+ *
+ * 值照参考实现那一份抄 —— 它和客户端是同一个产品群的设计系统，
+ * 重新调一套只会让两个窗口看起来像两个软件。
+ *
+ * # 作用域用 `data-` 属性，不用类名
+ *
+ * `[data-wb]` 而不是 `.wb`：这个仓库的客户端侧用 CSS Modules，类名会被哈希掉，
+ * 普通 CSS 文件里选不中。数据属性不会被改写，所以外壳与内层组件能共用同一组变量。
+ *
+ * # 颜色语义三条硬规矩（不许混用）
+ *
+ * | 颜色 | 意思 | 用在哪 |
+ * |---|---|---|
+ * | 橙 `--w-warn` | **「值变了 / 要留意」，不是错误** | 待生成、仅归档、移动预览里会变的项 |
+ * | 红 `--w-danger` | 真的错了 | 读不到数据、阻断级校验 |
+ * | 蓝 `--w-primary` | **草稿描边，不是底色** | `inset 0 0 0 1px`，这样「是什么来源」与「改没改」两条信息都在 |
+ *
+ * 最后那条是这套配色里最容易做错的地方：草稿用底色的话就把来源徽章的底色顶掉了，
+ * 于是「这一项来自哪一层」这条信息在改过的格子上消失 —— 而那恰恰是最需要看清的时候。
+ */
+
+[data-wb] {
+  /* 字号。全部 px：这是密集表格界面，rem 会被系统字号放大成另一个布局 */
+  --w-fs-xs: 10px;   /* 徽章 */
+  --w-fs-sm: 11px;   /* 状态条 */
+  --w-fs-base: 12px; /* 底部条、表头、元信息 */
+  --w-fs-md: 13px;   /* 正文、输入框 */
+  --w-fs-lg: 14px;   /* 分组标题、文件名 */
+  --w-fs-xl: 16px;   /* 页标题 */
+
+  /* 控件高度。默认 30px 是整套界面「密」的来源 */
+  --w-h-xs: 24px;
+  --w-h-sm: 26px;
+  --w-h-md: 30px;
+  --w-h-lg: 34px;
+  --w-h-xl: 40px;
+  --w-btn-sm: 24px;
+  --w-btn-md: 32px;
+
+  /**
+   * 矩阵单元格内容区的高度。**文本与控件共用这一个值**，
+   * 所以「点一下把文本换成输入框」不会改变行高 —— 行高一变，
+   * 后面所有行就会上下跳，下一次点击必然点偏。
+   * 它**不随密度变**：密度只改字号与内边距
+   */
+  --w-cell-h: 22px;
+
+  /* 圆角：徽章几乎直角，卡片 12，浮层 16 */
+  --w-r-tag: 2px;
+  --w-r-input: 4px;
+  --w-r-btn: 8px;
+  --w-r-card: 12px;
+  --w-r-float: 16px;
+
+  --w-p-btn-sm: 4px 10px;
+  --w-p-btn-md: 6px 12px;
+  --w-p-input: 8px 12px;
+  --w-p-card-sm: 12px;
+  --w-p-card-lg: 16px;
+
+  /* 结构尺寸。三条带的高度写死，因为它们要在任何密度下都占同样的位置 */
+  --w-sidebar: 260px;
+  --w-panel: 320px;
+  --w-strip-h: 26px;
+  --w-head-h: 44px;
+  --w-foot-h: 30px;
+
+  /* 表面四层 */
+  --w-page: #f8fafc;
+  --w-card: #fff;
+  --w-card-inner: #f9fafb;
+  --w-input: #fff;
+
+  /* 卡片 1px 边框、没有阴影；阴影只给浮层，而浮层没有边框 */
+  --w-line: #e5e7eb;
+  --w-line-strong: #d1d5db;
+  --w-shadow-float: 0 10px 40px rgb(15 23 42 / 18%);
+  --w-backdrop: rgb(23 23 23 / 50%);
+
+  /**
+   * 「叠一层」的那档底色（悬停 / 分组条）。
+   *
+   * ★ 收成变量的理由与客户端 `--hover-1` 那条一样：浅色里"墨压一层"是成立的写法，
+   *   深色里**墨压墨等于没画** —— 控件底、悬停反馈会整片消失。写法只有一处，
+   *   深色那边也就不用逐处写覆盖。
+   */
+  --w-hover: rgb(16 24 32 / 5%);
+
+  /* 文字四级 */
+  --w-t1: #1c1c1c;
+  --w-t2: #525252;
+  --w-t3: #737373;
+  --w-t-off: #a3a3a3;
+
+  /* 语义色 */
+  --w-primary: #3b82f6;
+  --w-primary-soft: rgb(59 130 246 / 10%);
+  --w-ok: #10b981;
+  --w-warn: #d97706;
+  --w-danger: #dc2626;
+
+  /*
+   * 绿 / 橙两族的**徽章三件**（字 / 底 / 边）。
+   *
+   * ★ 这三样原本硬编码在 `workbench.css` 的 `.wb-tag[data-state=…]` 里
+   * （`rgb(16 185 129 / 25%)` 那一组）—— 两套主题各写一遍的话，改一处必然漏另一处。
+   */
+  --w-ok-soft: rgb(16 185 129 / 10%);
+  --w-ok-line: rgb(16 185 129 / 25%);
+  --w-warn-soft: rgb(217 119 6 / 10%);
+  --w-warn-line: rgb(217 119 6 / 25%);
+
+  /* 实心红底（危险按钮 / 严重度徽章）与它的悬停 —— 与 `--w-danger`（字色）分开：
+     白字压在"字的红"上不够，压在"底的红"上才够 */
+  --w-danger-fill: #dc2626;
+  --w-danger-fill-hover: #b91c1c;
+
+  /* diff 两侧：底 + 字（字色是"绿/红/橙"这三档在正文里的那一支） */
+  --w-diff-add: rgb(16 185 129 / 12%);
+  --w-diff-del: rgb(220 38 38 / 10%);
+  --w-diff-add-ink: #1a7f43;
+  --w-diff-del-ink: #b4402f;
+  --w-diff-mod-ink: #b06a00;
+
+  /* 来源三档：灰 = 出厂，紫 = 机型，蓝 = 版本。
+     与 domain::Origin 的三个变体一一对应，多一档少一档都说明哪边漂了 */
+  --w-src-factory-t: #6b7280;
+  --w-src-factory-bg: rgb(107 114 128 / 10%);
+  --w-src-factory-line: rgb(107 114 128 / 25%);
+  --w-src-machine-t: #7c3aed;
+  --w-src-machine-bg: rgb(124 58 237 / 10%);
+  --w-src-machine-line: rgb(124 58 237 / 25%);
+  --w-src-version-t: #2563eb;
+  --w-src-version-bg: rgb(37 99 235 / 10%);
+  --w-src-version-line: rgb(37 99 235 / 25%);
+
+  --w-mono: ui-monospace, sfmono-regular, 'SF Mono', menlo, consolas, monospace;
+}
+
+/* ============ 深色（2026-10-16「工作台也做深色」） ============ */
+
+/*
+ * 判据是 **`<html data-theme>`**（写它的是 `src/workbench/theme.ts` 的 `initTheme`，
+ * 真源是 AppState 的 theme 格 + 系统深浅）—— 与客户端同一条规则、同一个属性。
+ *
+ * 取值口径照客户端 `src/styles/tokens.css` 的 `[data-theme='dark']`（同一个产品群，
+ * 重新调一套只会让两扇窗像两个软件）：
+ *   · 面族**中性灰**、三档拉开（底 #1c1c1c → 卡 #232323 → 内层 / 浮层 #303030）；
+ *   · 线是**白发丝**（9% / 18%）—— 深色里墨压墨等于没画；
+ *   · 字**不纯白**（#d6d8db 起）—— 纯白在深底上对比过高、看着晃眼；
+ *   · 蓝**提亮一档**（#3b82f6 → #4b8ef7，与客户端轴标那支蓝同源）；
+ *   · 绿 / 橙 / 红**各提亮一档**（深底上不提亮就发闷）。
+ *
+ * ★ 这是一套**独立取值**，不是把浅色反过来。加新的颜色 token 时**两套都要给**。
+ */
+[data-theme='dark'] [data-wb] {
+  /* 表面四层 */
+  --w-page: #1c1c1c;
+  --w-card: #232323;
+  --w-card-inner: #303030;
+  --w-input: #303030;
+
+  --w-line: rgb(255 255 255 / 9%);
+  --w-line-strong: rgb(255 255 255 / 18%);
+  --w-shadow-float: 0 10px 40px rgb(0 0 0 / 45%);
+  --w-backdrop: rgb(0 0 0 / 52%);
+
+  /* 叠一层：浅色是墨压一层，深色反过来是白提一层 */
+  --w-hover: rgb(255 255 255 / 6%);
+
+  /* 文字四级 */
+  --w-t1: #d6d8db;
+  --w-t2: #b4b8bf;
+  --w-t3: #8f949b;
+  --w-t-off: #6f7378;
+
+  /* 语义色 */
+  --w-primary: #4b8ef7;
+  --w-primary-soft: rgb(75 142 247 / 18%);
+  --w-ok: #2f9e5b;
+  --w-warn: #d9942b;
+  --w-danger: #e2685e;
+
+  --w-ok-soft: rgb(47 158 91 / 16%);
+  --w-ok-line: rgb(47 158 91 / 30%);
+  --w-warn-soft: rgb(217 148 43 / 16%);
+  --w-warn-line: rgb(217 148 43 / 32%);
+
+  /* 实心红底：深色里往下压一档（不压的话白字在上面读不清），
+     悬停反过来**提亮**一档 —— 深底上"更深"就等于按灭了 */
+  --w-danger-fill: #a8382f;
+  --w-danger-fill-hover: #c25148;
+
+  --w-diff-add: rgb(47 158 91 / 18%);
+  --w-diff-del: rgb(226 104 94 / 16%);
+  --w-diff-add-ink: #6cc48c;
+  --w-diff-del-ink: #e08b83;
+  --w-diff-mod-ink: #d9942b;
+
+  /* 来源三档：同族各提亮一档，深底上才分得开 */
+  --w-src-factory-t: #a8aeb5;
+  --w-src-factory-bg: rgb(168 174 181 / 16%);
+  --w-src-factory-line: rgb(168 174 181 / 28%);
+  --w-src-machine-t: #a78bfa;
+  --w-src-machine-bg: rgb(167 139 250 / 16%);
+  --w-src-machine-line: rgb(167 139 250 / 30%);
+  --w-src-version-t: #4b8ef7;
+  --w-src-version-bg: rgb(75 142 247 / 16%);
+  --w-src-version-line: rgb(75 142 247 / 30%);
+}

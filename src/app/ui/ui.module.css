@@ -1,0 +1,236 @@
+/*
+ * 共享 UI 原语样式：全部扁平，无 box-shadow、无位移。
+ *
+ * ★ 2026-10-14：这个文件**只剩两个件** —— `.badge` 与 `.btn`。
+ * 原来这一份是从别处整份搬来的"共享原语"，另外那批（分段控件 `.seg*`、字段 `.field*` /
+ * `.num*` / `.help` / `.revert` / `.compare*`、表格 `.table` / `.rowAction`、
+ * 细进度 `.inlineProgress` / `.bar*`、空态 `.empty`、步骤条 `.step*` / `.stepRail`、
+ * 刻度 `.scaleBar` / `.tick` / `.grid` / `.cell`、稿内弹窗 `.modal`）**从搬进来那天起
+ * 就没有消费者** —— 它们的 `tsx` 侧（`Controls.tsx` 里那五个导出、`ui/Progress.tsx`）
+ * 也一并删了。留着的表现是"看着像界面上还有这些件"。
+ */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge[data-tone='new'] {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.badge[data-tone='rec'] {
+  background: rgb(59 130 246 / 12%);
+  color: #2563eb;
+}
+
+.badge[data-tone='hot'] {
+  background: rgb(240 138 40 / 14%);
+  color: #b8651a;
+}
+
+.badge[data-tone='muted'] {
+  background: var(--hairline);
+  color: var(--text-2);
+}
+
+/* ★ 这一档**当前没有调用点**（`Badge` 的 `tone` 只有 new / rec / hot / muted 被传过），
+   但它是 `tone` 联合类型里明写的一档，留着当"危险徽标"的口子 —— 与上面那批死类不同：
+   那个联合类型是活的，这一档随时可能被用上。 */
+.badge[data-tone='danger'] {
+  background: rgb(229 72 77 / 12%);
+  /* 字色走 token（同 `.btnDanger`）：写死的那支暗红在深色底上读不出来 */
+  color: var(--danger);
+}
+
+.btn {
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  font-size: 12.5px;
+  color: var(--text-1);
+}
+
+.btn:hover {
+  border-color: var(--text-3);
+}
+
+/*
+ * 小号（2026-10-26）：**页头那一行里的小胶囊**的尺寸 —— 与工艺页工具条右端那两枚
+ * 开关（`WindowGadgets` 的 `.pill`）同一组数：24px 高 / 左右 8px / 12px 字。
+ *
+ * ★ 它不是"另一套按钮皮"：圆角、描边、字色照旧由 `.btn`（和各 `variant`）给，
+ *   这里只缩小盒子。作者那天的原话是「改小报告的胶囊按钮和工艺的一样」——
+ *   两个页头顶条是一套壳，右边那两枚就不该一大一小。
+ * ★ 定了高就得自己管行盒居中：`.btn` 原来的观感靠上下 8px 内衬撑，换成 24px 定高后
+ *   字的中线由 flex 负责（同 `.pill` 的 `place-items: center`）。
+ */
+/*
+ * 展开 / 下拉箭头（2026-10-27 统一）：**形状**是 `shell/icons` 的 `chevronDown`，不是字符。
+ *
+ * 字符 `▸` 的墨迹不按盒子居中（字体右侧留白更大），转 90° 看着像被拉了一下 —— 报告页
+ * 那颗就是这个毛病；换字符（`▸`↔`▾`）的那一路更糟：墨迹位置全变，看着像跳了一下。
+ * 凡是要"转"的箭头都用这三个类（都是同一颗 SVG 绕自己中心转，不换字形）：
+ *   .disclosureCaret  展开指示：闭着 -90° 朝右、开着（`data-on="true"`）0° 朝下
+ *   .selectCaret      下拉指示：闭着 0° 朝下、开着（`data-on="true"`）180° 朝上
+ *   .caretUp          单向朝上（上移这类按钮）：恒 180°、不转
+ *
+ * 尺寸 12px 由调用方给（`<Icon size={12}>`），这里只管定位与旋转。
+ */
+.disclosureCaret {
+  display: block;
+  flex: 0 0 auto;
+  color: var(--text-3);
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  transition: transform 120ms ease;
+}
+
+.disclosureCaret[data-on='true'] {
+  transform: rotate(0deg);
+}
+
+.selectCaret {
+  display: block;
+  flex: 0 0 auto;
+  color: var(--text-3);
+  transform: rotate(0deg);
+  transform-origin: 50% 50%;
+  transition: transform 120ms ease;
+}
+
+.selectCaret[data-on='true'] {
+  transform: rotate(180deg);
+}
+
+.caretUp {
+  display: block;
+  flex: 0 0 auto;
+  transform: rotate(180deg);
+}
+
+.btnSm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  /*
+   * 2026-10-27（作者：「胶囊里的字看着贴左」）：左右内衬 6 → 8，并显式居中。
+   *
+   * 量出来其实是准的（墨迹中心与胶囊中心差 1px 以内），但两个汉字在 6px 的
+   * 内衬里挨得太近，眼睛会觉得它贴着左边 —— 加两像素的呼吸就正了。
+   * `line-height: 1` 会让 CJK 的字面比行盒中线高一点点，改由 `align-items` 摆中线。
+   */
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 1;
+  text-align: center;
+}
+
+/*
+ * 主按钮（primary）：**反色配对** —— `--text-1` 当底、`--bg-1` 当字。
+ *
+ * 浅色下就是原来那副（墨底近白字）；深色下**自动**翻成"亮底近黑字"——
+ * 深色主题里"最重的那一颗"本来就该是亮的（macOS 那一路）。
+ *
+ * 原来写的是"底 `--text-1` + 字 `#fff`"：浅色成立，深色下 `--text-1` 变成浅灰 ⇒
+ * 浅底白字 ≈ 1.2:1（作者截图："深色的时候一些按钮的重点就没了"）。
+ * 换成这一对之后**一条规则两套主题都成立**，文件后面那条
+ * `[data-theme='dark'] .btnPrimary` 覆盖也就删了（不再需要补丁）。
+ */
+.btnPrimary {
+  border-color: var(--text-1);
+  background: var(--text-1);
+  color: var(--bg-1);
+}
+
+/*
+ * 强调（accent）：绿底主入口 —— 校准 HUD 的「打开模型」（G06-10：作者点名
+ * 「绿底给打开模型，预设 pill 退暗」）。与 primary（墨底）分两档：这一页要的
+ * 是"主入口"的绿，不是"提交"的墨。
+ */
+.btnAccent {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+.btnAccent:hover {
+  border-color: var(--accent-deep);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+/*
+ * ★ 深色里的强调按钮 = **实心绿 + 白字**（作者第 49 轮就定过：
+ *   "按钮绿色里面的还是用白色字体吧，你去看一下 macOS 人家的设计风格"）。
+ * 浅色那套（`--accent-soft` 底 + `--accent-deep` 字）在深底上要翻车 ——
+ * 半透明绿压一支压暗的绿字，看着像"没点亮"（作者截图："重点就没了"）。
+ */
+[data-theme='dark'] .btnAccent {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+[data-theme='dark'] .btnAccent:hover {
+  background: var(--accent-deep);
+  color: #fff;
+}
+
+.btnGhost {
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+/* 危险（空闲 = 红描边 + 红字；**悬停整颗变红**，2026-11-09 作者：
+   「应该是整个变红」）。
+   字色走 token：原来写死 `#c2373c`，深色下那支暗红躺在深底上几乎看不见。
+   底走 `--danger-fill`：`--danger` 是"字的红"，白字压上去对比不够。
+   ★ hover 必须带 `:not(:disabled)`（外加文件末尾 `.btn:disabled:hover` 兜底）——
+     灰掉的那颗不许一点就变回能点的样子。 */
+.btnDanger {
+  border-color: rgb(229 72 77 / 45%);
+  color: var(--danger);
+}
+
+.btnDanger:hover:not(:disabled) {
+  border-color: var(--danger-fill);
+  background: var(--danger-fill);
+  color: #fff;
+}
+
+.btn:disabled {
+  color: var(--text-3);
+  border-color: var(--line);
+  background: none;
+  cursor: default;
+}
+
+/*
+ * 灰着就不许再变脸（2026-11-04 作者：「确认导出的灰色的时候悬停不要变色」）。
+ *
+ * 病根是**层叠**：`[data-theme='dark'] .btnAccent:hover` 的特异性比 `.btn:disabled` 高，
+ * 于是"导完灰掉的那颗"一悬停就亮回实心绿 —— 看着像又能点了，点下去却什么都不发生。
+ * 这里把 `:disabled` 的两档（含 hover）都钉死在禁用那一套上。
+ *
+ * 放在文件末尾是为了压过上面那几条 `[data-theme]` 的 hover —— 同特异性下后写的赢。
+ */
+.btn:disabled:hover,
+.btn:disabled:active,
+[data-theme='dark'] .btnAccent:disabled,
+[data-theme='dark'] .btnAccent:disabled:hover,
+.btnAccent:disabled,
+.btnAccent:disabled:hover {
+  border-color: var(--line);
+  background: none;
+  color: var(--text-3);
+  cursor: default;
+}

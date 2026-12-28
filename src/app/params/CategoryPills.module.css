@@ -1,0 +1,158 @@
+/*
+ * 参数页的分类条（六个圆胶囊睡在一个圆胶囊槽里）。
+ *
+ * 几何固定，不随窗口缩 —— 右边那截搜索框不参与左边胶囊的尺寸，位置够就各占各的。
+ * 位置不够时只做一件事：**收掉胶囊里的条数**，名字（条外那截）永远留着；再不够
+ * 由 `.group` 自己横滚。
+ *
+ * `--avail` 由组件按 DOM 量（见 CategoryPills.tsx）：这一行的宽 − 搜索框 − 缝。
+ * 搜索框收起成图标时它自然变大、条数跟着回来，但胶囊本身一个像素不动。
+ *
+ * 条数的门槛按「带数字的六个胶囊 + 名字」的自然宽取：低于约 545px 就收，
+ * 收掉之后这一组约 360px，600 宽的窗口放得下。
+ */
+
+.wrap {
+  /* 组件会按实测值改写；这里是 CSS 的兜底（没量到之前先按中间那档画） */
+  --avail: 598px;
+
+  --cat-icon: 20px;
+  --cat-pad: 13px;
+  --cat-h: 36px;
+  --cat-well: 3px;
+  --cat-num: 12px;
+
+  /* 条数：可用宽不够就收掉，缝跟着一起收 */
+  --cat-num-w: clamp(0px, calc((var(--avail) - 545px) * 8), 26px);
+  --cat-num-sep: clamp(0px, calc((var(--avail) - 545px) * 0.24), 4px);
+
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* 圆胶囊槽：几何固定，圆角 999px */
+.group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--cat-well);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-sunken);
+
+  /* 兜底：万一还是 wider than life（比可用宽还宽），横着滚而不是挤变形 */
+  overflow-x: auto;
+}
+
+.pill,
+.pillOn {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 图标与条数之间的缝挂在条数自己身上 —— 它收没了，缝也不留 */
+  gap: 0;
+  height: var(--cat-h);
+  padding: 0 var(--cat-pad);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+/* 图标尺码交给 CSS（写在 attribute 上的 size 会被它盖掉） */
+.icon {
+  width: var(--cat-icon);
+  height: var(--cat-icon);
+}
+
+.pill:hover:not(:disabled) {
+  color: var(--text-1);
+}
+
+/* 锁在某一分类时其余胶囊不可点（`/dev` 开发者模式） */
+.pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 校准页 .tab[data-on] 同款：嵌白 + 8% 小阴影 */
+.pillOn {
+  background: var(--surface-solid);
+  color: var(--text-1);
+  /* 加粗改用描边（照 a05）：分类胶囊宽度不随选中变（见 global.css 的铁律） */
+  text-shadow: var(--state-bold);
+  box-shadow: 0 1px 2px rgb(20 32 45 / 8%);
+}
+
+/* 深色（2026-10-12 第二遍）：浅色影在深底上看不见 —— "嵌白浮起"那点层次会丢，换黑影 */
+[data-theme='dark'] .pillOn {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 40%);
+}
+
+/* 聚焦不再另画一圈（作者：「点了之后不要有一个绿色描边」）——
+ * 选中段的嵌白底 + 加粗就是指示。 */
+.pill:focus-visible,
+.pillOn:focus-visible {
+  outline: none;
+}
+
+/*
+ * 「这一类里还有没保存的改动」的那颗点。
+ *
+ * 照 a05 重做（作者：「这个小红点渲染得很不好」）：
+ *   · 颜色：纯红 → **琥珀**（`--warn`）。红在这个项目里只留给"不可逆 / 真失败"
+ *     （删除、写盘失败），"还有事没完"是琥珀的语气 —— 云端更新那一条也是琥珀；
+ *   · 尺寸：6 → 7px，位置收进 pill 的右上角**内侧**（原来贴边，又被 `.group`
+ *     的 `overflow-x` 裁掉一角，看着像渲染坏了）；
+ *   · 一圈底色描边把它从胶囊底上"抠"出来，压在数字角上也分得清。
+ */
+.dot {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 1.5px var(--surface-solid);
+}
+
+.sep {
+  width: 1px;
+  height: 20px;
+  background: var(--line-strong);
+  flex-shrink: 0;
+}
+
+/*
+ * 条外那截名字（现在只有名字，没有「N 项」）。
+ *
+ * 名字在任何宽度都留着 —— 它是「我在哪一类」唯一说得出口的答案（图标纯靠猜）。
+ * 原来名字后面还挂一个「N 项」，和胶囊里的条数说的是同一件事；窄窗那一行容不下
+ * 两遍，去掉它换回分类条的完整（详情见 CategoryPills.tsx 里那段注释）。
+ */
+.current {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: calc(var(--fs-body) + 3px);
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+.num {
+  margin-left: var(--cat-num-sep);
+  max-width: var(--cat-num-w);
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--cat-num);
+  font-weight: 400;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}

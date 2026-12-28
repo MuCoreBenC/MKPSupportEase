@@ -1,0 +1,205 @@
+/*
+ * 聚焦约定：只加深边框，不加外圈光环（见 .tsx 的文件头）。
+ * 越界值靠 data-invalid 标红 —— 不夹取、不吞掉，让人看见自己打了个超范围的数。
+ *
+ * 高度钩子（A39 加的，改共用件的铁律：var(--x, 原值)，不设变量的稿一个像素不动）：
+ *   --num-h  框高。A39 的参数页在页面根上设 28px（对齐 C12 控件高度），
+ *            其余稿回落 34px 原值；compact/mini 的 30px 也是同一个钩子的回落值。
+ *            密表里的 sm 档（28px）是「这一块自己再收一档」，保持写死。
+ */
+
+.box {
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--num-h, 34px);
+  padding-left: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+  overflow: hidden; /* 箭头那一格要贴着圆角边 */
+}
+
+.box:focus-within {
+  border-color: var(--accent);
+}
+
+/* tokens.css 里没有告警色，这个红与 #32 各处「未保存红点」用的是同一个值 */
+.box[data-invalid='true'] {
+  border-color: #e5484d;
+  background: rgb(229 72 77 / 6%);
+}
+
+/*
+ * 深色对比度（2026-10-16，与 SegmentedField 同一轮）：框面 `--surface-solid`
+ * （#303030）贴在 #232323 卡面上只差半档，看着像没画框。提到 8% 白面 + 框线提亮。
+ */
+[data-theme='dark'] .box {
+  background: rgb(255 255 255 / 8%);
+  border-color: rgb(255 255 255 / 22%);
+}
+
+/* 改不动：看得见的虚线框 */
+.boxOff {
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--num-h, 34px);
+  padding: 0 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  opacity: 0.7;
+}
+
+.boxOff .input {
+  cursor: not-allowed;
+}
+
+.input {
+  min-width: 40px;
+  /* 右内衬：值/占位串与右侧的 mm、步进箭头之间永远留一口气（2026-10-20 作者改） */
+  padding-right: 4px;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+
+/* 压掉 global.css 那条全局 input 聚焦环（它会在圆角框外画直角方块） */
+.input:focus,
+.input:focus-visible {
+  outline: none;
+}
+
+/* 输入为空时的灰色区间占位（作者 2026-10-20：「空着的时候怎么没有灰色字显示区间」） */
+.input::placeholder {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+/*
+ * 「0 = 自动」那一格（见 .tsx 的 `autoText`）：框里那行字是**算出来的值**，不是提示 ——
+ * 太淡就读不出"这一格现在等于多少"，所以提到值那一档（仍比键入的值浅一档，
+ * 一眼能分出"这不是我打的"）。
+ */
+.input[data-auto='true']::placeholder {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+/*
+ * 即时校验提示（只有出问题才包这一层 —— 没问题的稿一个像素不动）：
+ * 相对定位的外层 + 绝对定位的气泡，**悬浮在框正上方**，不占布局。
+ * 出现时机由 data-show 管（编辑中 / 悬停），平时透明 —— 常驻的只有红描边
+ * （2026-10-20 作者改：没在编辑的框头顶不该常年挂着一串红字）。
+ */
+.withHint {
+  display: inline-flex;
+}
+
+/*
+ * 壳（框）在包装层里继续**撑满**宿主给的宽度：参数行 `.edNum` 是 132px 定宽，
+ * 原来框是它的直接子元素（`width:100%`）；包了一层之后由这一条接住，
+ * 框宽一个像素不变（2026-10-20 作者：「文本框不要被挤压」）。
+ */
+.withHint > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/*
+ * 校验气泡 portal 到 body（见 NumberField.tsx 的 useLayoutEffect）：fixed 相对视口，
+ * 不再被参数条件卡的 overflow: hidden 裁掉；层级压过模态框 / 字段浮层，仅低于标题栏。
+ * left/top 由 JS 按锚点写（right/top 边即输入框右上角上方 4px）。
+ */
+.hint {
+  position: fixed;
+  transform: translate(-100%, -100%);
+  z-index: var(--z-notification);
+  padding: 3px 9px;
+  border: 1px solid rgb(229 72 77 / 45%);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+  color: #e5484d;
+  font-size: var(--fs-label);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.unit {
+  display: flex;
+  align-items: center;
+  /* 单位有长有短（`mm` / `mm/min`）：允许被压到 0，但**不许折行**、也不许溢出到框外。
+   * 参数行是 132px 定宽，`mm/min` 按原字号会把箭头挤出去（2026-11-10 作者截图为证）。 */
+  flex: 0 0 auto;
+  padding: 0 2px;
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+/* 步进器：框里的一小格，左边一条分隔线，上下两半各自可点 */
+.arrows {
+  display: flex;
+  flex-direction: column;
+  width: 22px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--line);
+}
+
+.arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.arrow + .arrow {
+  border-top: 1px solid var(--line);
+}
+
+.arrow:hover {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.arrow:active {
+  background: rgb(32 178 90 / 20%);
+}
+
+.arrow svg {
+  width: 9px;
+  height: 6px;
+}
+
+/* 密表里的格子 */
+.box[data-size='sm'],
+.boxOff[data-size='sm'] {
+  height: 28px;
+  padding-left: 7px;
+}
+
+.box[data-size='sm'] .input,
+.boxOff[data-size='sm'] .input {
+  font-size: calc(var(--fs-label) + 1px);
+}
+
+.box[data-size='sm'] .arrows,
+.boxOff[data-size='sm'] .arrows {
+  width: 18px;
+}
+
+[data-density='compact'] .box,
+[data-density='compact'] .boxOff {
+  height: var(--num-h, 30px);
+}

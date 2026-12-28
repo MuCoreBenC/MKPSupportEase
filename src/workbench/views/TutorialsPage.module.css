@@ -1,0 +1,370 @@
+/* 「图片教程」页：左侧教程列表 + 右侧编辑器（一列卡片） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 2px 40px;
+  min-width: 0;
+}
+
+.intro {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.intro b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.intro code {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.err {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.empty {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.cols {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-height: 0;
+}
+
+.list {
+  flex: 0 0 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card-face);
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.item:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+.item[data-on='yes'] {
+  border-color: var(--accent, var(--w-primary));
+}
+
+.itemNo {
+  flex: 0 0 auto;
+  min-width: 18px;
+  color: var(--text-3);
+  font-size: 11px;
+  text-align: right;
+}
+
+.itemText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.itemName {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.itemMeta {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.addBtn {
+  align-self: flex-start;
+}
+
+.editor {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-face);
+  min-width: 0;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cardTitle {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  margin-right: auto;
+}
+
+.dangerBtn {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.dangerBtn:hover {
+  border-color: var(--danger-fill, var(--danger));
+  background: var(--danger-fill, var(--danger));
+  color: #fff;
+}
+
+.count,
+.hint {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.inp,
+.ta,
+.inpSm {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--w-r-input, 6px);
+  background: var(--card-inner, var(--card-face));
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  min-width: 0;
+}
+
+.inpSm {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.ta {
+  resize: vertical;
+}
+
+.inp:focus,
+.ta:focus,
+.inpSm:focus {
+  outline: none;
+  border-color: var(--accent, var(--w-primary));
+}
+
+.langTabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card-inner, var(--card-face));
+}
+
+.langTab {
+  padding: 3px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.langTab[data-on='yes'] {
+  background: var(--accent, var(--w-primary));
+  color: #fff;
+}
+
+.langHint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stepRow,
+.pageRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--hairline, var(--line));
+  border-radius: 8px;
+  background: var(--card-inner, var(--card-face));
+  min-width: 0;
+}
+
+.rowNo {
+  flex: 0 0 auto;
+  min-width: 20px;
+  padding-top: 5px;
+  color: var(--text-3);
+  font-size: 11px;
+  text-align: right;
+}
+
+.stepFields {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pageFields {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pageLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.thumb {
+  flex: 0 0 auto;
+  width: 96px;
+  aspect-ratio: 16 / 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--card-face);
+  border: 1px solid var(--hairline, var(--line));
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.thumbMiss {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.rowOps {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.iconBtn,
+.smallBtn {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--card-face);
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.iconBtn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 11px;
+}
+
+.smallBtn {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.iconBtn:hover,
+.smallBtn:hover {
+  border-color: var(--line-strong);
+  color: var(--text-1);
+}
+
+.iconBtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.confirmText {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}

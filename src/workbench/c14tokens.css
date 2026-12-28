@@ -1,0 +1,296 @@
+/**
+ * C14 版式的设计变量（feat/b05-14b-c14-port）。
+ *
+ * 值照试验场 `src/styles/tokens.css` 原样搬 —— 那边是「同一个产品群的设计系统」，
+ * 这边只是**换了个作用域**：试验场挂在 `:root`（整个原型窗口），这里挂在
+ * `[data-wb]`（工作台外壳根），不污染客户端窗口的全局。
+ *
+ * `c14.module.css` 与搬过来的三套共用件（field / menu / modal）都读这里的
+ * 非前缀变量（`--fs-label`、`--danger`、`--surface-solid`…）；本仓原有的
+ * `tokens.css` 是 `--w-*` 前缀体系，两套并存、互不覆盖。
+ *
+ * 密度档随外壳根上的 `data-density` 走（App 的 `useDensity`，阈值 1600/1080/640，
+ * 与试验场同一组）。
+ *
+ * # 唯一与试验场不同的地方：强调色
+ *
+ * 试验场属于客户端，强调色是绿（`#20b25a`）；工作台是蓝（`#3b82f6`，与 `--w-primary`
+ * 同值）。**两边的绿不互通**：客户端的绿在 `src/styles/tokens.css`，工作台的蓝在这里。
+ * 这一套只挂 `[data-wb]`，所以换色不会漏到客户端窗口去。
+ */
+
+[data-wb] {
+  /* 底色 / 表面 */
+  --bg-1: #f7f9fa;
+  --bg-2: #eceff1;
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-solid: #fff;
+  --surface-sunken: rgba(16, 24, 32, 0.035);
+  --card-face: #fbfcfd;
+
+  --line: rgba(16, 24, 32, 0.08);
+  --line-strong: rgba(16, 24, 32, 0.14);
+
+  /* 文本 */
+  --text-1: #1a2128;
+  --text-2: #6b7783;
+  --text-3: #9aa5b0;
+
+  /*
+   * 强调色 = **工作台蓝**（2026-11-14 统一）。
+   *
+   * 这一套 token 是从试验场原样搬来的，那边属于客户端（绿）。工作台只有一个强调色：
+   * 选中、当前、聚焦、主操作都用它，绿只留给「成功」（`--wb-ok`）、红只留给危险。
+   * 之前蓝（`--accent`）与绿（`--accent`）各管一半，同一屏里选中态一半蓝一半绿，
+   * 焦点环还有粗有细 —— 现在两边同值，见下面 `--focus-*`。
+   */
+  --accent: #3b82f6;
+  --accent-deep: #2f74dd;
+  --accent-soft: rgba(59, 130, 246, 0.12);
+  /* 两个派生档：分隔条悬停的那条线 / 按下态（数字框步进箭头） */
+  --accent-line: color-mix(in srgb, var(--accent) 40%, transparent);
+  --accent-press: color-mix(in srgb, var(--accent) 20%, transparent);
+
+  /*
+   * 焦点环全仓一套：**2px、强调色 35% 的一圈微光、贴着边**。
+   *
+   * 实心 2px 太亮（作者 2026-10-03 那一刀），只给按钮不给输入框又会变成
+   * 「有的粗有的细」—— 所以两者同一套：控件边框转强调色，外面再套同一条环。
+   * 谁要表达"焦点"就读这两个变量，别在组件里各写一遍。
+   */
+  --focus-ring: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  --focus-offset: 0;
+
+  /* 危险动作（删除这类不可逆的东西）。「灰色不是错误色」——缺失状态用 --text-3 */
+  --danger: #c8453c;
+  --danger-soft: rgba(200, 69, 60, 0.1);
+
+  /* 待补：语义是「这里还空着，但它不是错误」——不是把 --danger 借过来用 */
+  --warn: #c2790b;
+  --warn-soft: rgba(194, 121, 11, 0.12);
+
+  /*
+   * 发丝线 + 两级"叠一层"的底色（2026-10-16 深色那一刀收成变量，与客户端同名 token 同口径）。
+   *
+   * ★ 为什么必须有：浅色里这两种东西一直写成**墨色低透明度**，深色里"墨压墨"等于没画
+   *   —— 分隔线、控件底、悬停反馈会整片消失。收成变量之后：浅色是墨、深色是白，
+   *   写法只有一处，深色那边不用逐处覆盖。
+   */
+  --hairline: rgba(16, 24, 32, 0.06);
+  --hover-1: rgba(16, 24, 32, 0.07);
+  --hover-2: rgba(16, 24, 32, 0.12);
+
+  /* 玻璃面：胶囊 / 玻璃条的底（浅色 = 白玻璃） */
+  --glass: rgb(255 255 255 / 60%);
+  --glass-hover: #fff;
+
+  /*
+   * 模态框遮罩。★ 工作台这一层**比客户端（42%）淡一档** —— 这是密集表格界面，
+   * 遮罩压太重会让人看不见"下面那张表本来在哪一格"。
+   */
+  --scrim: rgb(16 24 32 / 28%);
+
+  /* 警示块 / 淡红块的**面**与**墨** */
+  --warn-surface: #fff3e2;
+  --warn-ink: #a86416;
+  --warn-line: #e3c58f;
+  --danger-surface: #f7e7e5;
+  --danger-ink: #b1716a;
+
+  /* 代码高亮的字色（VSCode Light+ 的取向；深色那边换成 Dark+ 那一套） */
+  --tok-key: #0451a5;
+  --tok-string: #a31515;
+  --tok-number: #098658;
+  --tok-keyword: #00f;
+  --tok-comment: #008000;
+  --tok-section: #795e26;
+  --tok-punct: #6a737d;
+
+  /* 原生控件（单选圈 / 滚动条）跟着这一套走 —— 不写它，webview 按"浅色"画 */
+  color-scheme: light;
+
+  /* 阴影 / 圆角 */
+  --shadow: 0 8px 28px rgba(20, 32, 45, 0.06);
+  --shadow-lift: 0 18px 50px rgba(20, 32, 45, 0.12);
+  --r-lg: 16px;
+  --r-md: 12px;
+  --r-sm: 8px;
+
+  /* 窗口 chrome 高度：C14 版式不再自绘标题栏（Tauri 原生窗口），但模块里
+     还有引用，保留原值免得布局算错 */
+  --titlebar-h: 44px;
+  --titlebar-h-win: 38px;
+  --titlebar-h-mac: 52px;
+  --statusbar-h: 32px;
+
+  /* 随密度切换的量 */
+  --gap: 20px;
+  --pad: 18px;
+  --fs-metric: 26px;
+  --fs-label: 12px;
+  --fs-body: 13px;
+  --nav-w: 216px;
+  --card-r: var(--r-lg);
+  --icon: 18px;
+}
+
+[data-wb][data-density='ultra'] {
+  --gap: 24px;
+  --pad: 22px;
+  --fs-metric: 30px;
+  --fs-label: 12.5px;
+  --fs-body: 14px;
+  --nav-w: 236px;
+  --icon: 19px;
+}
+
+[data-wb][data-density='compact'] {
+  --gap: 14px;
+  --pad: 14px;
+  --fs-metric: 22px;
+  --fs-label: 11px;
+  --fs-body: 12.5px;
+  --nav-w: 64px;
+  --card-r: var(--r-md);
+  --icon: 17px;
+}
+
+[data-wb][data-density='mini'] {
+  --gap: 10px;
+  --pad: 11px;
+  --fs-metric: 19px;
+  --fs-label: 10px;
+  --fs-body: 12px;
+  --nav-w: 0px;
+  --card-r: var(--r-md);
+  --icon: 16px;
+}
+
+/* ---------- 深色（2026-10-16「工作台也做深色」） ---------- */
+
+/*
+ * 判据是 **`<html data-theme>`**（与客户端同一个属性、同一条解析规则，
+ * 写它的是 `src/workbench/theme.ts`）。
+ *
+ * 取值**照客户端 `src/styles/tokens.css` 的 `[data-theme='dark']` 原样搬** ——
+ * 这一份本来就是"同一个产品群的设计系统"（见本文件头），深色那边重新调一套，
+ * 两扇窗就会看起来像两个软件。客户端那套的三条规矩在这儿同样成立：
+ *   · 面族**中性灰**、三档拉开（底 #1c1c1c → 卡 #232323 → 浮层 / 选中 #303030）；
+ *   · 线是**白发丝**（9% / 18%）；字**不纯白**（#d6d8db 起）；
+ *   · 绿**压暗**一档、红 / 橙**提亮**一档。
+ * ★ 加新 token 时两套都要给。
+ */
+[data-theme='dark'] [data-wb] {
+  --bg-1: #1c1c1c;
+  --bg-2: #141414;
+  --surface: rgba(255, 255, 255, 0.05);
+  --surface-solid: #303030;
+  --surface-sunken: rgba(255, 255, 255, 0.035);
+  --card-face: #232323;
+
+  /* 玻璃面：深色换成"磨砂黑玻璃"（白 7% / 14%）—— 不做实色，
+     胶囊下面透出的还是它所在的那张卡 */
+  --glass: rgb(255 255 255 / 7%);
+  --glass-hover: rgb(255 255 255 / 14%);
+
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.18);
+
+  --hairline: rgba(255, 255, 255, 0.07);
+  --hover-1: rgba(255, 255, 255, 0.08);
+  --hover-2: rgba(255, 255, 255, 0.14);
+
+  /* 遮罩要**中性黑**（R=G=B）：它盖住的是一整屏中性灰的界面，
+     给它压一层蓝黑，整屏就"变色"了（客户端同一条教训） */
+  --scrim: rgb(0 0 0 / 52%);
+
+  --text-1: #d6d8db;
+  --text-2: #b4b8bf;
+  --text-3: #8f949b;
+
+  /* 深底上蓝要提亮一档（绿那一份是客户端口径，工作台不用） */
+  --accent: #4b8ef7;
+  --accent-deep: #7ab0fa;
+  --accent-soft: rgba(75, 142, 247, 0.18);
+
+  --danger: #e2685e;
+  --danger-soft: rgba(200, 69, 60, 0.16);
+  --danger-surface: rgba(226, 104, 94, 0.16);
+  --danger-ink: #e09a92;
+  --warn: #d9942b;
+  --warn-soft: rgba(217, 148, 43, 0.16);
+  /* 警示块的面 / 墨 / 描边：深色换成琥珀半透明底 + 提亮的琥珀字 */
+  --warn-surface: rgba(217, 148, 43, 0.16);
+  --warn-ink: #d9942b;
+  --warn-line: rgba(217, 148, 43, 0.45);
+
+  /* 代码高亮：换成 VSCode Dark+ 那一套（浅色那七个值压在深底上，蓝的几乎看不见） */
+  --tok-key: #9cdcfe;
+  --tok-string: #ce9178;
+  --tok-number: #b5cea8;
+  --tok-keyword: #569cd6;
+  --tok-comment: #6a9955;
+  --tok-section: #d7ba7d;
+  --tok-punct: #d4d4d4;
+
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  --shadow-lift: 0 18px 50px rgba(0, 0, 0, 0.55);
+
+  color-scheme: dark;
+}
+
+/* ---------- 共用件假定的元素基线 ---------- */
+
+/* 高度链：c14 版式的 `.shell` 写的是 height: 100%，要父级有高度才量得出来。
+   （试验场由 global.css 供给；工作台入口是 #workbench-root，这里补上。） */
+html,
+body,
+#workbench-root {
+  height: 100%;
+}
+
+/*
+ * 产品窗口没有自绘标题栏（Tauri 原生窗口），而 c14 版式的 `.shell` 网格是
+ * 「标题栏 + 标题栏以下整层」两行。外壳根带上 `data-no-chrome` 时收成一行 ——
+ * 不改模块本体（那一份照原型原样搬），产品侧的形状差异用一行覆写说清。
+ */
+[data-wb][data-no-chrome='yes'] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* 试验场 global.css 给全体 button 的复位；工作台原来只有 .wb-btn 一族有样式，
+   搬来的模态框 / 右键菜单 / 字段控件里有大量裸 button，没有这条会顶着 UA 底色。
+   **作用域圈在壳里，优先级必须也圈掉**：`:where(...)` 让这条只剩元素级（0,0,1）——
+   与原型的裸 `button` 复位同优先级，`.pTab` / `.pVrow` / `.seg` 这些单类内衬
+   （0,1,0）才赢得过它。写成 `[data-wb] button`（0,1,1）的话，页签、左树行、
+   分段选项、普通按钮的内衬会全部被它归零 —— P2 验收时「参数台不像 C14」的根因。 */
+:where([data-wb]) button {
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* 焦点只有一套（见上面 `--focus-ring`）：按钮与输入框同粗同色同偏移。
+   早先按钮是 2px 实线、输入框是细边 + 12% 微光 —— 同一屏里两种焦点。 */
+:where([data-wb]) button:focus-visible,
+:where([data-wb]) input:focus-visible,
+:where([data-wb]) select:focus-visible,
+:where([data-wb]) textarea:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+:where([data-wb]) input:focus-visible,
+:where([data-wb]) select:focus-visible,
+:where([data-wb]) textarea:focus-visible {
+  border-color: var(--accent);
+}
+
+/* 数值等宽，避免跳动（试验场 global.css 同名类的等价物，圈在壳内） */
+[data-wb] .tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}

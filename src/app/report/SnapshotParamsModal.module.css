@@ -1,0 +1,129 @@
+/*
+ * 「当时的参数」—— 只读参数页的骨架。
+ *
+ * 卡片皮、行、只读值全部由 `ParamCard` 自己的样式给；这一份只管三件事：
+ * 撑满模态框的那一竖、顶部分类条那一行、卡片流单列 / 双列。
+ * 数值与参数页同一套 tokens（`--pad` / `--gap` / `--fs-*`），两屏在窗口里长得一样。
+ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
+  /*
+   * 圆角与参数页同一档（那一页在 `.page` 上收紧这一组；不设的话卡片吃 root 的 16px，
+   * 两张屏的卡片会长得不一样）。只碰圆角，不碰控件高度 —— 这一屏全是只读文本。
+   */
+  --r-sm: 4px;
+  --r-md: 3px;
+  --r-lg: 4px;
+  --card-r: 4px;
+}
+
+/* 分类条 + 搜索框：与参数页那一行同高、同一套内衬与缝 */
+.bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(8px, 1.1vw, 12px);
+  padding: 10px calc(var(--pad) + 10px);
+  min-width: 0;
+}
+
+/* 搜索框宽度随窗口连续长（与参数页 `.searchSlot` 同一段曲线） */
+.searchSlot {
+  display: flex;
+  min-width: 0;
+  flex: 0 0 auto;
+  width: clamp(132px, 9.8px + 19.09vw, 260px);
+}
+
+/* 量宽层：分列来回切的时候被换掉的是里面那一个，这一层不动（见 useWidth） */
+.bodyWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 卡片之间留两倍 gap：靠留白让「这几条是一伙的」看得出来 */
+.scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 calc(var(--pad) + 10px) calc(var(--pad) * 2);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--gap) * 2);
+}
+
+/* 宽档两列：分列由 JS 按字段数贪心平衡，不用 CSS columns（那会把卡从中间劈开） */
+.dual {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 calc(var(--pad) + 10px) calc(var(--pad) * 2);
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: calc(var(--gap) * 2);
+}
+
+.col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--gap) * 2);
+}
+
+.empty,
+.error {
+  margin: 12px calc(var(--pad) + 10px);
+  font-size: var(--fs-body);
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+/* 读目录那一瞬的骨架（与报告详情同一条：不写「正在读取」） */
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px calc(var(--pad) + 10px) 24px;
+}
+
+.skTitle {
+  font-size: 16px;
+}
+
+.skRows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.skRow {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  column-gap: 22px;
+  align-items: center;
+  font-size: var(--fs-body);
+}
+
+.error {
+  color: var(--danger);
+}
+
+/* 底栏只放一颗「关闭」—— 没有「进入编辑模式」，这一屏本来就只有看 */
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}

@@ -1,0 +1,392 @@
+/*
+ * **发布软件版本**那道闸的样式（第四刀）。
+ *
+ * 与 `PublishGateModal.module.css` 同一套视觉语言（一行一格：左边结论签 + 右边说明，
+ * 红的染整行），**刻意不共用同一个文件** —— 两道闸的格数、文案、危险提示都不一样，
+ * 硬合成一个只会让两边都别扭。多一个文件比多一堆 `#if 交付预设` 的条件类好维护。
+ *
+ * 一行 = 左边结论签 + 右边「这一项在说什么」。红 / 黄的底色染**整行**（不是只染那颗签）——
+ * 十五行里找那两行红的，扫底色比扫签快。
+ *
+ * 清单自己滚（`max-height` + `overflow`）：十五项在矮窗里不会把模态框顶穿。
+ * 这里用 flex 不用 grid —— grid 的 auto 行在 `max-height` 下仍按内容高算，超出的部分
+ * 被裁掉、栏内永远不出滚动条（与 `GenerateDiffModal.module.css` 同一条坑）。
+ */
+
+.counts {
+  margin: 0 0 10px;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(56vh, 520px);
+  overflow: auto;
+  /* 滚到头断在这，不许链到背后页面 */
+  overscroll-behavior: contain;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+}
+
+.rowFail {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.rowWarn {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+/* 没跑（还没实现）：虚线 —— 一眼看得出它不是"跑过了" */
+.rowSkipped {
+  border-style: dashed;
+}
+
+.st {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+  width: 4.6em;
+  padding: 2px 0;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-label);
+  white-space: nowrap;
+}
+
+/* 「通过」是成功语义，不是"被选中"：它读 `--wb-ok`，不跟着强调色变蓝 */
+.stPass {
+  color: var(--wb-ok);
+  background: color-mix(in srgb, var(--wb-ok) 12%, transparent);
+}
+
+.stFail {
+  color: var(--surface-solid);
+  background: var(--danger);
+}
+
+.stWarn {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.stSkipped {
+  color: var(--text-3);
+  background: var(--surface-sunken);
+}
+
+.sev {
+  font-size: calc(var(--fs-label) - 1px);
+  opacity: 0.85;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.name {
+  color: var(--text-1);
+}
+
+.id {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.details {
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 2px;
+}
+
+.file {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.more {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.fix {
+  margin-top: 2px;
+  font-size: var(--fs-label);
+  color: var(--warn);
+}
+
+.footNote {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.error {
+  margin: 0;
+  color: var(--danger);
+}
+
+/*
+ * 错误的**详情**（Rust 的 `detail`：git 的 stderr、平台返回的那句话）。
+ *
+ * ★ 只有标题那一行等于没说：2026-10-07 真机踩的就是这个 —— 界面上只剩一句
+ * "git push 失败了"，而真正的原因（本地 main 陈旧 → 非快进 → 闸③）躺在 detail 里。
+ * 等宽 + 保留换行（git 的报错是多行的），自己滚，不把模态框顶穿。
+ */
+.errorDetail {
+  max-height: 160px;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text-2);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: calc(var(--fs-label) - 1px);
+  white-space: pre-wrap;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* 闸里某一格自带的动作按钮（run-env 那颗「杀掉 dev 监视进程」）：贴着说明往下摆一行 */
+.rowAction {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.pending {
+  margin: 0;
+  color: var(--text-3);
+}
+
+/* ---------- 回执视图（阶段链 + PR 行 + 合并确认） ---------- */
+
+/*
+ * 阶段链：一行一步。用 flex 列（与 .list 同一条坑：grid 的 auto 行在 max-height 下
+ * 仍按内容高算，超出的被裁掉、栏内不出滚动条）。
+ */
+.chain {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(56vh, 520px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.step {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+}
+
+/* 停在 / 没到：底色不同，扫一眼就知道走到哪 */
+.step[data-state='stop'] {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.step[data-state='now'] {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.step[data-state='todo'] {
+  border-style: dashed;
+}
+
+.stepMark {
+  flex: none;
+  width: 1.2em;
+  text-align: center;
+  color: var(--accent-deep);
+}
+
+.step[data-state='stop'] .stepMark {
+  color: var(--danger);
+}
+
+.step[data-state='now'] .stepMark {
+  color: var(--warn);
+}
+
+.step[data-state='todo'] .stepMark {
+  color: var(--text-3);
+}
+
+.stepLabel {
+  flex: none;
+  min-width: 6.5em;
+  color: var(--text-1);
+}
+
+.stepNote {
+  min-width: 0;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+/* PR 地址单摆一行：等宽、可复制（打开走「查看 PR」，地址本身留给人核对） */
+.prLine {
+  margin: 10px 0 0;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.notice {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: var(--fs-label);
+}
+
+/* 合并的二次确认：就摆在回执里（不另开一层模态框） */
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+}
+
+.confirmTitle {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.confirmNote {
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+/* ---------- 这一刀多出来的三块 ---------- */
+
+/*
+ * 危险提示条：**本机切 main + 打 tag** 这件事要单独一块说，不藏在说明文字里
+ * （作者的"破坏性命令要讲明白"）。配色沿用警告色，不新增色板。
+ */
+.warn {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--warn);
+  border-radius: var(--r-sm);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-label);
+}
+
+.warnTitle {
+  margin-bottom: 2px;
+  font-weight: 600;
+}
+
+/*
+ * 版本号 + 一句话说明。**版本号默认沿用当前真值**（只改一处真值是这一刀的前提），
+ * 所以输入框里预填的是当前版本，要发新版才改它。
+ */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.fieldLabel {
+  flex: none;
+  width: 5em;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--fs-label);
+}
+
+.input:disabled {
+  color: var(--text-3);
+}
+
+/*
+ * footer 的两行布局（2026-10-07）：**提示独占一行、按钮另起一行**。
+ * 之前靠 `.foot`（shared）的单行 flex + `grow` 把按钮推到右边，五个按钮一多，
+ * 提示被挤成竖排的字、footer 被顶得老高。这里改成纵向两行：提示一行不通挤，
+ * 按钮行靠右、放不下时**换行**（不缩成一列窄字）。
+ */
+.footCol {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.footBtns {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}

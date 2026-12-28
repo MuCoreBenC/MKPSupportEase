@@ -1,0 +1,1927 @@
+/*
+ * 报告页 —— 「左悬浮列表 + 右详情」两块（V13 定稿，2026-10-11）。
+ *
+ * 左栏从"贴着窗口边的灰条"改成**一块独立的白面板**（细边 + 柔影 + 大圆角）：
+ * 眉题 → 搜索框 → 状态筛选胶囊（全部/成功/失败 带计数）→ 按日分组（可折叠），
+ * 每条记录**两层信息**：第一层文件名 + 成功/失败，第二层 时间 · 预设 · 机型 + 耗时。
+ *
+ * 右栏是平面版（下划线页签、组横线、两列键值）—— 详情是给人抄的地方，别给它加壳。
+ * 两块都自己滚（`.content` 不滚），谁都挤不到谁。
+ *
+ * 窄的时候（`.page` 布局宽 < 880px）左栏**滑盖化**：整块 absolute 常驻、收起只露
+ * 44px（抓手那一列），点一下滑过来盖住详情，点遮罩或往左拖滑回去。两档靠**容器查询**
+ * 切 —— 同一个 DOM，不做两套（页面被 `--fit-scale` 缩放时量的还是布局像素，
+ * 跟 `@media` 比不会错位）。
+ *
+ * ★ 窄档**不动 `.head` / `.sub`**：顶部那行小灰字与刷新照旧一行（V13 口径：
+ *   挤窄时该收的是列表，不是这行说明）。
+ */
+
+.page {
+  position: relative;
+  container-type: inline-size;
+  container-name: report;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--card-face);
+}
+
+/* ---- 页头：一行 —— 左边小灰字说明（长了自己收省略号），右边刷新靠右 ---- */
+
+/*
+ * ★ 这一页没有大标题（`--fs-metric` 那行「执行报告」在 V13 里去掉）：
+ *   它是六个页签里唯一一个页面内自带长说明的，标题只是把同一句话说两遍；
+ *   页面的名字由外壳的页签给（`<section aria-label>` 留给读屏）。
+ */
+.head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  /*
+   * 高度与工艺页工具条**同一档**（`--head-h` = 41，见 tokens.css 那条注释）：
+   * 作者 2026-10-26：「我希望报告页面和工艺页面的顶部的高度一样」——
+   * 顶条不一样高，切页时下面的内容会整体上下跳一下。
+   *
+   * 这里**不写上下内衬、只钉最小高度**：行里的东西（12.5px 的说明 / 24px 的小胶囊）
+   * 一律由 `align-items: center` 摆到中线，将来改字号不必回来重算内衬；
+   * 真有个更高的东西进来（比如某天加一枚 28px 的图标），让它自己把这一行撑高。
+   */
+  min-height: var(--head-h);
+  padding: 0 clamp(16px, 2vw, 26px);
+}
+
+.sub {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.headActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/*
+ * 页头那几颗（星标 / 导出 / 回放 / 刷新）用**产品那一套** `.btn`（`ui/Controls`，
+ * 槽上的 `[data-page] .btn` 已经给了胶囊圆角与内衬）—— 这里一条按钮样式都不写。
+ *
+ * V13 抽卡里给它们另配过一张皮（`rgb(255 255 255 / 60%)` 底 + `text-2` 字），
+ * **没有搬**：全站按钮只许一套（同"模态框只许一套"那条），而这一页再开一套的话，
+ * 下一个页面就会再开一套。要改圆角 / 深浅，改 `ui.module.css` 的 `[data-page] .btn`。
+ */
+
+/* 页头星标那颗里的图形：灰空心 → 橙黄实心。只给图形上色，按钮的胶囊皮归 `.btn` */
+.headStar {
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+}
+
+.headStar[data-on='true'] {
+  color: var(--star);
+}
+
+/*
+ * 提示条自己是一条通栏，得由外面这格给它头部的左右留白 ——
+ * NoteBar 件本身不带 margin（它被设置页那套布局吃在中间），直接摆在 `.head`
+ * 后面就会贴着窗口边与页头左缘对不上（原文：看着像被裁掉了一半）。
+ */
+.noteSlot {
+  flex-shrink: 0;
+  padding: 0 clamp(16px, 2vw, 26px) 4px;
+}
+
+.noteSlot:empty {
+  padding: 0;
+}
+
+/*
+ * 三态（错误 / 空 / 列表 + 详情）的宿主：`flex: 1` 在这一格，三态自己只占自己那一块
+ * （空态与错误态就一条，列表那一态才是双栏）。左右内衬各自带 —— 空态与错误态是通栏的
+ * （一直如此，那两条自己带 padding），双栏那一态的 `.pane` 给 `clamp(16px, 2vw, 26px)`。
+ */
+.content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * 刷新过场（2026-12-06 第三版）：整块内容先淡出、再淡入一遍。
+ *
+ * 作者要的是「做一个虚假的动画，让这个页面真的看起来是刷新过一遍」——
+ * 本机读盘一两帧就回来，按钮变色 / 提示条都表达不出"刷过"这件事，只有内容自己走一遍。
+ * 旧出 120ms（`DETAIL_OUT_MS`）→ 新入 220ms（`REFRESH_IN_MS`），与换记录同一套节奏。
+ * 由 `PageReport` 的 `refreshFx` 推着走；`'in'` 结束后停在最后一帧（opacity 1）。
+ * ★ 两个时长与 tsx 里那两个常量一一对应，改一处要同时改另一处。
+ */
+.content[data-refresh='out'] {
+  animation: refresh-out 120ms ease-out both;
+}
+
+.content[data-refresh='in'] {
+  animation: refresh-in 220ms ease-out both;
+}
+
+@keyframes refresh-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes refresh-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content[data-refresh='out'],
+  .content[data-refresh='in'] {
+    animation: none;
+  }
+}
+
+/* ============ 左：悬浮面板（搜索 + 筛选 + 日期分组 + 两层行） ============ */
+
+/*
+ * 首列那条宽度的**唯一来源**，同时做成可过渡的自定义属性。
+ *
+ * 为什么不是 `grid-template-columns: auto`：auto 轨道每帧都要按内容重新量一次最大 / 最小
+ * 尺寸（列表里有长文件名、`nowrap` 的耗时列，`.sideBody` 还是 340 宽的长列表），
+ * 那是折/展时最贵的一步 —— 量出来的结果又恰好等于 `.side` 写死的宽度，白量。
+ * 换成一条明确的 length，每帧只按数值摆，不再摸内容。
+ *
+ * 不支持 `@property` 的引擎（Safari < 16.4）会退化成瞬切，布局仍然对。
+ */
+@property --side-w {
+  syntax: '<length>';
+  /*
+   * ★ `inherits: false` 是性能条款，别改回 true（2026-10-29 实测）：
+   *   这个变量每帧都在变，一旦继承，整棵子树（详情里 70+ 项参数快照）的 computed style
+   *   每帧全部失效 —— Chrome trace 里 UpdateLayoutTree 占折/展总耗时的六成以上，
+   *   WKWebView 只会更糟。它只被 `.pane` 自己的 `grid-template-columns` 与
+   *   （宽档）`.side` 的轨道宽度消费，没有后代需要读它。
+   */
+  inherits: false;
+  initial-value: 340px;
+}
+
+.pane {
+  /*
+   * ★ 2026-10-29：这里**不再** `position: relative` —— 抽屉与遮罩的定位祖先上提到 `.page`，
+   *   窄档滑盖因此会压住上面那一行（说明 + 导出 / 回放 / 刷新）。作者：「这一行不希望它
+   *   单独成为一行，希望它也是那个内容的，就是说这个侧边抽屉应该是压着它的」。
+   *   （原先锚在这里，抽屉只能从那一行**下面**开始，看着像两套东西。）
+   */
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  /* 首列 = `--side-w`（见上面 @property）：折/展时它是一个连续的量，详情区跟着连续让位 */
+  --side-w: 340px;
+  grid-template-columns: var(--side-w) 1fr;
+  gap: 18px;
+  padding: 0 clamp(16px, 2vw, 26px) 16px;
+
+  /*
+   * 折/展的时长与曲线：两个方向都带一点回弹，收起更轻（脊只有 44，过冲多了会被裁窄）；
+   * 淡入淡出仍走 --fold-ease，免得 opacity 也过冲。
+   */
+  --fold-ms: 240ms;
+  --fold-ease: cubic-bezier(0.2, 0, 0, 1);
+  --fold-open-ease: cubic-bezier(0.32, 1.2, 0.62, 1);
+  --fold-close-ease: cubic-bezier(0.3, 1.1, 0.6, 1);
+  /*
+   * `padding-left` 一起过渡：收起时它收到 0，那条 44px 的脊才贴得到窗口左缘 ——
+   * 只收宽度、留着 22px 内衬的话，收起后就是页面里一块孤零零的小方块
+   * （2026-10-30 作者圈图：「不像一个整体」）。两者同一条时长 ⇒ 一边收一边贴边；
+   * 展开的曲线在下面那条规则里单独盖成回弹。
+   */
+  transition:
+    --side-w var(--fold-ms) var(--fold-ease),
+    padding-left var(--fold-ms) var(--fold-ease);
+}
+
+/*
+ * 展开那一下走回弹：transition 在新状态上计算，折叠时由下面那条换成收起曲线。
+ * 只盖 timing-function，时长 / 延迟 / reduced-motion 仍归基础规则管。
+ */
+.pane:not([data-peek='true']) {
+  transition-timing-function:
+    var(--fold-open-ease),
+    var(--fold-open-ease);
+}
+
+/*
+ * 这一页左侧的「悬浮面板」：白底 + 细边 + 柔影。
+ *
+ * ★ z 5（原 2）：窄档里它是**浮在详情之上**的，得压过详情里那些带层级的零件
+ *   （俯视图的塔图 z 2 / 白色箭头 z 3；那两个已经用 `isolation` 关回图里了，
+ *   这里是第二道闸 —— 页面里再出现 z 3/4 的东西也不该钻到列表上面）。
+ *   仍远低于全站浮层（§层表：40 模态框 … 96 通知），不会挡住它们。
+ */
+.side {
+  position: relative;
+  z-index: 5;
+  /* ★ grid 子项默认 `min-width: auto`，会被里面定宽 340 的 `.sideBody` 顶住 ——
+     没有这一条，列宽缩到 44 时盒子还是 340，列表整块溢到详情上面（2026-10-27 实测） */
+  min-width: 0;
+  min-height: 0;
+  /*
+   * 宽度 = 「折了多少」：
+   *   · 宽档：**不写 width** —— grid 项默认 stretch，轨道多宽它就多宽（轨道读 `--side-w`）。
+   *     这也是性能条款：`.side` 不读那个每帧变的变量，变量就不必继承出去。
+   *   · 窄档：它本来就绝对定位，宽度就是滑盖的进出（容器查询里写了 width）。
+   * 过渡只动这条宽度（真实布局），不动 transform —— 列表里的行因此一直是可读的实字。
+   */
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  /* 折起来时阴影收掉（深色主题那道影很重，硬切会闪）；只给 80ms，别让它跟着整段动画重绘 */
+  transition: box-shadow 80ms linear;
+  /*
+   * 内部布局自成一块：宽度每帧都在变，没这一条时 WebKit 会连它后面的详情区
+   * 一起重新排（面板里那 21 行列表跟着量一遍）—— 折/展的顿感多半出在这儿。
+   * 不用 `paint`：那会把面板自己的阴影剪掉。
+   */
+  contain: layout;
+}
+
+.sideHead {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /*
+   * 左内衬 12（不是 18）：栏头第一颗是「收起」按钮，20px 宽 ⇒ 中心 x = 22，
+   * 正好是折起来后那条 44px 脊的中心 —— 收起 / 展开在**同一个位置**点
+   * （2026-10-30 作者：「按钮都放在左边吧，这样我的鼠标不用来回」）。
+   */
+  padding: 16px 18px 10px 12px;
+}
+
+/* 眉题：小字距灰字（CardFrame 的 .eyebrow 语言） */
+.sideLb {
+  font-size: var(--fs-label);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* 条数：跟在后面的灰字，不做成签 */
+.sideCnt {
+  margin-left: auto;
+  font-size: var(--fs-label);
+  font-weight: 400;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/*
+ * 栏头那颗「收起」（2026-10-27；2026-10-30 挪到栏头最左）：20px 小方钮，
+ * 灰字档、悬停才上色 —— 它是这一栏的**结构动作**，不是页头上那两颗业务按钮，
+ * 所以不套 `.btn`（同"动作按钮一律文字"那条的反面：这里只有图标，长在眉题那一行里）。
+ */
+.sideFold {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.sideFold:hover {
+  background: var(--surface-sunken);
+  color: var(--text-1);
+}
+
+/* `chevronDown` 转 90° = 朝左（"往左收起来"）—— 形状只有一颗，转向走 CSS */
+.sideFoldIcon {
+  display: block;
+  transform: rotate(90deg);
+  transform-origin: 50% 50%;
+}
+
+/* ---- 工具区：搜索框 + 状态筛选胶囊 ---- */
+
+.sideTools {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 18px 12px;
+}
+
+.searchBox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-sunken);
+}
+
+.searchBox:focus-within {
+  border-color: var(--accent);
+  /* 聚焦底走 --glass（浅色 = 白玻璃，深色 = 磨砂黑玻璃）——
+     原先写死的 #fff 在深色里是"点进去整条发白"（2026-10-12 深色第二遍） */
+  background: var(--glass);
+}
+
+.searchIcon {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: var(--fs-body);
+  color: var(--text-1);
+  outline: none;
+
+  /* 全局 body 那层 user-select: none 是去"网页感"的，输入框是例外 */
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.searchInput::placeholder {
+  color: var(--text-3);
+}
+
+/*
+ * 筛选：几颗胶囊各带计数，当前那颗绿浅底；星标那颗也在同一行。
+ * 宽度按展开终态定死（面板 340 − 左右各 18）：折/展时外壳宽度每帧在变，
+ * 这里不跟着量，胶囊才不会在过程中换行、把工具区撑高一截。
+ */
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  width: 304px;
+}
+
+/* 四颗要挤进 304px（面板 340 − 左右各 18）：内衬比从前收窄 1px，字与码不变 */
+.filterPill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  /* 实的白走 --surface-solid（2026-10-12 深色第二遍）：原先写死 #fff，
+     深色里三颗筛选胶囊是白底 + 浅灰字，既刺眼又读不清 */
+  background: var(--surface-solid);
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  white-space: nowrap;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.filterPill:hover {
+  border-color: var(--line-strong);
+  color: var(--text-1);
+}
+
+/* 「当前这颗」用描边加粗（global.css 的铁律：状态不许改变盒子尺寸） */
+.filterPill[data-on='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  text-shadow: var(--state-bold);
+}
+
+.filterPill b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 日期分组：日历小图标 + 「今天 · 2026-10-11」+ 折叠箭头 ---- */
+
+.sideList {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0 0 8px;
+}
+
+/* 分组头是**按钮**（点一下折叠这一组），不是标题行 */
+.dayRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 18px 6px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dayRow:hover {
+  color: var(--text-2);
+}
+
+.dayIcon {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.dayName {
+  white-space: nowrap;
+}
+
+/* 日期行底下那条横线 */
+.dayRow::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  margin-left: 2px;
+  background: var(--line);
+}
+
+/* 折叠箭头 */
+.dayChev {
+  flex-shrink: 0;
+  margin-left: 8px;
+  color: var(--text-3);
+  transition: transform 0.18s ease;
+}
+
+.dayRow[data-collapsed='true'] .dayChev {
+  transform: rotate(180deg);
+}
+
+.dayList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ---- 记录行：标星一颗 + 两层信息 ---- */
+
+/*
+ * 一行 = 两块（标星按钮 + 内容按钮）。底色 / 悬停 / 选中的色带挂在**这一层**，
+ * 两块各自透明 —— 色带才是通长的那一条，不会在按钮接缝处断开。
+ *
+ * ★ 这一层自己也接点击（2026-12-06）：两圈内衬（上下 10 / 左右 18）与两钮之间的
+ *   11px 缝不属于任何按钮，原来悬停会亮、点下去却没反应（作者：「整一个列表那一行
+ *   都能点到」）。`cursor` 一并给上，让这圈空白读起来也是这一行的一部分。
+ */
+.sideItem {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--hairline);
+  cursor: pointer;
+}
+
+.sideItem:hover {
+  background: var(--surface-sunken);
+}
+
+.sideItem[data-on='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.sideRow {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/*
+ * 左边那颗方图标位：**未标星是文件、标了是星**（作者 2026-11-18：「左边那个文件图标
+ * 可以变成一个星星的图标，方便找」）。
+ *
+ * 未标星时鼠标落到这一行、或键盘停在它上面，才换成空心星 —— 不这样，谁也想不道
+ * 那颗文件图标能点；标过的常驻橙黄实心星，一眼扫得到。两颗字形叠在同一个格子里
+ * （只切 `display`），盒子尺寸全程不变。
+ */
+.starBtn {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.starBtn:hover {
+  color: var(--text-2);
+}
+
+.starBtn[data-starred='true'] {
+  color: var(--star);
+  background: var(--star-soft);
+}
+
+.starFile,
+.starGlyph {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+}
+
+.starGlyph {
+  display: none;
+}
+
+.sideItem:hover .starFile,
+.starBtn:focus-visible .starFile,
+.starBtn[data-starred='true'] .starFile {
+  display: none;
+}
+
+.sideItem:hover .starGlyph,
+.starBtn:focus-visible .starGlyph,
+.starBtn[data-starred='true'] .starGlyph {
+  display: grid;
+}
+
+/*
+ * 焦点不另画外圈（全站口径，见 `global.css` 那条）：键盘停上来时字形已经从文件
+ * 换成星，那就是"焦点在这里"的答案。
+ */
+.starBtn:focus-visible {
+  outline: none;
+}
+
+
+.rowMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* 第一层：文件名 + 状态 */
+.rowTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/*
+ * 文件名：长名「尾段保真」—— 尾段（.gcode 与末尾几个字）钉住不缩，
+ * 前段自己收省略号（`.fHead`）。全名在 title 提示里。
+ */
+.sideFile {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.fHead {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fTail {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* 状态：小圆点 + 成功/失败 两个字（颜色即语义） */
+.rowStatus {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rowStatus[data-ok='true'] {
+  color: var(--accent-deep);
+}
+
+.rowStatus[data-ok='false'] {
+  color: var(--danger);
+}
+
+.stDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+/* 第二层：时间 · 预设 · 机型 + 耗时 */
+.rowSub {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.rowMeta {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sideDur {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 列表里没有匹配项时的一句话 */
+.listEmpty {
+  margin: 0;
+  padding: 22px 18px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  text-align: center;
+}
+
+/* ============ 右：详情 ============ */
+
+.scrim {
+  display: none;
+}
+
+/*
+ * 详情的正文**整块可选中**（作者 2026-10-11：「文件名、这些数值，我都要能拖选复制」）。
+ *
+ * 全局那层是关着的（`global.css` 的 `body { user-select: none }`，为的是去掉"网页感"），
+ * 这一屏是给人抄的地方，所以在这里打开 —— 一处打开，文件名 / 分组摘要 / 每个字段的
+ * 值 / 管线每一步的字 / 错误原文全都能拖，而且**各格是分开的**：从哪个值上按下就选哪个，
+ * 不会一带带一片。
+ *
+ * `cursor: text` 一并给上：光标不变的话没人知道这里能拖（下面页签再把它收回 default）。
+ */
+.main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: text;
+  -webkit-user-select: text;  cursor: text;
+  /*
+   * 详情区自成一块（2026-10-29）：折/展时它的宽度每帧都在变，文字重排本来就躲不掉，
+   * 但重排与重绘只该发生在这一块里 —— 不要让它的变化把整页（含左栏列表）一起带重。
+   * 放大层走 portal（`ZoomLayer` 挂在 body），不受这条裁剪影响。
+   */
+  contain: layout paint;
+}
+
+/*
+ * 详情正文（页签 + 面板）换一条时怎么走（2026-12-06）。
+ *
+ * 本地读一份 `_meta.json` 只隔一两帧，骨架立不住、只会闪一下（作者：
+ * 「它闪这么快都不像骨架了」）。所以换一条记录**不塌成骨架 / 空态**：
+ *
+ *   ① 旧内容带 `data-stale` 先**淡出**（120ms，`DETAIL_OUT_MS` 那个数）；
+ *   ② 新的等它落到底才挂上来，再**淡入**（220ms）。
+ *
+ * 第一版只做了②、旧的同一帧被摘掉，看着还是「闪一下」（作者 2026-12-06 第二次点它：
+ * 「不是那种非常淡淡的消失，淡淡的出现」）。两段都走，中间没有硬换的那一帧。
+ *
+ * ★ 旧层的 `DETAIL_OUT_MS` 与 `PageReport.tsx` 里那个常量是同一个数，改一处要同时改另一处。
+ * ★ 淡出层 `pointer-events: none`：正在退场的内容不该再吃点击。
+ * ★ `key` 按记录 id 换（见 PageReport）；同一条的补读（打印时间回填 / 刷新）不重放。
+ */
+.detailBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: detail-in 220ms ease-out both;
+}
+
+.detailBody[data-stale='true'] {
+  animation: detail-out 120ms ease-out both;
+  pointer-events: none;
+}
+
+@keyframes detail-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes detail-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detailBody,
+  .detailBody[data-stale='true'] {
+    animation: none;
+  }
+}
+
+.mainHead {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 2px 4px;
+}
+
+/* 详情头的文件名：同列表那套「尾段保真」 */
+.mainFile {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-1);
+  min-width: 0;
+  display: flex;
+}
+
+.mainFile .fHead {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mainFile .fTail {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.chip {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: var(--fs-label);
+  font-weight: 500;
+}
+
+.chipBad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* 时间：**文件名下面一行的副标题**（不再吊在最右） */
+.mainWhen {
+  order: 3;
+  flex-basis: 100%;
+  flex-shrink: 0;
+  margin-left: 0;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * 内核：时间下面第三行 —— 这条记录是哪一个内核处理的（版本 + 编译时刻）。
+ * 比时间再淡一档：它是"追查用"的事实，不是一眼要看的结论；没有就整行不占位。
+ */
+.mainKernel {
+  order: 4;
+  flex-basis: 100%;
+  flex-shrink: 0;
+  margin-top: -2px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * 页签是**控件**，不跟着正文一起可选中：点一下就是切页，拖出一块蓝只会碍事
+ * （文本光标也从 `.main` 那儿收回来，按在页签上还是手型）。
+ */
+.tabs {
+  flex-shrink: 0;
+  display: flex;
+  gap: 2px;
+  padding: 6px 2px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  user-select: none;
+  -webkit-user-select: none;  cursor: default;
+}
+
+.tab {
+  appearance: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: var(--fs-body);
+  color: var(--text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab[data-on='true'] {
+  color: var(--text-1);
+  font-weight: 500;
+  border-bottom-color: var(--accent);
+}
+
+/* 警告页签跟着警告组一起用琥珀，没选中时也能从一排灰页签里认出来 */
+.tab[data-tone='warn'] {
+  color: var(--warn-ink);
+}
+
+.tab[data-tone='warn'][data-on='true'] {
+  color: var(--warn-ink);
+  border-bottom-color: var(--warn-ink);
+}
+
+.panels {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 2px 28px;
+}
+
+.panel {
+  display: none;
+  margin-bottom: 18px;
+}
+
+.panel[data-on='true'] {
+  display: block;
+}
+
+.panel:last-child {
+  margin-bottom: 0;
+}
+
+/* 折叠态：只留组头那一行，正文整块收起（点组头展开，见 `.grpToggle`） */
+.panel[data-collapsed='true'] > :not(.grpBar) {
+  display: none;
+}
+
+/*
+ * 组分隔：**横线**（组名 + 摘要坐在一条线上）—— 不是气泡。
+ *
+ * ★ 对齐口径（2026-10-12 作者：「这些图标没有对齐」）：整条**居中**，不用 `baseline`。
+ *   图标是**替换元素**，它的基线就是 svg 盒子底边；文字基线在字墨里偏下，
+ *   两者 `baseline` 一对齐，图标必然相对文字上浮 —— 这就是截图里三个图标
+ *   各自高低不一的那种歪。而且 svg 默认 `inline` 会按行盒算高度，
+ *   图标盒与文字行盒还差一层 leading，`baseline` 下这段差也各算各的。
+ *   改成 `align-items: center` + 图标盒定高（同 `global.css` 里
+ *   「按钮/胶囊字重心」那条思路：几何对齐归几何，别交给基线）：
+ *   图标盒 `--grp-ico` 与图标自身等高，居中后图标中线 = 组名行盒中线，三组一条线。
+ */
+.grpBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+  padding: 2px 0;
+
+  /*
+   * 量尺挂在**这一层**：组名 `b`、摘要、图标盒都读同一条 var。
+   * ★ 定义在 `.grpIcon` 上行不通 —— 那是 `b` 的**兄弟**，自定义属性只沿 DOM 往下走，
+   *   兄弟拿不到 ⇒ `var(--grp-ico)` 落在 `b` 上是未解析的，`line-height` 静默回落。
+   */
+  --grp-ico: 15px;
+}
+
+/* 组头可点折叠：图标 + 组名 + 摘要 + 箭头坐在一颗按钮里，右端那颗动作另摆 */
+.grpToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.grpToggle:focus {
+  outline: none;
+}
+
+.grpToggle:hover .grpChev,
+.grpToggle:focus-visible .grpChev {
+  color: var(--text-1);
+}
+
+.grpChev {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--text-3);
+  transition: transform 0.18s ease;
+}
+
+.panel[data-collapsed='true'] .grpChev {
+  transform: rotate(-90deg);
+}
+
+.grpBar b {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text-1);
+  /* 组名行盒高度写死成图标盒高：居中才有确定的"中"，不随字体度量漂 */
+  line-height: var(--grp-ico);
+}
+
+/* 组小图标：跟组名一排，扫一眼找得到组 */
+.grpIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--grp-ico);
+  height: var(--grp-ico);
+  margin-right: -2px;
+  color: var(--text-2);
+}
+
+/* 图标按盒子给尺寸，`inline` 的行盒额外高度不参与布局 */
+.grpIcon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.grpSum {
+  /* 摘要是小一号的字，行盒高度也锚到图标盒高：居中时与组名同一条中线 */
+  min-width: 0;
+  max-width: 100%;
+  line-height: var(--grp-ico);
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.grpBar::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  align-self: center;
+  background: var(--line-strong);
+}
+
+/*
+ * 碰撞组那一格：**左图右话**（2026-11-04 作者：「右侧有空位，你可以把这些文案呀，
+ * 那个设置按钮啊，也放到右侧了」）。
+ *
+ * 俯视图从 2026-10-18 起就只画到 240 宽（缩略图，细节走点击放大），而这一栏有
+ * 六百多像素 —— 右边半屏原本是空的。这一句提示正好填那儿：不再占掉横下一整条。
+ *
+ * ★ `flex-wrap`：窄窗里右边塞不下就掉到图下面（原来的样子），不挤成一条细缝。
+ */
+.collisionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px 18px;
+}
+
+.collisionMapCell {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+/*
+ * 碰撞组的收尾提示（2026-11-04 作者：「碰撞失败的页面可以加一个提示，在设置可以打开
+ * 智能塔位置」）：一句小字 + 一个去处，住在俯视图右边那一半。
+ *
+ * ★ 不画成警示条：这一页已经用红/橙说清了"失败了"，这一句是**下次怎么办**，
+ *   语气要平（`--text-3`、小字）。
+ * ★ 按钮用 `currentcolor` 描边（与预设页横幅那颗同一条做法），深浅色都不写死。
+ */
+.collisionHint {
+  flex: 1 1 220px;
+  min-width: 0;
+  /* 图下面那条基线：与左栏俯视图的上沿齐平，不要吊在半空 */
+  padding-top: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: var(--fs-label);
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+.collisionHintText {
+  margin: 0;
+}
+
+.collisionHintGo {
+  flex-shrink: 0;
+  padding: 2px 10px 3px;
+  border: 1px solid currentcolor;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.collisionHintGo:hover {
+  color: var(--text-1);
+}
+
+.collisionHintGo:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px currentcolor;
+}
+
+/*
+ * 键值表（作者 2026-10-11：「左侧是字段，右侧是参数」）—— **一张两列表**：
+ * 字段一列、参数一列，同一组里的值从同一条竖线起排。
+ *
+ * ★ 原来是**每行各自一个 grid**（`max-content 1fr`）：列宽按各自那行的标签算，
+ *   于是每个值的起头 x 都不一样，整块看着歪。现在行盒 `display: contents` 下场，
+ *   dt/dd 直接落进这一张表 —— 字段列只有一条命，组内自然对齐。
+ *
+ * 字段列宽锚在 `--fs-label`（字段那一行的字号，随窗口连续缩放）上：够放最长的那类
+ * 中文标签（8 个全角字，如「打印时间（估算）」），所以**各组**的列宽也是同一把尺子，
+ * 组与组之间那条竖线不跳。`max-content` 是兜底：以后真来个更长的标签，让它那一组
+ * 自己长，不裁字、不叠到值上。
+ */
+.kv {
+  --kv-lb: calc(var(--fs-label) * 8.6 + 2px);
+
+  display: grid;
+  grid-template-columns: minmax(var(--kv-lb), max-content) minmax(0, 1fr);
+  column-gap: 22px;
+  row-gap: 8px;
+  align-items: baseline;
+  margin: 0;
+}
+
+/* 行盒只剩分组的意思（dt/dd 得成对儿）：下场，格子由它俩当 */
+.kvRow {
+  display: contents;
+}
+
+/* 组内小节标题（2026-11-04，只给「擦料塔」用：MKP 一框、切片软件一框）。
+   `.kv` 是两列网格、`.kvRow` 是 `display: contents` —— 这一格必须自己跨满两列，
+   否则它会缩在左列里、右边空一大块。 */
+.subTitle {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--hairline);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.subTitle:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.kvRow dt {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.kvRow dd {
+  margin: 0;
+  font-size: var(--fs-body);
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* 耗材一行一个槽，保留内核给的那份换行 */
+/* 笔偏移相较上一次后处理变了：新值绿色、括号里的旧值保持白色（2026-12-24） */
+.offsetChanged {
+  color: var(--ask-ink);
+}
+
+.offsetPrev {
+  margin-left: 6px;
+  color: var(--text-1);
+}
+
+.materialCell {
+  white-space: pre-line;
+}
+
+/*
+ * 行尾那颗「打开位置」（2026-12-06，文件与校验那三行）：
+ * 只换颜色不画外圈 —— 与全站焦点/选中同一条；路径本身不截断，按钮跟在它后面。
+ */
+.rowReveal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  vertical-align: -3px;
+}
+
+.rowReveal:hover,
+.rowReveal:focus-visible {
+  color: var(--accent);
+  background: none;
+  outline: none;
+}
+
+/*
+ * 警告组：组名那一行与正文整块都是琥珀。面 / 墨 / 描边走 --warn-*，深浅两套自动
+ * 都对；只挂在 data-tone='warn' 这一组上，别的组一个字不动。
+ */
+.panel[data-tone='warn'] .grpBar b,
+.panel[data-tone='warn'] .grpIcon,
+.panel[data-tone='warn'] .grpSum {
+  color: var(--warn-ink);
+}
+
+.panel[data-tone='warn'] .grpBar::after {
+  background: var(--warn-line);
+}
+
+/*
+ * 警告正文（2026-11-09）：**满宽一整块**，不再走 `.kv` 的两列（序号 | 正文）。
+ *
+ * 那个字段列在别的组是"对齐用的尺子"，在这一组换不来任何对齐好处 —— 琥珀卡自带
+ * 边框，竖线本来就不跟别组连；它只吃掉八个多字的宽度，而警告恰恰是整页最长的一类
+ * 句子（作者：「他这样子左右放好，还是说他撑满整个这个宽度」）。
+ *
+ * 语气按**提示条**来，不按"表格里的一行"：面 / 线 / 墨三笔与全站那几处警告块同源
+ * （`NoteBar` / `NoticeHero` / 设置页的 `.dangerNote`），半径用卡片那一档。
+ */
+.warnList {
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-md);
+  background: var(--warn-surface);
+  color: var(--warn-ink);
+  /* 数字自己画（`.warnNo`），列表标记不要 */
+  list-style: none;
+}
+
+.warnItem {
+  font-size: var(--fs-body);
+  /* 长段中文的呼吸：与模态框那张警告卡的正文同一条（1.65 + 0.2px） */
+  line-height: 1.65;
+  letter-spacing: 0.2px;
+  /* 琥珀做底子，不把每个字都点到最亮 —— 与 hero 正文同一档 */
+  opacity: 0.88;
+  /* 长句里夹的路径 / 文件名不许把卡片撑破（与 `.kvRow dd` 同一条） */
+  overflow-wrap: anywhere;
+}
+
+/* 多条之间用一条发丝线分组：比"只是多空一行"更清楚谁到哪儿结束 */
+.warnItem + .warnItem {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--warn-line);
+}
+
+/*
+ * 行首序号（多条才有）。多条时每条切成"序号 | 正文"两栏 —— **挂起缩进**：
+ * 一条折行时续行对齐正文，不回到序号底下（那会让第一行比后面几行多出两个字，
+ * 读起来像另一段）。单条时不切栏：正文要占满整行。
+ */
+.warnList[data-many='true'] .warnItem {
+  display: grid;
+  grid-template-columns: 1.4em minmax(0, 1fr);
+  column-gap: 0.3em;
+}
+
+.warnNo {
+  /* 比正文弱一档：它是路标，不是内容 */
+  opacity: 0.62;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 管线：一步一行，步里的说明跟在下面 */
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.step {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.step:last-child {
+  border-bottom: 0;
+}
+
+.stepHead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: var(--fs-body);
+}
+
+.stepHead b {
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.stepMs {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 失败 / 取消记录里「停在这一步」的记号：失败红、取消中性（不是它的错）。
+   排在耗时右边（耗时那条的 `margin-left:auto` 把这一对一起推到行尾） */
+.stepBad {
+  margin-left: 8px;
+  flex-shrink: 0;
+  font-size: var(--fs-label);
+  color: var(--danger);
+}
+
+.stepStopped {
+  margin-left: 8px;
+  flex-shrink: 0;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.stepMsg {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+/* 每步自报的多行事实（`\n` 分行，`pre-line` 原样铺）—— 比 message 深一档 */
+.stepDetail {
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  line-height: 1.65;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+/* ============ 空态 / 错误态（照旧） ============ */
+
+/*
+ * 空状态（2026-10-28 作者：「报告页面空着的时候不好看」）。
+ *
+ * 原来是「顶部一条虚线框 + 一句长句」，下面整片空 —— 视线贴着顶栏，读完就没了。
+ * 现在整块垂直居中：图形 + 标题 + 一句怎么才有记录，页面中间有落点。
+ */
+.emptyState {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  padding: 32px 24px 72px;
+  text-align: center;
+}
+
+.emptyArt {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 6px;
+  color: var(--text-3);
+  opacity: 0.5;
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.emptyHint {
+  margin: 0;
+  max-width: 460px;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--text-2);
+}
+
+.empty {
+  margin: 0;
+  padding: 28px 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-lg);
+  font-size: var(--fs-body);
+  color: var(--text-2);
+  line-height: 1.7;
+}
+
+.err {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--fs-body);
+  line-height: 1.7;
+}
+
+/* ============ 折叠：同一个面板变窄（2026-10-27 第三版 / 2026-10-29 加回过程） ============ */
+
+/*
+ * 作者：「不要有两个的感觉，就感觉是一个整体，只是被折到里面了和伸出来这种感觉」。
+ *
+ * 所以**没有第二个元素**：`<nav class="side">` 就是那只盒子，340 ⇄ 44 都是它。
+ * 盒子里的 `.sideBody`（真正的列表）**定宽不塌**：外壳收窄时它不重排、只被裁 ——
+ * 看起来是抽屉被推进去，而不是"列表被挤成一团"。折到位时显形的是盒子里那张脸
+ * `.sideFace`（44px、钉在左缘、竖排眉题）。
+ *
+ * 两档共用这一套，差别只在盒子的宽度由谁给：
+ *   · 宽档：首列 auto 读 `.side` 自己的 width；
+ *   · 窄档：盒子绝对定位，宽度就是滑盖的进出。
+ *
+ * ★★ 2026-10-30 定稿（作者连否三版）：**只有宽度在动，文字一概不做淡入淡出、也不滑**。
+ *
+ *   ① 交叉淡入淡出（10-29）→ 作者：「出现的同时也在同时消失」，两层半透明叠着；
+ *   ② 列表整块往左滑走再换字（10-30 上午）→ 作者：「整个侧边的往左消失了之后，
+ *      再出现那一个文字，感觉也不是很舒服」（中间有一段时间整栏是空的）。
+ *
+ *   现在的做法就是 iOS 折叠抽屉最朴素那一种：列表**不透明、不位移、不淡出**，
+ *   只是被外壳裁切（`overflow: hidden`）；宽度收到 44 的那一帧，列表先退场、
+ *   脊紧接着换上来（`visibility` 的延迟 + 负延迟，**零时长**，不是淡入）。
+ *   所以整个过程里用户只会看到「一条边往左走」，被裁掉的行是被裁掉的，不是"化掉"的。
+ */
+/*
+ * 折到底：轨道到 44，左内衬同时收到 0（脊贴窗口左缘，见 `.side` 收起那条）。
+ * 两者同一条 transition ⇒ 面板一边变窄一边往外贴。
+ */
+.pane[data-peek='true'] {
+  --side-w: 44px;
+  padding-left: 0;
+  /* 收起也带一点回弹，比展开轻：44 的脊经不起大过冲 */
+  transition-timing-function:
+    var(--fold-close-ease),
+    var(--fold-close-ease);
+}
+
+/*
+ * 收起态 = **贴左缘的一条脊**，不是一块浮在页面里的小卡片（2026-10-30 作者圈图：
+ * 「不像一个整体，它这一个是一个单独的这样子出现的」）。
+ *
+ * 对照物是窄档：那边收起后就是 `left: 0` + `0 r-lg r-lg 0` 的直角贴边脊 —— 作者一直说
+ * 窄的没问题。宽档以前只把宽度收到 44，四角圆角 + 四周描边 + 左边还留着 22px 内衬，
+ * 于是看起来像页面里"多长出来一个小方块"。
+ *
+ * 所以收起时三件事一起做（与宽度同一条时长/曲线，见 `.pane` 的 padding-left）：
+ *   ① 左边贴到窗口缘（靠 `.pane` 的 `padding-left: 0`）；
+ *   ② 左边直角、去掉左侧描边；
+ *   ③ 阴影收掉（阴影本来就让"贴边"读成"浮起"）。
+ */
+.pane[data-peek='true'] .side {
+  box-shadow: none;
+  border-radius: 0 var(--r-lg) var(--r-lg) 0;
+  border-left-color: transparent;
+}
+
+/*
+ * 列表本体：外壳窄了它就被裁（`overflow: hidden` 在 `.side` 上），行因此永不重排 ——
+ * 收起来的过程就是"一条边往左走"，列表本身不淡、不滑。
+ *
+ * ★ 有实底 + `z-index: 1`（压在 `.sideFace` 的 0 上）：展开态它把脊完整盖住，
+ *   折叠时也保证"露出 44px 时看到的是脊，不是列表右半截"。
+ */
+.sideBody {
+  flex: 1;
+  min-width: 340px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  z-index: 1;
+  background: var(--surface-solid);
+  /* 列表自己一块：行不重排、也不让它的重绘漏到面板外面 */
+  contain: layout paint;
+  /*
+   * 折/展的**前段**：列表自己淡出（0~70%），不是被裁到最后才突然没了。
+   * 展开时反过来、但**推迟 30% 才起步** —— 让脊先退，列表再回来，两者错开。
+   *
+   * ★ `visibility` 这条**不许带 delay**（2026-10-31）。它只在"离开"方向需要延迟
+   *   （等淡出放完再收焦点），那一条写在两个折叠态规则里；基础规则是"回来"的方向，
+   *   必须 `0s`。
+   *
+   *   原来这里写的是 `visibility 0s linear var(--fold-ms)`（180ms delay），后果：
+   *   `App.module.css` 的 `.pageSlot[data-hidden] *` 会给隐藏页的**所有后代**上
+   *   `visibility: hidden !important`（防浮层透页）；切回报告页时那条一撤，
+   *   `.sideBody` 从 hidden → visible 要走自己的 transition，被这条 delay 拖住 180ms。
+   *   表现就是作者 2026-10-31 那张图：左栏白卡已经 340 宽、里面**一个字都没有**，
+   *   等半拍才整体冒出来（WebKit 上更久，看着像闪一下）。
+   */
+  transition:
+    opacity calc(var(--fold-ms) * 0.7) var(--fold-ease) calc(var(--fold-ms) * 0.3),
+    visibility 0s linear;
+}
+
+/*
+ * 折叠：列表 0~70% 淡出（同时被外壳裁着，两个效果叠在一起 —— 一边被推走一边化掉），
+ * 之后 `visibility` 到点再关（此时早就 0 不透明度了，关掉只是为了不挡 Tab / 点按）。
+ */
+.pane[data-peek='true'] .sideBody {
+  opacity: 0;
+  visibility: hidden;
+  /* 退场之后也点不到：否则刚点「收起」还会误触到行首 */
+  pointer-events: none;
+  transition:
+    opacity calc(var(--fold-ms) * 0.7) var(--fold-ease),
+    visibility 0s linear var(--fold-ms);
+}
+
+/*
+ * 折起来时露出的那张脸：钉在盒子左缘的 44px，**常驻在列表下层**（z 0）。
+ *
+ * ★ 2026-10-30 第五版（作者：「可能你加一个渐入渐出的效果」）：**错开淡入淡出**。
+ *   折叠时列表先走（0~70% 淡出），脊**后半段**才淡入（40%~100%）——
+ *   两条只在中间重叠约 0.3 个时长，不是"整块同时两套字"，也不是"先全没、再冒出字"。
+ *   展开时反向：脊 0~60% 退，列表 30%~100% 回来。
+ *   （前几版都被否：全程同时交叉 = "出现的同时也在同时消失"；硬切 = "突然出现"；
+ *    整体旋转 90° = "把后面的挡住了"。）
+ * ★ 宽度钉死 44（不铺满外壳）：收窄过程中外壳还宽着，脸若铺满，竖排字会在宽盒子
+ *   中间晃一下 —— 钉在左缘才像"抽屉上的一条脊"。
+ * ★ 展开态它是 `visibility: hidden`（**无过渡、立即**）：列表的第一帧就已经铺在它
+ *   上面，它退不退场都看不见；而「立刻藏」让 Tab 永远停不到一块看不见的按钮上。
+ */
+.sideFace {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  /*
+   * 上内衬 20（不是 14）：箭头 12px ⇒ 中心 y = 26，与展开态栏头那颗「收起」
+   * （padding-top 16 + 20/2）同一条水平线 —— 收起后鼠标原地一按就是展开。
+   */
+  padding: 20px 0 12px;
+  border: 0;
+  background: var(--surface-solid);
+  color: var(--text-3);
+  font: inherit;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  /* 展开：脊 0~60% 先退场（列表 30% 之后才回来，见 `.sideBody` 那条） */
+  transition:
+    opacity calc(var(--fold-ms) * 0.6) var(--fold-ease),
+    visibility 0s linear var(--fold-ms);
+}
+
+.sideFace:hover {
+  background: var(--surface-sunken);
+  color: var(--text-1);
+}
+
+/*
+ * 脊上的箭头**朝右**（拉出来）：`chevronDown` 转 -90°。
+ * 展开态那颗是 +90°（朝左 = 收进去），两颗正好是一对反向的箭头 —— 这个位置上的
+ * 动作只有"收 / 放"，箭头指哪边就是抽屉要去哪边。
+ */
+.sideFaceIcon {
+  display: block;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+}
+
+/* 竖排的眉题（与 `.sideLb` 同一档字）：字是**固定竖排**的，折展全程位置不变 */
+.sideFaceLb {
+  writing-mode: vertical-rl;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+/* 条数：竖排底下那一格（`margin-top: auto` 把它推到脊的最下端） */
+.sideFaceCnt {
+  margin-top: auto;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * 宽档：用户按栏头那颗「收起」才折。
+ *
+ * `visible` 用**负延迟**提前生效 —— 它整段时间都被列表的实底盖着，提前变可见不影响
+ * 观感，却换来一个好处：列表退场（延迟 `--fold-ms`）与脊露面是**同一帧**交接。
+ * 反过来写（脊延迟 `--fold-ms` 才可见）会留下一帧空栏，「侧边消失了之后才出现文字」。
+ */
+.pane[data-peek='true'] .sideFace {
+  opacity: 1;
+  visibility: visible;
+  /* 折叠：**后半段**才淡入（40% 起，100% 到）—— 与列表（0~70%）只重叠一小段 */
+  transition:
+    opacity calc(var(--fold-ms) * 0.6) var(--fold-ease) calc(var(--fold-ms) * 0.4),
+    visibility 0s linear;
+  pointer-events: auto;
+}
+
+/* ============ 窄档：列表滑盖化（只盖内容区 —— 顶部那行字与刷新不动） ============ */
+
+/*
+ * ★ 容器查询要指名道姓（`container-name: report`）：WebView 里跨槽位的匿名
+ * `@container (width < …)` 实测不生效（浏览器里同一份 CSS 却是对的），
+ * 而**具名**查询两处都稳 —— 这条档位切不过来，用户看到的就是「浮层盖着、点了不切换」。
+ */
+/*
+ * 报告页**单独**保留 880 这一道断点（2026-12-06 作者：「常驻双栏，但断点只在这一处」）：
+ * 宽窗列表常驻左边、可折成竖脊；窄窗才收成浮层抽屉。其它页面仍是一套固定版式。
+ */
+@container report (width < 880px) {
+  .pane {
+    /* 收起时露出 44px 的窄轨，主区整体让开这一条 */
+    grid-template-columns: 1fr;
+    padding-left: 56px;
+  }
+
+  /*
+   * 窄档不收那 56px：这一档的面板本来就是 `left: 0` 的浮层，详情区必须一直让开
+   * 44px 的脊，否则收起后正文会被脊压住。基础段那条 `.pane[data-peek='true']`
+   * （特异性更高）收左内衬是为宽档的"贴边脊"，这里补回来。
+   */
+  .pane[data-peek='true'] {
+    padding-left: 56px;
+  }
+
+  /*
+   * ★ 不动 `.head` / `.sub`：窄窗里顶部照样一行小灰字 + 刷新靠右（见下面 `.side` 的 top）。
+   *   2026-10-29 第二版：收起态下这条脊**从页头下面开始**，不再拿 padding 去给一行
+   *   不属于抽屉的字让位（那版里 `.head` 的 padding-left 在某些窗口下没盖住字首）。
+   */
+
+  /*
+   * 遮罩与面板**同一条时长、同一条曲线**（2026-10-29）：面板收窄时背景跟着一起亮，
+   * 收完的那一帧正好全亮 —— 谁也不会单独留在场上（上一版面板瞬切、遮罩却慢慢淡，
+   * 于是"面板已经没了、页面还在自己变亮"，作者说别扭）。
+   */
+  .scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: rgb(16 24 32 / 28%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--fold-ms) var(--fold-ease);
+  }
+
+  /*
+   * 开盖只认 `.side` 自己的状态（相邻兄弟）—— 不靠 JS 同步第二份状态。
+   * DOM 顺序必须是 side → scrim → main。
+   */
+  /* ★ `:not([data-peek])`：手动折起来之后面板只剩 44px，遮罩再留着就是"整页发灰"
+     （2026-10-27 作者截图），所以折起来那一刻遮罩必须一起退场 */
+  .pane:not([data-peek='true']) .side[data-open='true'] + .scrim {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /*
+   * 窄档的盒子：收起 44px 只画那张脊，展开 `min(340px, 82%)` 盖在详情上。
+   * 两态之间走 `.side` 的 width 过渡（基础段那条），叠在同一条进度上的还有遮罩、
+   * 列表的淡出与脊的浮现（见下面两条）。
+   */
+  .side {
+    position: absolute;
+    /*
+     * 收起态从页头**下面**起（2026-10-29 第二版）：那一行不属于抽屉，脊不该切它一个字
+     * （作者截图：「上面的字体有点被挡了」）。展开时顶回 0，整块盖住页头 ——
+     * 作者要的「侧边抽屉应该是压着它的」仍然成立，压的是**拉出来的抽屉**，不是那条脊。
+     */
+    top: var(--head-h);
+    left: 0;
+    bottom: 0;
+    width: 44px;
+    border-radius: 0 var(--r-lg) var(--r-lg) 0;
+    /* 宽度不走 `--side-w`（这一档要 `min(340px, 82%)` 这种百分比），自己过渡；
+       top 跟同一条曲线 —— 展开是"顶上去 + 拉出来"一个动作，收起是同一个动作倒放
+       （这条 transition 是整条替换，基础段那条 box-shadow 也要一起带上） */
+    transition:
+      width var(--fold-ms) var(--fold-ease),
+      top var(--fold-ms) var(--fold-ease),
+      box-shadow 80ms linear;
+  }
+
+  /* 展开（且不是手动折叠）：抽屉顶到内容区最上，压住页头那行与三颗按钮 */
+  .side[data-open='true']:not([data-peek='true']) {
+    top: 0;
+  }
+
+  .side[data-open='true'] {
+    width: min(340px, 82%);
+    /* 展开的 width / top 走回弹（与宽档同一条曲线）；第三条保持 box-shadow 的 linear */
+    transition-timing-function:
+      var(--fold-open-ease),
+      var(--fold-open-ease),
+      linear;
+  }
+
+  /*
+   * ★ 2026-10-30：这里原来有一条 `.sideBody { min-width: min(340px, 82cqw) }`
+   *   （列表"不塌"、收窄时只被裁）—— 它与"一收就补上脊"配套，但现在列表是靠**被外壳
+   *   裁切**来收进去的，留着这条定宽反而让它在 44 宽的壳里溢出来、露出右缘那一竖条空白
+   *   （作者截图）。所以并入下面那条 `min-width: 0`：窄档的列表只读外壳宽度。
+   */
+
+  /* 手动折叠优先于展开态：折了就是 44，不管 sideOpen 是不是还留着 true */
+  .pane[data-peek='true'] .side {
+    width: 44px;
+  }
+
+  /*
+   * 窄档的列表**只读外壳宽度**（不写 min-width）：外壳收到 44 时它就是 44，
+   * 多出去的行/字**被行自己裁掉** —— 与宽档"被外壳裁切"看起来是同一种收进去。
+   *
+   * ★ 2026-10-30：原来这里是 `visibility` 一收就藏、到 44px 才换脊，等于让这条
+   *   定宽 340 的列表在 44 宽的壳里**溢出来**（外壳还留着 `overflow: hidden`），
+   *   收起过程中面板右缘会露出一竖条空白，把滚上去的行盖掉。改成互相盖住之后不再有
+   *   那条缝，也顺便把宽/窄两档收成同一套机制。
+   */
+  .sideBody {
+    min-width: 0;
+  }
+
+  /*
+   * 窄档收起 = 列表退场、脊进场。下面两条的数值必须与基础段那两条
+   * （`.pane[data-peek='true'] .sideBody` / `.sideFace`）**逐字一致**：
+   * 那里管"手动折叠"，这里管"窄档收起"，同一个动作的两种触发，过程得一样。
+   */
+  .side:not([data-open='true']) .sideBody {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity calc(var(--fold-ms) * 0.7) var(--fold-ease),
+      visibility 0s linear var(--fold-ms);
+  }
+
+  .side:not([data-open='true']) .sideFace {
+    opacity: 1;
+    visibility: visible;
+    /* 与宽档同一套错峰（见 `.pane[data-peek='true'] .sideFace` 那段）：
+       列表 0~70% 走，脊 40%~100% 来 */
+    transition:
+      opacity calc(var(--fold-ms) * 0.6) var(--fold-ease) calc(var(--fold-ms) * 0.4),
+      visibility 0s linear;
+  }
+
+
+
+  /*
+   * 收起态**不要阴影**（2026-10-29）：贴边那条脊本来不需要浮起感，而大面积圆角阴影
+   * 在宽度每帧变化的动画里要整块重绘 —— WebKit 上这是折/展最贵的一笔。
+   */
+  .side:not([data-open='true']) {
+    box-shadow: none;
+    /* 收起的 width / top 走轻回弹；第三条对应 box-shadow 的 linear */
+    transition-timing-function:
+      var(--fold-close-ease),
+      var(--fold-close-ease),
+      linear;
+  }
+}
+
+/* 折/展：系统说"别动"就一步到位（只留一次极短的淡出，不至于硬闪） */
+@media (prefers-reduced-motion: reduce) {
+  .pane,
+  .side,
+  .sideBody,
+  .sideTags,
+  .sideFace,
+  .scrim {
+    transition-duration: 0.01ms;
+    transition-delay: 0s;
+  }
+}
+
+/* ============ 参数快照（2026-12-06） ============ */
+
+/*
+ * 那一段现在只留三件东西：缺项红字（有才摆）、一颗「查看参数」、原始 JSON 折叠。
+ * 卡片那一套搬进了只读弹框（`SnapshotParamsModal`）—— 这里不再铺折叠列表。
+ */
+.snap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 「查看参数」：与全站次要动作同一张皮（1px 边、悬停只换色） */
+.snapOpen {
+  align-self: flex-start;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.snapOpen:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.snapOpen:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* 这一盘有设置没读到（用了默认值）：红字，摆在参数快照最上面 */
+.snapBad {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--text-1);
+  font-size: var(--fs-label);
+  line-height: 1.65;
+}
+
+.snapIr summary {
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.snapJson {
+  max-height: 280px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text-2);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: calc(var(--fs-label) * 0.92);
+  line-height: 1.5;
+  white-space: pre;
+}
+
+/* ---- 擦料塔俯视图（擦料塔那一组下面那张图） ----
+   图本身是 `CollisionMap`（与「塔位变化」两幅同一份画布，样式在
+   `CollisionMap.module.css`）—— 这里只管"图 + 一句说明"的排布。 */
+
+.plate {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+/* 越界那张图下面那几条「n 号模型：沿箭头方向移动 xx.x mm」（与说明页同一句话） */
+.boundaryList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--fs-label);
+  line-height: 1.6;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.plateNote {
+  flex: 1;
+  min-width: 160px;
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  line-height: 1.7;
+}
+
+.plateBad {
+  color: var(--danger);
+}
+
+/* 组标题行右端那颗动作（「写回预设」）—— 不挤到摘要里 */
+.grpAction {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* 无稀疏层碰撞两幅图（2026-12-21）：独立于旧碰撞位置那一块 */
+.noSparseBoards {
+  margin-top: 10px;
+}

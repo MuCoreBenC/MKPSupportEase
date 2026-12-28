@@ -1,0 +1,116 @@
+# 依赖与产物
+node_modules
+# Vite 的输出目录（**只指根上那一个**）。锚定 `/` 是必须的：裸 `dist` 会匹配任意
+# 层级的 dist 目录，于是把 `presets/delivery/`（正式交付目录，见下）也一起吞了 ——
+# 第十八刀撤掉 `presets/delivery/` 那条忽略却不起作用，就是被这一行拦的。
+/dist
+/dist-ssr
+# 绿色版（`npm run build:portable`）摆出来的那袋货：单 exe + 压好的 zip，不入库
+/dist-portable
+# 预设交付产物 presets/delivery/ **入库**（2026-10-02 第十八刀改判）。
+#
+# 旧裁决是"不入库"——那时把它当成一次性本地构建产物。现在产品契约变了：
+# 它是 **main 上的正式远端交付目录**，客户端 Bootstrap 读的就是
+# `raw.githubusercontent.com/.../main/presets/delivery/source.json`。
+# 所以它必须进库。发布动作 = `npm run publish:presets`（校验 → 一次性分支 → PR → main）。
+#
+# 注意与 `presets/` 源数据的区别：源数据（*.toml / machines/ / registry/）是人维护的；
+# `presets/delivery/` 是机器生成的产物，**只由发布命令动它**，别手工改。
+# 建了 workspace（b04 Task 13）之后，cargo 的产物目录在**仓库根**。
+# 老那一行留着：切换之前留下的 src-tauri/target 还在本机磁盘上，删不删由你
+target
+src-tauri/target
+# 后厨工作台的 cargo 产物目录（**与客户端那份 `target` 分开**，两边才能同时开）。
+# 名字不是 `target`，所以上面那两行管不到它 —— 这一行是必须的。
+# 由来见 scripts/tauri-workbench.mjs 头注释。
+target-workbench
+
+# 安装器（installer/ 是独立 crate）：产物目录与构建时生成的 payload。
+# payload 里是客户端 exe，随版本变，不该进库；安装器源码与界面进库。
+target-installer
+installer/payload.zip
+
+# tsc -b 的增量编译缓存。每次 build 都重写，内容含本机绝对路径 ——
+# 入库只会让每个人的每次构建都产生一条假改动。
+*.tsbuildinfo
+
+# Tauri 生成物：权限 schema 由 build.rs 按 capabilities/ 重新生成，不入库
+src-tauri/gen/schemas
+
+# 本地覆盖
+*.local
+.env
+.env.*
+
+# 后厨工作台的未保存编辑（B03）。草稿是"关掉再开还在那个状态"用的**本机**状态，
+# 入库只会让每次开工作台都产生假改动。
+# 其余 workbench/ 下的东西全部入库 —— 那是开发源数据，就该跟着 git 走。
+workbench/.draft/
+# 基准快照（2026-11-01）：影子树是「从哪一份真源铺出来的」。判"有没有用户的草稿"
+# 靠它做三方对账（影子 / 真源 / 基准）。本机状态，不入库。
+workbench/.draft/base/
+
+# 生成回执（2026-11-01）：**只在内存里**，本来就不落盘。这条是兜底 ——
+# 万一哪天有旧版本又写出来，别让它跟着提交进仓库。
+# 作者原话：「这些不要放到我这个仓库呀，就放临时路径，而且会自动清理，
+# 不需要存起来，它就只是临时展示在内存里面的」。
+workbench/receipts/
+
+# 测试模式（沙箱）那一整棵树（2026-10-08）：`presets/` 的副本 + 沙箱自己的台账。
+# 它是**本机状态** —— 整个目录删掉是安全的（点「从正式拷一份」就回来了），
+# 入库只会把"哪一份才是真的"搅浑。
+workbench/.sandbox/
+
+# 工作台的**回收站**（2026-11-12）：生成时被清掉的旧产物挪到这儿（`prune_orphan_presets`），
+# 是**本机**状态、按时间戳分桶，不是源数据。跟着入库等于每清一次就往仓库塞一份副本
+# （第一次就是这么混进来的：`2026-11-12T07-07-40Z` 那四份旧预设）。
+workbench/.trash/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 探针跑出来的截图（scripts/probes/*.mjs 用 --shots / --shot 写这里）。
+# 它们是"这一次走查的现场"，不是设计稿：要看就当场看，入库只会攒一堆过期的图。
+# 试验场那边也是这个目录名与同一条规矩。
+tmp-shots/
+
+# 一次性脚本的临时落点（移植期间的对账、拼装脚本等）。跑完即删，
+# 留在这儿是为了万一被忘掉时不会混进提交。
+tmp-port/
+
+# 走查现场：探针、日志、截图、取样文件（AGENTS.md §8.3）。本机状态，用完即弃。
+/.scratch/
+
+# 浅色窗底的原型页：本机开着预览用，正式产物是 src/app/assets/hero/breeze-light.svg
+/wave-replica.html
+
+# 编辑器
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# 本机对照用的参考素材（如 mkpse-presets 的一份拷贝）。只读来看、不参与构建，
+# 刻意不入库 —— 它有自己的上游仓库，进来只会变成第二份真源。
+/local-reference/
+
+# AI 工具的本机记忆/状态（codebuddy 等）。设计文档一律住 `docs/` ——
+# 那是文档，这个是工具自己的笔记，入库只会变成另一份会漂移的底账
+# （2026-10-17 清场：`.trae/`、`.comate/`、`.zcodeignore` 都已退役，里面的两份设计文档搬进了 docs/）
+.codebuddy/
+
+# 随包资产的交付根：`tools/assets/sync.mjs` 从 `presets/assets.toml` 的
+# `delivery = 'bundled'` 条目对账产出（生成物，2026-10-03 第一刀）。
+# 它是"客户端随包资产交付结果"，**不入库**：删掉整个目录是安全的，下一次构建会重建。
+# 上一版那两个落点（`src/app/assets/printers/`、`public/assets/`）已退役 ——
+# 同一个东西有两个落点，就等于"盘上哪份是对的"有两个答案。
+client-assets/
+
+# playwright-cli（浏览器验证工具）的会话快照与截图：人工排查用，不入库
+.playwright-cli/
+installer/gen
+installer/payload.xz
+installer/payload.bin
+
+# 更新通知的演示截图（人工核对用，不入库）
+notice-*.png

@@ -1,0 +1,32 @@
+/*
+ * 「怎么办」那一块（见 StaleCatalogHelp.tsx 抬头那段）。
+ *
+ * 用 `--warn-*` 琥珀色：**这是云端校验值没跟上的异常**，不是请用户操作 ——
+ * 与红字（故障标题）同一警示族，不拿"请你挑一件"那套绿色。
+ *
+ * 整块**定宽不撑框**：文案长短与调用方的框尺寸互不相干（同上一次收口的规矩）。
+ */
+
+.help {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-md);
+  background: var(--warn-surface);
+  color: var(--warn-ink);
+}
+
+.title {
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+
+.body {
+  font-size: var(--fs-label);
+  line-height: 1.6;
+  /* 软断行：中文句子在窄框里不撑破，也不许溢出 */
+  overflow-wrap: anywhere;
+}

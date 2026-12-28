@@ -1,0 +1,274 @@
+/*
+ * 后处理那一趟的**事件订阅壳**。
+ *
+ * 快照**不许盖掉**事件已经写进去的东西（读是异步的，事件可能更快）：用 `prev ?? snap`。
+ *
+ * # 窗口是常驻的
+ *
+ * 钩子跑完就退，但**这一屏不自动关**、窗口也留着（下次切片复用同一个窗口）——
+ * 所以"用户关掉这一屏"得记一笔，否则下一次读快照又把它顶回来。
+ * 只有 `postprocess-started`（新一趟的开场）才把那一笔清掉。
+ *
+ * # 显示状态不在这里散着管
+ *
+ * `dismiss / park / quietUntil / forcedOpen` 原来各写一半，收起动画又把业务状态
+ * 拖到 540ms 后，结果事件一来就容易把胶囊判丢。现在全部交给 `displayState.ts`
+ * 的唯一 reducer：这个 hook 只把事件翻成 action。
+ *
+ * 事件名住 `./events`（与 Rust 侧 `hook_ui` 那几个常量同名的那一份）——
+ * **报告页也认 `finished` 那一条**（跑完自己重读一遍），所以字面量只许有那一处。
+ */
+
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+
+import { api, listen } from '../../api'
+import type {
+  PostProcessFacts,
+  PostProcessFinished,
+  PostProcessPrintTime,
+  PostProcessProgress,
+  PostProcessQuestion,
+  PostProcessRun,
+  PostProcessStarted,
+} from '../../api/contract'
+
+import {
+  POSTPROCESS_FACTS as FACTS_EVENT,
+  POSTPROCESS_FINISHED as FINISHED_EVENT,
+  POSTPROCESS_PRINT_TIME as PRINT_TIME_EVENT,
+  POSTPROCESS_PROGRESS as PROGRESS_EVENT,
+  POSTPROCESS_QUESTION as QUESTION_EVENT,
+  POSTPROCESS_STARTED as STARTED_EVENT,
+} from './events'
+import {
+  RESULT_KEEP_MS,
+  chipVisible,
+  displayReducer,
+  initialDisplayState,
+  isParked,
+  screenHidden,
+  type CollapseTarget,
+} from './displayState'
+
+/** 静默档下，结论那枚胶囊在标题栏留多久（毫秒）。 */
+export const SILENT_KEEP_MS = RESULT_KEEP_MS
+
+export interface PostProcessRunView {
+  /** 现在这一趟（**不看用户关没关** —— 后台那条窄条要它）；`null` = 这一趟还没来过 */
+  run: PostProcessRun | null
+  /** 模态框现在该不该收着（collapsing 仍在屏上播 morph） */
+  dismissed: boolean
+  /** 标题栏胶囊现在该不该在（collapsing 起手就有，进度不用等 morph 结束） */
+  chipVisible?: boolean
+  sinceMs: number | null
+  /** 立即收起（不播 morph；回放 / 预览那份手写 view 也用这一支） */
+  dismiss: () => void
+  /** 收起起手：业务状态立刻进 collapsing，动画结束再 settle（回放 view 可不实现） */
+  beginCollapse?: (target: CollapseTarget) => void
+  /** morph 结束落位（回放 view 可不实现） */
+  settleCollapse?: () => void
+  /** 点胶囊把那一屏叫回来 */
+  reopen: () => void
+  /** 立即停驻 */
+  park: () => void
+  /** 真收场 */
+  close: () => void
+  silent: boolean
+  quietUntil: number | null
+  /** 停驻意图（reopen 不清，下一次收起仍回 parked） */
+  parked?: boolean
+}
+
+export function usePostProcessRun(silent = false): PostProcessRunView {
+  const [run, setRun] = useState<PostProcessRun | null>(null)
+  /*
+   * 静默档可能首帧就是 true（缓存命中）：没有 STARTED 事件时不能停在 foreground，
+   * 否则只有快照的一趟会在静默档里自己弹出来。
+   */
+  const [display, dispatch] = useReducer(displayReducer, {
+    ...initialDisplayState,
+    phase: silent ? 'background' : 'foreground',
+  })
+  const [sinceMs, setSinceMs] = useState<number | null>(null)
+
+  /* 事件回调只装一次，不能闭包旧值 */
+  const silentRef = useRef(silent)
+  silentRef.current = silent
+  const runRef = useRef(run)
+  runRef.current = run
+  const questionOpen = run?.question != null
+
+  const prevSilent = useRef(silent)
+  useEffect(() => {
+    if (prevSilent.current === silent) return
+    prevSilent.current = silent
+    dispatch({
+      type: 'silentChanged',
+      silent,
+      finished: runRef.current?.finished != null,
+      now: Date.now(),
+    })
+  }, [silent])
+
+  const sawRun = useRef(false)
+
+  useEffect(() => {
+    let alive = true
+    const offs: (() => void)[] = []
+
+    const snapshotDone = api
+      .getPostProcessRun()
+      .then((snap) => {
+        if (!alive) return
+        const first = !sawRun.current
+        if (snap !== null) sawRun.current = true
+        setRun((prev) => prev ?? snap)
+        /*
+         * 窗口被钩子拉起时事件可能掉进「前端还没订阅」的缝：快照里已经是一场失败
+         * 时也要把它拉回前台（`finish` 的失败分支），不能只留一枚胶囊。
+         */
+        if (
+          first &&
+          snap !== null &&
+          snap.finished !== null &&
+          !snap.finished.ok &&
+          !snap.finished.cancelled
+        ) {
+          dispatch({ type: 'finish', now: Date.now(), silent: silentRef.current, failure: true })
+        }
+        if (snap !== null && snap.question !== null && !snap.questionEmitted) {
+          void api.replayPostProcessQuestion().catch(() => {
+            /* 补推失败不致命：钩子那侧超时照样会把结论送来 */
+          })
+        }
+      })
+      .catch((err: unknown) => {
+        console.error('[postprocess] 读那一趟的快照失败', err)
+      })
+
+    const bind = <T,>(event: string, apply: (prev: PostProcessRun, payload: T) => PostProcessRun) => {
+      void listen<T>(event, (payload) => {
+        if (!alive) return
+        setRun((prev) => (prev === null ? prev : apply(prev, payload)))
+      }).then((off) => {
+        if (alive) offs.push(off)
+        else off()
+      })
+    }
+
+    const startedReady = listen<PostProcessStarted>(STARTED_EVENT, (started: PostProcessStarted) => {
+      if (!alive) return
+      sawRun.current = true
+      setRun({
+        presetName: started.presetName,
+        gcodeName: started.gcodeName,
+        facts: null,
+        question: null,
+        progress: null,
+        finished: null,
+        preview: started.preview,
+        questionEmitted: false,
+      })
+      setSinceMs(Date.now())
+      dispatch({ type: 'start', silent: silentRef.current })
+    }).then((off) => {
+      if (alive) offs.push(off)
+      else off()
+    })
+
+    void Promise.all([snapshotDone, startedReady]).then(() => {
+      if (!alive || sawRun.current) return
+      void api.replayPostProcessRun().catch(() => {
+        /* 补推失败不致命：后面每一条进度仍是正常事件，只是这一趟的开场没接上 */
+      })
+    })
+
+    bind<PostProcessFacts>(FACTS_EVENT, (prev, facts) => ({ ...prev, facts }))
+    bind<PostProcessProgress>(PROGRESS_EVENT, (prev, progress) => ({ ...prev, progress }))
+
+    void listen<PostProcessQuestion>(QUESTION_EVENT, (question) => {
+      if (!alive) return
+      setRun((prev) => (prev === null ? prev : { ...prev, question }))
+      dispatch({ type: 'question' })
+    }).then((off) => {
+      if (alive) offs.push(off)
+      else off()
+    })
+
+    bind<PostProcessFinished>(FINISHED_EVENT, (prev, finished) => ({
+      ...prev,
+      finished,
+      question: null,
+    }))
+    void listen<PostProcessFinished>(FINISHED_EVENT, (finished) => {
+      if (!alive) return
+      dispatch({
+        type: 'finish',
+        now: Date.now(),
+        silent: silentRef.current,
+        failure: !finished.ok && !finished.cancelled,
+      })
+    }).then((off) => {
+      if (alive) offs.push(off)
+      else off()
+    })
+
+    bind<PostProcessPrintTime>(PRINT_TIME_EVENT, (prev, payload) => {
+      if (prev.finished === null) return prev
+      return {
+        ...prev,
+        finished: {
+          ...prev.finished,
+          result: { ...(prev.finished.result ?? {}), printTimeSeconds: payload.totalSeconds },
+        },
+      }
+    })
+
+    return () => {
+      alive = false
+      for (const off of offs) off()
+    }
+  }, [])
+
+  const beginCollapse = useCallback((target: CollapseTarget) => {
+    dispatch({ type: 'collapse', target })
+  }, [])
+
+  const settleCollapse = useCallback(() => {
+    dispatch({ type: 'settle' })
+  }, [])
+
+  const dismiss = useCallback(() => {
+    dispatch({ type: 'collapse', target: 'background' })
+    dispatch({ type: 'settle' })
+  }, [])
+
+  const park = useCallback(() => {
+    dispatch({ type: 'collapse', target: 'parked' })
+    dispatch({ type: 'settle' })
+  }, [])
+
+  const close = useCallback(() => {
+    dispatch({ type: 'close' })
+  }, [])
+
+  const reopen = useCallback(() => {
+    dispatch({ type: 'reopen' })
+  }, [])
+
+  return {
+    run,
+    dismissed: screenHidden(display, questionOpen),
+    chipVisible: chipVisible(display, questionOpen),
+    sinceMs,
+    dismiss,
+    beginCollapse,
+    settleCollapse,
+    reopen,
+    silent,
+    quietUntil: display.quietUntil,
+    parked: isParked(display),
+    park,
+    close,
+  }
+}

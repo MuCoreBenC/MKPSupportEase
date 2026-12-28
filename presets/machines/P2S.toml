@@ -1,0 +1,66 @@
+id = 'P2S'
+name = ''
+display = 'P2S'
+brand = 'Bambu Lab'
+defaultBundle = 'P2S_default'
+externalAliases = ['P2']
+icon = 'p1s-icon'
+image = 'p2s-image'
+
+# 与 A1 同一块板（单卡舌 256）—— 塔地图按 defaultPlateId 选板
+plateIds = ['single-latch-256']
+defaultPlateId = 'single-latch-256'
+enabled = false
+
+[dimensions]
+edgeZone = 10.0
+
+[dimensions.bedSize]
+depth = 256.0
+width = 256.0
+
+[dimensions.calibration]
+lShapeBaseX = 68.21
+lShapeBaseY = 126.373
+xLineX = 114.523
+xLineY = 104.83
+xLineYEnd = 114.83
+yLineX = 104.53
+yLineXEnd = 114.53
+yLineY = 112.83
+zStartX = 68.21
+zStartY = 126.373
+
+[dimensions.flags]
+gcodeMarker = ';===== machine: P2'
+hasSecondFan = true
+
+[dimensions.glueArea]
+glueMaxX = 256.0
+glueMaxY = 265.0
+glueMinX = 0.0
+glueMinY = 0.0
+wipeX = 20.0
+
+[dimensions.movementRange]
+maxX = 256.0
+maxY = 265.0
+maxZ = 999.0
+minX = 0.0
+minY = 0.0
+
+[[versions]]
+id = 'STANDARD'
+name = '标准版'
+nameEn = 'Standard'
+nameTw = '標準版'
+nameJa = 'スタンダード版'
+recommendedBundle = 'P2S_default'
+tag = '推荐'
+tagEn = 'Recommended'
+tagTw = '推薦'
+tagJa = 'おすすめ'
+description = '未完成，没有打印机'
+descriptionEn = 'Unfinished; no printer available'
+descriptionTw = '未完成，沒有印表機'
+descriptionJa = '未完成（プリンターが手元にないため）'

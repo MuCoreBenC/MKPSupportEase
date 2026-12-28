@@ -1,0 +1,57 @@
+{
+  "v": 1,
+  "records": {
+    "A1/FAST": {
+      "stamp": "2026-11-10T17:10:39Z",
+      "fingerprint": "82cdf4a620674012d2687bf7508ba959cac33168da566970fcced9826eb7d410"
+    },
+    "A1/FAST260326": {
+      "stamp": "2026-12-27T12:04:23Z",
+      "fingerprint": "50779345ff7619a14407748b9ac61a22a8e5050e1bfc3f7de2188e9873675511"
+    },
+    "A1/FAST261111": {
+      "stamp": "2026-12-27T12:04:23Z",
+      "fingerprint": "774d23055408f92a0f5166d88608bb395e5461e206297f86f99661dcfe7304b3"
+    },
+    "A1/FASTV3.3": {
+      "stamp": "2026-11-10T17:10:39Z",
+      "fingerprint": "fc2b49246447efe583801555532ef712ffec24a76b3508d272ec4c4faa9a054c"
+    },
+    "A1/STANDARD": {
+      "stamp": "2026-12-27T12:04:23Z",
+      "fingerprint": "d7d32a97cbc4ccb3695ed0da4b81b297d203e8c586b4d0e1f55cd56b8a74608b"
+    },
+    "A1_MINI/FAST": {
+      "stamp": "2026-11-10T17:10:39Z",
+      "fingerprint": "f231183b112aaebc20e4724784df56640f994656fab672d5010223ad2479fb6a"
+    },
+    "A1_MINI/FAST260326": {
+      "stamp": "2026-12-27T12:04:23Z",
+      "fingerprint": "9f39fc7ae07e77670b2306f0095ed93e87c12e2176730b658b7b86e441d3229e"
+    },
+    "A1_MINI/FAST261111": {
+      "stamp": "2026-12-27T12:04:23Z",
+      "fingerprint": "f30c88cf8d18774e052035088b7fdd73cc4e9d89a853a1c81ff004204009568f"
+    },
+    "A1_MINI/FASTV3.3": {
+      "stamp": "2026-11-10T17:10:39Z",
+      "fingerprint": "a6aa65b52dae01d91a98ce7279c23606625064a406c3306eace6be046907b226"
+    },
+    "A1_MINI/STANDARD": {
+      "stamp": "2026-12-27T12:04:23Z",
+      "fingerprint": "bf94a0fdf78330395a6efdc2f432c5a5ce9a187645e819f020a63bebdb60302d"
+    },
+    "P1S/LITE": {
+      "stamp": "2026-12-27T12:04:23Z",
+      "fingerprint": "4c1e2ef1bc370c67686c86ec4bbd300b8d0eb46f576b693697844fd3c405df19"
+    },
+    "P2S/STANDARD": {
+      "stamp": "2026-12-27T12:04:23Z",
+      "fingerprint": "df6c32dcbfeb1ca4268ea5d06f759fcc4540bd6dc88530fef13b741b677c5359"
+    },
+    "X1C/LITE": {
+      "stamp": "2026-12-27T12:04:23Z",
+      "fingerprint": "62daeebc5efc71510893fc7de54c31223ce58a5c28558c80338fb500b9dc0612"
+    }
+  }
+}

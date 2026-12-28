@@ -1,0 +1,77 @@
+/* X 校准精度说明页：与 CalibOldNote 同一套无色调排版。 */
+
+.note {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+  color: var(--text-1);
+}
+
+/* 标题与中位锚点两行紧贴在一起，不画中间分隔线，少占高度避免说明页滚动 */
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.head {
+  margin: 0;
+  color: var(--text-1);
+  font-size: calc(var(--fs-body) + 1px);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.body {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  line-height: 1.45;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-body);
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.label {
+  flex: 0 0 auto;
+  color: var(--text-2);
+}
+
+.value {
+  min-width: 0;
+  color: var(--text-1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.reserved {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}

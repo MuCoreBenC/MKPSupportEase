@@ -1,0 +1,66 @@
+id = 'P1S'
+name = ''
+display = 'P1S'
+brand = 'Bambu Lab'
+defaultBundle = 'P1S_default'
+externalAliases = ['P1', 'P1SC', 'P1P', 'P1C']
+icon = 'p1s-icon'
+# 整机图（bundled 档：工作台可换图，构建期随包，不进云端交付）
+image = 'p1s-image'
+
+# 与 A1 同一块板（单卡舌 256）—— 塔地图按 defaultPlateId 选板
+plateIds = ['single-latch-256']
+defaultPlateId = 'single-latch-256'
+
+[dimensions]
+edgeZone = 10.0
+
+[dimensions.bedSize]
+depth = 256.0
+width = 256.0
+
+[dimensions.calibration]
+lShapeBaseX = 68.21
+lShapeBaseY = 126.373
+xLineX = 114.523
+xLineY = 104.83
+xLineYEnd = 114.83
+yLineX = 104.53
+yLineXEnd = 114.53
+yLineY = 112.83
+zStartX = 68.21
+zStartY = 126.373
+
+[dimensions.flags]
+gcodeMarker = ';===== machine: P1'
+hasSecondFan = true
+
+[dimensions.glueArea]
+glueMaxX = 255.0
+glueMaxY = 265.0
+glueMinX = 0.0
+glueMinY = 0.0
+wipeX = 20.0
+
+[dimensions.movementRange]
+maxX = 255.0
+maxY = 265.0
+maxZ = 999.0
+minX = 0.0
+minY = 0.0
+
+[[versions]]
+id = 'LITE'
+name = 'lite版'
+nameEn = 'Lite'
+nameTw = 'lite版'
+nameJa = 'Lite版'
+tag = '推荐'
+tagEn = 'Recommended'
+tagTw = '推薦'
+tagJa = 'おすすめ'
+description = '群里开源的最新lite'
+descriptionEn = 'Latest lite released in the group'
+descriptionTw = '群裡開源的最新lite'
+descriptionJa = 'グループで公開されている最新のLite構成'
+recommendedBundle = 'P1S_default'

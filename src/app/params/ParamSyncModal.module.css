@@ -1,0 +1,527 @@
+/*
+ * 「选择要更新的参数」那一屏的样式。
+ *
+ * 版面是一张**表格式列表**，一行三列：
+ *
+ *   [勾选框]  参数名 / 三方值              确认后
+ *
+ * 全框只有两条竖轨，都从框的左右缘量起：
+ *   左轨 = var(--box-inset)     勾选框、分组标题 —— 与标题栏、底栏同一条内衬
+ *   右轨 = var(--box-inset)     「确认后」的值、「已选 n / m 项」—— 与底栏按钮同一条右缘
+ * 中间那一列 = 左轨 + 16px 勾选框 + 12px 间距。
+ *
+ * 行的底色与分隔线**铺到框边**（框身内衬清零，由这一屏自己给）：勾上的若干行连成
+ * 一条通长的淡绿色带 —— 它是列表里的一段，不是一块贴上去的圆角卡。
+ */
+
+.syncBox {
+  /*
+   * 宽度随内容走：折叠时只要放得下两张概览卡，展开成逐条列表再平滑变宽。
+   * `data-size=lg` 仍挂在框上（滚动 / 层级规则照旧），这里只 override 宽度。
+   */
+  min-width: 0;
+  width: min(560px, 100%);
+  transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1);
+  /* 这一框的内容左右各再多让一点，比标题栏 / 底栏的通用内衬宽一档 */
+  --sync-inset: calc(var(--box-inset) + 10px);
+}
+
+/* 展开任一节才需要那 760px —— 与 AutoHeight 的内容展开同一个节奏 */
+.syncBoxWide {
+  width: min(760px, 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .syncBox {
+    transition: none;
+  }
+}
+
+/*
+ * 框身内衬清零：上（全选那一条）、下（最后一行贴住底栏那条线）、左右（行底色铺到
+ * 框边）都由这一屏自己给。文字仍落在 `--box-inset` 上 —— 与标题栏 / 底栏同一套内衬，
+ * 框里三段内容的左缘因此落在同一条线上。
+ */
+.syncBox > :global([class*='body']) {
+  padding: 0;
+}
+
+.empty {
+  margin: 0;
+  padding: 18px var(--sync-inset);
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+/*
+ * 全选那一条 = 列表的表头：左端是勾选框，右端是项数。
+ * 不铺底色（深色主题下那一条会像被挖掉一块），只用一条通长的底线把它和列表分开。
+ */
+.selectbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px var(--sync-inset) 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+/*
+ * 「全选」那条：框身与对勾 / 半选归共用件 `components/check`
+ * （原来是原生绿勾 + 一处现设 `indeterminate` 的 `ref`），这里只剩**小字灰字**这一档
+ * —— 共用件不锁字号 / 文字色（见它头注释）。
+ */
+.checkLabel {
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.selHint {
+  margin-left: auto;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * **列表区**：三组共用一个滚动区（一组一个滚动框的话，三项就能把弹窗撑成半屏）。
+ *
+ * 高度由内容决定 —— 一两项就是一条短框，超过上限才滚；不再留 `min-height`，
+ * 否则最后一行与底栏之间会空出一块没有内容的灰。
+ */
+.list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(34vh, 320px);
+  overflow-y: auto;
+}
+
+/* 一组（没冲突 / 有冲突 / 「机器自己的数」末尾那一组） */
+.group {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 组与组之间一条通长的线；上一组的最后一行不画底边，所以这里只有一道 */
+.group + .group {
+  border-top: 1px solid var(--line);
+}
+
+/* 小组标题：把那一组**为什么分开**说一句，不是装饰 */
+.groupLabel {
+  padding: 12px var(--sync-inset) 5px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+/* 第一组（没冲突）上方不需要那么多留白 —— 它紧接「全选」那一条 */
+.group:first-child .groupLabel {
+  padding-top: 9px;
+  color: var(--text-2);
+}
+
+/* 「有冲突」那一组：琥珀 —— 这一组要自己拿主意，别让它跟没冲突的混在一起 */
+.groupLabel[data-group='conflict'] {
+  color: var(--warn);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * 一行 = 三列。
+ *
+ * `align-items: baseline` 让「确认后」与**参数名**坐在同一条基线上
+ * （居中那一格会悬在两行之间，跟哪一行都不齐）；勾选框单独垂直居中。
+ */
+.row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: baseline;
+  padding: 8px var(--sync-inset);
+  border-bottom: 1px solid var(--line);
+  /* 整行都是拖选目标（与预设列表同一套手感） */
+  cursor: pointer;
+  user-select: none;
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.row > :first-child {
+  align-self: center;
+}
+
+/*
+ * 勾上的行：**一层很淡的绿**，铺满整行、**没有圆角**。
+ * 相邻两条都勾上时连成一条色带（下边框让位）—— 它是列表里被选中的一段。
+ */
+.rowOn {
+  background: var(--accent-soft);
+}
+
+.rowOn:not(:last-child) {
+  border-bottom-color: transparent;
+}
+
+/*
+ * **上次已采用**的那几项：同样一条淡绿铺满整行，但**不可勾** —— 它已经不是
+ * "待你决定"的了，留在列表里只为回答"上次我收的是哪一个"。
+ * 与 `.rowOn` 同一层色，重开这一屏时看着跟刚勾完那一刻一致。
+ */
+.rowDone {
+  background: var(--accent-soft);
+}
+
+.rowDone:not(:last-child) {
+  border-bottom-color: transparent;
+}
+
+/* 勾选框那一列换成一枚绿勾 SVG：位置对齐，但它按不动 */
+.doneMark {
+  align-self: center;
+  display: flex;
+  color: #2f7d59;
+}
+
+[data-theme='dark'] .doneMark {
+  color: var(--accent);
+}
+
+/* 名字后面的「已采用」：绿字、不加底 —— 一行里已经有一层绿了 */
+.doneTag {
+  margin-left: 6px;
+  font-size: calc(var(--fs-label) - 0.5px);
+  color: #2f7d59;
+}
+
+[data-theme='dark'] .doneTag {
+  color: var(--accent);
+}
+
+/* 收进来的那个云端值：绿 —— 与上方待处理行里"我的值"同一族色 */
+.doneNew {
+  color: #2f7d59;
+}
+
+[data-theme='dark'] .doneNew {
+  color: var(--accent);
+}
+
+/* 上次「保持原样」那几项：不上色（什么也没改），只留一枚灰横杠图标与灰标签 */
+.heldMark {
+  align-self: center;
+  display: flex;
+  color: var(--text-3);
+}
+
+.heldTag {
+  margin-left: 6px;
+  font-size: calc(var(--fs-label) - 0.5px);
+  color: var(--text-3);
+}
+
+/*
+ * 「保持过」那一行上的回头路。行上已经不再摆这颗按钮（留着就像在催"还有新值"），
+ * 于是它住在这里：小、无底，只有悬停才浮出边框 —— 它是补救，不是主流程。
+ */
+.rowAdopt {
+  flex: none;
+  margin-left: 8px;
+  padding: 0 6px;
+  height: 20px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  font: inherit;
+  font-size: calc(var(--fs-label) - 0.5px);
+  color: #2f7d59;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-theme='dark'] .rowAdopt {
+  color: var(--accent);
+}
+
+.rowAdopt:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--bg-2);
+}
+
+.rowAdopt:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.what {
+  min-width: 0;
+}
+
+.name {
+  font-size: var(--fs-body);
+  color: var(--text-1);
+}
+
+.unit {
+  margin-left: 5px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+/*
+ * 三方值那一行：**标签小、值大**。
+ * 旧值与新值分开着色 —— `0.00 mm → -5.00 mm` 连成一串时，谁是被换掉的那个、
+ * 哪一个是云端新值，得读箭头两遍才认得出。
+ */
+.vals {
+  margin-top: 3px;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.valsTag {
+  color: var(--text-3);
+}
+
+.oldVal {
+  color: var(--text-2);
+}
+
+.newVal {
+  color: var(--text-1);
+}
+
+.arrow,
+.dot {
+  margin: 0 5px;
+  font-style: normal;
+  color: var(--text-3);
+}
+
+.dot {
+  margin: 0 6px;
+}
+
+/* 「我」那个值：与行上「本地修改」同一套绿，一眼知道这是他自己的 */
+.local {
+  color: #2f7d59;
+}
+
+/* 深色（2026-10-12 第二遍）：深绿字压深底几乎读不出，换深色档的亮绿（同 --accent 族） */
+[data-theme='dark'] .local {
+  color: var(--accent);
+}
+
+/*
+ * 「确认后」那一格：标签 + 值，在整行高度上垂直居中，右缘对齐。
+ *
+ * 勾 / 不勾当场换值，也换这一格的轻重：勾上 = 主文字色 + 半档加粗
+ * （用 `--state-bold` 描边，不用 `font-weight` —— 状态不许改变盒子尺寸），
+ * 不勾 = 次级文字色。字重常量化，切换时右缘不跳。
+ */
+.after {
+  align-self: center;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.afterLabel {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.afterVal {
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.after[data-on='true'] .afterVal {
+  color: var(--text-1);
+  text-shadow: var(--state-bold);
+}
+
+/*
+ * 底栏**左侧**那句提示：`margin-right: auto` 把它推到左边、两颗按钮留在右边
+ * （底栏本身是 flex 右对齐，见 `components/modal`）。
+ *
+ * 这句话是**唯一的"应用 ≠ 已保存"告知**（作者：「应用了就不是说就可以了，
+ * 你反正还得告诉用户」）⇒ 用 `--text-2`，别让它混成底栏的装饰字。
+ */
+.hint {
+  margin-right: auto;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+/*
+ * 这一版的变化：左右并排两张卡片。
+ * 折叠态卡片撑得住（有标签 / 大字结论 / 副标题三层），展开后列表限高滚动、整体不撑高。
+ */
+.overview {
+  padding: 14px var(--sync-inset) 18px;
+}
+
+.overviewTitle {
+  margin: 0 0 10px;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.changeCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.changeCard {
+  /* 右列给展开钮留位；钮本身绝对定位相对**整张卡**居中，不受内容行数影响 */
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  align-content: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  min-height: 92px;
+  padding: 13px 15px 12px;
+  border: none;
+  border-radius: var(--r-md);
+  background: var(--card-face);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    min-height 220ms ease,
+    padding 220ms ease;
+}
+
+.changeCard:hover {
+  background: var(--hover-1);
+}
+
+.changeCard[aria-expanded='true'] {
+  background: var(--accent-soft);
+}
+
+/*
+ * 展开的参数明细内容多、框会变高：上方卡片压矮一档腾地方。
+ * 只在 data-compact='true'（展开「参数值」且有逐条内容）时生效 —— 展开「说明与字段」不压。
+ */
+.overview[data-compact='true'] .changeCard {
+  min-height: 54px;
+  padding: 9px 15px;
+}
+
+/* 标签 / 大字 / 副标题都住第一列 */
+.changeCardTop,
+.changeCardValue,
+.changeCardSub {
+  grid-column: 1;
+}
+
+.changeCardTop {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.changeCardLabel {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+/* 展开钮：相对整张卡垂直居中，不跟标签 / 内容的行数走 */
+.changeChevron {
+  position: absolute;
+  top: 50%;
+  right: 15px;
+  transform: translateY(-50%);
+  color: var(--text-3);
+  transition: transform 140ms ease;
+}
+
+.changeCard[aria-expanded='true'] .changeChevron {
+  transform: translateY(-50%) rotate(90deg);
+}
+
+.changeCardValue {
+  font-size: var(--fs-metric);
+  line-height: 1.15;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  transition: font-size 220ms ease;
+}
+
+.overview[data-compact='true'] .changeCardValue {
+  font-size: 15px;
+}
+
+.changeCardSub {
+  margin-top: auto;
+  max-height: 16px;
+  overflow: hidden;
+  font-size: calc(var(--fs-label) - 0.5px);
+  color: var(--text-3);
+  opacity: 1;
+  transition:
+    max-height 220ms ease,
+    opacity 140ms ease;
+}
+
+.overview[data-compact='true'] .changeCardSub {
+  max-height: 0;
+  opacity: 0;
+}
+
+.changeDetail {
+  padding: 6px var(--sync-inset) 14px;
+}
+
+.noteList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.noteRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: var(--fs-label);
+}
+
+.noteTag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--hover-1);
+  color: var(--text-3);
+  font-size: 10px;
+}
+
+.noteName {
+  color: var(--text-2);
+}
+
+.noteVals {
+  margin-left: auto;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.changeNote {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+  line-height: 1.6;
+}

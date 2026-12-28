@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>灵动岛 morph · 试验台</title>
+<style>
+:root{
+  --bg:#1b1b1d;
+  --topbar:#202022;
+  --panel:#232325;
+  --surface:#2c2c2e;
+  --sunk:#242426;
+  --line:rgba(255,255,255,.07);
+  --t1:#e8e8ea;
+  --t2:#9a9aa1;
+  --t3:#6e6e76;
+  --accent:#2fd06a;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--t1);
+  font:13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  overflow:hidden;
+  user-select:none;
+  cursor:default;
+}
+
+/* ───────────── 背景：照真界面的骨架摆一份，只用来给形态变化当参照 ───────────── */
+.topbar{
+  position:fixed;left:0;right:0;top:0;height:38px;z-index:30;
+  display:flex;align-items:center;gap:8px;padding:0 12px;
+  background:var(--topbar);border-bottom:1px solid rgba(255,255,255,.04);
+}
+.brand{padding:0 8px 0 2px;font-size:13px;font-weight:700;letter-spacing:.4px}
+
+/* 胶囊的原位：只用来量几何，本身不显示（显示交给 #island） */
+.chip-slot{display:flex;align-items:center;height:38px}
+#chip{
+  visibility:hidden;
+  display:flex;align-items:center;gap:6px;
+  height:24px;padding:0 9px 0 7px;
+  border:1px solid transparent;border-radius:999px;
+  background:transparent;color:var(--t2);
+  font:inherit;font-size:11px;line-height:1;
+}
+#chip svg{display:block;width:14px;height:14px;color:var(--accent)}
+
+.tabs{margin-left:auto;display:flex;align-items:center;gap:2px}
+.tab{padding:5px 9px;border-radius:6px;font-size:12px;color:var(--t2)}
+.tab.on{color:var(--t1);background:rgba(255,255,255,.06)}
+
+.content{position:fixed;left:0;right:0;top:38px;bottom:0;display:flex;padding:14px}
+.records{
+  width:360px;flex:none;display:flex;flex-direction:column;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;
+}
+.rec-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 8px;font-size:12px;color:var(--t1);font-weight:600}
+.rec-head span:last-child{color:var(--t3);font-weight:400;font-size:11px}
+.search{margin:0 12px 8px;height:28px;border-radius:8px;background:rgba(255,255,255,.05);color:var(--t3);font-size:11.5px;display:flex;align-items:center;padding:0 10px}
+.filters{display:flex;gap:6px;padding:0 12px 10px}
+.fchip{height:22px;padding:0 9px;border-radius:999px;border:1px solid var(--line);font-size:11px;color:var(--t2);display:flex;align-items:center}
+.fchip.on{background:rgba(47,208,106,.14);border-color:rgba(47,208,106,.35);color:var(--accent)}
+.day{padding:8px 14px 4px;font-size:11px;color:var(--t3)}
+.rec{display:flex;align-items:center;gap:10px;padding:8px 14px;border-left:2px solid transparent}
+.rec.on{background:rgba(47,208,106,.09);border-left-color:var(--accent)}
+.rec .doc{width:22px;height:26px;border-radius:4px;border:1px solid rgba(255,255,255,.14);flex:none}
+.rec .body{flex:1;min-width:0}
+.rec .n{font-size:12px;color:var(--t1)}
+.rec .m{font-size:10.5px;color:var(--t3);margin-top:1px}
+.rec .st{font-size:10.5px;color:var(--accent)}
+
+.detail{flex:1;min-width:0;padding:0 6px 0 18px;display:flex;flex-direction:column}
+.d-title{font-size:17px;font-weight:600}
+.d-title i{display:inline-block;margin-left:8px;padding:2px 7px;border-radius:5px;font-style:normal;font-size:11px;font-weight:400;background:rgba(47,208,106,.15);color:var(--accent);vertical-align:2px}
+.d-meta{font-size:11px;color:var(--t3);margin-top:6px}
+.d-tabs{display:flex;gap:14px;margin-top:14px;padding-bottom:8px;border-bottom:1px solid var(--line);font-size:12px;color:var(--t2)}
+.d-tabs .on{color:var(--t1);position:relative}
+.d-tabs .on::after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:2px;border-radius:2px;background:var(--t1)}
+.d-sec{margin-top:14px;font-size:12px;color:var(--t1);font-weight:600}
+.d-rows{margin-top:8px;max-width:420px}
+.d-row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.05);font-size:11.5px}
+.d-row .k{color:var(--t2)}
+.d-row .v{color:var(--t1)}
+
+.rightbar{
+  width:190px;flex:none;display:flex;flex-direction:column;gap:10px;
+  padding:12px;border:1px solid var(--line);border-radius:12px;background:rgba(35,35,37,.7);
+}
+.rightbar .rb-title{font-size:11px;color:var(--t3);margin-bottom:2px}
+.rightbar .rb-row{height:28px;border-radius:7px;background:rgba(255,255,255,.05);display:flex;align-items:center;padding:0 9px;font-size:11px;color:var(--t2)}
+.rightbar .rb-row.ok{background:rgba(47,208,106,.12);color:var(--accent)}
+.rightbar .rb-sep{height:1px;background:var(--line);margin:3px 0}
+
+/* 遮罩：只盖内容区（真界面里模态框也是盖内容区，不盖标题栏） */
+.scrim{
+  position:fixed;background:rgba(0,0,0,.42);
+  opacity:0;pointer-events:none;z-index:50;
+}
+.scrim.on{pointer-events:auto}
+
+/* ───────────── 会变形的那一枚 ───────────── */
+/*
+ * 尺寸**固定**为卡片尺寸，只靠 transform 挪位置、靠 clip-path 裁出「现在这一格」。
+ * 每帧不碰 width / height ⇒ 不触发布局；内容只排版一次，之后只是被裁多裁少。
+ * 这是首轮不卡的关键（改 width 的版本首帧必掉 30ms）。
+ */
+#island{
+  position:fixed;left:0;top:0;z-index:60;
+  cursor:pointer;
+  will-change:transform,clip-path;
+  clip-path:inset(0 100% 100% 0 round 12px);
+}
+#island.open{cursor:default}
+
+/* 影被 clip 裁掉，所以单独一层：空元素，尺寸每帧改也没成本 */
+#shade{
+  position:fixed;left:0;top:0;z-index:59;
+  pointer-events:none;background:transparent;
+}
+
+#island .bg{
+  position:absolute;inset:0;background:var(--surface);opacity:0;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+}
+
+/* 胶囊里的内容：钉在容器左上（收起态那一格原位），容器长大时它先淡出 */
+/*
+ * 胶囊内容的行宽/行高由 JS 每帧按**可见区域**写（不是 `100%`、不是 `50%`）：
+ * 外壳是卡片那么大，用 CSS 的百分比会量到 499×379 上去，字直接被推到裁剪区外面。
+ */
+#capPane{
+  position:absolute;left:0;top:0;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  padding:0 9px 0 7px;
+  font-size:11px;line-height:1;color:var(--t2);
+  pointer-events:none;white-space:nowrap;
+}
+#capPane svg{display:block;width:14px;height:14px;color:var(--accent)}
+
+/* 卡片：宽度固定 = 最终宽，容器小的时候被裁（不重排、不挤压） */
+#cardPane{
+  position:absolute;left:0;top:0;
+  padding:18px 20px 16px;
+  transform-origin:50% 0;
+  pointer-events:none;
+  /* 底部按钮属于卡片内容：它的自然位置就在 final 卡片的下沿之外，
+     由外壳持续裁切；展开时露多少，完全由 clip-path 决定。 */
+  padding-bottom:48px;
+}
+#island.open #cardPane{pointer-events:auto}
+
+.card-title{font-size:13px;font-weight:600}
+.card-sub{font-size:11px;color:var(--t2);margin-top:4px}
+
+.strip{
+  margin-top:16px;display:grid;grid-template-columns:repeat(4,1fr);
+  border-radius:12px;background:var(--sunk);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 1px 3px rgba(0,0,0,.45);
+  padding:12px 0;
+}
+.cell{text-align:center;min-width:0;padding:0 6px}
+.cell .l{font-size:10.5px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .v{margin-top:6px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.cell.hot .v{color:var(--accent)}
+
+.groups{margin-top:18px;display:grid;grid-template-columns:1fr 1fr;gap:26px}
+.g-head{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600}
+.g-head .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.g-rows{margin-top:6px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;font-size:11.5px}
+.row .k{color:var(--t2);flex:none}
+.row .v{color:var(--t1);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.grey .v{color:var(--t3)}
+
+.card-foot{
+  margin-top:18px;display:flex;justify-content:flex-end;gap:8px;
+  border-top:1px solid var(--line);padding-top:14px;
+}
+.btn{
+  height:30px;padding:0 15px;border-radius:999px;border:1px solid transparent;
+  font:inherit;font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;
+}
+.btn.ghost{background:transparent;border-color:rgba(255,255,255,.13);color:var(--t1)}
+.btn.ghost:hover{background:rgba(255,255,255,.06)}
+.btn.accent{background:var(--accent);color:#06240f;font-weight:600}
+.btn.accent:hover{filter:brightness(1.06)}
+
+#hint{
+  position:fixed;right:14px;bottom:48px;z-index:20;
+  font-size:11px;color:var(--t3);pointer-events:none;
+}
+
+.modes{
+  position:fixed;right:14px;bottom:12px;z-index:20;
+  display:flex;gap:2px;padding:3px;border-radius:999px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);
+}
+.modes button{
+  border:0;background:transparent;color:var(--t3);
+  font:inherit;font-size:11px;line-height:1;padding:5px 11px;border-radius:999px;cursor:pointer;
+}
+.modes button.on{background:rgba(255,255,255,.13);color:var(--t1)}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">MKP</div>
+  <div class="chip-slot">
+    <button id="chip" type="button">
+      <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="m3.6 8.4 2.8 2.8 6-6.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>已完成</span>
+    </button>
+  </div>
+  <nav class="tabs">
+    <span class="tab">首页</span>
+    <span class="tab">预设</span>
+    <span class="tab">校准</span>
+    <span class="tab">工艺</span>
+    <span class="tab on">报告</span>
+    <span class="tab">设置</span>
+  </nav>
+</header>
+
+<main class="content" id="content">
+  <aside class="records">
+    <div class="rec-head"><span>‹ 执行记录</span><span>11 条</span></div>
+    <div class="search">搜索文件名…</div>
+    <div class="filters"><span class="fchip on">全部 11</span><span class="fchip">成功 11</span><span class="fchip">失败 0</span></div>
+    <div class="day">今天 · 2026-12-07</div>
+    <div class="rec on">
+      <span class="doc"></span>
+      <span class="body"><span class="n">.99462.0.gcode</span><span class="m">01:38 · A1_MINI-fast260326 · A1_MINI</span></span>
+      <span class="st">成功</span>
+    </div>
+    <div class="rec">
+      <span class="doc"></span>
+      <span class="body"><span class="n">.24657.4.gcode</span><span class="m">01:15 · A1_MINI-fast260326 · A1_MINI</span></span>
+      <span class="st">成功</span>
+    </div>
+    <div class="day">昨天 · 2026-12-06</div>
+    <div class="rec">
+      <span class="doc"></span>
+      <span class="body"><span class="n">.99462.0.gcode</span><span class="m">21:48 · A1_MINI-fast260326 · A1_MINI</span></span>
+      <span class="st">成功</span>
+    </div>
+    <div class="rec">
+      <span class="doc"></span>
+      <span class="body"><span class="n">.24657.4.gcode</span><span class="m">18:24 · A1_MINI-fast261111 · A1_MINI</span></span>
+      <span class="st">成功</span>
+    </div>
+  </aside>
+
+  <section class="detail">
+    <div class="d-title">.99462.0.gcode<i>成功</i></div>
+    <div class="d-meta">2026-12-07 01:38:33 · 934 毫秒</div>
+    <div class="d-tabs">
+      <span class="on">结论</span><span>本次后处理</span><span>打印</span><span>涂胶</span><span>熨烫</span><span>擦料塔</span><span>切片工艺</span>
+    </div>
+    <div class="d-sec">结论 · 934 毫秒</div>
+    <div class="d-rows">
+      <div class="d-row"><span class="k">结果</span><span class="v">成功</span></div>
+      <div class="d-row"><span class="k">耗时</span><span class="v">934 毫秒</span></div>
+      <div class="d-row"><span class="k">打印时间</span><span class="v">45 分</span></div>
+      <div class="d-row"><span class="k">预设 · 机型</span><span class="v">A1_MINI-fast260326.toml · A1_MINI</span></div>
+      <div class="d-row"><span class="k">文件</span><span class="v">.99462.0.gcode</span></div>
+    </div>
+  </section>
+
+  <aside class="rightbar">
+    <div class="rb-title">机器状态</div>
+    <div class="rb-row ok">● 在线</div>
+    <div class="rb-row">A1 mini</div>
+    <div class="rb-row">0.4 mm 喷嘴</div>
+    <div class="rb-sep"></div>
+    <div class="rb-title">最近任务</div>
+    <div class="rb-row ok">✓ 后处理完成</div>
+    <div class="rb-row">打印队列 2</div>
+    <div class="rb-row">料塔校准</div>
+    <div class="rb-sep"></div>
+    <div class="rb-row">设置</div>
+  </aside>
+</main>
+
+<div class="scrim" id="scrim"></div>
+
+<!-- 会变形的那一枚：胶囊 = 它，卡片 = 它 -->
+<div id="shade"></div>
+<div id="island" class="capsule">
+  <div class="bg"></div>
+
+  <div id="capPane">
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="m3.6 8.4 2.8 2.8 6-6.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>已完成</span>
+  </div>
+
+  <div id="cardPane">
+    <div class="card-title">后处理结果</div>
+    <div class="card-sub">.99462.0.gcode</div>
+
+    <div class="strip">
+      <div class="cell"><div class="l">笔偏移 X</div><div class="v">-0.50 mm</div></div>
+      <div class="cell"><div class="l">笔偏移 Y</div><div class="v">24.00 mm</div></div>
+      <div class="cell"><div class="l">笔偏移 Z</div><div class="v">4.00 mm</div></div>
+      <div class="cell hot"><div class="l">涂胶速度</div><div class="v">70.00 mm/s</div></div>
+    </div>
+
+    <div class="groups">
+      <div>
+        <div class="g-head"><span class="dot"></span>机型与切片基础</div>
+        <div class="g-rows">
+          <div class="row"><span class="k">G-code 机型</span><span class="v">A1_MINI</span></div>
+          <div class="row"><span class="k">预设机型</span><span class="v">A1_MINI</span></div>
+          <div class="row"><span class="k">耗材 / 喷嘴</span><span class="v">PETG · 0.40 mm</span></div>
+          <div class="row"><span class="k">层高</span><span class="v">0.02 – 0.20 mm</span></div>
+          <div class="row"><span class="k">模型</span><span class="v">A1 mini · 快拆版 260326</span></div>
+        </div>
+      </div>
+      <div>
+        <div class="g-head"><span class="dot"></span>擦料与胶水消耗</div>
+        <div class="g-rows">
+          <div class="row"><span class="k">预估打印时间</span><span class="v">1 小时 1 分</span></div>
+          <div class="row"><span class="k">涂胶总长</span><span class="v">10260.73 mm</span></div>
+          <div class="row"><span class="k">处理耗时 / 大小</span><span class="v">1.48 秒 / 1.60 MB</span></div>
+          <div class="row grey"><span class="k">切片软件</span><span class="v">BambuStudio 02.08.02.60</span></div>
+          <div class="row"><span class="k">状态</span><span class="v">已完成</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-foot">
+      <button class="btn ghost" type="button" id="closeBtn">关闭</button>
+      <button class="btn accent" type="button">→ 查看详情</button>
+    </div>
+  </div>
+</div>
+
+<div id="hint">点「已完成」展开 · 点背景收起</div>
+<div class="modes" id="modes">
+  <button type="button" data-mode="curve">曲线</button>
+  <button type="button" data-mode="spring" class="on">弹簧</button>
+</div>
+
+<script>
+(function () {
+  const island = document.getElementById('island');
+  const bgLayer = island.querySelector('.bg');
+  const capPane = document.getElementById('capPane');
+  const cardPane = document.getElementById('cardPane');
+  const chip = document.getElementById('chip');
+  const scrim = document.getElementById('scrim');
+  const content = document.getElementById('content');
+  const shade = document.getElementById('shade');
+
+  /* 自动采集打点 + 录进画面的时间码 HUD：只有 ?capture=1 时出现 */
+  const CAPTURE_PARAMS = new URLSearchParams(location.search);
+  /* Edge 对 file:// 的 query 有时会丢；fragment 兜底 */
+  const HASH_PARAMS = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const CAPTURE = CAPTURE_PARAMS.get('capture') === '1' || HASH_PARAMS.get('capture') === '1';
+  const PERF = CAPTURE_PARAMS.has('perf') || HASH_PARAMS.has('perf');
+  const CAPTURE_LABEL = CAPTURE_PARAMS.get('label') || HASH_PARAMS.get('label') || 'HTML · 试验台';
+  /* file:// 直接双击打开时，marker 要回传到小工具；http:// 由工具打开时走同源。 */
+  const CAPTURE_PORT = CAPTURE_PARAMS.get('capturePort') || HASH_PARAMS.get('capturePort') || '8765';
+  const MARKER_URL = location.protocol === 'http:' || location.protocol === 'https:'
+    ? '/api/marker'
+    : `http://127.0.0.1:${CAPTURE_PORT}/api/marker`;
+  let captureAction = null;
+  const highResWall = () => Date.now() / 1000 + Math.floor((performance.now() % 1) * 1000) / 1000000;
+
+  /* 渲染性能探针：`?perf=1` 才启用；和 App 的 window.__morphPerf 接口一致 */
+  let perf = null, perfLast = null, perfClickAt = 0;
+  const perfPct = (values, p) => {
+    if (!values.length) return 0;
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.max(0, Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1))] || 0;
+  };
+  const perfMax = values => values.length ? Math.max(...values) : 0;
+  function startPerf(label, clickAt = 0) {
+    if (!PERF) return;
+    if (perf && perf.active) stopPerf();
+    const startedAt = performance.now();
+    perf = { active:true, label, startedAt, clickAt:clickAt || startedAt, previous:0, firstFrame:null,
+      deltas:[], costs:[], longTasks:0, longTaskMs:0, observer:null };
+    if ('PerformanceObserver' in window) {
+      try {
+        const observer = new PerformanceObserver(list => {
+          for (const entry of list.getEntries()) {
+            if (!perf || !perf.active) continue;
+            perf.longTasks++; perf.longTaskMs += entry.duration;
+          }
+        });
+        observer.observe({ entryTypes: ['longtask'] });
+        perf.observer = observer;
+      } catch (e) {}
+    }
+  }
+  function recordPerf(target, now, cost = 0) {
+    if (!target || !target.active) return;
+    if (target.firstFrame === null) target.firstFrame = now;
+    if (target.previous > 0) target.deltas.push(now - target.previous);
+    target.previous = now; target.costs.push(cost);
+  }
+  function stopPerf(target = perf) {
+    if (!target || !target.active) return perfLast;
+    target.active = false;
+    if (target.observer) target.observer.disconnect();
+    const baseline = perfPct(target.deltas, .5);
+    perfLast = {
+      label:target.label, sampleCount:target.deltas.length,
+      firstFrameDelay:Math.max(0, (target.firstFrame ?? target.startedAt) - target.clickAt),
+      medianDelta:baseline, p95Delta:perfPct(target.deltas, .95), maxDelta:perfMax(target.deltas),
+      over1_5x:target.deltas.filter(x => x > baseline * 1.5).length,
+      over2x:target.deltas.filter(x => x > baseline * 2).length,
+      applyP95:perfPct(target.costs, .95), applyMax:perfMax(target.costs),
+      longTasks:target.longTasks, longTaskMs:target.longTaskMs,
+      deltas:target.deltas, applyCosts:target.costs,
+    };
+    const { deltas, applyCosts, ...table } = perfLast;
+    console.table(table);
+    return perfLast;
+  }
+  if (!PERF) {
+    window.__morphPerf = {
+      start: () => console.warn('[perf] 未启用：URL 加 ?perf=1'),
+      stop: () => null,
+      last: () => null,
+    };
+  } else {
+    window.__morphPerf = {
+      start: (duration = 5000, label = 'idle') => {
+        startPerf(label);
+        const probe = perf;
+        const started = performance.now();
+        const tick = now => {
+          if (!probe || !probe.active) return;
+          recordPerf(probe, now, 0);
+          if (now - started < duration) requestAnimationFrame(tick);
+          else stopPerf(probe);
+        };
+        requestAnimationFrame(tick);
+        window.setTimeout(() => stopPerf(probe), duration + 300);
+      },
+      stop: stopPerf,
+      last: () => perfLast,
+    };
+  }
+
+  let lastCaptureEvent = '';
+  let lastCaptureWall = 0;
+  function captureMark(event) {
+    if (PERF && event.endsWith('.click')) perfClickAt = performance.now();
+    if (!CAPTURE) return;
+    const now = highResWall();
+    const action = event.split('.')[0];
+    const duplicate = event === lastCaptureEvent && now - lastCaptureWall < 0.2;
+    const startAfterClick = event.endsWith('.start') && lastCaptureEvent === action + '.click' && now - lastCaptureWall < 1;
+    if (duplicate || startAfterClick) return;
+    lastCaptureEvent = event;
+    lastCaptureWall = now;
+    fetch(MARKER_URL, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ event, label: CAPTURE_LABEL, clientWall: now, perf: performance.now() }),
+    }).catch(() => {});
+  }
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const smoothstep = (a, b, x) => {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  /* 几何：capsule 态 = 标题栏那枚胶囊的矩形；card 态 = 内容区居中的那扇框 */
+  let cap = { x: 0, y: 0, w: 0, h: 0 };
+  let card = { x: 0, y: 0, w: 0, h: 0 };
+  let iw = 0; /* 外壳固定尺寸（略大于卡片，留给过冲） */
+  let ih = 0;
+  let open = false;
+
+  /* 每根轴一根弹簧 —— 横向先撑开、纵向随后跟上，是灵动岛那口气的来源 */
+  const S = {};
+  /*
+   * ★ 展开、收起是**两套参数**，互不牵连。
+   *
+   * 展开要的手感是「一路快、到点撞一下再弹回来」：
+   *   · 刚度给得高（ωn 30 / 30 / 23.7）—— 前三成时间里就把大部分行程走完，
+   *     中段不会出现「慢慢蹭」的那一截（ωn 12 那版的问题就在这里）；
+   *   · ζ=0.72 —— 弹簧到目标时还带着速度，冲过去 3% 再被拉回来，
+   *     读起来就是「撞到东西、回弹一下」；
+   *   · 起手再给 0.8 的初速，速度从第 0 帧就是峰值。
+   *
+   * 收起：高度先缩（ωn 28.6，压扁）、宽度后收（ωn 17.3），ζ=0.76 —— 先压成横条，再窄回胶囊。
+   */
+  const OPEN_K = { x: 625, y: 625, w: 625, h: 400 };
+  const OPEN_ZETA = { x: 0.75, y: 0.75, w: 0.75, h: 0.75 };
+  /** 展开各轴的起手助推：速度从第一帧就顶满，别从 0 加速 */
+  const OPEN_PUSH = { x: 0.8, y: 0.8, w: 0.8, h: 0.8 };
+
+  const CLOSE_K = { x: 196, y: 196, w: 300, h: 820 };
+  const CLOSE_ZETA = 0.76;
+
+  /** 阻尼比可以是一张表（按轴给），也可以是一个数（全轴同一个） */
+  const zetaOf = (table, k) => (typeof table === 'object' ? table[k] : table);
+
+  function mkSpring(v, k, zeta) {
+    return { x: v, v: 0, to: v, k: k, c: 2 * zeta * Math.sqrt(k) };
+  }
+
+  /* ── 两种走法：'curve' = 一条非线性缓动；'spring' = 四根弹簧 ── */
+  const CURVE_OPEN_MS = 380;
+  const CURVE_CLOSE_MS = 340;
+  let mode = 'spring';       /* 用户选的档：收起走弹簧还是曲线 */
+  let geoMode = 'spring';    /* 这一趟实际在走的那一种：展开恒曲线，收起看 mode */
+
+  /* 三次贝塞尔（与 CSS cubic-bezier 同一条）：自己解，好在 rAF 里按时间插值 */
+  function bezier(x1, y1, x2, y2) {
+    const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+    const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+    const sx = (t) => ((ax * t + bx) * t + cx) * t;
+    const sy = (t) => ((ay * t + by) * t + cy) * t;
+    const dx = (t) => (3 * ax * t + 2 * bx) * t + cx;
+    return (x) => {
+      let t = x;
+      for (let i = 0; i < 6; i++) {
+        const d = dx(t);
+        if (Math.abs(d) < 1e-5) break;
+        t = clamp(t - (sx(t) - x) / d, 0, 1);
+      }
+      return sy(t);
+    };
+  }
+  /* expo-out：一出手就最快，然后一路减速落位 —— 灵动岛那口气就是它 */
+  const EXPO_OUT = bezier(0.16, 1, 0.3, 1);
+  /*
+   * 展开用：expo-out 的主体 + 一点撞击感。
+   * y1 越过 1 是 cubic-bezier 的标准 back-out 手法 —— 整条曲线自己冲过头再回来，
+   * 不需要另加弹簧/冲量，所以四根轴天然同步，读起来是「整块撞了一下」而不是某条边在动。
+   */
+  const CURVE_HIT = bezier(0.2, 1.35, 0.35, 1);
+
+  /* 每根轴的起点 / 终点 / 起始时刻 / 时长 / 曲线 */
+  const A = {};
+
+  function startCurve(openNow, curve) {
+    const base = openNow ? card : cap;
+    const D = openNow ? CURVE_OPEN_MS : CURVE_CLOSE_MS;
+    const now = performance.now();
+    for (const k in S) {
+      A[k] = {
+        from: S[k].x,
+        to: base[k],
+        t0: now,
+        /* 展开四轴同步才会「整块撞一下」；收起仍让 h 慢一档，尾音参差 */
+        dur: openNow ? D : k === 'h' ? D : D * 0.84,
+        curve: curve || EXPO_OUT,
+      };
+    }
+  }
+
+  function measure() {
+    const cr = content.getBoundingClientRect();
+    const pad = clamp(cr.width * 0.024, 8, 40);
+    const cw = Math.min(480, cr.width - pad * 2);
+
+    /*
+     * 卡片内容按固定宽度排一次版 —— 之后外壳再也不同尺寸，不会重排。
+     * 外壳留 4% 余量：展开那条弹簧会过冲 2%，visible 区要装得下，否则过冲会被
+     * 外壳自己的高度切掉（看起来就变成「往下弹一下又被裁」）。
+     */
+    cardPane.style.width = cw + 'px';
+    const ch = cardPane.offsetHeight;
+    /*
+     * 最终可见高度比内容自然高度短一段：
+     * 底部按钮属于卡片内容，但不会全部露出，而是跟着外壳一起被裁掉一截。
+     * 对应截图里「关闭 / 查看详情」贴在卡片下沿、下半截被切掉的状态。
+     */
+    const FOOT_CLIP = 64;
+    const visibleH = Math.max(cap?.h + 120 || 240, ch - FOOT_CLIP);
+    iw = Math.ceil(cw * 1.08);
+    ih = Math.ceil(ch * 1.08);
+    island.style.width = iw + 'px';
+    island.style.height = ih + 'px';
+
+    const chipRect = chip.getBoundingClientRect();
+    cap = { x: chipRect.left, y: chipRect.top, w: chipRect.width, h: chipRect.height };
+    card = {
+      x: cr.left + (cr.width - cw) / 2,
+      y: cr.top + (cr.height - visibleH) / 2,
+      w: cw,
+      h: visibleH,
+    };
+
+    scrim.style.left = cr.left + 'px';
+    scrim.style.top = cr.top + 'px';
+    scrim.style.width = cr.width + 'px';
+    scrim.style.height = cr.height + 'px';
+
+    for (const k in OPEN_K) {
+      const sk = (open ? OPEN_K : CLOSE_K)[k];
+      if (!S[k]) S[k] = mkSpring((open ? card : cap)[k], sk, zetaOf(OPEN_ZETA, k));
+      else {
+        S[k].to = (open ? card : cap)[k];
+        /* 换窗口尺寸时直接落位，别让它从旧位置飞过来 */
+        if (!open) S[k].x = cap[k];
+      }
+    }
+    render();
+  }
+
+  /**
+   * 把四根弹簧瞄到一个几何上，并按这一趟的刚度表 + 阻尼比重算 k / c。
+   * `kByAxis` 是完整的一套刚度（展开一套、收起另一套），不是对同一个基数的缩放 ——
+   * 横向在展开时该最快、在收起时该最慢，同一套 k 做不到两头。
+   */
+  function aim(geom, kByAxis, zeta) {
+    for (const k in S) {
+      const kk = kByAxis[k];
+      const z = typeof zeta === 'object' ? zeta[k] : zeta;
+      S[k].to = geom[k];
+      S[k].k = kk;
+      S[k].c = 2 * z * Math.sqrt(kk);
+    }
+  }
+
+  /**
+   * 起手那一记助推：初速直接给到峰值之上，速度从第 0 帧就是最大的，之后只剩减速。
+   * 系数越大起步越猛 —— 但过冲会跟着涨，要配的 zeta 一起提回来。
+   */
+  function pushOff() {
+    for (const k in S) {
+      S[k].v += (card[k] - S[k].x) * Math.sqrt(S[k].k) * OPEN_PUSH[k];
+    }
+  }
+
+  function stepSpring(s, dt, eps, vEps) {
+    const n = Math.max(2, Math.ceil(dt * 240));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      const a = -s.k * (s.x - s.to) - s.c * s.v;
+      s.v += a * h;
+      s.x += s.v * h;
+    }
+    /*
+     * 收尾吸附：差不到 3px、速度也慢成这样，就直接落位。
+     * 欠阻尼的余振尾巴很长（600ms 还在蹭 1~3px），肉眼读作「最后有点磨叽」。
+     */
+    if (Math.abs(s.x - s.to) < (eps || 2.5) && Math.abs(s.v) < (vEps || 100)) {
+      s.x = s.to;
+      s.v = 0;
+    }
+  }
+  const alive = (s) => Math.abs(s.x - s.to) > 0.06 || Math.abs(s.v) > 0.3;
+
+  function render() {
+    const X = S.x.x, Y = S.y.x, W = S.w.x, H = S.h.x;
+
+    /*
+     * 位置走 transform、可见范围走 clip-path —— 两者都不触发文档布局。
+     * 「现在这一格」的左上角永远贴着 island 的左上角，所以 inset 只裁右边和下边。
+     */
+    island.style.transform = 'translate(' + X.toFixed(2) + 'px,' + Y.toFixed(2) + 'px)';
+
+    /* 圆角连续：24 高时 = 12（真胶囊就是这么来的），长大了落到 14 */
+    const R = Math.min(14, W / 2, H / 2);
+    island.style.clipPath =
+      'inset(0px ' + Math.max(0, iw - W).toFixed(2) + 'px ' +
+      Math.max(0, ih - H).toFixed(2) + 'px 0px round ' + R.toFixed(2) + 'px)';
+
+    /*
+     * 胶囊内容那一格按**可见区域**铺（W×H），字在里头居中：
+     * 用 CSS 的 `100%` / `left:50%` 会去量外壳的固定尺寸（卡片那么大），
+     * 字就被推到裁剪区外面 —— 收起之后标题栏那块看着是「空白」。
+     */
+    capPane.style.width = Math.max(1, W) + 'px';
+    capPane.style.height = Math.max(1, H) + 'px';
+
+    /* 进度：以高度为尺（宽度那根先到，拿它算内容会显得「内容抢跑」） */
+    const p = clamp((H - cap.h) / Math.max(1, card.h - cap.h), 0, 1);
+
+    /* 壳一直是实心的，缩到接近胶囊尺寸才化掉 —— 半透明的灰玻璃在过场里最难看 */
+    bgLayer.style.opacity = clamp((p - 0.03) * 22, 0, 1);
+
+    /*
+     * 影跟着面积走：小壳不该拖着大卡片的影（那会把过场弄成一团脏）。
+     * 影住在 island 外面那一层 —— clip 会把 island 自己的 box-shadow 一起裁掉。
+     */
+    const sh = smoothstep(0.05, 0.75, p);
+    const sw = Math.pow(p, 1.3);
+    shade.style.left = X + 'px';
+    shade.style.top = Y + 'px';
+    shade.style.width = Math.max(1, W) + 'px';
+    shade.style.height = Math.max(1, H) + 'px';
+    shade.style.borderRadius = R + 'px';
+    shade.style.boxShadow =
+      '0 0 0 1px rgba(255,255,255,' + (0.07 * sh).toFixed(3) + '),' +
+      ' 0 ' + (4 + sw * 44).toFixed(1) + 'px ' + (10 + sw * 110).toFixed(1) + 'px rgba(0,0,0,' + (0.55 * sw).toFixed(3) + ')';
+
+    /*
+     * 内容交叉：两层错开，别让它们同时半透明（那种「一半字一半壳」最脏）。
+     * 卡片那层要**陪到很晚**：缩到 100 出头像素还看得见内容，一退就干脆退干净 ——
+     * 退太早会剩一块没有字的深色矩形在缩，读起来就是「东西不见了」。
+     */
+    const capP = 1 - smoothstep(0.0, 0.12, p);
+    const cardP = smoothstep(0.14, 0.26, p);
+    capPane.style.opacity = capP;
+    cardPane.style.opacity = cardP;
+    /* 只位移不缩放：真机上 scale 会让文字看着变小 / 被挤压 */
+    cardPane.style.transform = 'translateY(' + ((1 - cardP) * 9).toFixed(2) + 'px)';
+
+    scrim.style.opacity = smoothstep(0.05, 0.55, p).toFixed(3);
+    scrim.classList.toggle('on', open);
+  }
+
+  let last = 0;
+  let raf = 0;
+
+  function loop(t) {
+    /*
+     * rAF 的 `t` 是**这一帧开始的时刻**，比回调里调 performance.now() 更早 ——
+     * 拿它去减 `last`（起手那一刻的 now()）会得到一个负数，弹簧于是把自己往回积分
+     * （首帧能看到岛反向飞出去）。所以这里夹死下界，负值一律按 0 处理。
+     */
+    const dt = last === 0 ? 1 / 60 : clamp((t - last) / 1000, 0, 1 / 30);
+    last = t;
+    let moving = false;
+
+    if (geoMode === 'spring') {
+      for (const k in S) {
+        /* 吸附阈值跟着方向走：展开可以糙一点（3px，尾巴短）；收起要细（0.8px），
+           否则那一点点过冲会被「提前吸附」吞掉，看起来很硬 */
+        stepSpring(S[k], dt, S[k].eps, 100);
+        if (alive(S[k])) moving = true;
+      }
+
+    } else {
+      for (const k in S) {
+        const a = A[k];
+        if (!a) continue;
+        const raw = (t - a.t0) / a.dur;
+        S[k].x = a.from + (a.to - a.from) * a.curve(clamp(raw, 0, 1));
+        if (raw < 1) moving = true;
+      }
+    }
+    const costStart = PERF ? performance.now() : 0;
+    render();
+    if (PERF) recordPerf(t, performance.now() - costStart);
+    raf = moving ? requestAnimationFrame(loop) : 0;
+    /* 自动采集：这一趟动画走完，按起手时记下的动作打结束点 */
+    if (!moving && captureAction) {
+      stopPerf();
+      captureMark(captureAction + '.end');
+      captureAction = null;
+    }
+    /* 悬停高光只在「停在胶囊态」时才允许 —— 过场里亮起来会像一块脏玻璃 */
+    if (!moving) island.classList.toggle('capsule', !open);
+  }
+
+  function kick() {
+    if (raf) return;
+    last = 0; /* 0 = 这是起手第一帧，dt 按一个标准帧算 */
+    raf = requestAnimationFrame(loop);
+  }
+
+  function setOpen(next) {
+    if (next === open) return;
+    captureAction = next ? 'expand' : 'collapse';
+    captureMark(captureAction + '.click');
+    open = next;
+    captureMark(captureAction + '.start');
+    island.classList.remove('capsule');
+    island.classList.toggle('open', open);
+
+    for (const k in S) S[k].eps = next ? 3 : 0.8;
+
+    if (next) {
+      /* 展开两档都走曲线：曲线主体 + back-out 撞击感；收起保持弹簧那套 */
+      geoMode = 'curve';
+      startCurve(true, CURVE_HIT);
+      startPerf('open', perfClickAt); perfClickAt = 0;
+      } else if (mode === 'spring') {
+      geoMode = 'spring';
+      aim(cap, CLOSE_K, CLOSE_ZETA);
+    } else {
+      geoMode = 'curve';
+      startCurve(false);
+    }
+    if (PERF && !perf?.active) startPerf('close', perfClickAt);
+    perfClickAt = 0;
+    kick();
+  }
+
+  island.addEventListener('click', () => {
+    if (!open) setOpen(true);
+  });
+  scrim.addEventListener('click', () => setOpen(false));
+  document.getElementById('closeBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(false);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setOpen(false);
+  });
+  window.addEventListener('resize', () => {
+    const wasOpen = open;
+    open = false;
+    measure();
+    open = wasOpen;
+    for (const k in S) {
+      if (wasOpen) S[k].x = card[k];
+      if (mode === 'spring') {
+        const kk = (wasOpen ? OPEN_K : CLOSE_K)[k];
+        S[k].to = wasOpen ? card[k] : cap[k];
+        S[k].k = kk;
+        S[k].c = 2 * zetaOf(wasOpen ? OPEN_ZETA : CLOSE_ZETA, k) * Math.sqrt(kk);
+      }
+    }
+    island.classList.toggle('capsule', !open);
+    render();
+  });
+
+  /* 换走法：从当前几何接着走，不跳 */
+  document.getElementById('modes').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-mode]');
+    if (!b || b.dataset.mode === mode) return;
+    mode = b.dataset.mode;
+    for (const el of document.querySelectorAll('#modes button')) el.classList.toggle('on', el === b);
+    if (mode === 'spring') {
+      geoMode = 'spring';
+      for (const k in S) S[k].v = 0;
+      aim(cap, CLOSE_K, CLOSE_ZETA);
+    } else {
+      geoMode = 'curve';
+      startCurve(open, open ? CURVE_HIT : undefined);
+    }
+    kick();
+  });
+
+  measure();
+
+  /* 试验台用：绕过真实输入事件，直接在页面里触发（用来分离「点击开销」与「动画开销」） */
+  window.__toggle = () => setOpen(!open);
+  window.__dbg = () => {
+    const o = { open: open, mode: mode };
+    for (const k in S) o[k] = { x: +S[k].x.toFixed(1), v: Math.round(S[k].v), to: Math.round(S[k].to) };
+    return o;
+  };
+  window.__geom = () => ({
+    x: Math.round(S.x.x), y: Math.round(S.y.x),
+    w: Math.round(S.w.x), h: Math.round(S.h.x),
+    open: open,
+  });
+})();
+</script>
+</body>
+</html>

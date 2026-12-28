@@ -1,0 +1,419 @@
+/*
+ * 碰撞俯视图的样式（2026-10-18）。
+ *
+ * 走报告页那套安静读数风格：中性底 + 发丝线，只有"撞了"这件事用红。
+ * 塔的颜色沿用参数页那套（塔身琥珀 #fcd34d / 描边 #d97706，辅助结构绿）——
+ * 那是这台程序里塔的既定长相，不在这一稿重新设计。板轮廓也是参数页同一份
+ * `Plate` 数据，观感（绿底 + 描边）照 `TowerMap` 走。
+ */
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 0 0;
+}
+
+/*
+ * **横排档**（越界说明页，2026-11-19）：「你也不一定要把下面的内容放在下面，可以放在右侧」。
+ * 图只占左列两行，图例与那几句说明落在右栏 —— 图不再被文字挤成薄片。
+ */
+.wrap[data-layout='row'] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  align-items: start;
+  column-gap: 18px;
+  row-gap: 8px;
+}
+
+.wrap[data-layout='row'] > .mapBtn {
+  grid-area: 1 / 1 / 3 / 2;
+}
+
+/* 说明文字在上、图例**贴右下角**（与板子下沿对齐，作者 2026-11-19：「下对齐」） */
+.wrap[data-layout='row'] > .side {
+  grid-area: 1 / 2 / 2 / 3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wrap[data-layout='row'] > .legend {
+  grid-area: 2 / 2 / 3 / 3;
+  align-self: end;
+  /* 横排：三项排一行，右栏装不下才折行 */
+  flex-direction: row;
+  gap: 4px 12px;
+}
+
+/* 画布：宽度跟着容器，高度按比例（aspectRatio 由组件按尺寸写到 style 上）
+   ★ 缩着显示（2026-10-18 作者：「现在显示太大了我希望小一点，可以点击放大查看」；
+   再压一档：「原本的再小一点」）—— 报告页里只当缩略图，看细节走放大层那一套 */
+.map {
+  position: relative;
+  /*
+   * ★★ **自成层叠上下文**（2026-10-18 修）：里面塔图 `z-index: 2`、箭头 `z-index: 3`，
+   *   而这一层自己不建上下文时，那两个层级会一路浮到页面根上 —— 于是报告页左栏
+   *   展开（`.side` z 2）时，**塔和箭头从面板里钻出来**压在列表上（作者截图）。
+   *   `isolation: isolate` 只建上下文、不改布局，也不裁掉板描边。
+   */
+  isolation: isolate;
+  width: 100%;
+  max-width: 240px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+/* 有板规格：只当定位壳 —— 轮廓、底色、描边都由板 path 出（照 TowerMap 的分工） */
+.mapPlate {
+  position: relative;
+  /* 同 `.map`：把塔图 / 箭头那两档层级关在这一层里（理由见上面） */
+  isolation: isolate;
+  width: 100%;
+  max-width: 240px;
+  overflow: visible; /* 板描边比 viewBox 大半根，裁了会一粗一细 */
+}
+
+/* 小图那颗"能点"的按钮：皮扒干净，只留"能点"这件事（与图片引导的 `.figBtn` 同一条） */
+.mapBtn {
+  display: block;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: zoom-in;
+}
+
+/*
+ * 放大层里**同一份**俯视图照大档画（宽由组件按纵横比内联给 —— 见 .tsx 那条注释）。
+ * ★★ 2026-10-18 作者：「你看这些的颜色就很好呀……不要动这些的，要改的是放大的」
+ *   —— 放大档**没有任何自己的配色**：不挂 `data-theme`（跟主题走）、不叠绿罩、
+ *   不垫裁剪实底，就是行内小图那份；唯一多的东西是**垫一块不透明的页面底**
+ *   （`--bg-1`），让图和它的背景一起渲染、不从深色遮罩里透出卡舌缺口。
+ */
+.zoomed .map,
+.zoomed .mapPlate {
+  max-width: 100%;
+}
+
+/*
+ * 放大档那块**不透明底**：色 = 页面底 `--bg-1`（跟主题走），形状 = 板轮廓（裁剪在
+ * svg 里做，见 .tsx 的 `collision-bed-clip`）。★ 外壳自己**不铺矩形底** —— 铺了就是
+ * 方块套板形，卡舌缺口外面那圈会露出来（作者要的是"包括舌"的一整块板形底）。
+ * 没板规格的退回档：画布本身就是圆角矩形床，直接给同一色。
+ */
+.bedSolid {
+  fill: var(--bg-1);
+}
+
+.zoomed .map {
+  background: var(--bg-1);
+}
+
+/* 塔的**目标位置**虚框（挪塔那一屏）：虚线灰、比判据框轻 —— 它是"将会在哪"，不是"现在在哪" */
+/* 预设/原本塔位的虚线方框（此前误用未定义的 `--ink-2` ⇒ 一直不显示，改回有效色） */
+.ghost {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  opacity: 0.75;
+  vector-effect: non-scaling-stroke;
+}
+
+/* 细实线箭头（线 + 三角镞，与无稀疏层俯视图 `.relocArrow` 同口径） */
+.fineArrow {
+  fill: var(--text-1);
+  stroke: var(--text-1);
+  stroke-width: 1.4px;
+  vector-effect: non-scaling-stroke;
+}
+
+/*
+ * 建议挪动的箭头：**白**（2026-10-18 作者：「用白色，和塔区分开」，红与冲突点撞色
+ * 不用）；深描边让它在浅色 inline 小图上也立得住。粗箭身 + 三角镞，一层单独的
+ * svg（z-index 3 压过塔图 —— 上一版箭头被塔压住）。
+ */
+.arrow {
+  fill: #fff;
+  stroke: rgb(0 0 0 / 38%);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* 真板轮廓：铺满画布，描边 non-scaling 固定像素宽（缩放之间粗细一致） */
+.plate {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: rgba(32, 178, 90, 0.07);
+  stroke: rgba(32, 178, 90, 0.45);
+}
+
+.plate path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.25px;
+}
+
+/* 板缘 → 可打印区之间的余量圈（与参数页同色相，融成连续的一条） */
+.ring {
+  fill: var(--hairline);
+  stroke: none;
+}
+
+.svg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
+/* 热床（可打印区）—— 只有"没板规格"的退回档才画这一层 */
+.bed {
+  fill: var(--surface-solid);
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+/* 淡网格：只给尺度感，不抢视线 */
+.grid line {
+  stroke: var(--line);
+  stroke-width: 1;
+  opacity: 0.55;
+}
+
+/* 机型额外禁区 */
+.zone {
+  fill: var(--warn-soft, rgb(245 158 11 / 14%));
+  stroke: var(--warn, #f59e0b);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+
+/* 模型整体包围盒：中性描边 + 极淡填充，虚线（与塔的长相分开） */
+.model {
+  fill: var(--text-3, #6b7280);
+  fill-opacity: 0.1;
+  stroke: var(--text-2, #6b7280);
+  stroke-width: 1.2;
+  stroke-dasharray: 5 3;
+}
+
+/*
+ * 越界那一屏（2026-11-19）：**允许范围之外**的那一块模型染红。
+ * 与冲突点同一个红（同一件事：这里不行），但它是一个面，不带点那种实心感。
+ */
+.overflow {
+  fill: var(--danger);
+  fill-opacity: 0.32;
+  stroke: var(--danger);
+  stroke-width: 1.2;
+  stroke-dasharray: 5 3;
+}
+
+/*
+ * 允许范围**不画框**（2026-11-19 作者：「不要再有一个大轮廓瞄着热床」）——
+ * 只留红层与图例那一个色块。
+ */
+/*
+ * 笔尖轮廓（2026-11-19）：模型整体平移一个笔偏移 —— 琥珀细虚线，与模型的灰虚线
+ * 一眼分得开。**与模型重叠的那一段不画**（组件里裁掉），两套线不交错。
+ */
+.pen {
+  fill: none;
+  stroke: var(--warn, #f59e0b);
+  stroke-width: 1.1;
+  stroke-dasharray: 3 3;
+  opacity: 0.9;
+}
+
+.swOverflow {
+  background: rgb(220 38 38 / 32%);
+  border: 1px solid var(--danger);
+}
+
+.swPen {
+  background: transparent;
+  border: 1px dashed var(--warn, #f59e0b);
+}
+
+/*
+ * 越界那一屏的箭头（2026-11-20）：白箭头在浅色板上根本看不见，且 3mm 的位移真长只有
+ * 两三个像素 —— 改成红填充 + 白描边，短位移按组件里的最小可见长度画。
+ * 碰撞那屏仍用 `.arrow` 那一支白箭头（2026-10-18 定的，不动）。
+ */
+.arrowHot {
+  fill: var(--danger);
+  stroke: #fff;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+}
+
+/*
+ * 序号徽标（2026-11-20）：**图容器里的绝对定位元素**，不再用 SVG `<text>` ——
+ * 放大看时数字与圆圈会分家（作者实测）。百分比坐标把位置钉在模型中心；
+ * 尺寸**跟着整张图一起放大**（不再用 --zoom-k 反算）—— 作者放大后又说「序号变小了
+ * 看不清了」：图里的箭头、网格都随缩放变大，徽标也必须一起变大才读得清。
+ */
+.badge {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  background: var(--surface-solid, #fff);
+  border: 1px solid var(--text-1, #1f2328);
+  color: var(--text-1, #1f2328);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/*
+ * 行内小图那一份徽标（2026-11-23）：132px 高的缩略图里 20px 的圆圈太抢眼，
+ * 缩到 13px。**放大层继续用 `.badge`** —— 那份大小作者说"刚刚好"，一个像素都别动。
+ */
+.badgeSm {
+  width: 13px;
+  height: 13px;
+  margin: -6.5px 0 0 -6.5px;
+  font-size: 8.5px;
+}
+
+/* 实测包围盒（校准件画布）：细虚线参考框，压在模型层下面 */
+/* 走线投影（内核预先渲染好的 PNG）：透明底、模型灰 / 支撑绿两色线，只负责"看得见怎么走的" */
+.raster {
+  pointer-events: none;
+  image-rendering: auto;
+}
+
+.guide {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 0.8;
+  stroke-dasharray: 3 3;
+  opacity: 0.8;
+}
+
+/* 当时真实跑过的校准空驶描线：亮天蓝、与绿床和灰轮廓分开；
+   non-scaling-stroke 让缩略图与放大层都是清晰 1px（不随 mm 缩放变糊） */
+.calibStrokes line {
+  stroke: #38bdf8;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  opacity: 0.9;
+}
+
+/* 判据框：碰撞按这一块算（与塔的真实形状同一个外沿，所以画成虚线压在上面） */
+.towerBox {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 1.2;
+  stroke-dasharray: 4 3;
+  opacity: 0.75;
+}
+
+/* 冲突点 */
+.points circle {
+  fill: var(--danger);
+}
+
+/* 切片器自己的擦料塔（2026-11-04）：**一个实时包围盒**，不套 MKP 塔那个固定形状。
+   颜色刻意用切片器预览里那个绿（作者：「用它切片软件里的绿绿的不好看的绿色」）——
+   与 MKP 塔的判据框（红虚线）、模型（灰）都分得开。 */
+.slicerTower {
+  fill: rgb(0 192 0 / 12%);
+  stroke: #00b32d;
+  stroke-width: 1.4;
+  stroke-dasharray: 6 3;
+  opacity: 0.9;
+}
+
+/* 塔的真实形状：绝对定位盖在判据框上（百分比由组件按尺寸算） */
+.tower {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.core {
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- 图例 ---- */
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend span[aria-hidden='true'] {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.swTower {
+  background: #fcd34d;
+  border: 1px solid #d97706;
+}
+
+.swModel {
+  background: rgb(107 114 128 / 14%);
+  border: 1px dashed var(--text-2, #6b7280);
+}
+
+/* 实测包围盒（校准件画布）：与模型的灰虚线分开 —— 细一点、淡一点 */
+.swGuide {
+  background: transparent;
+  border: 1px dashed var(--text-3);
+}
+
+/* 校准空驶描线（与图上的亮天蓝线同色） */
+.swCalibStroke {
+  background: transparent;
+  border: 1px solid #38bdf8;
+}
+
+.swHit {
+  background: var(--danger);
+}
+
+.swSlicerTower {
+  background: rgb(0 192 0 / 22%);
+  border: 1px solid #00b32d;
+}
+
+.legendNum {
+  color: var(--text-3);
+}

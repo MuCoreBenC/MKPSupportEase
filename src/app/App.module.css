@@ -1,0 +1,507 @@
+/*
+ * ★★ **全站层表（唯一一份，2026-10-14 作者定）** —— 改层级前先读这里，别各改各的。
+ *
+ * ```text
+ *   99999  标题栏本身（`TopTabs` 的 `.bar`，窗口把手）—— **全站最高**：
+ *          放大层 / 通知 / 气泡 / 后处理都不许盖住它；窗控键（94）与更新面板（91）住在它里面
+ *   100000 morph 飞行层（`--z-morph-frame`，只活在后处理框展开 / 收起那几帧，落位后降回 97）
+ *   98     **从后处理框内部再打开的那一层**（嵌套教程，遮罩 `--z-modal-nested`）
+ *   97     **后处理那一屏的层**（**内容区最高**，铺满 `.stage`；盖过教程 / 放大层 / 通知）
+ *   96     通知停泊区（右上角卡片）／ **提示气泡 `TipLayer`**（纯展示、不吃鼠标）
+ *   95     **模态框里点开的 `ZoomLayer`**（盖过那扇框；见它 CSS 的 `[data-elevated]`）
+ *   94     标题栏右侧的窗控键那组（`.controls`，在标题栏内部）
+ *   93     窗口内侧那圈 resize 命中条
+ *   91     标题栏上的浮层（软件更新详情面板，在标题栏内部）／
+ *          **页面里点开的 `ZoomLayer`**（报告页的俯视图 / 图片，portal 到 body）
+ *   90     通用浮层层 FieldLayer（右键菜单 / 下拉）
+ *   89     操作引导的提示层 `TourLayer`（贴目标按钮的悬浮卡；portal 到 body、不吃鼠标）
+ *   60     外壳内阴影 `.shell::after`（顶部 1px 高光 + 四周内影）
+ *   40     通用模态框遮罩 `.scrim`（**只盖内容区 `.stage`**，不盖标题栏）
+ *   0      内容流（含提示条 NoteBar —— 它在文档流里，不用抬）
+ * ```
+ *
+ * 三条口径：
+ *  1. **标题栏永远最高**（99999）—— 它是窗口把手，任何层都不许盖住它。
+ *     内容区里后处理那一屏（97）是最高层：页面里打开的教程 / 放大层（95）/ 通知（96）
+ *     都压不过它；只有**从后处理框内部**再打开的嵌套教程（98）才在它之上。
+ *  2. **标题栏上的东西压过模态框**：更新指示器与窗控键住在标题栏里，随它一起在最上。
+ *  3. **模态框不盖标题栏**（遮罩挂在 `.stage` 上，而 `.stage` 从标题栏下沿开始）——
+ *     于是"标题栏 > 模态框"这条**天然成立**，不靠 z-index 硬拼。
+ */
+
+.shell {
+  position: relative;
+  height: 100%;
+  min-width: 360px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  /*
+   * 窗控键**每一颗**多宽。三处要用它，所以只有这一份值：
+   *   · 标题栏那三个键（`TopTabs.module.css` 的 `.ctrl`）；
+   *   · 后处理「跑着」的拖窗带 —— Windows 那一侧要给它们让出这一格
+   *     （否则拖窗带压在关闭键上，后处理期间窗口关不掉，见 `PostProcessModal.module.css`）。
+   * 密度由外壳分档（那边 `data-density` 与本变量的两个值同一套）。
+   */
+  --winctrl-w: 40px;
+}
+
+/*
+ * 窗底那三层渐变（2026-11-01 从这里搬出来，原来写在 `.shell` 自己身上）。
+ *
+ * ★ 为什么不在 `.shell` 上：`.shell` 是所有内容的父层，它自己的背景**和内容画在
+ *   同一张位图里** —— 内容只要重画（滚一帧、悬停一行），这三层渐变就跟着重画一遍。
+ *   1080×628 的窗在 Retina 上是 2.7M 像素 × 三层渐变，一帧就是几毫秒起步。
+ *   搬到 `::before` 并 `translateZ(0)`（确定的层提升）之后：渐变只栅格化一次，
+ *   之后由合成器贴上去。像素一个都不变（同一个盒子、同样的三层）。
+ */
+.shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 90% at 18% 0%, #fdfefe 0%, transparent 55%),
+    radial-gradient(90% 80% at 92% 100%, #e2e7ea 0%, transparent 60%),
+    linear-gradient(135deg, #f7f9fa 0%, #eceff1 100%);
+  transform: translateZ(0);
+}
+
+.shell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-shell-inner-shadow);
+  pointer-events: none;
+  /*
+   * 2026-12-06：这圈窗内阴影**两档同一个值**。
+   * 原来 compact 24px / wide 60px —— 窗口跨过 1080 时四边突然多出一圈很重的阴影，
+   * 正好和作者看到的"闪一下、四边加阴影"对上。固定成一档之后跨档不再变。
+   */
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 90%),
+    inset 0 0 28px rgb(20 32 45 / 2.5%);
+  /*
+   * ★★ **整窗的装饰必须待在自己那一层里**（2026-11-01，作者报「滚起来帧率很低、
+   *   到处悬停都不跟手」）。
+   *
+   * 这一层是**铺满整扇窗、还盖在所有内容之上**的：一条 60px 的内阴影 + 一条白高光。
+   * 不给它单独一层，WebKit 就把它和它底下的内容画在同一张位图里 —— 内容每重画一次
+   * （滚一帧、悬停一行），整窗那片 60px 模糊就要连着重栅格化一次。1080×628 的窗在
+   * Retina 上是 2.7M 像素，一帧几十毫秒 ⇒ 表现就是"整机帧率低 + 悬停发钝"，
+   * 而且**和哪一页无关**（这正是作者说的"好多地方都不跟手"）。
+   *
+   * `translateZ(0)` 是**确定的层提升**（`will-change` 只是提示，WebKit 可以不理）：
+   * 装饰只栅格化一次，之后滚动/悬停由合成器把这一层贴上去。像素一点没变。
+   */
+  transform: translateZ(0);
+}
+
+/*
+ * 深色（2026-10-12）：**窗底那三层渐变**是写死的（产品里只有这一处画窗底，
+ * Tauri 侧 `transparent: true`、没有 backgroundColor），所以深色也在这儿给一套 ——
+ * 三档中性灰：左上一点点提亮当"光"、右下压深、底线性收住。
+ * 上沿那道白高光（::after 的第一条）在深色里从 90% 降到 6%：深底上它只是一道发丝，
+ * 给 90% 会变成一条刺眼的白线。
+ *
+ * ★ 2026-10-13 晚：跟着 tokens 面族**一起去蓝**（`#232327→#232323`、`#1c1c1e→#1c1c1c`、
+ *   `#151517→#151515`）——窗底和页面是相邻的画布，一个中性、一个带蓝偏，摆在一起就又
+ *   成了"差几阶又差色相"。理由都记在 tokens.css 那条"面族去蓝"里。
+ */
+[data-theme='dark'] .shell::before {
+  background:
+    radial-gradient(120% 90% at 18% 0%, #232323 0%, transparent 55%),
+    radial-gradient(90% 80% at 92% 100%, #191919 0%, transparent 60%),
+    linear-gradient(135deg, #1c1c1c 0%, #151515 100%);
+}
+
+[data-theme='dark'] .shell::after {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 6%),
+    inset 0 0 28px rgb(0 0 0 / 18%);
+}
+
+/*
+ * ★★ **内容区**（2026-11-18）：标题栏以下那一整块，也是**浮层的坐标系**。
+ *
+ * 为什么单独成层：`.shell` 是**整扇窗**（标题栏也在里面），挂在它上面的
+ * `position: absolute; inset: 0` 量到的是整窗 —— 通用模态框的遮罩正是这么挂的，
+ * 于是框居中在"窗口高度"上，比内容区的中心**低了半个标题栏**。Windows 的标题栏是
+ * 一条实心白条（38px，见 `.bar`），一眼就看得出偏下（作者 2026-11-18 的截图）；
+ * macOS 那边标题栏是 overlay、没有硬边，19px 不显眼，但**偏差是同一个**（两平台的外壳
+ * 结构一模一样：`decorations: false` / `titleBarStyle: Overlay`，标题栏都是流内 38px）。
+ *
+ * 内容区单独成层之后：谁挂进来，`inset: 0` 天然等于"标题栏以下"，居中不用减任何
+ * 高度、也不用分平台 —— 这是"标题栏真的是一条窗口装饰"的结构表达，不是一处偏移量。
+ *
+ * ★ 标题栏自己**不进这一层**：它是窗口把手（拖窗 / 窗控键 / 双击最大化），坐标系
+ *   仍是整扇窗；`TopTabs` 与 `ResizeEdges` 都留在 `.shell` 的直接子级。
+ * ★ 铺满整窗的装饰也不进：`.shell::before/::after`、`BreezeBackdrop`（窗底那三层渐变）
+ *   —— 它们要连标题栏底下那一块一起铺。
+ */
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * 页签槽（2026-10-05）：页签从「卸载重挂」改成「常驻 + 切显示」。active 槽在流内
+ * 占满 .body；其余各槽 absolute + visibility:hidden —— 布局还在，滚动位置、页内
+ * 步骤、输入草稿全部留住，也不参与命中与无障碍树（display:none 会把滚动位置
+ * 一起毁掉，所以走 visibility 这条）。
+ * 入场动画挂 :not([data-hidden])：data-hidden 撤掉那一刻选择器开始命中、动画起播
+ * —— 每次切页都重放那 130ms 淡入，不用额外按页签触发。
+ */
+.pageSlot {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * 隐藏的槽留在流里（见下面 `[data-hidden]` 那段），所以**当前那一页必须是唯一
+ * 拿到「剩余高度」的那个** —— 否则隐藏槽也 `flex: 1`，六个槽平分高度，
+ * 页面会被压成一摞。用 `:not([data-hidden])` 把"谁是当前页"说清楚。
+ */
+.pageSlot:not([data-hidden]) {
+  flex: 1 1 auto;
+  /* 入场动画：data-hidden 撤掉那一刻选择器开始命中、动画起播（每次切页重放） */
+  animation: page-in 130ms ease-out;
+}
+
+.pageSlot[data-hidden] {
+  /*
+   * ★★ 切走的页**不脱离文档流**（2026-08-11 报告页「假交互」的根因，第二次修）：
+   *
+   * 早先这里写的是 `position: absolute; inset: 0` —— 那会让隐藏槽按内容撑开，
+   * 而且**同一个槽在隐藏/显示两种状态下的几何不是一套**（实测报告页：槽 600 宽，
+   * 它里面的左栏却按"自己也在流里"算到 300，等于两份布局同时活着）。
+   * 后果就是页内 `container-type` 量到假宽度、`@container` 档位永远不切换，
+   * 脚本与 CSS 各说一套 —— 用户看到的就是「浮层盖着、点了不切换」。
+   *
+   * 现在改成**留在流里、尺寸照旧**：宽度由 `.body` 的 flex 给（`min-width: 0`），
+   * 高度吃零、`overflow: hidden` 裁掉内容。布局只有一套，页内任何容器查询、
+   * 任何 `100%`/`1fr` 都量到与显示时同一个数 —— 切走再切回不会重算、不抖动。
+   *
+   * `.body` 是 `flex-direction: column`：高度吃零是给**当前那一页**腾出唯一一份
+   * 可用高度（`flex: 1`），不是靠脱离流来实现的。
+   */
+  flex: 0 0 0;
+  min-width: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  /*
+   * ★★ **让切走的页真正"不参与"**（第十八轮 2026-10-30，作者报"打字卡、松手了
+   * 还在加字"，且**任何输入框都卡、正式包一样卡**）。
+   *
+   * 上面几条只让它"看不见"，它**仍在渲染树里**：六个页面常挂不卸载，于是每一次
+   * 输入（浏览器为了把光标放对位置必须走一遍样式与排版）都要把六页整棵过一遍 ——
+   * BBS 上百行、报告页、设置页、首页卡片全算在内。WebKit 实测（同一份数据）：
+   *
+   *     六页都在树里  → 一次强制排版 6.5 ms
+   *     加上这一条    → 0.51 ms（13 倍）
+   *
+   * 真机数据更大、又是 dev 版 React，那一下就是几十毫秒 —— 按键排起队来，
+   * 于是「按住不放跟不上、松手了还在往里蹦、别的界面也跟着慢、一松手立刻好」。
+   * QQ / 微信不卡，是因为它们没有这么一棵常驻的巨型 DOM。
+   *
+   * `content-visibility: hidden` = **跳过这一整棵子树的排版与绘制**，但**保留**
+   * 渲染状态（不像 display:none 那样回来要重建）：切回来立刻是原样。
+   * 高度本来就是 0、宽度由外层 column flex 撑满，所以槽自己的几何一点没变 ——
+   * 上面那段「留在流里、尺寸照旧」的约定照样成立。
+   */
+  content-visibility: hidden;
+}
+
+.pageSlot[data-hidden] * {
+  /*
+   * 把**所有后代**按住：页内不少浮层 / 步骤块自己写 `visibility: visible`
+   * （opacity 过渡的标配写法 —— MachinePicker、CardFrame 都这样），而 visibility
+   * 是继承属性，后代一声明就翻案 —— 首页右列的机型选择块就是这么从藏起来的
+   * 页面里透到别的页上的。这里没得商量：藏着的页面里不许有任何东西显形。
+   * 槽位重新显示时这条随选择器一起失效，组件自己的显隐切换照常工作。
+   */
+  visibility: hidden !important;
+}
+
+/*
+ * 懒加载页第一帧的占位（见 `App.tsx` 的 `PageLoading`）。
+ *
+ * 条子自己会呼吸（`shared/Skeleton`），这里只管把它们排成"一页"的样子：
+ * 列表页给工具条 + 表头 + 三行，向导页给步骤条 + 图 + 侧栏，分栏页给左列表 + 右详情，
+ * 设置页给三组卡片。别加背景 —— 底下就是窗底，多一层色会与真页面跳色。
+ */
+.pageLoading {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px 26px 26px;
+  overflow: hidden;
+}
+
+.skRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: none;
+}
+
+.skGrow {
+  flex: 1;
+  min-width: 0;
+}
+
+.skTable {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+
+/* 表格行：列宽固定成同一套网格，表头与三行才对得齐（散条子不像一张表） */
+.skTableRow {
+  display: grid;
+  grid-template-columns: 1.9fr 0.7fr 1fr 0.7fr 0.8fr;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.skTableRow > :last-child {
+  justify-self: end;
+}
+
+.skFoot {
+  margin-top: auto;
+}
+
+.skWizard {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 24px;
+}
+
+.skWizardSide {
+  width: 30%;
+  min-width: 160px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+}
+
+.skFigure {
+  flex: 1;
+  min-height: 120px;
+  border-radius: 12px;
+  background: var(--hover-1);
+  opacity: 0.55;
+}
+
+.skSplit {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 26px;
+}
+
+.skList {
+  width: 38%;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.skDetail {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.skGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+/* 校准：全宽板 + 底部三轴读数 + 一颗动作；不画真页没有的侧栏 */
+.skCalibBoard {
+  flex: 1;
+  min-height: 180px;
+  border-radius: 12px;
+  background: var(--hover-1);
+  opacity: 0.55;
+}
+
+.skCalibBottom {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.skCalibAxes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  flex: 1;
+  max-width: 520px;
+}
+
+.skAxis {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 3px 10px;
+  margin: 0 -10px;
+}
+
+/* 工艺：工具条 / 页签 / 左抽屉 + 参数分组，栏宽跟真页变量走 */
+.skBbsBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 18px;
+}
+
+.skBbsDrawer {
+  width: var(--bbs-drawer-w, 248px);
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-right: 16px;
+  border-right: 1px solid var(--hairline);
+}
+
+.skBbsMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.skBbsGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.skBbsRow {
+  display: grid;
+  grid-template-columns: var(--bbs-label-w, 10em) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 24px;
+}
+
+/* 报告：左侧记录列表 + 右侧文件头/页签/两列字段 */
+.skReportBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 22px;
+}
+
+.skReportSide {
+  width: 340px;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 18px;
+  border-right: 1px solid var(--hairline);
+}
+
+.skReportSearch {
+  height: 30px;
+  border-radius: 999px;
+  background: var(--hover-1);
+  opacity: 0.55;
+}
+
+.skReportItem {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.skReportMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.skReportGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+
+/*
+ * **拖窗口期间：动效全停**（2026-12-06）。
+ *
+ * 作者要的是「窗口缩放这件事单独管理」：拖动时只让布局跟着变，不要再演过渡 /
+ * 入场动画 —— 它们会让每一帧多出一层合成与重绘，在 WKWebView 里就是掉帧。
+ * 松手 160ms 后 App 摘掉这个属性，动效恢复。
+ *
+ * 用通配是为了不漏掉各页自己的过渡；这段时间很短，不会影响正常交互的观感。
+ */
+/*
+ * ★ 只停**过渡**，不停 `animation`：页签槽的 `page-in` 是常驻的入场动画，
+ *   拖动时把它 `none` 掉、松手再恢复，浏览器会**从头重播** —— 那一下就是作者
+ *   看到的「拖完最后闪一下」。动画本来就只在切页时跑，拖窗口时不必管它。
+ */
+.shell[data-resizing='true'] *,
+.shell[data-resizing='true'] *::before,
+.shell[data-resizing='true'] *::after {
+  transition: none !important;
+}

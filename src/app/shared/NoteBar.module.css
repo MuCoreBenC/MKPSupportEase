@@ -1,0 +1,62 @@
+/*
+ * 提示条的样式（报告页与设置页共用）。照预设页那一份的尺度与配色搬过来，
+ * 只去掉了它那条跟着表格的底边线 —— 这两页的提示条下面不是一张表。
+ *
+ *   中性（.note）    真的做了某件事（纯前端能完成的那些）
+ *   琥珀（.noteBad） **没接上**（契约里还没有这个方法）—— 不是操作失败，
+ *                    所以不上错误红；但也绝不许静默成功
+ */
+
+.note,
+.noteBad {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 16px;
+  /* a02：提示条大圆角，对齐卡片语言 */
+  border-radius: var(--r-md);
+  font-size: var(--fs-label);
+  line-height: 1.6;
+}
+
+.note {
+  background: var(--surface-sunken);
+  color: var(--text-2);
+}
+
+.noteBad {
+  /* 琥珀块的面 / 墨收进 token（2026-10-12 深色第二遍）：原来这两笔写死，
+     深色里是一整条发亮的浅米色横带 */
+  background: var(--warn-surface);
+  color: var(--warn-ink);
+}
+
+/*
+ * ★ 2026-10-29：里面的叉从「×」这个**字**换成描边图标（`components/Icon` 的 `close`）。
+ * 作者：「叉叉没有竖直居中 / 有点偏上」—— `×` 的墨迹坐在基线上方，离行盒中线天生差
+ * 1~2px，且各家字体差得不一样，靠 `padding` 试出来的值换个字族就废。
+ * 图标是 24 格视图里 6→18 的十字，四边对称，`inline-flex` 一居中就是几何准确。
+ */
+.noteClose {
+  flex-shrink: 0;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* 聚焦只加深边框，不加光环 */
+.noteClose:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px currentcolor;
+}

@@ -1,0 +1,227 @@
+# 模态框图片教程（唯一权威源）
+#
+# 客户端 TutorialModal 里的标题、开头一句、步骤、补充与每页图都来自这里；
+# 文案四语言分别维护：中文打底，其余三册写 `*En` / `*Ja` / `*Tw`（留空回落中文）。
+#
+# 字段（一条 `[[tutorials]]` = 一扇模态框教程）：
+#   id        页面/客户端按 id 取（改它要同步改客户端）
+#   name      工作台里显示的名字（不进客户端）
+#   platform  可选：`macos` / `windows`；缺省 = 所有平台。只在对应平台露图（文字照常显示）
+#   title / lead / note    标题、开头一句、结尾补充
+#   [[tutorials.steps]]    编号步骤：text 正文 + 可选 note 小字
+#   [[tutorials.pages]]    有序图片页：序号 = 数组位置 + 1；asset 指台账里的引导图资产 id；
+#                          caption 是这页的说明（也是客户端放大图的 alt）；
+#                          step 可选 = 对应第几步（1 起，指向 steps 数组），缺省 = 没有对应步骤。
+#
+# 写回规矩：工作台「图片教程」页保存时只重写本文件，文件头部这段注释原样保留。
+
+[[tutorials]]
+id = 'postproc'
+name = '后处理脚本怎么填'
+platform = 'macos'
+title = '后处理脚本怎么填'
+titleEn = 'How to fill in the post-processing script'
+titleJa = '後処理スクリプトの記入方法'
+titleTw = '後處理腳本怎麼填'
+lead = '切片软件不会自己跑后处理，要在这个框里填一次命令；第一次校准按下面顺序走。'
+leadEn = 'The slicer won’t run post-processing by itself — fill in this box once. Follow these steps for the first calibration.'
+leadJa = 'スライサーは後処理を自動では実行しません。この欄にコマンドを一度入れて、最初のキャリブレーションは次の順で進めます。'
+leadTw = '切片軟體不會自己跑後處理，要在這個框裡填一次指令；第一次校準按下面順序走。'
+note = '也可以在首选项里打开「开发者模式」'
+noteEn = 'Developer mode in Preferences also shows it'
+noteJa = '環境設定の「開発者モード」でも表示されます'
+noteTw = '也可以在偏好設定裡開啟「開發者模式」'
+
+[[tutorials.steps]]
+text = '回本软件点「复制脚本」'
+textEn = 'Back in this app, click “Copy script”'
+textJa = 'このアプリに戻って「スクリプトをコピー」をクリック'
+textTw = '回本軟體點「複製腳本」'
+
+[[tutorials.steps]]
+text = '切片软件里切到「工艺」，点「高级」'
+textEn = 'In the slicer, open “Process” and turn on “Advanced”'
+textJa = 'スライサーで「プロセス」を選び、「詳細」をオン'
+textTw = '切片軟體裡切到「工藝」，點「高級」'
+note = '普通模式看不到这一项'
+noteEn = 'Advanced mode is where this panel appears'
+noteJa = '通常モードではこの項目は表示されません'
+noteTw = '普通模式看不到這一項'
+
+[[tutorials.steps]]
+text = '参数列表拉到底，切到「其他」'
+textEn = 'Scroll the parameter list to the bottom, switch to “Others”'
+textJa = 'パラメータ一覧を一番下までスクロールし、「その他」に切り替え'
+textTw = '參數列表拉到底，切到「其他」'
+
+[[tutorials.steps]]
+text = '找到「后处理脚本」，把命令粘进去'
+textEn = 'Find “Post-processing scripts” and paste the command'
+textJa = '「後処理スクリプト」を見つけてコマンドを貼り付け'
+textTw = '找到「後處理腳本」，把指令貼進去'
+
+[[tutorials.steps]]
+text = '左上把机器和耗材改成自己的'
+textEn = 'Set the machine and filament at top left to your own'
+textJa = '左上のプリンターとフィラメントを自分のものに変更'
+textTw = '左上把機器與耗材改成自己的'
+
+[[tutorials.steps]]
+text = '点右上角「切片单盘」'
+textEn = 'Click “Slice plate” at the top right'
+textJa = '右上の「スライス」をクリック'
+textTw = '點右上角「切片單盤」'
+
+[[tutorials.steps]]
+text = '回到 MKP，在后处理进度弹窗点「先打印，再校准」'
+textEn = 'Back in MKP, click “Print first, then calibrate” in the post-processing progress dialog'
+textJa = 'MKP に戻り、後処理の進行ダイアログで「先に印刷してからキャリブレーション」をクリック'
+textTw = '回到 MKP，在後處理進度彈窗點「先列印，再校準」'
+
+[[tutorials.pages]]
+asset = 'guide-bambu-advanced'
+step = 2
+caption = '准备页：点「高级」，参数列表切到「其他」'
+captionEn = 'Prepare page: turn on “Advanced”, then switch the parameter list to “Others”'
+captionJa = '準備ページ：「詳細」をオンにして、パラメータ一覧を「その他」に切り替え'
+captionTw = '準備頁：點「高級」，參數列表切到「其他」'
+
+[[tutorials.pages]]
+asset = 'guide-bambu-script'
+step = 4
+caption = '「其他」页最底：粘贴脚本；左上改成自己的机器和耗材，右上点切片单盘'
+captionEn = 'Bottom of “Others”: paste the script; set your machine and filament at top left, then click “Slice plate” at top right'
+captionJa = '「その他」の一番下：スクリプトを貼り付け、左上のプリンターとフィラメントを変更して右上の「スライス」をクリック'
+captionTw = '「其他」頁最底：貼上腳本；左上改成自己的機器與耗材，右上點切片單盤'
+
+[[tutorials.pages]]
+asset = 'guide-bambu-calib-mode'
+step = 7
+caption = '后处理进度弹窗：点「先打印，再校准」'
+captionEn = 'Post-processing progress dialog: click “Print first, then calibrate”'
+captionJa = '後処理の進行ダイアログ：「先に印刷してからキャリブレーション」をクリック'
+captionTw = '後處理進度彈窗：點「先列印，再校準」'
+
+[[tutorials.pages]]
+asset = 'guide-bambu-menu'
+caption = 'macOS 菜单栏里 Bambu Studio 的「设置…」'
+captionEn = 'Bambu Studio → “Settings…” in the macOS menu bar'
+captionJa = 'macOS のメニューバー：Bambu Studio の「設定…」'
+captionTw = 'macOS 選單列裡 Bambu Studio 的「設定…」'
+
+[[tutorials.pages]]
+asset = 'guide-bambu-devmode'
+caption = '首选项「其他」页：「开发者模式」开关'
+captionEn = 'Preferences → “Others”: the “Developer Mode” switch'
+captionJa = '環境設定「その他」：「開発者モード」スイッチ'
+captionTw = '偏好設定「其他」頁：「開發者模式」開關'
+
+[[tutorials]]
+id = 'reslice'
+name = '重新切片让参数生效'
+title = '重新切片让参数生效'
+titleEn = 'Re-slice to apply the changes'
+titleJa = '再スライスして反映'
+titleTw = '重新切片讓參數生效'
+lead = '参数已经写进预设文件，但切片器不会自己知道 —— 要回它那边重新切片一次。'
+leadEn = 'The parameters are saved, but the slicer does not know yet — re-slice once to apply them.'
+leadJa = 'パラメーターは保存されましたが、スライサーはまだ知りません。もう一度スライスしてください。'
+leadTw = '參數已經寫進預設檔，但切片軟體不會自己知道 —— 要回它那邊重新切片一次。'
+note = '每次在 MKP 改了参数，都要在 Bambu Studio 里动一下任意参数（比如切换打印板），「切片单盘」才会重新可用。'
+noteEn = 'Every time you change parameters in MKP, change any setting in Bambu Studio (switching plates works) so “Slice plate” becomes available again.'
+noteJa = 'MKP でパラメーターを変更するたびに、Bambu Studio でいずれかの設定を一度変更してください（プレートの切り替えで構いません）。「スライス」ボタンが再び有効になります。'
+noteTw = '每次在 MKP 改了參數，都要在 Bambu Studio 裡動一下任意參數（例如切換列印板），「切片單盤」才會重新可用。'
+
+[[tutorials.steps]]
+text = '点击打印板类型，展开下拉菜单'
+textEn = 'Click the plate type to open its dropdown menu'
+textJa = 'プレートタイプをクリックしてドロップダウンを開く'
+textTw = '點擊列印板類型，展開下拉選單'
+
+[[tutorials.steps]]
+text = '点另一块打印板（当前是纹理 PEI 就点增稳低温），右上「切片单盘」会亮起'
+textEn = 'Pick another plate (for Textured PEI, choose Cool Plate SuperTack) — “Slice plate” at top right lights up'
+textJa = '別のプレートを選ぶ（テクスチャ PEI なら低温安定化プレート）。右上の「スライス」ボタンが有効になります'
+textTw = '點另一塊列印板（目前是紋理 PEI 就點增穩低溫），右上「切片單盤」會亮起'
+
+[[tutorials.steps]]
+text = '再点回原本的打印板（比如纹理 PEI）'
+textEn = 'Select the original plate again (e.g. Textured PEI)'
+textJa = '元のプレート（例：テクスチャ PEI）に戻す'
+textTw = '再點回原本的列印板（例如紋理 PEI）'
+
+[[tutorials.steps]]
+text = '点「切片单盘」重新切片'
+textEn = 'Click “Slice plate” to slice again'
+textJa = '「スライス」をクリックして再スライス'
+textTw = '點「切片單盤」重新切片'
+
+[[tutorials.pages]]
+asset = 'guide-reslice-plate-menu-dark'
+step = 1
+caption = '打印板类型下拉菜单：展开后选另一块打印板（例：增稳低温打印板）'
+captionEn = 'Plate type dropdown: open it and pick another plate (e.g. Cool Plate SuperTack)'
+captionJa = 'プレートタイプのドロップダウン：開いて別のプレート（例：低温安定化プレート）を選ぶ'
+captionTw = '列印板類型下拉選單：展開後選另一塊列印板（例如增穩低溫）'
+
+[[tutorials.pages]]
+asset = 'guide-reslice-plate-switch-dark'
+step = 2
+caption = '切到增稳低温打印板后，右上「切片单盘」按钮亮起'
+captionEn = 'After switching to Cool Plate SuperTack, “Slice plate” at top right lights up'
+captionJa = '低温安定化プレートに切り替えると、右上の「スライス」ボタンが有効になります'
+captionTw = '切到增穩低溫列印板後，右上「切片單盤」按鈕亮起'
+
+[[tutorials]]
+id = 'material'
+name = '筏层耗材设置'
+title = '筏层耗材设置'
+titleEn = 'Raft filament setup'
+titleJa = 'ラフト耗材の設定'
+titleTw = '筏層耗材設定'
+lead = '给每个模型单独设置支撑/筏层界面用的耗材。'
+leadEn = 'Set the support/raft interface filament for each model separately.'
+leadJa = 'モデルごとにサポート/ラフト界面の耗材を設定します。'
+leadTw = '為每個模型單獨設定支撐/筏層界面用的耗材。'
+
+[[tutorials.steps]]
+text = '选中模型 → 支撑 → 支撑/筏层界面。'
+textEn = 'Select the model → Support → Support/Raft Interface.'
+textJa = 'モデルを選択 → サポート → サポート/ラフト界面。'
+textTw = '選取模型 → 支撐 → 支撐/筏層界面。'
+
+[[tutorials.steps]]
+text = '把这一项改成该模型主体用的那一槽。'
+textEn = 'Set it to the slot used by that model.'
+textJa = 'そのモデル本体が使うスロットに変更してください。'
+textTw = '把這一項改成該模型主體用的那一槽。'
+
+[[tutorials]]
+id = 'test-model'
+name = '测试模型怎么打、怎么看'
+title = '测试模型怎么打、怎么看'
+titleEn = 'How to print and read the test models'
+titleJa = 'テストモデルの印刷と見方'
+titleTw = '測試模型怎麼打、怎麼看'
+lead = '经典 MKP 测试模型：方块、半圆、鱼尾一次打出来，看支撑、涂胶与隔离效果。'
+leadEn = 'The classic MKP test models: cube, half-circle and fish tail in one run — check support, glue and release.'
+leadJa = '定番の MKP テストモデル：立方体・半円・魚尾を一度に印刷し、サポート・接着剤・剥離を確認します。'
+leadTw = '經典 MKP 測試模型：方塊、半圓、魚尾一次打出來，看支撐、塗膠與隔離效果。'
+
+[[tutorials.steps]]
+text = '点「打开模型」把测试模型交给切片软件，切片后直接打印。'
+textEn = 'Click “Open model” to send the test models to the slicer, then slice and print.'
+textJa = '「モデルを開く」を押してテストモデルをスライサーに渡し、スライスして印刷します。'
+textTw = '點「開啟模型」把測試模型交給切片軟體，切片後直接列印。'
+
+[[tutorials.steps]]
+text = '打完检查方块、半圆、鱼尾三个件的支撑面与胶面。'
+textEn = 'After printing, check the support side and glued side of the cube, half circle and fish tail.'
+textJa = '印刷後、立方体・半円・魚尾のサポート面と接着面を確認します。'
+textTw = '打完檢查方塊、半圓、魚尾三個件的支撐面與膠面。'
+
+[[tutorials.steps]]
+text = '按结果回到校准页调整，再打一遍确认。'
+textEn = 'Adjust on the calibration page and print again to confirm.'
+textJa = '結果に合わせてキャリブレーションページで調整し、もう一度印刷して確認します。'
+textTw = '依結果回到校準頁調整，再打一遍確認。'

@@ -1,0 +1,43 @@
+/* 耗材情形说明页：已识别耗材 + 两句短说明 + 教程入口，沿用模态框正文色与字号。 */
+
+.note {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-1);
+  font-size: var(--fs-body);
+}
+
+.detail {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 2px solid var(--accent);
+  background: var(--card-face);
+  white-space: pre-line;
+  line-height: 1.55;
+}
+
+.line {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.guideBtn {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.guideBtn:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}

@@ -1,0 +1,125 @@
+/*
+ * 两条分段控件（同级尺码 + **拆开**）。
+ *
+ * 作者：「让 MKP配置/切片器配置 变小，跟本地/云端差不多高」「两组不要挨着」——
+ * 原本 38px 的那一级退回 32px；位置那条跟着外层 `.cluster`（auto 边距）归入右簇，
+ * 与机型 / 搜索挨在一起。左 = 我在看什么类型；右 = 我从哪里看、怎么筛。
+ *
+ * 配方同校准页 `.rail/.tab`：灰底槽（--surface-sunken、1px --line 边框、--r-sm 外圈、
+ * 3px 内衬）+ 选中段嵌白（--surface-solid + 8% 小阴影）。段 24px → 槽整体 32px。
+ */
+
+/* a02：分段槽胶囊轨道（灰底槽 + 嵌白） */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+}
+
+/*
+ * 右簇：位置分段 + 排在它**左边**的那一颗（今天只有「云端」表的刷新）。
+ *
+ * auto 边距原来直接挂在分段自己身上（`.segPush`）；多了左边那颗之后挪到这一层 ——
+ * 否则 auto 边距只会把分段推过去，刷新留在类型分段旁边，与它要刷的那一格隔着半个窗宽。
+ * 中间的距离跟工具栏同一条 clamp（右边那颗搜索框也吃这条）。
+ */
+.cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(8px, 1.1vw, 12px);
+  flex-shrink: 0;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.opt {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  /* a03：段内衬连续，窄窗渐进、不突变 */
+  padding: 0 clamp(12px, 1.5vw, 16px);
+  border-radius: 999px;
+  font-size: var(--fs-body);
+  color: var(--text-3);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.opt:hover {
+  color: var(--text-2);
+}
+
+.opt[data-on='true'] {
+  background: var(--surface-solid);
+  color: var(--text-1);
+  /* 加粗改用描边（global.css 的铁律）——下面 `.optText` / `.optGhost` 那套
+     「隐形粗体副本」是同一件事的旧补丁，留着当双保险 */
+  text-shadow: var(--state-bold);
+  /* 嵌在胶囊槽里的白底浮起 */
+  box-shadow: 0 1px 3px rgb(20 32 45 / 10%);
+}
+
+/* 深色（2026-10-12 第二遍）：浅色影在深底上看不见 —— "白底浮起"那点层次会丢，换黑影 */
+[data-theme='dark'] .opt[data-on='true'] {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 40%);
+}
+
+/*
+ * 段文字恒宽（2026-10-10）：可见文字 + 隐形粗体副本同格叠放，
+ * 盒子取两者最大宽度 —— 点击选中（加粗）不再改变整条控件的宽度。
+ */
+.optText {
+  display: inline-grid;
+  grid-template-columns: min-content;
+  align-items: center;
+}
+
+.optText > * {
+  grid-area: 1 / 1;
+  justify-self: center;
+  white-space: nowrap;
+}
+
+.optGhost {
+  font-weight: 600;
+  visibility: hidden;
+}
+
+/* a03：mini 段内衬覆盖删除（padding 已连续 clamp）。
+ * 分段在 DOM 里排最前，窄窗排位由 flex-wrap 自然处理。 */
+
+/*
+ * 原生 radio 留着（键盘左右键、读屏的「第几项」全靠它），只把圆点藏掉 ——
+ * 分段控件上再画一个圆点就成了「单选 + 胶囊」两套指示。铺满整段是为了点哪儿都算。
+ */
+.radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.radio:focus-visible {
+  outline: none;
+}
+
+/*
+ * 聚焦：**不再另画一圈**（作者：「点了之后，它不要有一个绿色描边」）。
+ * 这里的段是 label + 藏起来的 radio，radio 在 Chromium 里鼠标点击也命中 ：focus-visible，
+ * 原来用 ：focus-within 补的那条内描边于是每次点击都亮 —— 撤掉，选中态的
+ * 嵌白底 + 加粗就是焦点落在哪里的答案。
+ */
+
+/* ---------- 窄窗口：只排版，不改外观（折行走工具条自己的 flex-wrap） ---------- */

@@ -1,0 +1,1023 @@
+:root {
+  /* 外壳 tokens 跟主软件 src/styles/tokens.css 的浅色套对齐：
+     绿强调（#20b25a）、细线 rgba 墨色、卡片底 #fbfcfd、圆角/阴影 */
+  --bg: #f7f9fa;
+  --bg-2: #eceff1;
+  --panel: #fbfcfd;
+  --surface-solid: #fff;
+  --surface-sunken: rgba(16, 24, 32, 0.035);
+  --hover: #f1f4f6;
+  --menu-bg: #fff;
+  --line: rgba(16, 24, 32, 0.08);
+  --line-strong: rgba(16, 24, 32, 0.14);
+  --text-1: #1a2128;
+  --text-2: #56626e;
+  --text-3: #6f7b87;
+  --accent: #20b25a;
+  --accent-deep: #17924a;
+  --accent-text: #148542;
+  --accent-soft: rgba(32, 178, 90, 0.12);
+  --accent-line: #b6e3c6;
+  --warn-bg: #fdf6e9;
+  --warn-line: #e2c48a;
+  --warn-text: #9a6a1c;
+  --shadow: 0 8px 28px rgba(20, 32, 45, 0.06);
+  --shadow-lift: 0 18px 50px rgba(20, 32, 45, 0.12);
+
+  /* 表单控件 tokens（浅色 = Apple 浅色灰阶；深色见 body[data-dark]） */
+  --track: rgba(16, 24, 32, 0.12);
+  --thumb: #fff;
+  --thumb-border: rgba(16, 24, 32, 0.16);
+  --thumb-shadow: 0 1px 3px rgba(20, 32, 45, 0.25);
+  --check-border: rgba(16, 24, 32, 0.22);
+  --scroll-thumb: rgba(16, 24, 32, 0.22);
+
+  /* 预览配色：由 applyTheme 写回，先给“软件浅色”的默认值免得首屏闪 */
+  --calib-bg: #fbfcfd;
+  --calib-plate-fill: #e9e9ec;
+  --calib-plate-stroke: #c6c6c8;
+  --calib-plate-width: 0;
+  --calib-pad-fill: #f7f7f7;
+  --calib-pad-stroke: #c6c6c6;
+  --calib-pad-width: 0.18;
+  --calib-mark-fill: #c7c7cc;
+  --calib-mark-stroke: transparent;
+  --calib-mark-width: 0;
+  --calib-x-fill: #c7c7cc;
+  --calib-x-stroke: transparent;
+  --calib-x-sel: #1c1c1e;
+  --calib-y-fill: #c7c7cc;
+  --calib-y-stroke: transparent;
+  --calib-y-sel: #1c1c1e;
+  --calib-bar-fill: #b9b1a9;
+  --calib-bar-stroke: transparent;
+  --calib-bar-width: 0;
+  --calib-glyph-fill: #3a3a3c;
+  --calib-glyph-stroke: transparent;
+  --calib-glyph-width: 0;
+  --calib-sel-fill: #1c1c1e;
+  --calib-sel-stroke: #1c1c1e;
+  --calib-sel-width: 0;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+/* Apple 风格复选框：自绘，避免 accent-color 在亮绿上自动配黑勾 */
+input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  display: inline-grid;
+  place-content: center;
+  border: 1px solid var(--check-border);
+  border-radius: 5px;
+  background: var(--surface-solid);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+input[type='checkbox']:hover {
+  border-color: var(--line-strong);
+}
+
+input[type='checkbox']::after {
+  content: '';
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: translateY(-1px) rotate(-45deg) scale(0);
+  transition: transform 0.12s ease;
+}
+
+input[type='checkbox']:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+input[type='checkbox']:checked::after {
+  transform: translateY(-1px) rotate(-45deg) scale(1);
+}
+
+input[type='checkbox']:focus-visible {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+input[type='checkbox']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Apple 风格滑杆：浅/深灰轨道 + 左侧绿色进度 + 白色圆滑块（不用 UA 外观） */
+input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--accent) 0 var(--p, 50%),
+    var(--track) var(--p, 50%) 100%
+  );
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 1px solid var(--thumb-border);
+  border-radius: 50%;
+  background: var(--thumb);
+  box-shadow: var(--thumb-shadow);
+  transition: transform 0.12s ease;
+}
+
+input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.06);
+}
+
+input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+input[type='range']:focus-visible {
+  outline: none;
+}
+
+input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    var(--thumb-shadow);
+}
+
+input[type='range']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+.btn:focus-visible,
+.dd-btn:focus-visible,
+.dd-item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font: 13px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: var(--text-1);
+  background: linear-gradient(160deg, var(--bg) 0%, var(--bg-2) 100%);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 1px 0 var(--line);
+}
+
+.brand {
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  color: var(--text-1);
+  margin-right: 2px;
+}
+
+.grow {
+  flex: 1;
+}
+
+.stat,
+.hint {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.warn {
+  color: var(--warn-text);
+  font-size: 12px;
+}
+
+.btn,
+.file,
+.sel,
+.dd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-solid);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.25;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.btn:hover,
+.file:hover,
+.dd-btn:hover {
+  border-color: var(--line-strong);
+  color: var(--text-1);
+  background: var(--hover);
+}
+
+.btn.ghost {
+  background: transparent;
+}
+
+.btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.btn.primary:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  filter: brightness(1.06);
+  color: #fff;
+}
+
+.btn.tiny {
+  padding: 3px 10px;
+  font-size: 11px;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.field input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.check input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+
+
+.btn[aria-pressed='true'] {
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.shell {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 264px 1fr 320px;
+}
+
+.list,
+.panel {
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--panel);
+  padding: 12px 14px;
+}
+
+.list {
+  border-right: 1px solid var(--line);
+}
+
+.panel {
+  border-left: 1px solid var(--line);
+}
+
+.listHead,
+.listTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* 配色区按钮多了「我的配色 / 存为我的配色 / 撤销」，挤在一行会把字竖着断开 */
+.listTools .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.dd-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* 配色选择：主软件同款分段胶囊（下沉轨道 + 激活白胶囊） */
+.seg {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+}
+
+.segBtn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.segBtn:hover {
+  color: var(--text-1);
+}
+
+.segBtn[aria-pressed='true'] {
+  background: var(--surface-solid);
+  color: var(--text-1);
+  box-shadow: 0 1px 3px rgb(20 32 45 / 10%);
+}
+
+body[data-dark='true'] .segBtn[aria-pressed='true'] {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 40%);
+}
+
+.dd-btn::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-left: 1px;
+  border-right: 1.5px solid currentcolor;
+  border-bottom: 1.5px solid currentcolor;
+  transform: rotate(45deg) translateY(-1px);
+  opacity: 0.65;
+}
+
+.dd-btn[aria-expanded='true'] {
+  border-color: var(--accent-line);
+  color: var(--text-1);
+  background: var(--hover);
+}
+
+.dd-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+/* 自定义下拉浮层（挂到 body 上，不随面板裁剪） */
+.dd-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  max-height: min(320px, 60vh);
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--menu-bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lift);
+  scrollbar-width: thin;
+}
+
+.dd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dd-item:hover {
+  background: var(--hover);
+}
+
+.dd-item[data-selected='true'] {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.dd-item[data-selected='true']::after {
+  content: '✓';
+  font-size: 11px;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.row:hover {
+  background: var(--hover);
+}
+
+.row[data-on='true'] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.row[data-open='true'] {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+
+.row[data-hidden='true'] {
+  opacity: 0.45;
+}
+
+.row .who {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row .val {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage {
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--calib-bg);
+}
+
+.canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.canvas svg {
+  max-width: 100%;
+  max-height: 100%;
+  overflow: visible;
+}
+
+/* 图形角色配色：全部走变量，导出物同名 */
+.canvas .plate {
+  fill: var(--calib-plate-fill);
+  stroke: var(--calib-plate-stroke);
+  stroke-width: var(--calib-plate-width);
+}
+
+.canvas .pad {
+  fill: var(--calib-pad-fill);
+  stroke: var(--calib-pad-stroke);
+  stroke-width: var(--calib-pad-width);
+}
+
+.canvas .mark {
+  fill: var(--calib-mark-fill);
+  stroke: var(--calib-mark-stroke);
+  stroke-width: var(--calib-mark-width);
+}
+
+/* X 轴竖线 / Y 轴横线可各自独立配色 */
+.canvas .axis-x {
+  fill: var(--calib-x-fill);
+  stroke: var(--calib-x-stroke);
+  stroke-width: var(--calib-mark-width);
+}
+
+.canvas .axis-y {
+  fill: var(--calib-y-fill);
+  stroke: var(--calib-y-stroke);
+  stroke-width: var(--calib-mark-width);
+}
+
+.canvas .bar {
+  fill: var(--calib-bar-fill);
+  stroke: var(--calib-bar-stroke);
+  stroke-width: var(--calib-bar-width);
+}
+
+.canvas .glyph {
+  fill: var(--calib-glyph-fill);
+  stroke: var(--calib-glyph-stroke);
+  stroke-width: var(--calib-glyph-width);
+}
+
+.canvas .open {
+  fill: none;
+  stroke: var(--warn-text);
+  stroke-width: 0.25;
+}
+
+/* 三角面填充的形状不能描边，否则每条三角边都会显出来 */
+.canvas .tri {
+  stroke: none;
+}
+
+.canvas .label {
+  fill: var(--calib-glyph-fill);
+  white-space: pre;
+}
+
+/* 对照层：原折线刻字压在真字下面，只用来核对位置 */
+.canvas .ghost {
+  fill: none;
+  stroke: var(--accent-deep);
+  stroke-width: 0.12;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.canvas [data-hit='true'] {
+  cursor: pointer;
+}
+
+.canvas [data-hit='false'] {
+  pointer-events: none;
+}
+
+/* 热区只负责接鼠标，永不显形；要核对时开「显示热区框」才描出来 */
+.canvas .hit {
+  fill: transparent;
+  stroke: none;
+}
+
+.canvas svg[data-showhit='true'] .hit {
+  stroke: var(--accent);
+  stroke-width: 0.08;
+  stroke-dasharray: 0.5 0.4;
+}
+
+/* 只有静止 / 选中两态 —— 与主软件一致，悬停没有视觉变化（只有 cursor:pointer） */
+.canvas path[data-on='true'] {
+  fill: var(--calib-sel-fill);
+  stroke: var(--calib-sel-stroke);
+  stroke-width: var(--calib-sel-width);
+}
+
+/* X/Y 轴各自的选中色（特异性高于通用选中规则） */
+.canvas path.axis-x[data-on='true'] {
+  fill: var(--calib-x-sel);
+}
+
+.canvas path.axis-y[data-on='true'] {
+  fill: var(--calib-y-sel);
+}
+
+.canvas text[data-on='true'] {
+  fill: var(--calib-sel-stroke);
+}
+
+/* 左侧列表悬停定位：只在工作台辅助高亮对应图形，不改板子数据、不影响导出 */
+.canvas path[data-rowhover='true'] {
+  stroke: var(--accent-text);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.canvas text[data-rowhover='true'] {
+  fill: var(--accent-text);
+}
+
+.canvas [data-off='true'] {
+  display: none;
+}
+
+.readout {
+  margin: 0;
+  padding: 7px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stageTools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+/* ---------- 右侧参数面板 ---------- */
+.group {
+  margin-bottom: 14px;
+}
+
+.groupTitle {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--text-3);
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 92px 1fr 62px;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 5px;
+  font-size: 12px;
+}
+
+.field > span {
+  color: var(--text-2);
+}
+
+.field input[type='range'] {
+  width: 100%;
+}
+
+.field input[type='number'],
+.field input[type='text'] {
+  width: 100%;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-solid);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.field input[type='number']:focus,
+.field input[type='text']:focus,
+.row .valIn:focus,
+.textIn:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.field input[type='color'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-solid);
+  cursor: pointer;
+}
+
+.field input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+
+.field input[type='color']::-webkit-color-swatch {
+  border: 0;
+  border-radius: 5px;
+}
+
+/* alpha = 0 的描边/填充：不要显示成一块吓人的纯黑，淡化成透明感 */
+.field input[type='color'].is-clear {
+  opacity: 0.28;
+}
+
+/* 配色行多一个透明度滑杆，所以是四列：标签 / 色块 / 透明度 / 十六进制（要放得下 #rrggbbaa） */
+.field.color {
+  grid-template-columns: 92px 34px 1fr 78px;
+}
+
+.field.color input[type='color'] {
+  width: 34px;
+}
+
+/* 配色区上下文：高亮当前选中图形对应的色槽 */
+.paletteContext {
+  margin: 0 0 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.field.color[data-context='on'] {
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  background: var(--accent-soft);
+  padding-inline: 5px;
+  margin-inline: -5px;
+}
+
+.field.color[data-context='on'] > span {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.field .alpha:disabled {
+  opacity: 0.4;
+}
+
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.drop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  border: 2px dashed var(--accent);
+  color: var(--accent-text);
+  font-size: 15px;
+  pointer-events: none;
+}
+
+.drop[hidden] {
+  display: none;
+}
+
+/* ---------- 保存改动清单模态框 ---------- */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(16, 24, 32, 0.42);
+  backdrop-filter: blur(4px);
+}
+
+.modal[hidden] {
+  display: none;
+}
+
+.modalCard {
+  width: min(680px, 100%);
+  max-height: min(80vh, 720px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: var(--shadow-lift);
+  overflow: hidden;
+}
+
+.modalHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--text-1);
+}
+
+.modalSummary {
+  margin: 0;
+  padding: 10px 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.modalList {
+  flex: 1;
+  min-height: 120px;
+  overflow-y: auto;
+  padding: 8px 18px;
+}
+
+.modalEmpty {
+  margin: 24px 0;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.modalRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--hairline, var(--line));
+  font-size: 12px;
+}
+
+.modalRow:last-child {
+  border-bottom: 0;
+}
+
+.mScope {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.mText {
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.modalFoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+}
+
+/* ---------- 深色外壳：跟随当前配色底色自动切换（主软件 tokens.css 的深色套） ---------- */
+body[data-dark='true'] {
+  --bg: #1c1c1c;
+  --bg-2: #141414;
+  --panel: #232323;
+  --surface-solid: #303030;
+  --surface-sunken: rgba(255, 255, 255, 0.035);
+  --hover: #2c2c2e;
+  --menu-bg: #2c2c2e;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --text-1: #d6d8db;
+  --text-2: #b4b8bf;
+  --text-3: #8f949b;
+  --accent: #2f9e5b;
+  --accent-deep: #279050;
+  --accent-text: #7ad9a0;
+  --accent-soft: rgba(47, 158, 91, 0.18);
+  --accent-line: rgba(47, 158, 91, 0.45);
+  --warn-bg: #2e2617;
+  --warn-line: #7a5b1e;
+  --warn-text: #d9a04a;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  --shadow-lift: 0 18px 50px rgba(0, 0, 0, 0.55);
+  --track: rgba(255, 255, 255, 0.16);
+  --thumb: #f5f5f7;
+  --thumb-border: rgba(0, 0, 0, 0.35);
+  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --check-border: rgba(255, 255, 255, 0.24);
+  --scroll-thumb: rgba(255, 255, 255, 0.26);
+  color-scheme: dark;
+}
+
+.row .mini {
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-solid);
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.row .mini:hover {
+  border-color: var(--line-strong);
+  color: var(--text-1);
+}
+
+.row .valIn {
+  width: 52px;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-solid);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.row .dd-btn {
+  padding: 1px 7px;
+  border-radius: 7px;
+  font-size: 11px;
+}
+
+.row .dd-btn::after {
+  width: 5px;
+  height: 5px;
+}
+
+/* 文本行：一整行都是输入框，待填的标黄 */
+.textRow {
+  grid-template-columns: 1fr auto auto auto;
+}
+
+.textRow[data-pending='true'] {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+
+.textIn {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-solid);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+}
+
+.field.wide {
+  grid-template-columns: 92px 1fr;
+}
+
+
+
+
+

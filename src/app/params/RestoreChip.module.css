@@ -1,0 +1,52 @@
+/*
+ * 还原 chip 的唯一一份样式。
+ *
+ * 与警告同色（`--warn-*`）：它不是「危险操作」，只是「回到我上次存的那一版」，
+ * 用主色会让人以为是推荐动作。
+ */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-sm);
+  background: var(--warn-surface);
+  font: inherit;
+  font-size: var(--fs-label);
+  /* 行高压成 1：不压的话，图标与文字各自的基线会再错一次 */
+  line-height: 1;
+  color: var(--warn-ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip:hover {
+  /* 同 ParamRow 的旧注释：反馈走边框加深（token 化后没有「再亮一档」的底色） */
+  border-color: var(--warn-ink);
+}
+
+/* 聚焦与悬停同一条：边框换到 `--warn-ink`（不画外圈、不加粗） */
+.chip:focus-visible {
+  outline: none;
+  border-color: var(--warn-ink);
+}
+
+.chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/*
+ * `↩` 的居中是**结构**做的，不是补一个偏移量：
+ * 原来这里是 `inline-block` + 一行字高 —— SVG 落在文字基线上，而中文的字身中心
+ * 比基线高，于是图标比旁边两个字高约 2px（作者截图圈出来：「位置有点不对，有点偏高」）。
+ * 现在图标那一格自己撑满 chip 的高度、内部再居中，中心线与文字那一格同一条，
+ * 换字号 / 换 chip 高度都不用再调数。
+ */
+.icon {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+}

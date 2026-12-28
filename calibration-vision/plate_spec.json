@@ -1,0 +1,14 @@
+{
+  "units": "mm",
+  "axes": {"x": "right", "y": "up"},
+  "plate": {"width": 100, "height": 100, "thickness": 1.6},
+  "center_hole": {"center": [0, 0], "diameter": 6},
+  "marker_size": 15,
+  "notch": {"width": 3.2, "depth": 2.5},
+  "markers": [
+    {"corner": "top_left", "type": "triangle", "center": [-36, 36], "notch": {"side": "bottom", "offset": 2}},
+    {"corner": "top_right", "type": "circle", "center": [36, 36], "notch": {"side": "right", "offset": 2}},
+    {"corner": "bottom_left", "type": "square", "center": [-36, -36], "notch": {"side": "top", "offset": 2}},
+    {"corner": "bottom_right", "type": "cross", "center": [36, -36], "arm_width": 6.6, "notch": {"side": "left", "offset": 0.6}}
+  ]
+}

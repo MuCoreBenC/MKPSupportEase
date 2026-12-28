@@ -1,0 +1,436 @@
+{
+  "geom": {
+    "nzMin": 0.000001,
+    "absNormals": false,
+    "faceMode": false,
+    "weld": 0.001,
+    "tol": 0.02,
+    "tolFace": 0,
+    "byZ": false,
+    "zBucket": 0.05,
+    "minLoopArea": 0,
+    "walk": "cw",
+    "triFallback": true,
+    "flatTol": 0.01,
+    "decimals": 3
+  },
+  "group": {
+    "padSizeTol": 0.3,
+    "padMinCount": 3,
+    "padMinSize": 3,
+    "markRatio": 4,
+    "glyphMax": 3,
+    "order": "x",
+    "valueFrom": 0.5,
+    "valueStep": -0.1,
+    "valueDecimals": 1
+  },
+  "theme": {
+    "bg": "#1c1c1e",
+    "plateFill": "#262626",
+    "plateStroke": "#48484a",
+    "plateWidth": 0,
+    "padFill": "#333333",
+    "padStroke": "#4c4c4c",
+    "padWidth": 0.18,
+    "markFill": "#333333",
+    "markStroke": "#4c4c4c",
+    "markWidth": 0.18,
+    "barFill": "#3b3b3b",
+    "barStroke": "#00000000",
+    "barWidth": 0,
+    "glyphFill": "#c7c7cc",
+    "glyphStroke": "#00000000",
+    "glyphWidth": 0,
+    "selFill": "#707070",
+    "selStroke": "#c7c7c7",
+    "selWidth": 0
+  },
+  "hit": {
+    "clickableRoles": [
+      "mark"
+    ],
+    "selectMode": "single",
+    "hitGrow": 1.5,
+    "hitShape": "rect",
+    "showHit": false
+  },
+  "text": {
+    "autoRuns": false,
+    "lineGap": 4,
+    "charGap": 0.9,
+    "overlap": 0.35,
+    "sizeFactor": 1.32,
+    "baselineNudge": 0,
+    "fontFamily": "system-ui, \"Microsoft YaHei\", sans-serif",
+    "fontWeight": 400,
+    "letterFit": "textLength",
+    "symbolMax": 3,
+    "ghost": false
+  },
+  "palette": "软件深色",
+  "texts": [],
+  "shapes": [
+    {
+      "match": {
+        "center": [
+          15.434,
+          25.25
+        ],
+        "size": [
+          9.787,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": 0,
+      "label": "Y 0.0",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          33.296,
+          43.261
+        ],
+        "size": [
+          2,
+          9.477
+        ]
+      },
+      "role": "mark",
+      "value": -0.2,
+      "label": "X -0.2",
+      "axis": "x",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          15.223,
+          21.25
+        ],
+        "size": [
+          9.365,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": 0.2,
+      "label": "Y +0.2",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          15.218,
+          29.25
+        ],
+        "size": [
+          9.357,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": -0.2,
+      "label": "Y -0.2",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          29.295,
+          43.472
+        ],
+        "size": [
+          2,
+          9.056
+        ]
+      },
+      "role": "mark",
+      "value": -0.4,
+      "label": "X -0.4",
+      "axis": "x",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          37.295,
+          43.472
+        ],
+        "size": [
+          2,
+          9.055
+        ]
+      },
+      "role": "mark",
+      "value": 0,
+      "label": "X 0.0",
+      "axis": "x",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          15.016,
+          17.25
+        ],
+        "size": [
+          8.952,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": 0.4,
+      "label": "Y +0.4",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          15.008,
+          33.25
+        ],
+        "size": [
+          8.936,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": -0.4,
+      "label": "Y -0.4",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          25.295,
+          43.679
+        ],
+        "size": [
+          2,
+          8.642
+        ]
+      },
+      "role": "mark",
+      "value": -0.6,
+      "label": "X -0.6",
+      "axis": "x",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          41.295,
+          43.679
+        ],
+        "size": [
+          2,
+          8.642
+        ]
+      },
+      "role": "mark",
+      "value": 0.2,
+      "label": "X +0.2",
+      "axis": "x",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          14.809,
+          13.25
+        ],
+        "size": [
+          8.538,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": 0.6,
+      "label": "Y +0.6",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          14.798,
+          37.25
+        ],
+        "size": [
+          8.516,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": -0.6,
+      "label": "Y -0.6",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          21.295,
+          43.886
+        ],
+        "size": [
+          2,
+          8.229
+        ]
+      },
+      "role": "mark",
+      "value": -0.8,
+      "label": "X -0.8",
+      "axis": "x",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          45.295,
+          43.886
+        ],
+        "size": [
+          2,
+          8.229
+        ]
+      },
+      "role": "mark",
+      "value": 0.4,
+      "label": "X +0.4",
+      "axis": "x",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          14.602,
+          9.25
+        ],
+        "size": [
+          8.125,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": 0.8,
+      "label": "Y +0.8",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          14.602,
+          41.25
+        ],
+        "size": [
+          8.125,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": -0.8,
+      "label": "Y -0.8",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          49.295,
+          44.093
+        ],
+        "size": [
+          2,
+          7.815
+        ]
+      },
+      "role": "mark",
+      "value": 0.6,
+      "label": "X +0.6",
+      "axis": "x",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          14.396,
+          5.25
+        ],
+        "size": [
+          7.712,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": 1,
+      "label": "Y +1.0",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          14.396,
+          45.25
+        ],
+        "size": [
+          7.712,
+          2
+        ]
+      },
+      "role": "mark",
+      "value": -1,
+      "label": "Y -1.0",
+      "axis": "y",
+      "calibrated": true
+    },
+    {
+      "match": {
+        "center": [
+          53.295,
+          44.299
+        ],
+        "size": [
+          1.997,
+          7.402
+        ]
+      },
+      "role": "mark",
+      "value": 0.8,
+      "label": "X +0.8",
+      "axis": "x",
+      "calibrated": true
+    }
+  ],
+  "palettes": {
+    "浅色": {
+      "bg": "#fbfcfd",
+      "plateFill": "#e6e6e6",
+      "padFill": "#ffffff",
+      "markFill": "#404040",
+      "selWidth": 0
+    },
+    "深色": {
+      "plateFill": "#2e2e2e",
+      "markFill": "#b8b8b8",
+      "selWidth": 0
+    },
+    "软件浅色": {
+      "plateFill": "#d4d4d4"
+    },
+    "软件深色": {
+      "selFill": "#707070",
+      "selStroke": "#c7c7c7"
+    }
+  }
+}

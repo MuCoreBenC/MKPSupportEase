@@ -1,0 +1,28 @@
+# 校准档表正式应用台账（append-only；只记元数据与变更摘要，完整版本见 git）
+
+schemaVersion = 1
+
+[[applies]]
+appliedAt = "2026-12-25 19:59:02"
+strokeCount = 20
+changedStrokeCount = 0
+changes = []
+
+[applies.source]
+draftPath = "presets/calib-strokes.toml"
+draftSha256 = "0d30fb37e9640095a53b7c79874a937f0477f5281cd324f2a9cf988e310b6f78"
+assetId = "calibration-combined"
+plate = "校准模型-Precise EASE1.stl"
+profileId = "xy-ease"
+
+[applies.target]
+formalPath = "presets/calibration_models.toml"
+previousSha256 = "5c4c4dfa5b8a02425f4d834157e0abaf1a1b18df0f48eeaed35b2264d4de9459"
+sha256 = "1eaf243e64dcf9c7f1bd59d1f0ce9fba5245115be94733b914a17ae5c0974498"
+otaPath = "presets/assets/calibration/calibration_models.toml"
+otaSha256 = "1eaf243e64dcf9c7f1bd59d1f0ce9fba5245115be94733b914a17ae5c0974498"
+
+[[applies.walkChanges]]
+key = "strokeOffsets"
+before = "[-0.075, -0.025, 0.025, 0.075]"
+after = "[-0.75, -0.25, 0.25, 0.75]"

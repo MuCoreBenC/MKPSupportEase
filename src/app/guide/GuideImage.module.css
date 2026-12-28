@@ -1,0 +1,402 @@
+/* 图片引导件（2026-10-16）—— 见 GuideModal.tsx 头注 */
+
+/* 状态那一句：与图分开，先说"此刻在哪" */
+/*
+ * 「此刻在哪」那句（2026-10-30）：**降一档**。作者看着这一扇说
+ * 「右侧这些内容太多了，而且没有主次分明的感觉，上面一大堆文字，我完全看不下去」——
+ * 原来 `status` 与步骤同字号同颜色（都是 body / text-1），一整段挤在步骤上面，
+ * 视线在"刚才发生了什么"和"接下来点哪儿"之间没有落差。
+ * 现在它是**注释**：小一号、灰一档；真正的重点留给下面带编号的那两步。
+ */
+.status {
+  margin: 0;
+  font-size: var(--fs-label);
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+/*
+ * 图在左、文字在右。图窄、字宽 —— 图是竖着的系统窗口截图，撑宽了会把文字挤到屏幕外。
+ *
+ * ============ 文字**垂直居中**，不再贴顶（2026-10-30 作者） ============
+ *
+ * 「这个文字好丑啊……大窗口的时候那个文字特别丑，可能是它有点偏上了吧。你可以把它
+ *   偏下一点呢，就偏居中，可能需要往下移动 30px 或者 50px 试一下」
+ *
+ * 原先是 `align-items: flex-start` —— 图 300×360，右栏那点字撑死 200 高，
+ * 于是整块文字吊在图的最上头，底下空一大片，"图在讲什么"和"字在讲什么"不在一眼里。
+ *
+ * 改成 `center`：文字块的中线对齐图的中线。**不写死 `padding-top: 40px`** ——
+ * 那个数只对今天这段文案成立，状态句一多/少、或者少了那步 `note`，就得再量一遍；
+ * 居中是自己算的，文案怎么变都各占一半。
+ *
+ * ★ 顺带：文字比图**高**时（长文案、窄窗）`center` 会把图上下居中，读起来也是对的，
+ *   不会出现"图吊在顶上、字从下面开始"。
+ */
+.split {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+/*
+ * 右边那一列：**先"此刻在哪"，再"怎么做"**（状态那句 2026-10-16 从大标题下面搬进来）。
+ * `flex: 1 1 auto` + `min-width: 0`：图定宽，剩下的全归文字，且长句能正常折行。
+ */
+.side {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  /* 2026-10-30：14 → 12。图定宽之后框高由这一列决定，段间距收一点，框就矮一点
+     （作者：「模态框也是模态框的高度太高了」） */
+  gap: 12px;
+  /*
+   * ============ 「高一点」（2026-10-30，`.split` 居中的第二刀） ============
+   *
+   * 几何居中之后作者仍嫌低（「额，高一点」）—— 这不算他挑剔，是**光学居中 ≠ 几何居中**：
+   * 这段文字块的**下缘是行尾空白**（最后一行是「对所有 .3mf 生效」，短，右边全是空），
+   * 而**上缘是字头**，所以按盒子算出来的中心，肉眼看就偏低。
+   *
+   * 给一段**下边距**让居中的计算点整体上移 —— 上移量 = 这个数的一半（flex 居中把
+   * 多出来的下边距也一起算进盒高，于是盒子上缘被抬 `margin / 2`）。
+   * 48 ⇒ 抬 24px。**要几 px 就调这一个数**，别去动 `align-items`。
+   *
+   * ★ 只影响这一列的盒子，不改变 `.split` 的高度（图仍是最高的那个，360）。
+   */
+  margin-bottom: 48px;
+}
+
+/*
+ * 图的容器 = **标注的坐标系**：标注一律百分比，所以框跟着容器走。
+ * `position: relative` 是框的定位祖先。
+ *
+ * ★ 容器**不给宽**（原来写死 `width: 314px`）：宽度交给里面那张图自己的 max-* 决定，
+ *   容器取内容的 max-content ⇒ **容器与图永远一样大**。差一点点标注就飘
+ *   （框是按容器的百分比画的）。
+ */
+.frame {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+/*
+ * 图（作者给的系统截图）—— **一像素装饰都不加**（作者 2026-10-16 定的）。
+ *
+ * 曾经给它加过圆角 + 发丝线 + 一层浅影（怕浅色下图和模态框白底粘在一起），作者当场纠：
+ * 「你这个图片不要外面再嵌套一个那个容器了……不要再加那个背景、不要再加那一个阴影了，
+ *   因为我原本截出的图片，它就已经自带的那一个阴影背景啊」
+ * —— 他给的截图四周自带系统窗口的投影与一圈桌面底，那是**图的一部分**（也正因为如此，
+ * 标注的百分比里本来就含那圈边距）；再套一层就是两个边、两层影。
+ *
+ * ============ 尺寸：**宽和高都算，谁紧听谁的**（2026-10-16 作者点名的） ============
+ *
+ * 「那个图片它可以适当的缩放，你不只是判断它的这个宽度、高度，反正你要把它缩放，
+ *   可以显示完整，就像我的测试模型那一页那个图片的变化一样」（= 校准页那张合影，
+ *   见 `PageCalib.module.css` 的 `.modelsImg`：任何窗高都完整显示）。
+ *
+ * 就三行，每一行都有原因：
+ *   `width/height: auto` + 两个 `max-*` ⇒ 替换元素按**等比**收，不会拉扁；
+ *   `max-width` 管"窗口宽"：平时 314px（作者给的截图四周带投影边距，比窗口本身宽一档；
+ *              268px 时窗口只剩 ~185px、字就糊了），窄窗再让给 `46vw`；
+ *   `max-height` 管"窗口高"：`56vh` 那一档 —— 模态框的框身上限就在视口里，
+ *              图比它还高时就要进滚动，作者要的正是"完整显示、不滚"。
+ *
+ * `display:block` 留着：`<img>` 是行内替换元素，底下会多出一条基线缝，
+ * 而这条缝会让「图的底边」量在缝上面（标注坐标系的底边就不是看起来那个了）。
+ */
+.shot {
+  display: block;
+  height: auto;
+
+  /*
+   * ============ 尺寸：定值 300 + 双上限（2026-10-30 第七刀，定稿）============
+   *
+   * 作者最终口径：
+   *   ① 「算了就开始那样也行，图片缩放一点」 ⇒ 宽回到 **300**（比 360 收 17%）；
+   *   ② 「做一个最大尺寸的限制就可以」       ⇒ 宽高各给**上限**，换更高的素材也不会撑爆弹窗；
+   *   ③ 「现在这个大的还可以」               ⇒ **`.lg` 的 760 保留不动**（那是弹窗宽度，不是图）。
+   *
+   * 为什么是"两个 max"而不是"一个死 width"：`<img>` 同时受 `max-width` + `max-height`
+   * 约束时**会按比例缩到两者之内**（不是硬压），所以将来换成 3:4 或 1:2 的素材也只是
+   * 变小、不变形；`object-fit: contain` 再兜一层极端情况。
+   *
+   * 当前素材 754×904 → 300 宽 × 360 高，两个上限（300 / 460）都富余，
+   * 也就是说**现在这一版拿到的就是素材的自然比例**，一秒没裁。
+   *
+   * 两栏的账（收窄图之后右栏反而更舒服了）：
+   *   `.lg` 760 − `.body` 左右各 18 ⇒ 可用 724
+   *   图 300 + gap 20 ⇒ 右栏 404，减 `.step` 的 24 缩进 ⇒ 正文 380（一行约 19 字）
+   *
+   * ★ 铁律：这个文件的容器（`.frame`）"宽度由内容决定"，里面**绝对不许出现百分比尺寸**
+   *   （`min(300px, 44%)` 那版直接把图和无右栏一起搞塌）。`max-width: 100%` 是唯一的例外，
+   *   它在被 flex 压缩后才解析，只当窄窗保险用。
+   * ★ 不写 `vh` 单位：作者明确不想让图随窗口高度变。
+   */
+  width: 300px;
+  max-height: 460px;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+/*
+ * 放大看那一档（`<GuideFigure big />`）。
+ *
+ * ★ 上限只用来"别超出窗口"，**不拿来压素材**：`width: auto` 让图按自己的像素出，
+ *   `max-width` 只在图比窗口还宽时才缩（它不会把小的放大）。
+ *   早先写死 640，把 920 / 1080 的教程截图硬缩了一圈 —— 点开放大反而比素材本身小，
+ *   小字当然糊。
+ * ★ 高度上限 = 视口减 150（模态框遮罩上下各留一份内衬 ≈ 52、再加底下那句提示 ≈ 30）。
+ * ★ 写在 `.shot` **之后**：单类名同权重，靠源序覆盖那两条 `max-*`。
+ */
+.zoomShot {
+  /* 覆盖 `.shot` 的尺寸（单类名同权重，靠源序取胜）。
+     ★ `width: auto` 必须写：`.shot` 现在有定值 `width: 300px`，
+       `max-width` 管不住一个写死的 width —— 不写它，"点开看大图"也只有 300 宽。 */
+  width: auto;
+  max-width: min(88vw, 1080px);
+  max-height: min(calc(100vh - 150px), 820px);
+}
+
+/*
+ * 图那一块现在是个按钮（点开看大的）—— 把按钮自己的皮扒干净，只留"能点"这件事：
+ * 图仍是图，外面不套容器（作者对"再套一层"是明确否过的）。
+ *
+ * ============ 2026-10-30 第五刀：**不再 `scale` 顶出去** ============
+ *
+ * 曾经给 `.figBtn .shot` 加过 `transform: scale()`，本意是借素材四周那圈透明留白
+ * "顶出去"一点做层次（作者原话：「可以让它这个图片有一点那种穿透突破的感觉，
+ * 因为透明的也显示不出来」）—— 素材是 754×904、窗口本体只占中间 535×690，
+ * 放大只多出透明像素，压到框内衬上也看不出来。
+ *
+ * 那条只在"图本来就大"时成立。现在图收到 300 宽、右栏靠它让出宽度，
+ * 再放 8% 就会让窗口右缘**压进**右栏文字的起点，看着更挤 —— 于是整条删掉。
+ * ★ 不动资产、不改比例、不重算标注百分比 —— 工作台调好的那张图原样用。
+ */
+
+.figBtn {
+  display: block;
+  flex: 0 0 auto;
+  padding: 0;
+  background: none;
+  border: 0;
+  /* 能点的意思只说给光标听（作者 2026-10-16：不要"点一下放大"那种提示文字） */
+  cursor: zoom-in;
+}
+
+/*
+ * 一块框选：`left/top/width/height` 由 JS 按百分比给（见 GuideMark）。
+ *
+ * ★ 认得出的三条：2px 强调色、圆角 8、外面再兜一圈半透明黑 —— 系统截图有浅有深，
+ *   只靠强调色在深色截图里会糊进背景（那圈黑把框从底上"抬"起来）。
+ */
+.mark {
+  position: absolute;
+  /*
+   * ★★ 三个数都**除掉 `--zoom-k`**（放大看的那一层里写的当前倍率，平时是 1）——
+   *   图的 `transform: scale(k)` 会把子元素一起放大，线宽 / 圆角 / 编号圆点若跟着涨，
+   *   放大到 4 倍就是一圈 8px 的橡皮筋 + 一颗 72px 的大圆点压在图上。
+   *   除回去 = **视觉大小恒定**（框线始终 2px、圆点始终 18px）。
+   *   ★ 三个值都能被标注源稿覆盖（`--mark-stroke` / `--mark-radius` / `--badge-size`，
+   *     由 `GuideFigure` 按每条标注写在 `.frame` 上）——缺省就是今天的样子。
+   *
+   * ★★ 那一圈线**不能用 `border`**：浏览器把非零 `border-width` **钳到最小 1px**
+   *   （Blink/WebKit 都是），除到 0.45px 也只会画成 1px ⇒ 放大到 2 倍以上又开始变粗
+   *   （2026-10-16 实测：k=4.4 时量到 1px，视觉就是 4.4px）。
+   *   改用**两层外扩的影**：`box-shadow` 的扩散半径**没有 1px 下限**，能真缩到细；
+   *   顺带一个好处 —— 影画在盒子**外面**，不再吃掉控件自身那 2px（原来是 border 画在内侧）。
+   */
+  border-radius: calc(var(--mark-radius, 8px) / var(--zoom-k, 1));
+  box-shadow:
+    0 0 0 calc(var(--mark-stroke, 2px) / var(--zoom-k, 1)) var(--accent),
+    0 0 0 calc((var(--mark-stroke, 2px) + 1px) / var(--zoom-k, 1)) rgb(0 0 0 / 28%);
+}
+
+/* 框角上那颗编号：与右侧那几步对得上（尺寸 / 字号同样除掉 `--zoom-k`，见 `.mark` 那段） */
+.badge {
+  position: absolute;
+  --badge: calc(var(--badge-size, 18px) / var(--zoom-k, 1));
+
+  left: calc(var(--badge) / -2);
+  top: calc(var(--badge) / -2);
+  width: var(--badge);
+  height: var(--badge);
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  /* ★★ 同一套字（`global.css` 的 `@font-face`）＋ 同一个比例（圆径 × 11/18）—— 见
+     标注台 `.badge` 那段与 `render.rs` 的 `BADGE_FONT_RATIO`，三处必须一条口径 */
+  font-family: 'MKP Badge', system-ui, sans-serif;
+  font-size: calc(var(--badge) * 11 / 18);
+  line-height: 1;
+}
+
+/* 步骤那一列 */
+/*
+ * 两步（这一扇的**重点**，2026-10-30）：
+ *   · 编号从 `<ol>` 的默认 marker 换成**圆徽标**（淡绿底 + 绿字）——
+ *     marker 是灰的、贴着页边，看着像"另一段文字"；
+ *   · 步骤文字比正文大一号并加粗，步骤下那句小字退成灰。
+ * 于是"先看两个圆点，再读两句"，不再是一片等重的文字。
+ */
+.steps {
+  counter-reset: step;
+  /* 与 `.side` 的 gap 一起收：14 → 10（框高由这一列决定，见 `.side` 那条） */
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.step {
+  position: relative;
+  counter-increment: step;
+  /* 28 → 24（2026-10-30）：右栏本来就窄，编号圆 19px 放进 24 还留 5px 气，
+     正文多出 4px 宽度（一行能多塞一个汉字） */
+  padding-left: 24px;
+  font-size: var(--fs-body);
+  color: var(--text-1);
+}
+
+.step::before {
+  content: counter(step);
+  position: absolute;
+  top: 1px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.stepText {
+  display: block;
+  font-size: calc(var(--fs-body) + 1px);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+/* 那步下面的小字（"不点它只对这一个文件生效"）—— 比步骤再退一档 */
+.stepNote {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--fs-label);
+  font-style: normal;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+/* ---------- 云端图的加载态（一小枚转圈 → 成品淡入 / 失败一句话 + 重试） ---------- */
+
+/*
+ * 还没图可画时的那一小块（2026-12-06 作者）。
+ *
+ * 「他不要占用这么高的那个尺寸吧，他几乎就不要占用尺寸，就还不如居中一个小圆圈在转……
+ *   那个背景根本就不要用有颜色的，就用透明的」——原来铺的是一整块 300×360 的浅色
+ * 占位（深色界面里就是一大片白），每一页都要先看它闪一下。
+ *
+ * 现在：**底色透明、只有一个圈**。宽仍与图同宽（`.shot` 也是 300）——
+ * 图一到位左右不跳；高只留够摆下那枚圈，框身由右栏文字决定。
+ */
+.stage {
+  width: 300px;
+  max-width: 100%;
+  height: 88px;
+  display: grid;
+  place-items: center;
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--text-3) 24%, transparent);
+  border-top-color: var(--text-3);
+  animation: guide-spin 800ms linear infinite;
+}
+
+@keyframes guide-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* 取不到：一句话 + 重试，同样不铺色块（红只留在字与按钮上） */
+.stageNote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--danger);
+  font-size: var(--fs-label);
+}
+
+/*
+ * 成品淡入：**只给刚从"等待位"换成图的那一次**（`display.fresh`）。
+ * 缓存直接命中的那一张一上来就是图 —— 每翻一页都淡一次，看着就是"在闪"。
+ */
+.shotIn {
+  animation: shot-fade 240ms ease both;
+}
+
+@keyframes shot-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.stateTag {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  /* 压在图上的一条，跟主题走（原来写死白底 —— 深色下浅字配浅底，读不出来） */
+  background: color-mix(in srgb, var(--surface-solid) 88%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  line-height: 1.4;
+}
+
+.stateWarn {
+  color: var(--danger);
+}
+
+.retry {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent);
+  border-radius: 6px;
+  background: var(--danger-soft);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.retry:hover {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+.retry:active {
+  background: color-mix(in srgb, var(--danger) 26%, transparent);
+}
