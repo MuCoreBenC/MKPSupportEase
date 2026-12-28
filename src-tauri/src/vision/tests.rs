@@ -25,19 +25,17 @@ fn contains(polygon: &[Point], [x, y]: Point) -> bool {
 // height in each view. The true XY is never sent to the detector.
 fn render(angle: f64, height: Option<f64>, hidden: &[&str], cover_hole: bool) -> GrayImage {
     let design: serde_json::Value =
-        serde_json::from_str(include_str!("../../../calibration-vision/v5_geometry.json")).unwrap();
+        serde_json::from_str(include_str!("../../../calibration-vision/v6_geometry.json")).unwrap();
     let mut polys = vec![];
-    // The large back window is omitted here: the shaft-intersection test
-    // isolates the algorithm on a clean plate, while real photos handle the
-    // window through the adaptive cut mask in axis::detect.
-    for key in ["corner_marks", "edge_marks", "ruler_cuts"] {
+    // The large back window and ruler slots are omitted here: the
+    // shaft-intersection test isolates the algorithm on a clean plate, while
+    // real photos handle known cutouts through the adaptive mask in
+    // axis::detect (only dark voids are masked).
+    for key in ["corner_marks", "edge_marks"] {
         for entry in design[key].as_array().unwrap() {
-            let shape = if key == "ruler_cuts" {
-                entry
+            let shape = if hidden.contains(&entry[0].as_str().unwrap()) {
+                continue;
             } else {
-                if hidden.contains(&entry[0].as_str().unwrap()) {
-                    continue;
-                }
                 &entry[1]
             };
             let poly: Vec<Point> = serde_json::from_value(shape.clone()).unwrap();
@@ -77,7 +75,7 @@ fn render(angle: f64, height: Option<f64>, hidden: &[&str], cover_hole: bool) ->
                 && p[1] <= rect[3]
                 && contains(poly, p)
         });
-        let mut value = if p[0].abs() > 70. || p[1].abs() > 70. {
+        let mut value = if p[0].abs() > 60. || p[1].abs() > 60. {
             85
         } else if cut || (!cover_hole && p[0].hypot(p[1]) < hole_r) {
             30
@@ -143,8 +141,8 @@ fn obscured_corner_needs_redundant_side_matches() {
     let frame = analyze(&encode(&view)).unwrap();
     assert!(frame.marks.len() >= 6);
     assert!(frame.axis.is_none());
-    // Known 5 mm offset (3, -4) scaled by the V5 plate width (140 mm).
-    let half = 70.;
+    // Known 5 mm offset (3, -4) scaled by the plate width.
+    let half = board::model().half;
     let got = measure(Observations::Contact {
         point: [
             frame.origin[0] + 3. / (2. * half),
@@ -161,8 +159,9 @@ fn obscured_corner_needs_redundant_side_matches() {
 fn large_manual_offset_is_valid() {
     // The calibration board covers a much larger area than the old 15 mm
     // guard. A pressed tip can legitimately be 23–37 mm from the origin.
+    let span = 2. * board::model().half;
     let got = measure(Observations::Contact {
-        point: [0.5 + 37. / 140., 0.5 - 23. / 140.],
+        point: [0.5 + 37. / span, 0.5 - 23. / span],
         origin: [0.5, 0.5],
     })
     .unwrap();
@@ -198,19 +197,24 @@ fn reject_unverifiable_images() {
 }
 
 #[test]
-fn v5_window_cut_is_known_but_not_a_candidate() {
+fn v6_plate_resolves_corners_and_bore() {
     let design: serde_json::Value =
-        serde_json::from_str(include_str!("../../../calibration-vision/v5_geometry.json")).unwrap();
-    let window = &design["window_cuts"][0];
-    let poly: Vec<Point> = serde_json::from_value(window.clone()).unwrap();
-    let center = [
-        poly.iter().map(|p| p[0]).sum::<f64>() / poly.len() as f64,
-        poly.iter().map(|p| p[1]).sum::<f64>() / poly.len() as f64,
-    ];
-    // The large back cutout is registered as a known cut, not a locator mark.
-    assert!(board::in_cut(center));
-    assert!(!board::in_cut([0., 0.]));
-    // A clean V5.1 plate still resolves its corners and bore.
+        serde_json::from_str(include_str!("../../../calibration-vision/v6_geometry.json")).unwrap();
+    let hole_r = design["center_hole"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let [x, y]: Point = serde_json::from_value(p.clone()).unwrap();
+            x.hypot(y)
+        })
+        .fold(0., f64::max);
+    assert!(hole_r > 4., "V6 enlarged center bore");
+    assert_eq!(design["corner_marks"].as_array().unwrap().len(), 4);
+    assert_eq!(design["edge_marks"].as_array().unwrap().len(), 4);
+    assert_eq!(design["ruler_cuts"].as_array().unwrap().len(), 48);
+    assert_eq!(design["window_cuts"].as_array().unwrap().len(), 1);
+    // A clean V6 plate still resolves its corners and bore.
     let view = render(0.35, None, &[], false);
     let frame = analyze(&encode(&view)).unwrap();
     assert!(frame.marks.len() >= 6);

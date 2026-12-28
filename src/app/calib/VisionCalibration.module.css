@@ -1,34 +1,61 @@
-.body,
-.detail,
-.list,
-.output {
+.shell {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-width: 0;
-}
-
-.body {
+  min-height: 0;
+  height: 100%;
   font-size: var(--fs-body);
   color: var(--text-2);
   line-height: 1.5;
 }
 
-.body p {
+.shell p {
   margin: 0;
 }
 
-.modes,
-.confirm {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+/* The xl modal body would otherwise scroll the whole dialog; we own the
+   scrolling inside .list only, so the photo stays put while picking. */
+:global(.box[data-size='xl']) > .shell {
+  overflow: hidden;
 }
 
-.modes button,
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(240px, 30%) 1fr;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.sideHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
 .list button {
   font: inherit;
+  text-align: left;
   color: var(--text-2);
   background: var(--surface-sunken);
   border: 1px solid transparent;
@@ -37,38 +64,14 @@
   cursor: pointer;
 }
 
-.body button:disabled {
-  cursor: default;
-}
-
-.modes button[aria-pressed='true'],
 .list button[aria-pressed='true'] {
   color: var(--text-1);
   background: var(--accent-soft);
   border-color: var(--accent-line);
 }
 
-.empty,
-.output {
-  border: 1px dashed var(--line-strong);
-  border-radius: 14px;
-  padding: 20px;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: minmax(128px, 34%) 1fr;
-  gap: 16px;
-}
-
-.list {
-  max-height: 45vh;
-  overflow: auto;
-  gap: 4px;
-}
-
-.list button {
-  text-align: left;
+.list button:disabled {
+  cursor: default;
 }
 
 .list strong {
@@ -76,6 +79,50 @@
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.readings {
+  flex: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--accent-soft);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.readingsHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-1);
+}
+
+.deltaTag {
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.hint {
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.detail,
+.previewWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.empty {
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  padding: 20px;
 }
 
 .previewWrap {
@@ -89,9 +136,9 @@
 }
 
 .viewport {
+  flex: 1;
   width: 100%;
-  max-height: 48vh;
-  min-height: 180px;
+  min-height: 220px;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -123,7 +170,7 @@
 .photo {
   display: block;
   max-width: 100%;
-  max-height: 48vh;
+  max-height: calc(100vh - 230px);
   width: auto;
   height: auto;
   user-select: none;

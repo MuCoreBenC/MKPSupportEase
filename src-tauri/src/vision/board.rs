@@ -111,8 +111,8 @@ pub(super) fn model() -> &'static Model {
     static MODEL: OnceLock<Model> = OnceLock::new();
     MODEL.get_or_init(|| {
         let design: Design =
-            serde_json::from_str(include_str!("../../../calibration-vision/v5_geometry.json"))
-                .expect("embedded V5 plate geometry");
+            serde_json::from_str(include_str!("../../../calibration-vision/v6_geometry.json"))
+                .expect("embedded V6 plate geometry");
         let mut corners: Vec<_> = design.corner_marks.into_iter().map(Template::new).collect();
         // Clockwise in image coordinates. Mirrored matches are never tried.
         corners.sort_by(|a, b| angle(a.center).total_cmp(&angle(b.center)));

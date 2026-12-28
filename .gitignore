@@ -119,3 +119,5 @@ notice-*.png
 calibration-vision/__pycache__/
 calibration-vision/*.blend[0-9]*
 *.blend[0-9]*
+# 用户从 Blender 导出的打印中间 STL（非几何真源，真源是 v6_geometry.json / 3MF）
+calibration-vision/*.stl

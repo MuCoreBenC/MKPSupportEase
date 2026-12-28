@@ -4,8 +4,30 @@ import type { VisionFrame, VisionMeasurement, VisionPoint, VisionResult } from '
 import { Modal } from '../../components/modal'
 import { useT } from '../../i18n'
 import { Btn } from '../ui/Controls'
-import { boardToPhoto, copyValues, detection, observations, reason, type Shot } from './vision'
+import CalibReadings from './CalibReadings'
+import type { Axis, AxisView } from './calibAxes'
+import type { AxisLimits } from '../../api/contract'
+import { boardToPhoto, detection, observations, reason, type Shot } from './vision'
 import s from './VisionCalibration.module.css'
+
+/** Subset of the calibration state machine owned by PageCalib, so the visual
+ * coarse calibration reads the same saved offsets and writes through the same
+ * save path as the original XY fine calibration. */
+export interface VisionCalibHandle {
+  saved: Record<Axis, number> | null
+  draft: Record<Axis, number> | null
+  view: AxisView
+  limits: AxisLimits
+  dirty: boolean
+  dirtyAxes: Axis[]
+  canPick: boolean
+  canSave: boolean
+  typeAxis: (axis: Axis, raw: string) => void
+  revertAxis: (axis: Axis) => void
+  resetAxis: (axis: Axis) => void
+  clearAll: () => void
+  commitAll: () => void
+}
 
 function fileData(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -200,7 +222,10 @@ function PhotoView({ photo, frame, picked, onPick, onClear }: {
   )
 }
 
-export default function VisionCalibration({ onClose }: { onClose: () => void }) {
+export default function VisionCalibration({ onClose, calib }: {
+  onClose: () => void
+  calib: VisionCalibHandle
+}) {
   const tr = useT()
   const input = useRef<HTMLInputElement>(null)
   const loadGeneration = useRef(0)
@@ -209,7 +234,8 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
   const [shots, setShots] = useState<Shot[]>([])
   const [current, setCurrent] = useState(0)
   const [result, setResult] = useState<VisionResult<VisionMeasurement> | null>(null)
-  const [copy, setCopy] = useState<'copy' | 'copied' | 'copyError'>('copy')
+  /** Delta already written into the shared calibration draft (avoid double-apply). */
+  const [applied, setApplied] = useState<{ key: string; delta: VisionPoint } | null>(null)
   const [analysisPending, setAnalysisPending] = useState(0)
   const [measuring, setMeasuring] = useState(false)
   const [limit, setLimit] = useState(false)
@@ -227,7 +253,7 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
   function clearResult() {
     measureGeneration.current++
     setResult(null)
-    setCopy('copy')
+    setApplied(null)
     setMeasuring(false)
   }
 
@@ -236,7 +262,7 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
     const token = ++loadGeneration.current
     measureGeneration.current++
     setResult(null)
-    setCopy('copy')
+    setApplied(null)
     setMeasuring(false)
     shotsRef.current.forEach(shot => {
       if (shot.photo) URL.revokeObjectURL(shot.photo)
@@ -297,14 +323,16 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
     }
   }
 
-  async function copyResult() {
-    if (!result || !('value' in result)) return
-    try {
-      await api.copyText(copyValues(result.value))
-      setCopy('copied')
-    } catch {
-      setCopy('copyError')
-    }
+  /** Write the measured compensation into the shared XY calibration draft.
+   * XOffset/YOffset are the values added by postprocessing, i.e. the negative
+   * of the measured tip delta (see vision::measure). Idempotent per pick. */
+  const appliedKey = `${current}:${shot?.picked?.join(',') ?? ''}`
+  function applyCompensation() {
+    if (!result || !('value' in result) || !calib.saved || applied?.key === appliedKey) return
+    const [cx, cy] = result.value.compensation
+    calib.typeAxis('x', (calib.saved.x + cx).toFixed(2))
+    calib.typeAxis('y', (calib.saved.y + cy).toFixed(2))
+    setApplied({ key: appliedKey, delta: [cx, cy] })
   }
 
   return (
@@ -334,19 +362,30 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
           <Btn variant="primary" disabled={!request || measuring} onClick={() => void measure()}>
             {tr('vision.confirmContact')}
           </Btn>
-          {result && 'value' in result && <Btn onClick={() => void copyResult()}>{tr(`vision.${copy}`)}</Btn>}
+          <Btn
+            disabled={!result || !('value' in result) || !calib.saved || applied?.key === appliedKey}
+            onClick={applyCompensation}
+          >
+            {tr('vision.applyCompensation')}
+          </Btn>
+          <Btn
+            variant="accent"
+            disabled={!calib.canSave || !calib.dirty}
+            onClick={calib.commitAll}
+          >
+            {tr('vision.saveOffsets')}
+          </Btn>
         </>
       }
     >
-      <div className={s.body} data-debug-id="calib.vision.photos">
+      <div className={s.shell} data-debug-id="calib.vision.photos">
         <p className={s.guide}>{tr('vision.guide')}</p>
-        <p>{tr('vision.help.contact')}</p>
-        {apiSource === 'mock' && <p>{tr('vision.issue.desktop')}</p>}
-        {analysisPending > 0 && <p className={s.note} role="status">{tr('vision.loading')} · {analysisPending}</p>}
-        {limit && <p role="alert">{tr('vision.limit')}</p>}
-        {!shots.length && <p className={s.empty}>{tr('vision.capture')}</p>}
-        {shot && (
-          <div className={s.grid}>
+        <div className={s.workspace}>
+          <div className={s.side}>
+            <div className={s.sideHead}>
+              <span>{tr('vision.shots')}</span>
+              {analysisPending > 0 && <span className={s.note} role="status">{tr('vision.loading')} · {analysisPending}</span>}
+            </div>
             <div className={s.list}>
               {shots.map((row, i) => (
                 <button
@@ -356,58 +395,72 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
                   onClick={() => { clearResult(); setCurrent(i) }}
                 >
                   <strong>{row.name}</strong>
-                  <span>
-                    {tr(detection(row))}
-                  </span>
+                  <span>{tr(detection(row))}</span>
                 </button>
               ))}
+              {limit && <p role="alert">{tr('vision.limit')}</p>}
+              {apiSource === 'mock' && <p>{tr('vision.issue.desktop')}</p>}
+              {!shots.length && <p className={s.empty}>{tr('vision.capture')}</p>}
             </div>
-            <div className={s.detail} aria-live="polite">
-              {shot.photo && (
-                <PhotoView
-                  key={current}
-                  photo={shot.photo}
-                  frame={frame}
-                  picked={shot.picked}
-                  onPick={frame
-                    ? point => {
-                      clearResult()
-                      setShots(prev => prev.map((row, i) => i === current
-                        ? { ...row, picked: point } : row))
-                    }
-                    : undefined}
-                  onClear={shot.picked
-                    ? () => {
-                      clearResult()
-                      setShots(prev => prev.map((row, i) => i === current
-                        ? { ...row, picked: undefined } : row))
-                    }
-                    : undefined}
-                />
+            <div className={s.readings} data-debug-id="calib.vision.result">
+              <div className={s.readingsHead}>
+                <strong>{tr('vision.offsets')}</strong>
+                {result && 'value' in result && (
+                  <span className={s.deltaTag}>
+                    {tr('vision.delta')}: {result.value.delta[0].toFixed(2)}, {result.value.delta[1].toFixed(2)} mm
+                  </span>
+                )}
+              </div>
+              <CalibReadings
+                saved={calib.saved}
+                draft={calib.draft}
+                view={calib.view}
+                limits={calib.limits}
+                activeAxis="xy"
+                canType={calib.canPick}
+                onType={calib.typeAxis}
+                onRevert={calib.revertAxis}
+                onReset={calib.resetAxis}
+              />
+              <p className={s.hint}>{tr('vision.sign')}</p>
+              {result && 'rejected' in result && (
+                <p className={s.error} role="alert">{tr(`vision.issue.${result.rejected}`)}</p>
               )}
-              {frame && <p>{tr('vision.overlay', { count: frame.marks.length })}</p>}
-              {frame && (
-                <p className={s.note}>{tr(shot.picked ? 'vision.tipPicked' : 'vision.pickTipHint')}</p>
-              )}
-              {frame && !frame.originVerified && (
-                <p className={s.note}>{tr('vision.originInferred')}</p>
-              )}
-              {issue && <p className={s.error}>{tr(`vision.issue.${issue}`)}</p>}
             </div>
           </div>
-        )}
-        {result && ('rejected' in result
-          ? <p className={s.error} role="alert">{tr(`vision.issue.${result.rejected}`)}</p>
-          : (
-            <div className={s.output} role="status" data-debug-id="calib.vision.result">
-              <strong>{tr('vision.delta')} · mm</strong>
-              <code>dX = {result.value.delta[0].toFixed(2)} · dY = {result.value.delta[1].toFixed(2)}</code>
-              <strong>{tr('vision.compensation')} · mm</strong>
-              <code>{copyValues(result.value)}</code>
-              <p>{tr('vision.sign')}</p>
-            </div>
-          )
-        )}
+          <div className={s.detail} aria-live="polite">
+            {shot?.photo && (
+              <PhotoView
+                key={current}
+                photo={shot.photo}
+                frame={frame}
+                picked={shot.picked}
+                onPick={frame
+                  ? point => {
+                    clearResult()
+                    setShots(prev => prev.map((row, i) => i === current
+                      ? { ...row, picked: point } : row))
+                  }
+                  : undefined}
+                onClear={shot.picked
+                  ? () => {
+                    clearResult()
+                    setShots(prev => prev.map((row, i) => i === current
+                      ? { ...row, picked: undefined } : row))
+                  }
+                  : undefined}
+              />
+            )}
+            {frame && <p>{tr('vision.overlay', { count: frame.marks.length })}</p>}
+            {frame && (
+              <p className={s.note}>{tr(shot.picked ? 'vision.tipPicked' : 'vision.pickTipHint')}</p>
+            )}
+            {frame && !frame.originVerified && (
+              <p className={s.note}>{tr('vision.originInferred')}</p>
+            )}
+            {issue && <p className={s.error}>{tr(`vision.issue.${issue}`)}</p>}
+          </div>
+        </div>
       </div>
     </Modal>
   )

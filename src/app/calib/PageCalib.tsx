@@ -960,7 +960,15 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
         drag={pickerDrag}
       />
 
-      {visionOpen && <VisionCalibration onClose={() => setVisionOpen(false)} />}
+      {visionOpen && (
+        <VisionCalibration
+          onClose={() => setVisionOpen(false)}
+          calib={{
+            saved, draft, view, limits, dirty, dirtyAxes, canPick, canSave,
+            typeAxis, revertAxis, resetAxis, clearAll, commitAll,
+          }}
+        />
+      )}
       {shownOpening !== null && (
         <Modal
           open
