@@ -81,12 +81,48 @@
   text-overflow: ellipsis;
 }
 
+.legend {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 6px 2px 0;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.dotMark {
+  border: 2px solid #54ceff;
+}
+
+.dotOrigin {
+  border: 2px solid #21d993;
+}
+
+.dotTip {
+  background: #ff962d;
+}
+
 .readings {
   flex: none;
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   background: var(--accent-soft);
-  padding: 10px 12px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -101,11 +137,6 @@
 }
 
 .deltaTag {
-  font-size: var(--fs-label);
-  color: var(--text-2);
-}
-
-.hint {
   font-size: var(--fs-label);
   color: var(--text-2);
 }
@@ -216,8 +247,8 @@
   padding: 4px;
   border-radius: 10px;
   border: 1px solid var(--line-strong);
-  background: var(--surface-1);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  background: var(--surface-solid);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
   transform: none;
   will-change: auto;
 }

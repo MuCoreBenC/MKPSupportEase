@@ -268,8 +268,8 @@ export default function VisionCalibration({ onClose, calib }: {
       if (shot.photo) URL.revokeObjectURL(shot.photo)
     })
     setCurrent(0)
-    setLimit(files.length > 16)
-    if (files.length > 16) {
+    setLimit(files.length > 30)
+    if (files.length > 30) {
       setShots([])
       shotsRef.current = []
       setAnalysisPending(0)
@@ -379,12 +379,11 @@ export default function VisionCalibration({ onClose, calib }: {
       }
     >
       <div className={s.shell} data-debug-id="calib.vision.photos">
-        <p className={s.guide}>{tr('vision.guide')}</p>
         <div className={s.workspace}>
           <div className={s.side}>
             <div className={s.sideHead}>
               <span>{tr('vision.shots')}</span>
-              {analysisPending > 0 && <span className={s.note} role="status">{tr('vision.loading')} · {analysisPending}</span>}
+              {analysisPending > 0 && <span className={s.note} role="status">{analysisPending}</span>}
             </div>
             <div className={s.list}>
               {shots.map((row, i) => (
@@ -402,30 +401,10 @@ export default function VisionCalibration({ onClose, calib }: {
               {apiSource === 'mock' && <p>{tr('vision.issue.desktop')}</p>}
               {!shots.length && <p className={s.empty}>{tr('vision.capture')}</p>}
             </div>
-            <div className={s.readings} data-debug-id="calib.vision.result">
-              <div className={s.readingsHead}>
-                <strong>{tr('vision.offsets')}</strong>
-                {result && 'value' in result && (
-                  <span className={s.deltaTag}>
-                    {tr('vision.delta')}: {result.value.delta[0].toFixed(2)}, {result.value.delta[1].toFixed(2)} mm
-                  </span>
-                )}
-              </div>
-              <CalibReadings
-                saved={calib.saved}
-                draft={calib.draft}
-                view={calib.view}
-                limits={calib.limits}
-                activeAxis="xy"
-                canType={calib.canPick}
-                onType={calib.typeAxis}
-                onRevert={calib.revertAxis}
-                onReset={calib.resetAxis}
-              />
-              <p className={s.hint}>{tr('vision.sign')}</p>
-              {result && 'rejected' in result && (
-                <p className={s.error} role="alert">{tr(`vision.issue.${result.rejected}`)}</p>
-              )}
+            <div className={s.legend}>
+              <span><i className={s.dotMark} />{tr('vision.legend.marks')}</span>
+              <span><i className={s.dotOrigin} />{tr('vision.legend.origin')}</span>
+              <span><i className={s.dotTip} />{tr('vision.legend.tip')}</span>
             </div>
           </div>
           <div className={s.detail} aria-live="polite">
@@ -451,15 +430,35 @@ export default function VisionCalibration({ onClose, calib }: {
                   : undefined}
               />
             )}
-            {frame && <p>{tr('vision.overlay', { count: frame.marks.length })}</p>}
-            {frame && (
-              <p className={s.note}>{tr(shot.picked ? 'vision.tipPicked' : 'vision.pickTipHint')}</p>
-            )}
             {frame && !frame.originVerified && (
               <p className={s.note}>{tr('vision.originInferred')}</p>
             )}
             {issue && <p className={s.error}>{tr(`vision.issue.${issue}`)}</p>}
           </div>
+        </div>
+        <div className={s.readings} data-debug-id="calib.vision.result">
+          <div className={s.readingsHead}>
+            <strong>{tr('vision.offsets')}</strong>
+            {result && 'value' in result && (
+              <span className={s.deltaTag}>
+                {tr('vision.compensationHint')}: {result.value.compensation[0].toFixed(2)}, {result.value.compensation[1].toFixed(2)} mm
+              </span>
+            )}
+          </div>
+          <CalibReadings
+            saved={calib.saved}
+            draft={calib.draft}
+            view={calib.view}
+            limits={calib.limits}
+            activeAxis="xy"
+            canType={calib.canPick}
+            onType={calib.typeAxis}
+            onRevert={calib.revertAxis}
+            onReset={calib.resetAxis}
+          />
+          {result && 'rejected' in result && (
+            <p className={s.error} role="alert">{tr(`vision.issue.${result.rejected}`)}</p>
+          )}
         </div>
       </div>
     </Modal>
