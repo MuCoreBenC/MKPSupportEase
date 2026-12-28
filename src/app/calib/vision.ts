@@ -2,10 +2,40 @@ import type { VisionFrame, VisionIssue, VisionMeasurement, VisionObservations, V
 
 export interface Shot {
   name: string
+  /** Object URL of the original, unmodified photo. */
+  photo?: string
   analysis?: VisionResult<VisionFrame>
   confirmed?: boolean
-  /** Tip picked by the operator on the rectified preview (normalized [0,1]). */
+  /** Tip picked by the operator on the original photo (normalized [0,1]). */
   picked?: VisionPoint
+}
+
+type Homo = readonly number[]
+
+/** Board-normalized [0,1] -> CAD millimetres -> original-photo normalized [0,1]. */
+export function boardToPhoto(p: VisionPoint, frame: VisionFrame): VisionPoint {
+  const [a, b, c, d, e, f, g, h]: Homo = frame.mapNorm
+  const x = (2 * p[0] - 1) * frame.half
+  const y = (1 - 2 * p[1]) * frame.half
+  const z = 1 + g * x + h * y
+  return [(a * x + b * y + c) / z, (d * x + e * y + f) / z]
+}
+
+/** Original-photo normalized [0,1] -> CAD millimetres -> board-normalized [0,1]. */
+export function photoToBoard(p: VisionPoint, frame: VisionFrame): VisionPoint {
+  const [a, b, c, d, e, f, g, h]: Homo = frame.mapNorm
+  // Solve the 2x2 linear system from (a-g*u)x + (b-h*u)y = u-c, etc.
+  const A = a - g * p[0]
+  const B = b - h * p[0]
+  const C = d - g * p[1]
+  const D = e - h * p[1]
+  const det = A * D - B * C
+  if (Math.abs(det) < 1e-9) return p
+  const r1 = p[0] - c
+  const r2 = p[1] - f
+  const x = (r1 * D - B * r2) / det
+  const y = (A * r2 - r1 * C) / det
+  return [(1 + x / frame.half) / 2, (1 - y / frame.half) / 2]
 }
 
 export function reason(shot: Shot, mode: VisionObservations['kind']): VisionIssue | null {
@@ -49,9 +79,12 @@ export function observations(
     const shot = shots[current]
     const analysis = shot?.analysis
     if (!analysis || !('value' in analysis)) return null
-    const point = shot.picked ?? analysis.value.contact
+    const frame = analysis.value
+    const point = shot.picked
+      ? photoToBoard(shot.picked, frame)
+      : frame.contact
     if (!point) return null
-    return { kind: mode, point, origin: analysis.value.origin }
+    return { kind: mode, point, origin: frame.origin }
   }
   const axes = shots.flatMap(({ confirmed, analysis }) =>
     confirmed && analysis && 'value' in analysis && analysis.value.axis ? [analysis.value.axis] : [],

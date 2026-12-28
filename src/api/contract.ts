@@ -4775,6 +4775,8 @@ export interface VisionFrame {
   originVerified: boolean
   axis: VisionAxis | null
   contact: VisionPoint | null
+  mapNorm: number[]
+  half: number
 }
 export type VisionIssue = 'image' | 'size' | 'clutter' | 'board' | 'ambiguous' | 'hole'
   | 'axis' | 'views' | 'inconsistent' | 'outside' | 'desktop' | 'failed' | 'contact'
