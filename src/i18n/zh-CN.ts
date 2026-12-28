@@ -824,6 +824,8 @@ export const zhCN = {
   'vision.panHint': 'Ctrl/⌘ + 滚轮缩放，普通滚轮滚动页面',
   'vision.menuMarkTip': '在此标记笔尖',
   'vision.applyCompensation': '应用补偿',
+  'vision.undoApply': '撤销应用',
+  'vision.cancelEdits': '取消修改',
   'vision.saveOffsets': '保存偏移',
   'vision.shots': '照片',
   'vision.legend.marks': '定位孔',

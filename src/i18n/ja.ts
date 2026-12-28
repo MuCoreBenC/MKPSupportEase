@@ -787,6 +787,8 @@ export const ja: Record<StringKey, string> = {
   'vision.panHint': 'Ctrl/Cmd + ホイールで拡大、通常のホイールでページをスクロール',
   'vision.menuMarkTip': 'ここにペン先をマーク',
   'vision.applyCompensation': '補正を適用',
+  'vision.undoApply': '適用を取り消す',
+  'vision.cancelEdits': '編集を破棄',
   'vision.saveOffsets': 'オフセットを保存',
   'vision.shots': '写真',
   'vision.legend.marks': '位置穴',

@@ -784,6 +784,8 @@ export const en: Record<StringKey, string> = {
   'vision.panHint': 'Ctrl/Cmd + wheel to zoom, plain wheel scrolls the page',
   'vision.menuMarkTip': 'Mark tip here',
   'vision.applyCompensation': 'Apply compensation',
+  'vision.undoApply': 'Undo apply',
+  'vision.cancelEdits': 'Cancel edits',
   'vision.saveOffsets': 'Save offsets',
   'vision.shots': 'Photos',
   'vision.legend.marks': 'Locators',

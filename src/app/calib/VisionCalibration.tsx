@@ -55,10 +55,34 @@ function PhotoView({ photo, frame, picked, onPick, onClear }: {
     x: number; y: number
     px: number; py: number
     tip?: VisionPoint
+    dims?: { vw: number; vh: number; cw: number; ch: number }
     moved: boolean
   } | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  const viewport = useRef<HTMLDivElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
+
+  /** Keep the zoomed image inside the viewport: allow panning up to the point
+   * where the image edge reaches the viewport edge, never dragging it away. */
+  function clampPan(next: VisionPoint, z: number, dims: { vw: number; vh: number; cw: number; ch: number }): VisionPoint {
+    const maxX = Math.max(0, Math.abs(dims.cw * z - dims.vw) / 2)
+    const maxY = Math.max(0, Math.abs(dims.ch * z - dims.vh) / 2)
+    return [
+      Math.min(maxX, Math.max(-maxX, next[0])),
+      Math.min(maxY, Math.max(-maxY, next[1])),
+    ]
+  }
+  function measureDims(): { vw: number; vh: number; cw: number; ch: number } | null {
+    const vpRect = viewport.current?.getBoundingClientRect()
+    const boxRect = box.current?.getBoundingClientRect()
+    if (!vpRect || !boxRect || zoom <= 0) return null
+    return {
+      vw: vpRect.width,
+      vh: vpRect.height,
+      cw: boxRect.width / zoom,
+      ch: boxRect.height / zoom,
+    }
+  }
 
   function coords(e: React.MouseEvent): VisionPoint | null {
     const el = box.current
@@ -85,7 +109,7 @@ function PhotoView({ photo, frame, picked, onPick, onClear }: {
     if (tip && nearTip(e)) {
       drag.current = { kind: 'tip', x: e.clientX, y: e.clientY, px: pan[0], py: pan[1], tip, moved: false }
     } else {
-      drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, px: pan[0], py: pan[1], moved: false }
+      drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, px: pan[0], py: pan[1], dims: measureDims() ?? undefined, moved: false }
     }
   }
   function move(e: React.MouseEvent) {
@@ -98,7 +122,10 @@ function PhotoView({ photo, frame, picked, onPick, onClear }: {
     const dy = e.clientY - d.y
     if (Math.hypot(dx, dy) > 3) d.moved = true
     if (d.kind === 'pan') {
-      if (d.moved) setPan([d.px + dx, d.py + dy])
+      if (d.moved) {
+        const next: VisionPoint = [d.px + dx, d.py + dy]
+        setPan(d.dims ? clampPan(next, zoom, d.dims) : next)
+      }
     } else if (d.moved && d.tip && onPick) {
       const rect = box.current?.getBoundingClientRect()
       if (rect) {
@@ -121,7 +148,8 @@ function PhotoView({ photo, frame, picked, onPick, onClear }: {
   }
   function rescale(next: number) {
     setZoom(next)
-    if (next <= 1) setPan([0, 0])
+    const dims = measureDims()
+    setPan(next <= 1 || !dims ? [0, 0] : clampPan(pan, next, dims))
   }
 
   const toPhoto = (p: VisionPoint) => (frame ? boardToPhoto(p, frame) : p)
@@ -137,6 +165,7 @@ function PhotoView({ photo, frame, picked, onPick, onClear }: {
   return (
     <div ref={wrap} className={s.previewWrap}>
       <div
+        ref={viewport}
         className={s.viewport}
         onWheel={e => {
           // A plain wheel event belongs to the modal/page scroll container.
@@ -234,8 +263,9 @@ export default function VisionCalibration({ onClose, calib }: {
   const [shots, setShots] = useState<Shot[]>([])
   const [current, setCurrent] = useState(0)
   const [result, setResult] = useState<VisionResult<VisionMeasurement> | null>(null)
-  /** Delta already written into the shared calibration draft (avoid double-apply). */
-  const [applied, setApplied] = useState<{ key: string; delta: VisionPoint } | null>(null)
+  /** Snapshot of the draft before the last compensation apply, so it can be
+   * undone. Also makes applying idempotent for the same pick. */
+  const [applied, setApplied] = useState<{ key: string; before: Record<Axis, number> } | null>(null)
   const [analysisPending, setAnalysisPending] = useState(0)
   const [measuring, setMeasuring] = useState(false)
   const [limit, setLimit] = useState(false)
@@ -323,16 +353,28 @@ export default function VisionCalibration({ onClose, calib }: {
     }
   }
 
-  /** Write the measured compensation into the shared XY calibration draft.
-   * XOffset/YOffset are the values added by postprocessing, i.e. the negative
-   * of the measured tip delta (see vision::measure). Idempotent per pick. */
+  /** Write the measured compensation into the shared XY calibration draft as
+   * the target X/Y offsets (not an increment on top of the saved values).
+   * Z is untouched. Idempotent per pick, and undoable via the saved snapshot. */
   const appliedKey = `${current}:${shot?.picked?.join(',') ?? ''}`
   function applyCompensation() {
-    if (!result || !('value' in result) || !calib.saved || applied?.key === appliedKey) return
+    if (!result || !('value' in result) || !calib.draft || applied?.key === appliedKey) return
+    const before = { ...calib.draft }
     const [cx, cy] = result.value.compensation
-    calib.typeAxis('x', (calib.saved.x + cx).toFixed(2))
-    calib.typeAxis('y', (calib.saved.y + cy).toFixed(2))
-    setApplied({ key: appliedKey, delta: [cx, cy] })
+    calib.typeAxis('x', cx.toFixed(2))
+    calib.typeAxis('y', cy.toFixed(2))
+    setApplied({ key: appliedKey, before })
+  }
+  function undoApply() {
+    if (!applied) return
+    calib.typeAxis('x', applied.before.x.toFixed(2))
+    calib.typeAxis('y', applied.before.y.toFixed(2))
+    setApplied(null)
+  }
+  function cancelEdits() {
+    calib.clearAll()
+    setApplied(null)
+    setResult(null)
   }
 
   return (
@@ -363,10 +405,16 @@ export default function VisionCalibration({ onClose, calib }: {
             {tr('vision.confirmContact')}
           </Btn>
           <Btn
-            disabled={!result || !('value' in result) || !calib.saved || applied?.key === appliedKey}
+            disabled={!result || !('value' in result) || !calib.draft || applied?.key === appliedKey}
             onClick={applyCompensation}
           >
             {tr('vision.applyCompensation')}
+          </Btn>
+          <Btn disabled={!applied} onClick={undoApply}>
+            {tr('vision.undoApply')}
+          </Btn>
+          <Btn disabled={!calib.dirty} onClick={cancelEdits}>
+            {tr('vision.cancelEdits')}
           </Btn>
           <Btn
             variant="accent"

@@ -808,6 +808,8 @@ export const zhTW: Record<StringKey, string> = {
   'vision.panHint': 'Ctrl/⌘ + 滾輪縮放，普通滾輪滾動頁面',
   'vision.menuMarkTip': '在此標記筆尖',
   'vision.applyCompensation': '套用補償',
+  'vision.undoApply': '復原套用',
+  'vision.cancelEdits': '取消修改',
   'vision.saveOffsets': '儲存偏移',
   'vision.shots': '照片',
   'vision.legend.marks': '定位孔',

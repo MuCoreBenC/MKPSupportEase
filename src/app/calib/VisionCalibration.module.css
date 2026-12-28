@@ -132,13 +132,15 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   color: var(--text-1);
 }
 
 .deltaTag {
-  font-size: var(--fs-label);
-  color: var(--text-2);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text-1);
 }
 
 .detail,
