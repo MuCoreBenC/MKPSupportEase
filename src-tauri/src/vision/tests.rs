@@ -167,8 +167,12 @@ fn reject_unverifiable_images() {
         false,
     );
     assert!(analyze(&encode(&missing)).is_err());
+    // A covered center bore must not reject the photo: the locator holes
+    // still fix the origin, flagged as inferred rather than verified.
     let hidden = render(0.1, None, &[], true);
-    assert_eq!(analyze(&encode(&hidden)).err(), Some(Issue::Hole));
+    let frame = analyze(&encode(&hidden)).unwrap();
+    assert!(!frame.origin_verified);
+    assert!(frame.contact.is_none());
     let mirrored = image::imageops::flip_horizontal(&render(0.1, None, &[], false));
     assert!(analyze(&encode(&mirrored)).is_err());
     assert!(analyze(&encode(&GrayImage::new(512, 512))).is_err());

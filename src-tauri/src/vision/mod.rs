@@ -34,6 +34,7 @@ pub struct Frame {
     marks: Vec<Point>,
     origin: Point,
     radius: f64,
+    origin_verified: bool,
     axis: Option<Axis>,
     contact: Option<Point>,
 }
@@ -91,6 +92,7 @@ pub fn analyze(data: &str) -> Result<Frame, Issue> {
         marks: board.marks.into_iter().map(pixel).collect(),
         origin: pixel(board.hole),
         radius: board::model().radius / (half * 2.),
+        origin_verified: board.hole_verified,
         axis: axis::detect(&view, board.map, board.hole),
         contact: contact::detect(&view, pixel(board.hole)),
     })

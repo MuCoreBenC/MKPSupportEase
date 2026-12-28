@@ -19,6 +19,7 @@ struct Design {
 pub(super) struct Board {
     pub map: Map,
     pub hole: Point,
+    pub hole_verified: bool,
     pub marks: Vec<Point>,
 }
 
@@ -27,6 +28,9 @@ struct Template {
     center: Point,
     area: f64,
     probes: Vec<(Point, bool)>,
+    /// Same probe grid, but membership tested against the horizontal mirror of
+    /// the polygon. Comparing the two scores rejects mirrored photographs.
+    mirror_probes: Vec<(Point, bool)>,
 }
 
 pub(super) struct Model {
@@ -80,17 +84,17 @@ impl Template {
         // CAD positions are bounding-box centers. Match the area centroid
         // instead, accounting for the asymmetric notch and the triangle.
         let (center, area) = mass(&polygon);
+        let mirror: Vec<Point> = polygon
+            .iter()
+            .map(|&[x, y]| [2. * center[0] - x, y])
+            .collect();
         let mut probes = Vec::new();
+        let mut mirror_probes = Vec::new();
         for i in -22..=22 {
             for j in -22..=22 {
                 let [x, y] = [center[0] + i as f64 * 0.6, center[1] + j as f64 * 0.6];
-                let mut inside = false;
-                for (&[a, b], &[c, d]) in polygon.iter().zip(polygon.iter().cycle().skip(1)) {
-                    if (b > y) != (d > y) && x < (c - a) * (y - b) / (d - b) + a {
-                        inside = !inside;
-                    }
-                }
-                probes.push(([x, y], inside));
+                probes.push(([x, y], contains(&polygon, [x, y])));
+                mirror_probes.push(([x, y], contains(&mirror, [x, y])));
             }
         }
         Self {
@@ -98,6 +102,7 @@ impl Template {
             center,
             area,
             probes,
+            mirror_probes,
         }
     }
 }
@@ -304,12 +309,12 @@ impl Mask {
     /// Coverage of the template interior plus spurious spill outside it.
     /// Partial occlusion lowers recall but does not inflate the outside area,
     /// whereas a wrong or merged blob spills outside and is rejected.
-    fn score(&self, map: Map, t: &Template, blob: Blob) -> (f64, f64) {
+    fn score(&self, map: Map, probes: &[(Point, bool)], blob: Blob) -> (f64, f64) {
         let mut inside = 0;
         let mut hit_inside = 0;
         let mut outside = 0;
         let mut hit_outside = 0;
-        for &(p, is_inside) in &t.probes {
+        for &(p, is_inside) in probes {
             let [x, y] = map.at(p).map(f64::round);
             let hit = x >= 0.
                 && y >= 0.
@@ -359,11 +364,19 @@ fn verify(mask: &Mask, templates: [&Template; 4], blobs: [Blob; 4], replace: boo
     let mut marks = Vec::new();
     let mut score = 1.;
     for (t, b) in templates.iter().zip(blobs) {
-        let (recall, spill) = mask.score(map, t, b);
+        let (recall, spill) = mask.score(map, &t.probes, b);
         if recall < 0.58 || spill > 0.20 {
             return None;
         }
-        score = f64::min(score, recall - 0.45 * spill);
+        let real = recall - 0.45 * spill;
+        let (mr, ms) = mask.score(map, &t.mirror_probes, b);
+        let mirror = mr - 0.45 * ms;
+        // Only reject clearly mirrored plates: the mirrored outline fits better
+        // than the real one. Real oblique shots keep real >= mirror.
+        if mirror > real + 0.03 {
+            return None;
+        }
+        score = f64::min(score, real);
         marks.push(t.center);
     }
     for t in &model().sides {
@@ -373,7 +386,7 @@ fn verify(mask: &Mask, templates: [&Template; 4], blobs: [Blob; 4], replace: boo
         let [x, y] = map.at(t.center);
         if mask.blobs.iter().any(|&b| {
             let delta = (b.center[0] - x).hypot(b.center[1] - y);
-            let (recall, spill) = mask.score(map, t, b);
+            let (recall, spill) = mask.score(map, &t.probes, b);
             delta < map.scale(t.center).sqrt() * 1.15 && recall > 0.52 && spill < 0.22
         }) {
             marks.push(t.center);
@@ -585,10 +598,17 @@ pub(super) fn locate(gray: &GrayImage) -> Result<Board, Issue> {
             return Err(Issue::Ambiguous);
         }
     }
-    let hole = hole(gray, fit.map).ok_or(Issue::Hole)?;
+    // When the toolhead covers the center bore, the homography from the
+    // locator holes still gives the board center. Fall back to [0, 0] and
+    // flag it so the operator knows the origin was inferred, not checked.
+    let (hole, hole_verified) = match hole(gray, fit.map) {
+        Some(h) => (h, true),
+        None => ([0., 0.], false),
+    };
     Ok(Board {
         map: fit.map,
         hole,
+        hole_verified,
         marks: fit.marks.clone(),
     })
 }

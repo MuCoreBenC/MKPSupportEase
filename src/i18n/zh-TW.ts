@@ -869,6 +869,7 @@ export const zhTW: Record<StringKey, string> = {
   'vision.detected.contact': '偵測到接觸點候選（可能貼板）',
   'vision.detected.axis': '偵測到筆桿軸線（懸空）',
   'vision.detected.none': '未偵測到接觸點或筆桿軸線',
+  'vision.originInferred': '中心孔被遮擋，原點由板孔推算（精度略低，可核對確認）。',
   'vision.overlay': '藍標 {count} 處定位孔，綠圈為中心孔，橙線／橙圈為核對對象。點圖放大。',
   'vision.zoom': '切換中央放大',
   'vision.confirmAxis': '橙線貼合筆桿兩側，孔位正確',

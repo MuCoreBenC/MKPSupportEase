@@ -845,6 +845,7 @@ export const en: Record<StringKey, string> = {
   'vision.detected.contact': 'Contact point candidate (possibly on plate)',
   'vision.detected.axis': 'Shaft axis detected (raised)',
   'vision.detected.none': 'No contact point or shaft axis found',
+  'vision.originInferred': 'Center hole occluded; origin inferred from the locator holes (slightly less precise).',
   'vision.overlay': 'Blue markers: {count} locator holes, green: center hole, orange: object to confirm. Click to zoom.',
   'vision.zoom': 'Toggle center zoom',
   'vision.confirmAxis': 'Orange lines follow both shaft edges and the holes align',

@@ -201,6 +201,9 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
             <div className={s.detail} aria-live="polite">
               {frame && <Preview key={current} frame={frame} mode={mode} />}
               {frame && <p>{tr('vision.overlay', { count: frame.marks.length })}</p>}
+              {frame && !frame.originVerified && (
+                <p className={s.note}>{tr('vision.originInferred')}</p>
+              )}
               {issue && <p className={s.error}>{tr(`vision.issue.${issue}`)}</p>}
               {frame && !issue && mode === 'shaft' && (
                 <Check

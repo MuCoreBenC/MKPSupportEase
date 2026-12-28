@@ -885,6 +885,7 @@ export const zhCN = {
   'vision.detected.contact': '检测到接触点候选（可能贴板）',
   'vision.detected.axis': '检测到笔杆轴线（悬空）',
   'vision.detected.none': '未检测到接触点或笔杆轴线',
+  'vision.originInferred': '中心孔被遮挡，原点由板孔推算（精度略低，可核对确认）。',
   'vision.overlay': '蓝标 {count} 处定位孔，绿圈为中心孔，橙线/橙圈为核对对象。点图放大。',
   'vision.zoom': '切换中心放大',
   'vision.confirmAxis': '橙线贴合笔杆两侧，孔位正确',

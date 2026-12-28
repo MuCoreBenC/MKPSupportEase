@@ -848,6 +848,7 @@ export const ja: Record<StringKey, string> = {
   'vision.detected.contact': '接触点の候補を検出（接地の可能性）',
   'vision.detected.axis': '軸の輪郭を検出（浮いた状態）',
   'vision.detected.none': '接触点も軸も検出できません',
+  'vision.originInferred': '中央穴が隠れているため、原点は位置穴から推定しています（精度はやや低下）。',
   'vision.overlay': '青の印 {count} 個が位置穴、緑が中央穴、オレンジが確認対象。クリックで拡大。',
   'vision.zoom': '中央の拡大表示を切り替え',
   'vision.confirmAxis': 'オレンジの線が軸の両端に重なり、穴の位置も正しい',

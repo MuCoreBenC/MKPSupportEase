@@ -4820,6 +4820,7 @@ export interface VisionFrame {
   marks: VisionPoint[]
   origin: VisionPoint
   radius: number
+  originVerified: boolean
   axis: VisionAxis | null
   contact: VisionPoint | null
 }
