@@ -2747,6 +2747,9 @@ export const mockApi: MkpApi = {
     if (at >= 0) mockLocal[at] = { ...mockLocal[at], modifiedUnix: nowSec() }
   },
 
+  async analyzeXyPhoto() { return { rejected: 'desktop' } },
+  async measureXy() { return { rejected: 'desktop' } },
+
   async getCalibModels() {
     return calibModels
   },

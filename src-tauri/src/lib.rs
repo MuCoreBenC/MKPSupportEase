@@ -85,6 +85,7 @@ pub mod retention;
 /// 客户端首屏（九条预设读命令）从这里出数 —— 首屏唯一数据源 = catalog
 /// （docs/DATA-ARCHITECTURE.md 判据 4；旧世界 `client/` 的 include_str! 铺盘已退役）。
 pub mod runtime;
+mod vision;
 /// **绿色版的第一道门**（Windows）：这台机器有没有 WebView2 运行时。
 ///
 /// 安装包会替用户装它；绿色版（单 exe / zip）没有那一层 —— 缺了就在建窗之前用系统消息框
@@ -577,6 +578,8 @@ Tauri 的 API 形状决定的，不是这里想省事；把它放在相邻的两
 fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     b.invoke_handler(tauri::generate_handler![
         ipc::get_calib_models,
+        ipc::vision::analyze_xy_photo,
+        ipc::vision::measure_xy,
         ipc::open_model,
         // 打开这份模型所在的文件夹（在访达 / 资源管理器里选中它）/ 清掉本机这一份
         ipc::reveal_model_file,
@@ -842,6 +845,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     use workbench::app;
     b.invoke_handler(tauri::generate_handler![
         ipc::get_calib_models,
+        ipc::vision::analyze_xy_photo,
+        ipc::vision::measure_xy,
         ipc::open_model,
         ipc::reveal_model_file,
         ipc::clear_model_cache,

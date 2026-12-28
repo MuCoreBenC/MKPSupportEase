@@ -144,6 +144,8 @@ export const bridgeApi: MkpApi = {
   /* 校准值写进「我的预设」（2026-10-08：随用户那份走，不再是独立的 offsets.json） */
   savePresetCalibration: (path, axes) =>
     call('savePresetCalibration', 'save_preset_calibration', { path, axes }),
+  analyzeXyPhoto: (data) => call('analyzeXyPhoto', 'analyze_xy_photo', { data }),
+  measureXy: (observations) => call('measureXy', 'measure_xy', { observations }),
   getCalibModels: () => call('getCalibModels', 'get_calib_models'),
   openModel: (modelId, opts) =>
     call('openModel', 'open_model', {

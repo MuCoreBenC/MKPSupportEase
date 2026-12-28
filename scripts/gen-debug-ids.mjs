@@ -29,6 +29,11 @@ const DOCS = join(ROOT, 'docs/DEBUG-IDS.md')
 /** 目录 → 所属页面 / 功能。没登记的目录不许出现 data-debug-id */
 const AREAS = [
   {
+    prefix: 'src/app/calib/',
+    page: '校准',
+    feature: 'XY 笔尖视觉粗校准',
+  },
+  {
     prefix: 'src/app/presets/',
     page: '预设',
     feature: '预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源）',

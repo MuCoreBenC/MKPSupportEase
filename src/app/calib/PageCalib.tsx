@@ -15,6 +15,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import CalibPlate from './CalibPlate'
+import VisionCalibration from './VisionCalibration'
 import PlateZoom from './PlateZoom'
 import ResliceNotice from '../guide/ResliceNotice'
 import PresetPickerDrawer from '../params/PresetPickerDrawer'
@@ -182,6 +183,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   const locale = useLocale()
   /* 预设目录换代 → 打开模型框里的缓存对照重读（不关框也实时变） */
   const catalogRevision = useCatalogRevision()
+  const [visionOpen, setVisionOpen] = useState(false)
   const [tutorialOpen, setTutorialOpen] = useState(false)
   const testTutorial = tutorialById(catalog.tutorials, TEST_MODEL_TUTORIAL_ID)
   const testTutorialView = testTutorial === null ? null : localizeTutorial(testTutorial, locale)
@@ -825,6 +827,16 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
                   </button>
                 ))}
               </div>
+              {step === 'xy' && (
+                <button
+                  type="button"
+                  className={s.visionButton}
+                  data-debug-id="calib.vision.open"
+                  onClick={() => setVisionOpen(true)}
+                >
+                  {tr('vision.open')}
+                </button>
+              )}
               {patternDef?.pickMode === 'multi' && (
                 <span className={s.patternTip}>{tr('calib.pattern.tip.once')}</span>
               )}
@@ -948,6 +960,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
         drag={pickerDrag}
       />
 
+      {visionOpen && <VisionCalibration onClose={() => setVisionOpen(false)} />}
       {shownOpening !== null && (
         <Modal
           open

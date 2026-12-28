@@ -878,3 +878,14 @@
   display: inline-flex;
   flex: none;
 }
+
+.visionButton {
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  padding: 4px 12px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}

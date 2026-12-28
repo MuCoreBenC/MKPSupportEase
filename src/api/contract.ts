@@ -4809,7 +4809,35 @@ export interface ReplaceLegacyResult {
   newLayout: boolean
 }
 
+/** Coordinates in the rectified preview, normalized to [0, 1]. */
+export type VisionPoint = [number, number]
+export interface VisionAxis {
+  sides: [[VisionPoint, VisionPoint], [VisionPoint, VisionPoint]]
+  origin: VisionPoint
+}
+export interface VisionFrame {
+  preview: string
+  marks: VisionPoint[]
+  origin: VisionPoint
+  radius: number
+  axis: VisionAxis | null
+  contact: VisionPoint | null
+}
+export type VisionIssue = 'image' | 'size' | 'clutter' | 'board' | 'ambiguous' | 'hole'
+  | 'axis' | 'views' | 'inconsistent' | 'outside' | 'desktop' | 'failed' | 'contact'
+export type VisionResult<T> = { value: T } | { rejected: VisionIssue }
+export type VisionObservations =
+  | { kind: 'contact'; point: VisionPoint; origin: VisionPoint }
+  | { kind: 'shaft'; axes: VisionAxis[] }
+export interface VisionMeasurement {
+  delta: VisionPoint
+  compensation: VisionPoint
+}
+
 export interface MkpApi {
+  analyzeXyPhoto(data: string): Promise<VisionResult<VisionFrame>>
+  measureXy(observations: VisionObservations): Promise<VisionResult<VisionMeasurement>>
+
   /**
    * **把校准好的三轴偏移写进「我的预设」**（2026-10-08 资源库改判）。
    *

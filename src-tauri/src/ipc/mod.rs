@@ -80,6 +80,7 @@ pub mod update;
 /// **「哪份预设用得最多」**（2026-10-17）：一条读命令；写入口在"应用预设"那一步
 /// （[`catalog::apply_active_preset`]），见 [`crate::runtime::usage`]
 pub mod usage;
+pub mod vision;
 /// **主窗怎么摆**（2026-10-17）：置顶三档 + 窄窗（600 宽、贴右缘、高占屏 90%），
 /// 以及"上一次手动摆放"的记账。窗口几何的副作用**只有这一处**，见模块头。
 pub mod window_layout;
