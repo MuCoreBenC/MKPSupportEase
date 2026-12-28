@@ -158,6 +158,19 @@ fn obscured_corner_needs_redundant_side_matches() {
 }
 
 #[test]
+fn large_manual_offset_is_valid() {
+    // The calibration board covers a much larger area than the old 15 mm
+    // guard. A pressed tip can legitimately be 23–37 mm from the origin.
+    let got = measure(Observations::Contact {
+        point: [0.5 + 37. / 140., 0.5 - 23. / 140.],
+        origin: [0.5, 0.5],
+    })
+    .unwrap();
+    assert!((got.delta[0] - 37.).abs() < 1e-9);
+    assert!((got.delta[1] - 23.).abs() < 1e-9);
+}
+
+#[test]
 fn reject_unverifiable_images() {
     // V5 corner/edge names; hiding all four corners leaves no valid fit.
     let missing = render(

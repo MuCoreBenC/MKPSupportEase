@@ -5,7 +5,6 @@ export interface Shot {
   /** Object URL of the original, unmodified photo. */
   photo?: string
   analysis?: VisionResult<VisionFrame>
-  confirmed?: boolean
   /** Tip picked by the operator on the original photo (normalized [0,1]). */
   picked?: VisionPoint
 }
@@ -38,21 +37,16 @@ export function photoToBoard(p: VisionPoint, frame: VisionFrame): VisionPoint {
   return [(1 + x / frame.half) / 2, (1 - y / frame.half) / 2]
 }
 
-export function reason(shot: Shot, mode: VisionObservations['kind']): VisionIssue | null {
+export function reason(shot: Shot): VisionIssue | null {
   const result = shot.analysis
   if (!result) return null
   if ('rejected' in result) return result.rejected
-  if (mode === 'shaft') return result.value.axis ? null : 'axis'
-  // In contact mode the operator can pick the visible tip on any located plate,
-  // so an automatic round-mark candidate is optional rather than required.
   return null
 }
 
 export type DetectionKey =
   | 'vision.loading'
-  | 'vision.detected.contact'
-  | 'vision.detected.axis'
-  | 'vision.detected.none'
+  | 'vision.ready'
   | 'vision.picked'
   | `vision.issue.${VisionIssue}`
 
@@ -63,9 +57,9 @@ export function detection(shot: Shot): DetectionKey {
   const result = shot.analysis
   if (!result) return 'vision.loading'
   if ('rejected' in result) return `vision.issue.${result.rejected}`
-  if (result.value.contact) return 'vision.detected.contact'
-  if (result.value.axis) return 'vision.detected.axis'
-  return 'vision.detected.none'
+  // Analysis only locates the calibration plate. Whether the tip is raised or
+  // touching the plate is an operator decision, so never infer that state here.
+  return 'vision.ready'
 }
 
 /** Only the current photo can supply a confirmed in-plane point. Never
@@ -73,23 +67,16 @@ export function detection(shot: Shot): DetectionKey {
 export function observations(
   shots: Shot[],
   current: number,
-  mode: VisionObservations['kind'],
 ): VisionObservations | null {
-  if (mode === 'contact') {
-    const shot = shots[current]
-    const analysis = shot?.analysis
-    if (!analysis || !('value' in analysis)) return null
-    const frame = analysis.value
-    const point = shot.picked
-      ? photoToBoard(shot.picked, frame)
-      : frame.contact
-    if (!point) return null
-    return { kind: mode, point, origin: frame.origin }
+  const shot = shots[current]
+  const analysis = shot?.analysis
+  if (!analysis || !('value' in analysis) || !shot.picked) return null
+  const frame = analysis.value
+  return {
+    kind: 'contact',
+    point: photoToBoard(shot.picked, frame),
+    origin: frame.origin,
   }
-  const axes = shots.flatMap(({ confirmed, analysis }) =>
-    confirmed && analysis && 'value' in analysis && analysis.value.axis ? [analysis.value.axis] : [],
-  )
-  return axes.length >= 3 ? { kind: mode, axes } : null
 }
 
 export function copyValues({ compensation: [x, y] }: VisionMeasurement) {

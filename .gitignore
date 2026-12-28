@@ -114,3 +114,8 @@ installer/payload.bin
 
 # 更新通知的演示截图（人工核对用，不入库）
 notice-*.png
+
+# 校准板研发目录的临时产物：Python 缓存与 Blender 自动备份（.blend1/.blend2…）
+calibration-vision/__pycache__/
+calibration-vision/*.blend[0-9]*
+*.blend[0-9]*

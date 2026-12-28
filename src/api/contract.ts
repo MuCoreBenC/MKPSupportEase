@@ -4774,6 +4774,7 @@ export interface VisionFrame {
   radius: number
   originVerified: boolean
   axis: VisionAxis | null
+  /** Deprecated. Contact height is set by the operator and is never inferred. */
   contact: VisionPoint | null
   mapNorm: number[]
   half: number

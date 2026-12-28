@@ -71,9 +71,6 @@ fn dot(gray: &GrayImage, map: board::Map, origin: Point, ppm: f64) -> Option<Poi
             }
             let c = [sx / n + x0 as f64, sy / n + y0 as f64];
             let cad = map_inverse(map, c, origin);
-            if cad[0].hypot(cad[1]) > 15. {
-                continue;
-            }
             let moment = group
                 .iter()
                 .map(|[a, b]| (a - sx / n).powi(2) + (b - sy / n).powi(2))

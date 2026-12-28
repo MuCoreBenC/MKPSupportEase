@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, apiSource } from '../../api'
-import type { VisionFrame, VisionMeasurement, VisionObservations, VisionPoint, VisionResult } from '../../api'
-import { Check } from '../../components/check'
+import type { VisionFrame, VisionMeasurement, VisionPoint, VisionResult } from '../../api'
 import { Modal } from '../../components/modal'
 import { useT } from '../../i18n'
 import { Btn } from '../ui/Controls'
 import { boardToPhoto, copyValues, detection, observations, reason, type Shot } from './vision'
 import s from './VisionCalibration.module.css'
-
-type Mode = VisionObservations['kind']
 
 function fileData(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -19,10 +16,9 @@ function fileData(file: File): Promise<string> {
   })
 }
 
-function PhotoView({ photo, frame, mode, picked, onPick, onClear }: {
+function PhotoView({ photo, frame, picked, onPick, onClear }: {
   photo: string
   frame: VisionFrame | null
-  mode: Mode
   picked?: VisionPoint
   onPick?: (point: VisionPoint) => void
   onClear?: () => void
@@ -40,17 +36,21 @@ function PhotoView({ photo, frame, mode, picked, onPick, onClear }: {
     moved: boolean
   } | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  const wrap = useRef<HTMLDivElement>(null)
 
   function coords(e: React.MouseEvent): VisionPoint | null {
     const el = box.current
     if (!el) return null
     const rect = el.getBoundingClientRect()
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+      return null
+    }
     return [
       Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
       Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
     ]
   }
-  const tip = mode === 'contact' && picked ? picked : null
+  const tip = picked ?? null
   function nearTip(e: React.MouseEvent): boolean {
     const el = box.current
     if (!el || !tip) return false
@@ -110,21 +110,27 @@ function PhotoView({ photo, frame, mode, picked, onPick, onClear }: {
   const ry = frame && origin
     ? Math.abs(toPhoto([frame.origin[0], frame.origin[1] + frame.radius])[1] - origin[1])
     : 0
-  const contact = mode === 'contact' && frame && frame.contact ? toPhoto(frame.contact) : null
-  const pick = mode === 'contact' && picked ? picked : null
+  const pick = picked ?? null
 
   return (
-    <div className={s.previewWrap}>
+    <div ref={wrap} className={s.previewWrap}>
       <div
         className={s.viewport}
         onWheel={e => {
+          // A plain wheel event belongs to the modal/page scroll container.
+          // Zoom is an explicit gesture so browsing a tall photo list does not
+          // unexpectedly magnify the image under the pointer.
+          if (!e.ctrlKey && !e.metaKey) return
           e.preventDefault()
-          rescale(Math.min(6, Math.max(1, zoom + (e.deltaY < 0 ? 0.5 : -0.5))))
+          const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX
+          rescale(Math.min(6, Math.max(1, zoom * Math.exp(-delta / 360))))
         }}
         onContextMenu={e => {
           e.preventDefault()
           const p = coords(e)
-          setMenu({ x: e.clientX, y: e.clientY, point: p ?? undefined })
+          const rect = wrap.current?.getBoundingClientRect()
+          if (!rect) return
+          setMenu({ x: e.clientX - rect.left, y: e.clientY - rect.top, point: p ?? undefined })
         }}
         onClick={() => menu && setMenu(null)}
       >
@@ -146,16 +152,8 @@ function PhotoView({ photo, frame, mode, picked, onPick, onClear }: {
                   return <circle key={i} cx={cx} cy={cy} r={0.012 / zoom} stroke="#54ceff" />
                 })}
                 {origin && <ellipse cx={origin[0]} cy={origin[1]} rx={rx} ry={ry} stroke="#21d993" />}
-                {mode === 'shaft' && frame.axis?.sides.map(([[u, v], [a, b]], i) => {
-                  const [x1, y1] = toPhoto([u, v])
-                  const [x2, y2] = toPhoto([a, b])
-                  return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#ff962d" />
-                })}
-                {contact && (
-                  <circle cx={contact[0]} cy={contact[1]} r={0.009 / zoom} stroke="#ff962d" strokeDasharray={`${0.005 / zoom} ${0.004 / zoom}`} />
-                )}
-                {(pick ?? contact) && (() => {
-                  const [cx, cy] = (pick ?? contact)!
+                {pick && (() => {
+                  const [cx, cy] = pick
                   const r = 0.014 / zoom
                   const arm = 0.024 / zoom
                   return (
@@ -205,86 +203,107 @@ function PhotoView({ photo, frame, mode, picked, onPick, onClear }: {
 export default function VisionCalibration({ onClose }: { onClose: () => void }) {
   const tr = useT()
   const input = useRef<HTMLInputElement>(null)
-  const generation = useRef(0)
+  const loadGeneration = useRef(0)
+  const measureGeneration = useRef(0)
+  const shotsRef = useRef<Shot[]>([])
   const [shots, setShots] = useState<Shot[]>([])
   const [current, setCurrent] = useState(0)
-  const [mode, setMode] = useState<Mode>('contact')
   const [result, setResult] = useState<VisionResult<VisionMeasurement> | null>(null)
   const [copy, setCopy] = useState<'copy' | 'copied' | 'copyError'>('copy')
-  const [busy, setBusy] = useState(false)
+  const [analysisPending, setAnalysisPending] = useState(0)
+  const [measuring, setMeasuring] = useState(false)
   const [limit, setLimit] = useState(false)
-  useEffect(() => () => { generation.current++ }, [])
+  useEffect(() => {
+    shotsRef.current = shots
+  }, [shots])
+  useEffect(() => () => {
+    loadGeneration.current++
+    measureGeneration.current++
+    shotsRef.current.forEach(shot => {
+      if (shot.photo) URL.revokeObjectURL(shot.photo)
+    })
+  }, [])
 
-  function reset() {
-    generation.current++
+  function clearResult() {
+    measureGeneration.current++
     setResult(null)
     setCopy('copy')
+    setMeasuring(false)
   }
 
   async function load(files: File[]) {
     if (!files.length) return
-    reset()
-    const token = generation.current
+    const token = ++loadGeneration.current
+    measureGeneration.current++
+    setResult(null)
+    setCopy('copy')
+    setMeasuring(false)
+    shotsRef.current.forEach(shot => {
+      if (shot.photo) URL.revokeObjectURL(shot.photo)
+    })
     setCurrent(0)
     setLimit(files.length > 16)
     if (files.length > 16) {
       setShots([])
+      shotsRef.current = []
+      setAnalysisPending(0)
       return
     }
     const batch: Shot[] = files.map(file => ({
       name: file.name,
       photo: URL.createObjectURL(file),
     }))
+    shotsRef.current = batch
     setShots(batch)
-    setBusy(true)
-    // A batch can hold several 12 MP originals. Decode sequentially and keep
-    // only the small rectified previews after the native command returns.
+    setAnalysisPending(files.length)
+
+    // Start every native analysis independently. Tauri runs the CPU-heavy
+    // decoder in its blocking pool, while the UI remains free to switch shots,
+    // pick a point, or choose another batch.
     for (const [index, file] of files.entries()) {
-      let analysis: VisionResult<VisionFrame>
-      try {
-        analysis = file.size > 24 * 1024 * 1024
-          ? { rejected: 'size' }
-          : await api.analyzeXyPhoto(await fileData(file))
-      } catch {
-        analysis = { rejected: 'failed' }
-      }
-      if (token !== generation.current) {
-        batch.forEach(shot => shot.photo && URL.revokeObjectURL(shot.photo))
-        return
-      }
-      setShots(prev => prev.map((shot, i) => i === index ? { ...shot, analysis } : shot))
+      void (async () => {
+        let analysis: VisionResult<VisionFrame>
+        try {
+          analysis = file.size > 24 * 1024 * 1024
+            ? { rejected: 'size' }
+            : await api.analyzeXyPhoto(await fileData(file))
+        } catch {
+          analysis = { rejected: 'failed' }
+        }
+        if (token !== loadGeneration.current) return
+        setShots(prev => prev.map((shot, i) => i === index ? { ...shot, analysis } : shot))
+        setAnalysisPending(prev => Math.max(0, prev - 1))
+      })()
     }
-    setBusy(false)
   }
 
   const shot = shots[current]
   const frame = shot?.analysis && 'value' in shot.analysis ? shot.analysis.value : null
-  const issue = shot && reason(shot, mode)
-  const request = observations(shots, current, mode)
+  const issue = shot && reason(shot)
+  const request = observations(shots, current)
 
   async function measure() {
     if (!request) return
-    reset()
-    const token = generation.current
-    setBusy(true)
+    clearResult()
+    const token = ++measureGeneration.current
+    setMeasuring(true)
     try {
       const out = await api.measureXy(request)
-      if (token === generation.current) setResult(out)
+      if (token === measureGeneration.current) setResult(out)
     } catch {
-      if (token === generation.current) setResult({ rejected: 'failed' })
+      if (token === measureGeneration.current) setResult({ rejected: 'failed' })
     } finally {
-      if (token === generation.current) setBusy(false)
+      if (token === measureGeneration.current) setMeasuring(false)
     }
   }
 
   async function copyResult() {
     if (!result || !('value' in result)) return
-    const token = generation.current
     try {
       await api.copyText(copyValues(result.value))
-      if (token === generation.current) setCopy('copied')
+      setCopy('copied')
     } catch {
-      if (token === generation.current) setCopy('copyError')
+      setCopy('copyError')
     }
   }
 
@@ -309,35 +328,21 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
               void load(files)
             }}
           />
-          <Btn disabled={busy || apiSource === 'mock'} onClick={() => input.current?.click()}>
+          <Btn disabled={apiSource === 'mock'} onClick={() => input.current?.click()}>
             {tr(shots.length ? 'vision.replace' : 'vision.pick')}
           </Btn>
-          <Btn variant="primary" disabled={!request || busy} onClick={() => void measure()}>
-            {tr(mode === 'contact' ? 'vision.confirmContact' : 'vision.calculate')}
+          <Btn variant="primary" disabled={!request || measuring} onClick={() => void measure()}>
+            {tr('vision.confirmContact')}
           </Btn>
           {result && 'value' in result && <Btn onClick={() => void copyResult()}>{tr(`vision.${copy}`)}</Btn>}
         </>
       }
     >
       <div className={s.body} data-debug-id="calib.vision.photos">
-        <div className={s.modes}>
-          {(['shaft', 'contact'] as const).map(item => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={item === mode}
-              disabled={busy}
-              onClick={() => {
-                reset()
-                setMode(item)
-                setShots(prev => prev.map(row => ({ ...row, confirmed: false })))
-              }}
-            >{tr(`vision.mode.${item}`)}</button>
-          ))}
-        </div>
         <p className={s.guide}>{tr('vision.guide')}</p>
-        <p>{tr(`vision.help.${mode}`)}</p>
+        <p>{tr('vision.help.contact')}</p>
         {apiSource === 'mock' && <p>{tr('vision.issue.desktop')}</p>}
+        {analysisPending > 0 && <p className={s.note} role="status">{tr('vision.loading')} · {analysisPending}</p>}
         {limit && <p role="alert">{tr('vision.limit')}</p>}
         {!shots.length && <p className={s.empty}>{tr('vision.capture')}</p>}
         {shot && (
@@ -347,14 +352,12 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
                 <button
                   type="button"
                   key={i}
-                  disabled={busy}
                   aria-pressed={current === i}
-                  onClick={() => { reset(); setCurrent(i) }}
+                  onClick={() => { clearResult(); setCurrent(i) }}
                 >
                   <strong>{row.name}</strong>
                   <span>
                     {tr(detection(row))}
-                    {row.confirmed ? ` · ${tr('vision.included')}` : ''}
                   </span>
                 </button>
               ))}
@@ -365,18 +368,17 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
                   key={current}
                   photo={shot.photo}
                   frame={frame}
-                  mode={mode}
                   picked={shot.picked}
-                  onPick={frame && mode === 'contact'
+                  onPick={frame
                     ? point => {
-                      reset()
+                      clearResult()
                       setShots(prev => prev.map((row, i) => i === current
                         ? { ...row, picked: point } : row))
                     }
                     : undefined}
                   onClear={shot.picked
                     ? () => {
-                      reset()
+                      clearResult()
                       setShots(prev => prev.map((row, i) => i === current
                         ? { ...row, picked: undefined } : row))
                     }
@@ -384,32 +386,15 @@ export default function VisionCalibration({ onClose }: { onClose: () => void }) 
                 />
               )}
               {frame && <p>{tr('vision.overlay', { count: frame.marks.length })}</p>}
-              {frame && mode === 'contact' && (
+              {frame && (
                 <p className={s.note}>{tr(shot.picked ? 'vision.tipPicked' : 'vision.pickTipHint')}</p>
               )}
               {frame && !frame.originVerified && (
                 <p className={s.note}>{tr('vision.originInferred')}</p>
               )}
               {issue && <p className={s.error}>{tr(`vision.issue.${issue}`)}</p>}
-              {frame && !issue && mode === 'shaft' && (
-                <Check
-                  className={s.confirm}
-                  checked={!!shot.confirmed}
-                  disabled={busy}
-                  onChange={() => {
-                    reset()
-                    setShots(prev => prev.map((row, i) => i === current
-                      ? { ...row, confirmed: !row.confirmed } : row))
-                  }}
-                >
-                  {tr('vision.confirmAxis')}
-                </Check>
-              )}
             </div>
           </div>
-        )}
-        {mode === 'shaft' && shots.length > 0 && (
-          <p>{tr('vision.count', { count: shots.filter(row => row.confirmed).length })}</p>
         )}
         {result && ('rejected' in result
           ? <p className={s.error} role="alert">{tr(`vision.issue.${result.rejected}`)}</p>

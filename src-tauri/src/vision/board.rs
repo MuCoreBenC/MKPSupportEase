@@ -152,21 +152,6 @@ impl Map {
         [(a * x + b * y + c) / z, (d * x + e * y + f) / z]
     }
 
-    /// Map fitted on the thumbnail, scaled to a full-resolution image.
-    pub fn scaled(self, factor: f64) -> Self {
-        let [a, b, c, d, e, f, g, h] = self.0;
-        Self([
-            a * factor,
-            b * factor,
-            c * factor,
-            d * factor,
-            e * factor,
-            f * factor,
-            g,
-            h,
-        ])
-    }
-
     fn scale(self, [x, y]: Point) -> f64 {
         let [a, b, c, d, e, f, g, h] = self.0;
         (a * (e - f * h) - b * (d - f * g) + c * (d * h - e * g)).abs()
@@ -415,9 +400,20 @@ fn verify(mask: &Mask, templates: [&Template; 4], blobs: [Blob; 4], replace: boo
 
 fn search(mask: &Mask, best: &mut Option<Fit>) -> Result<(), Issue> {
     let all = &mask.blobs;
-    if all.len() > 36 {
-        return Err(Issue::Clutter);
+    // A hand-held photo often contains many contours from the toolhead and
+    // background. Keep the largest plausible locator blobs for the expensive
+    // four-point search instead of rejecting the whole photo as clutter. The
+    // full mask remains available to `verify` for side-mark checks.
+    let mut ranked = all.clone();
+    if ranked.len() > 56 {
+        ranked.sort_by(|a, b| b.area.total_cmp(&a.area));
+        ranked.truncate(56);
     }
+    let candidates = if ranked.len() < all.len() {
+        &ranked
+    } else {
+        all
+    };
     let m = model();
     let mut groups = vec![[&m.corners[0], &m.corners[1], &m.corners[2], &m.corners[3]]];
     // A missing corner must be replaced with a midpoint on an adjacent side.
@@ -432,10 +428,10 @@ fn search(mask: &Mask, best: &mut Option<Fit>) -> Result<(), Issue> {
             }
         }
     }
-    for (i, &a) in all.iter().enumerate() {
-        for (j, &b) in all.iter().enumerate().skip(i + 1) {
-            for (k, &c) in all.iter().enumerate().skip(j + 1) {
-                for &d in &all[k + 1..] {
+    for (i, &a) in candidates.iter().enumerate() {
+        for (j, &b) in candidates.iter().enumerate().skip(i + 1) {
+            for (k, &c) in candidates.iter().enumerate().skip(j + 1) {
+                for &d in &candidates[k + 1..] {
                     let mut blobs = [a, b, c, d];
                     let mid = blobs.iter().fold([0., 0.], |[x, y], b| {
                         [x + b.center[0] * 0.25, y + b.center[1] * 0.25]
@@ -454,7 +450,7 @@ fn search(mask: &Mask, best: &mut Option<Fit>) -> Result<(), Issue> {
                         continue;
                     }
                     for (index, group) in groups.iter().enumerate() {
-                        if index > 0 && all.len() < 5 {
+                        if index > 0 && candidates.len() < 5 {
                             break;
                         }
                         for _ in 0..4 {
@@ -605,6 +601,12 @@ pub(super) fn locate(gray: &GrayImage) -> Result<Board, Issue> {
     // Independent window scales must agree on where the plate is.
     let m = model();
     for other in &fits {
+        // A weak fit from a different threshold is common around glare and
+        // shadows. Only treat equally strong, equally complete fits as an
+        // actual ambiguity. The best verified fit should stay usable.
+        if other.score + 0.08 < fit.score || other.marks.len() + 1 < fit.marks.len() {
+            continue;
+        }
         if m.corners.iter().any(|t| {
             let [u, v] = fit.map.at(t.center);
             let [x, y] = other.map.at(t.center);

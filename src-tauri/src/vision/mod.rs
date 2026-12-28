@@ -1,7 +1,6 @@
 //! Offline, read-only XY measurement. No photo or preset is written to disk.
 mod axis;
 mod board;
-mod contact;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{codecs::jpeg::JpegEncoder, GrayImage, ImageFormat, ImageReader};
@@ -184,11 +183,6 @@ pub fn analyze(data: &str) -> Result<Frame, Issue> {
     let sw = small.width() as f64;
     let sh = small.height() as f64;
     let map_norm = [a / sw, b / sw, c / sw, d / sh, e / sh, f / sh, g, h];
-    let auto_contact = contact::detect(
-        &gray,
-        board.map.scaled(gray.width() as f64 / sw),
-        board.hole,
-    );
     Ok(Frame {
         preview: STANDARD.encode(jpg),
         marks: board.marks.into_iter().map(pixel).collect(),
@@ -196,7 +190,10 @@ pub fn analyze(data: &str) -> Result<Frame, Issue> {
         radius: board::model().radius / (half * 2.),
         origin_verified: board.hole_verified,
         axis: axis::detect(&view, board.map, board.hole),
-        contact: auto_contact,
+        // Contact height is a user instruction, not an image-classification
+        // result. Keep the optional field for wire compatibility, but never
+        // infer it from a photo.
+        contact: None,
         map_norm,
         half,
     })
@@ -226,9 +223,6 @@ pub fn measure(observations: Observations) -> Result<Measurement, Issue> {
         Observations::Contact { point, origin } => axis::relative(point, origin)?,
         Observations::Shaft { axes } => axis::combine(&axes)?,
     };
-    if delta[0].hypot(delta[1]) > 15. {
-        return Err(Issue::Outside);
-    }
     // process_gcode_offset adds each offset to the raw coordinate.
     Ok(Measurement {
         delta,
