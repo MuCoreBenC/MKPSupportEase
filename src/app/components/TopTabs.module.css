@@ -540,6 +540,26 @@ body[data-window-dragging='true'] .logo[data-clickable='true']:active {
 }
 
 /*
+ * 有模态框 / 放大图时禁用窗口关闭键（2026-12-29）：变暗、撤掉红色悬停与按下反馈，
+ * 点了不关整窗；弹窗收起后 disabled 解除，红色回归。
+ * 标题栏其余部分照常可点可拖，页签仍是「收起这一屏」的明路。
+ */
+.close:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.close:disabled:hover {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.close:disabled:active {
+  background: transparent;
+  color: var(--text-2);
+}
+
+/*
  * 深色（2026-10-12）：标题栏这儿只剩**下面那道白高光**要处理。
  *
  * 浅色是"一道墨线 + 线下一道白高光"（`.bar` 的 border-bottom 与 box-shadow）——

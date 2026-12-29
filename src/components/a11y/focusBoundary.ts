@@ -12,8 +12,14 @@
  * 做法是从内容区根往下走，只跳过「通向当前最上层可见模态 scrim 的那条链」，
  * 其余分支整棵加 `inert`。幂等：每次重算先清干净上一轮标记，不靠增量记账，
  * 所以切页、morph、嵌套框开合都不会残留 inert。
+ *
+ * ★ 标题栏与 resize 命中条额外标 `[data-a11y-chrome]`（2026-12-29）：
+ *   body-portaled 的模态框（教程框 / 放大图）不在 `[data-a11y-stage]` 内，回退到
+ *   `document.body` 时会把 `#root` 整棵 inert，连带废掉标题栏的点击与拖窗。
+ *   含 chrome 的节点一律不整棵 inert，改为往下递归保护，只让内容区旁支退出交互。
  */
 const STAGE_SELECTOR = '[data-a11y-stage]'
+const CHROME_SELECTOR = '[data-a11y-chrome]'
 const MARK = 'data-a11y-inert'
 
 function clearAll(): void {
@@ -31,7 +37,7 @@ export function applyBackgroundInert(keep: HTMLElement | null): void {
   clearAll()
   if (keep === null || !document.body.contains(keep)) return
   /* 内容区里的模态只画 `[data-a11y-stage]`（顶栏页签、resize 手柄留着可点）；
-     portal 到 body 的全屏自建层（如排序面板）回退到 body，整窗 inert */
+     portal 到 body 的全屏自建层（如排序面板）回退到 body，除 chrome 外 inert */
   const stage = keep.closest<HTMLElement>(STAGE_SELECTOR) ?? document.body
   for (const child of Array.from(stage.children)) {
     if (!(child instanceof HTMLElement)) continue
@@ -42,8 +48,10 @@ export function applyBackgroundInert(keep: HTMLElement | null): void {
 
 function markUnlessOnPath(node: HTMLElement, keep: HTMLElement): void {
   if (node === keep) return
-  if (node.contains(keep)) {
-    /* 通向模态的那条链：不 inert，继续往里找分叉 */
+  /* 标题栏 / resize 手柄本身：任何模态期间都必须保持可点、可拖 */
+  if (node.matches(CHROME_SELECTOR)) return
+  if (node.contains(keep) || node.querySelector(CHROME_SELECTOR) !== null) {
+    /* 通向模态的那条链，或含 chrome 的祖先：不整棵 inert，继续往里找分叉 */
     for (const child of Array.from(node.children)) {
       if (!(child instanceof HTMLElement)) continue
       markUnlessOnPath(child, keep)

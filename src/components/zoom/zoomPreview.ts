@@ -43,13 +43,18 @@ function emit(): void {
   for (const listener of listeners) listener()
 }
 
-function subscribe(listener: () => void): () => void {
+export function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
 function getState(): ZoomState {
   return state
+}
+
+/** 此刻有没有还开着的放大预览（窗口关闭键据此禁用，避免误关整窗） */
+export function hasVisibleZoom(): boolean {
+  return state.sessions.length > 0
 }
 
 function dispatch(event: ZoomEvent): void {

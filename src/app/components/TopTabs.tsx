@@ -14,6 +14,7 @@ import { useDevPreview } from '../dev/useDevPreview'
 import { useWindowMaximized } from '../../hooks/useWindowMaximized'
 import { useTitlebarDrag } from '../useTitlebarDrag'
 import { winClose, winMinimize, winToggleMaximize } from '../window'
+import { useCloseBlocked } from './useCloseBlocked'
 import type { Density } from '../../hooks/useDensity'
 import type { Platform } from '../../hooks/usePlatform'
 import { changedEnough, contentEdges, indicatorBox } from './indicatorGeometry'
@@ -104,6 +105,8 @@ export default function TopTabs({
   const isMac = platform === 'macos'
   const maximized = useWindowMaximized()
   const drag = useTitlebarDrag()
+  /* 有模态框 / 放大图时拦住窗口关闭键，避免与弹窗自己的 × 混淆误关整窗 */
+  const closeBlocked = useCloseBlocked()
   /* 开发台：点「软件更新提示」时把下载指示器摆成"正在下载"那一态（正式构建里恒 false） */
   const { on: devUpdate } = useDevPreview('update-prompt')
 
@@ -441,6 +444,7 @@ export default function TopTabs({
       onDoubleClick={drag.onDoubleClick}
       data-density={density}
       data-platform={platform}
+      data-a11y-chrome=""
     >
 
       {/* 系统交通灯的地盘：只占位，不画东西 —— 画的那三颗在系统那一层 */}
@@ -552,6 +556,8 @@ export default function TopTabs({
             type="button"
             className={`${s.ctrl} ${s.close}`}
             aria-label={tr('tabs.close')}
+            disabled={closeBlocked}
+            data-blocked={closeBlocked ? 'true' : undefined}
             onClick={winClose}
           >
             <Icon name="close" size={15} strokeWidth={1.5} />

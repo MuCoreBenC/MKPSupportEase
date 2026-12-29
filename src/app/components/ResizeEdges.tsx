@@ -28,6 +28,7 @@ export default function ResizeEdges() {
         <div
           key={dir}
           className={`${s.edge} ${cls}`}
+          data-a11y-chrome=""
           onMouseDown={(e) => {
             if (e.button !== 0) return
             e.preventDefault()
