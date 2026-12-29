@@ -28,6 +28,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { t } from '../../i18n'
+import Icon from '../Icon'
 import { useCloseOnPageChange } from './zoomPreview'
 import s from './ZoomLayer.module.css'
 
@@ -70,6 +71,12 @@ export default function ZoomLayer({
   onGone,
   label = t('zoom.closeDefault'),
   hint = t('zoom.hintDefault'),
+  onPick,
+  onDragStart,
+  onScaleChange,
+  onContextMenuAt,
+  closeOnBlank = true,
+  closeSignal = 0,
   elevated = false,
   itemCount = 1,
   index = 0,
@@ -88,7 +95,25 @@ export default function ZoomLayer({
   /** 收起按钮的无障碍名（内容是什么就说什么） */
   label?: string
   /** 遮罩上那句提示；`''` = 不摆（原作者定的：默认其实不提示更好，能点靠光标自己说） */
-  hint?: string
+  hint?: ReactNode
+  /**
+   * 给了之后，点内容不再收起这一层，而是把落点归一化成 `[0..1, 0..1]` 交回调用方
+   * （例如在校准大图上点选笔尖）。点内容外面仍是收起，拖 / 缩放手势后的那一下不算点选。
+   */
+  onPick?: (point: [number, number]) => void
+  /**
+   * 内容里带 `data-zoom-drag` 的元素（校准大图上的橙色笔尖标记）由调用方自己拖，
+   * 这一层不接管平移；`content` 是带当前缩放变换的内容盒，用来把屏幕位移换算回比例。
+   */
+  onDragStart?: (e: PointerEvent, content: HTMLElement) => void
+  /** 当前缩放倍率变化（供调用方把叠加标记保持成恒定屏幕大小） */
+  onScaleChange?: (k: number) => void
+  /** 右键落点（已挡掉浏览器原生菜单）；`point` 是落在图片上的归一化坐标 */
+  onContextMenuAt?: (info: { clientX: number; clientY: number; onPhoto: boolean; point?: [number, number] }) => void
+  /** 点空白处 / 点内容是否收起；校准大图只走右上角 ×，传 false */
+  closeOnBlank?: boolean
+  /** 变化（> 0）时从外部请求收起，供右键菜单"收起预览"用 */
+  closeSignal?: number
   /**
    * **从模态框里点开**（`CollisionMap` 读 `InsideModalContext` 传进来）。
    *
@@ -119,6 +144,8 @@ export default function ZoomLayer({
   const rafRef = useRef(0)
   /** 最近一次手势的时刻 —— 之后一小段时间里的点击不当"收起" */
   const gestureAt = useRef(0)
+  /** 由调用方接管拖动的那根指针（如笔尖标记），松手时也要刷新手势时刻 */
+  const dragPointer = useRef<number | null>(null)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const pinchRef = useRef<{ dist: number; mid: { x: number; y: number } } | null>(null)
   const panRef = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null)
@@ -135,6 +162,9 @@ export default function ZoomLayer({
     baseRef.current = { cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: r.width, h: r.height }
     scaleRef.current = 1
     posRef.current = { x: 0, y: 0 }
+    el.style.setProperty('--zoom-k', '1')
+    lastScaleRef.current = 1
+    onScaleChangeRef.current?.(1)
   }, [])
 
   /** 把 ref 里的三个值刷到 DOM 上（同一帧多次事件只落一次） */
@@ -150,6 +180,10 @@ export default function ZoomLayer({
      *   `--zoom-k` 反着除一下（放大时框不该变成粗橡皮筋）。
      */
     el.style.setProperty('--zoom-k', String(k))
+    if (k !== lastScaleRef.current) {
+      lastScaleRef.current = k
+      onScaleChangeRef.current?.(k)
+    }
     /* 提示那句在放大之后会被内容压住/糊在一起 —— 缩放态把它收起来（不改 React 状态） */
     const hintEl = hintRef.current
     if (hintEl !== null) hintEl.style.opacity = k > 1.02 || k < 0.98 ? '0' : ''
@@ -204,6 +238,8 @@ export default function ZoomLayer({
     posRef.current = { x: 0, y: 0 }
     el.style.transform = ''
     el.style.setProperty('--zoom-k', '1')
+    lastScaleRef.current = 1
+    onScaleChangeRef.current?.(1)
 
     const to = el.getBoundingClientRect()
     if (from.width === 0 || from.height === 0 || to.width === 0 || to.height === 0) {
@@ -319,6 +355,18 @@ export default function ZoomLayer({
     }
 
     const onDown = (e: PointerEvent) => {
+      /* 笔尖标记这类可拖的子元素由调用方接管：不记进平移、也不抢指针 */
+      /* 关闭 / 切图按钮不吃平移 */
+      const uiEl = e.target instanceof Element ? e.target.closest('[data-zoom-ui]') : null
+      if (uiEl !== null) return
+      const dragEl = e.target instanceof Element ? e.target.closest('[data-zoom-drag]') : null
+      if (dragEl !== null) {
+        gestureAt.current = performance.now()
+        dragPointer.current = e.pointerId
+        const content = contentRef.current
+        if (content !== null) onDragStartRef.current?.(e, content)
+        return
+      }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (pts.size === 1) {
         panRef.current = { x: e.clientX, y: e.clientY, tx: posRef.current.x, ty: posRef.current.y }
@@ -360,6 +408,12 @@ export default function ZoomLayer({
     }
 
     const onUp = (e: PointerEvent) => {
+      /* 拖动笔尖结束会跟一次 click，若不在松手时刷新手势时刻，那一下会被当成
+         "点照片标记笔尖"，把刚拖好的位置又按鼠标落点重置一遍 */
+      if (dragPointer.current === e.pointerId) {
+        dragPointer.current = null
+        gestureAt.current = performance.now()
+      }
       pts.delete(e.pointerId)
       if (pts.size < 2) pinchRef.current = null
       if (pts.size === 0) panRef.current = null
@@ -437,6 +491,12 @@ export default function ZoomLayer({
      抢在它前面，并且 `stopPropagation`：一按 Esc 先收这一层。 */
   const closeRef = useRef(close)
   closeRef.current = close
+  const onDragStartRef = useRef(onDragStart)
+  onDragStartRef.current = onDragStart
+  const onScaleChangeRef = useRef(onScaleChange)
+  onScaleChangeRef.current = onScaleChange
+  /** 只在倍率真的变了时通知调用方，避免每帧 setState */
+  const lastScaleRef = useRef(1)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -451,6 +511,11 @@ export default function ZoomLayer({
   /* 切页 = 这一层不该还在新页上：外壳叫收时立即卸（见 `zoomPreview` 那份事务） */
   useCloseOnPageChange(() => closeRef.current(true))
 
+  const firstCloseSignal = useRef(closeSignal)
+  useEffect(() => {
+    if (closeSignal !== firstCloseSignal.current) closeRef.current()
+  }, [closeSignal])
+
   const canNav = itemCount > 1 && onStep !== undefined
 
   return (
@@ -458,14 +523,64 @@ export default function ZoomLayer({
       ref={layerRef}
       className={s.layer}
       data-elevated={elevated ? 'true' : undefined}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        if (onContextMenuAt === undefined) return
+        const r = contentRef.current?.getBoundingClientRect()
+        const onPhoto = r !== undefined && e.clientX >= r.left && e.clientX <= r.right
+          && e.clientY >= r.top && e.clientY <= r.bottom
+        const point = onPhoto && r !== undefined && r.width > 0 && r.height > 0
+          ? [
+            Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+            Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
+          ] as [number, number]
+          : undefined
+        onContextMenuAt({ clientX: e.clientX, clientY: e.clientY, onPhoto, point })
+      }}
       onMouseDown={(e) => {
-        /* 只认落在这一层自己身上的那一下（从内容上拖到外面松手不算）；
-           刚捏合 / 拖过的那一下也不认 —— 那是同一个手势的尾巴 */
-        if (e.target === e.currentTarget && !justGestured()) close()
+        /* 只认左键落在这一层自己身上的那一下（从内容上拖到外面松手不算）；
+           刚捏合 / 拖过的那一下也不认 —— 那是同一个手势的尾巴。
+           右键不再收起这一层，也不弹浏览器自带的图片菜单 */
+        if (closeOnBlank && e.button === 0 && e.target === e.currentTarget && !justGestured()) close()
       }}
     >
-      <button type="button" className={s.hit} onClick={() => !justGestured() && close()} aria-label={label}>
-        <div ref={contentRef} className={s.content}>
+      <button
+        type="button"
+        className={s.close}
+        data-zoom-ui="true"
+        data-tip={label}
+        aria-label={label}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation()
+          close()
+        }}
+      >
+        <Icon name="close" size={18} />
+      </button>
+      <button
+        type="button"
+        className={s.hit}
+        onClick={closeOnBlank ? () => !justGestured() && close() : undefined}
+        aria-label={label}
+      >
+        <div
+          ref={contentRef}
+          className={s.content}
+          data-pick={onPick ? 'true' : undefined}
+          onClick={onPick
+            ? (e) => {
+              if (justGestured()) return
+              const r = contentRef.current?.getBoundingClientRect()
+              if (!r || r.width <= 0 || r.height <= 0) return
+              e.stopPropagation()
+              onPick([
+                Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+                Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
+              ])
+            }
+            : undefined}
+        >
           {children}
         </div>
       </button>
@@ -477,6 +592,7 @@ export default function ZoomLayer({
           <button
             type="button"
             className={`${s.nav} ${s.navLeft}`}
+            data-zoom-ui="true"
             aria-label={navPrevLabel}
             disabled={index <= 0}
             onPointerDown={(e) => e.stopPropagation()}
@@ -490,6 +606,7 @@ export default function ZoomLayer({
           <button
             type="button"
             className={`${s.nav} ${s.navRight}`}
+            data-zoom-ui="true"
             aria-label={navNextLabel}
             disabled={index >= itemCount - 1}
             onPointerDown={(e) => e.stopPropagation()}

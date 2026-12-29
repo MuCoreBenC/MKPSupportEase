@@ -75,10 +75,45 @@
  * （标注框、线宽）拿 CSS 变量除回去，视觉大小恒定。
  * ★ 那一趟"飞起来"的起点由 WAAPI 写成内联 transform，这条只是提前提层（缩小时不抖）。
  */
+/*
+ * 不常驻 `will-change: transform` / `translateZ(0)`：大图被放大数倍时，
+ * WebView2 的常驻合成层会在瓦片接缝出一条贯穿整图的细横线（不是算法画的）。
+ * 进/出过场由 WAAPI 自己起合成，平时的缩放走内联 transform。
+ */
 .content {
-  will-change: transform;
-  transform: translateZ(0);
   max-width: 100%;
+}
+
+.content[data-pick='true'] {
+  cursor: crosshair;
+}
+
+/* 右上角常驻关闭：白底深叉，亮色照片上同样一眼可见 */
+.close {
+  position: absolute;
+  top: clamp(12px, 2.4vw, 24px);
+  right: clamp(12px, 2.4vw, 24px);
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 50%;
+  background: rgb(24 28 34 / 82%);
+  color: #fff;
+  cursor: pointer;
+}
+
+.close:hover {
+  background: rgb(24 28 34 / 96%);
+  border-color: rgb(255 255 255 / 55%);
+}
+
+.close:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 
 /* 图的原生拖拽（按住一拖 = "拖走这张图"）禁掉 —— 平移靠 pointer，不靠它 */

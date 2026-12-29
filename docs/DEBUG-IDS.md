@@ -7,8 +7,8 @@
 | debug ID | 所属功能 | 所属页面 | 组件 | 文件 | 行号（辅助） |
 |---|---|---|---|---|---|
 | `calib.vision.open` | XY 笔尖视觉粗校准 | 校准 | PageCalib | `src/app/calib/PageCalib.tsx` | 834 |
-| `calib.vision.photos` | XY 笔尖视觉粗校准 | 校准 | VisionCalibration | `src/app/calib/VisionCalibration.tsx` | 429 |
-| `calib.vision.result` | XY 笔尖视觉粗校准 | 校准 | VisionCalibration | `src/app/calib/VisionCalibration.tsx` | 487 |
+| `calib.vision.photos` | XY 笔尖视觉粗校准 | 校准 | VisionCalibration | `src/app/calib/VisionCalibration.tsx` | 413 |
+| `calib.vision.result` | XY 笔尖视觉粗校准 | 校准 | VisionCalibration | `src/app/calib/VisionCalibration.tsx` | 504 |
 | `preset.compatibility.blocked` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2449 |
 | `preset.compatibility.compatible` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 2422 |
 | `preset.compatibility.contract` | 预设主链路（列表 / 详情卡 / 更新 / 使用 / 兼容 / 来源） | 预设 | PresetTable | `src/app/presets/PresetTable.tsx` | 1218 |
@@ -53,4 +53,4 @@
 | `report.compact.summary` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 317 |
 | `report.compact.top` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 340 |
 | `report.compact.zoom` | 处理结果报告与图示 | 报告 | CompactTowerBoards | `src/app/report/CompactTowerBoards.tsx` | 384 |
-| `zoom.counter` | 缩放图层（比例指示） | 通用组件 | ZoomLayer | `src/components/zoom/ZoomLayer.tsx` | 474 |
+| `zoom.counter` | 缩放图层（比例指示） | 通用组件 | ZoomLayer | `src/components/zoom/ZoomLayer.tsx` | 589 |

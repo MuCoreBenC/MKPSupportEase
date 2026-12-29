@@ -4,6 +4,8 @@
   gap: 10px;
   min-height: 0;
   height: 100%;
+  padding: 14px var(--box-inset) 12px;
+  overflow: hidden;
   font-size: var(--fs-body);
   color: var(--text-2);
   line-height: 1.5;
@@ -13,15 +15,11 @@
   margin: 0;
 }
 
-/* The xl modal body would otherwise scroll the whole dialog; we own the
-   scrolling inside .list only, so the photo stays put while picking. */
-:global(.box[data-size='xl']) > .shell {
-  overflow: hidden;
-}
-
+/* Always two columns: the vertical photo list on the left and the preview on
+   the right, even at the smallest window width — never stack or squash it. */
 .workspace {
   display: grid;
-  grid-template-columns: minmax(240px, 30%) 1fr;
+  grid-template-columns: minmax(150px, 30%) 1fr;
   gap: 14px;
   flex: 1;
   min-height: 0;
@@ -35,6 +33,7 @@
 }
 
 .sideHead {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -43,6 +42,14 @@
   color: var(--text-2);
 }
 
+.sideTools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The photo list stays vertical at every window size; only its height is capped
+   in the stacked small-window layout. */
 .list {
   display: flex;
   flex-direction: column;
@@ -81,14 +88,193 @@
   text-overflow: ellipsis;
 }
 
-.legend {
+.readings {
   flex: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--accent-soft);
+  padding: 10px 14px;
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.readingsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 12px;
-  padding: 6px 2px 0;
+  color: var(--text-1);
+}
+
+.readingsActs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-left: auto;
+}
+
+.linkBtn {
+  font: inherit;
   font-size: var(--fs-label);
   color: var(--text-2);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.linkBtn:hover {
+  color: var(--text-1);
+  background: var(--surface-sunken);
+}
+
+.deltaTag {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.detail {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+/* Compact preview: click to fly the photo up into the zoom layer, where all
+   zooming and tip picking happens. No inline controls here to misclick. */
+.thumb {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  cursor: zoom-in;
+  overflow: hidden;
+}
+
+.thumb:hover {
+  border-color: var(--line-strong);
+}
+
+.thumbCanvas {
+  position: relative;
+  display: block;
+  flex: none;
+  line-height: 0;
+}
+
+.thumbImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.thumbCue,
+.thumbBadge {
+  position: absolute;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.thumbCue {
+  right: 10px;
+  background: rgb(20 24 28 / 66%);
+  color: #fff;
+}
+
+.thumbBadge {
+  left: 10px;
+  background: rgb(20 24 28 / 72%);
+  color: #fff;
+}
+
+.thumbPlaceholder,
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  padding: 20px;
+  text-align: center;
+}
+
+.thumbPlaceholder {
+  flex: 1;
+}
+
+/* Enlarged photo inside the shared zoom layer: the wrapper hugs the image
+   exactly, so the SVG overlay and the normalized pick coordinates line up. */
+.zoomPhoto {
+  position: relative;
+  display: block;
+  line-height: 0;
+}
+
+/*
+ * Chromium / WebView2 放大图片时会在栅格瓦片边界画出贯穿整图的 1px 横竖细线
+ * （Chromium issue 40084005，不是算法画的定位线）。给光栅图自己提成单张合成
+ * 纹理可绕过瓦片接缝；代价是极高倍率下略软，但不再有网格线。
+ */
+.zoomImg {
+  display: block;
+  width: 100%;
+  height: auto;
+  will-change: transform;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tipHandle {
+  pointer-events: all;
+  cursor: grab;
+}
+
+.tipHandle:active {
+  cursor: grabbing;
+}
+
+.zoomHint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: #fff;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+
+/* Legend lives on the zoom veil, right where the blue / green / orange marks
+   are actually visible. */
+.legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
 }
 
 .legend span {
@@ -117,132 +303,20 @@
   background: #ff962d;
 }
 
-.readings {
-  flex: none;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--accent-soft);
-  padding: 10px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.zoomTip {
+  opacity: 0.82;
 }
 
-.readingsHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  color: var(--text-1);
-}
-
-.deltaTag {
-  font-size: var(--fs-body);
-  font-weight: 600;
-  color: var(--text-1);
-}
-
-.detail,
-.previewWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  min-height: 0;
-}
-
-.empty {
-  border: 1px dashed var(--line-strong);
-  border-radius: 14px;
-  padding: 20px;
-}
-
-.previewWrap {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  align-self: center;
-  width: 100%;
-}
-
-.viewport {
-  flex: 1;
-  width: 100%;
-  min-height: 220px;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  background: var(--surface-sunken);
-  /* Let an ordinary wheel / vertical touch gesture reach the page. Zoom is
-     only handled for an explicit Ctrl/Cmd + wheel gesture in the component. */
-  touch-action: pan-y;
-}
-
-.canvas {
-  position: relative;
-  display: inline-block;
-  line-height: 0;
-  cursor: grab;
-  transform-origin: center;
-}
-
-.canvas:active {
-  cursor: grabbing;
-}
-
-.canvas.overTip,
-.canvas.overTip:active {
-  cursor: move;
-}
-
-.photo {
-  display: block;
-  max-width: 100%;
-  max-height: calc(100vh - 230px);
-  width: auto;
-  height: auto;
-  user-select: none;
-  -webkit-user-drag: none;
-}
-
-.overlay {
-  position: absolute;
+/* Custom right-click menu inside the zoom layer (replaces the browser menu). */
+.menuBackdrop {
+  position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.zoomRow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.zoomBtn {
-  font: inherit;
-  color: var(--text-2);
-  background: var(--surface-sunken);
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 4px 10px;
-  cursor: pointer;
-}
-
-.zoomHint {
-  font-size: 0.88em;
-  color: var(--text-2);
+  z-index: var(--z-zoom-elevated);
 }
 
 .menu {
-  position: absolute;
-  z-index: 20;
+  position: fixed;
+  z-index: var(--z-modal-nested);
   display: flex;
   flex-direction: column;
   min-width: 140px;
@@ -250,9 +324,7 @@
   border-radius: 10px;
   border: 1px solid var(--line-strong);
   background: var(--surface-solid);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
-  transform: none;
-  will-change: auto;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 28%);
 }
 
 .menu button {
@@ -270,14 +342,6 @@
   background: var(--accent-soft);
 }
 
-.guide {
-  color: var(--text-1);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  border-radius: 10px;
-  padding: 8px 12px;
-}
-
 .note {
   color: var(--text-2);
   font-size: 0.92em;
@@ -285,16 +349,4 @@
 
 .error {
   color: var(--danger);
-}
-
-.output {
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  color: var(--text-1);
-  gap: 4px;
-}
-
-.output code {
-  white-space: pre-wrap;
-  user-select: text;
 }
