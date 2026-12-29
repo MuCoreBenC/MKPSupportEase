@@ -99,6 +99,129 @@
   gap: 6px;
 }
 
+/* 选择器借 Modal 标题栏的动作槽，落在 × 左边；列表向下展开，空间足、不被裁 */
+.presetRow {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+}
+
+.presetBtn {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-solid);
+  color: var(--text-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+.presetBtn strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+.presetCue {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.presetCue svg {
+  transform: rotate(90deg);
+}
+
+.presetBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+
+.presetList {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 2;
+  width: min(340px, 62vw);
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-solid);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
+}
+
+.presetList button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.presetList button:hover {
+  background: var(--accent-soft);
+}
+
+.presetList button[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+
+/* 只有当前选中的那一份加粗，其余常规字重 */
+.presetList button[aria-pressed='true'] .presetItemMain strong {
+  font-weight: 600;
+}
+
+.presetItemMain {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.presetItemMain strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.presetItemMain span {
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
+.presetInUse {
+  flex: none;
+  font-style: normal;
+  font-size: var(--fs-label);
+  color: var(--text-2);
+}
+
 .readingsHead {
   display: flex;
   align-items: center;

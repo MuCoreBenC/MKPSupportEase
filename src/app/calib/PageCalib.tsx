@@ -963,6 +963,12 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
       {visionOpen && (
         <VisionCalibration
           onClose={() => setVisionOpen(false)}
+          presetRows={pickerRows}
+          activeKey={
+            sel.model !== null && sel.variant !== null && activeForSel !== null
+              ? `${sel.model}/${sel.variant}/${activeForSel.fileName}`
+              : null
+          }
           calib={{
             saved, draft, view, limits, dirty, dirtyAxes, canPick, canSave,
             typeAxis, revertAxis, resetAxis, clearAll, commitAll,

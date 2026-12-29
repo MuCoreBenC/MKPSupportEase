@@ -794,6 +794,8 @@ export const en: Record<StringKey, string> = {
   'vision.legend.tip': 'Tip',
   'vision.compensationHint': 'Suggested compensation',
   'vision.offsets': 'Axis offsets (original → editable)',
+  'vision.preset': 'Edit preset',
+  'vision.presetNone': 'No presets on this device',
   'vision.menuClearTip': 'Clear tip mark',
   'vision.confirmAxis': 'Orange lines follow both shaft edges and the holes align',
   'vision.count': '{count} confirmed. At least three distinct directions required.',

@@ -797,6 +797,8 @@ export const ja: Record<StringKey, string> = {
   'vision.legend.tip': 'ペン先',
   'vision.compensationHint': '補正の提案',
   'vision.offsets': '三軸オフセット（元値 → 編集可）',
+  'vision.preset': '編集するプリセット',
+  'vision.presetNone': 'ローカルにプリセットがありません',
   'vision.menuClearTip': 'ペン先マークを消す',
   'vision.confirmAxis': 'オレンジの線が軸の両端に重なり、穴の位置も正しい',
   'vision.count': '{count} 枚確認済み。異なる 3 方向以上が必要です。',

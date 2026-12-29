@@ -818,6 +818,8 @@ export const zhTW: Record<StringKey, string> = {
   'vision.legend.tip': '筆尖',
   'vision.compensationHint': '建議補償',
   'vision.offsets': '三軸偏移（原值 → 可編輯）',
+  'vision.preset': '改哪份預設',
+  'vision.presetNone': '本機沒有預設',
   'vision.menuClearTip': '清除筆尖標記',
   'vision.confirmAxis': '橙線貼合筆桿兩側，孔位正確',
   'vision.count': '已核對 {count} 張，至少需三個不同方位。',

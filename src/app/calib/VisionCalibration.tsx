@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api, apiSource } from '../../api'
 import type { VisionFrame, VisionMeasurement, VisionPoint, VisionResult } from '../../api'
-import { Modal } from '../../components/modal'
+import { Modal, useModalHeadSlot } from '../../components/modal'
+import Icon from '../../components/Icon'
 import ZoomLayer from '../../components/zoom/ZoomLayer'
 import { useT } from '../../i18n'
 import { Btn } from '../ui/Controls'
 import CalibReadings from './CalibReadings'
 import type { Axis, AxisView } from './calibAxes'
-import type { AxisLimits } from '../../api/contract'
+import type { AxisLimit, AxisLimits } from '../../api/contract'
+import type { PresetPickerRow } from '../params/PresetPickerDrawer'
+import type { PresetState } from './usePreset'
+import { useCalibration } from './useCalibration'
 import { boardToPhoto, detection, observations, type Shot } from './vision'
 import s from './VisionCalibration.module.css'
 
@@ -31,6 +36,13 @@ export interface VisionCalibHandle {
 }
 
 const MAX_SHOTS = 30
+const OFFSET_KEYS = {
+  x: 'toolhead.offset.x',
+  y: 'toolhead.offset.y',
+  z: 'toolhead.offset.z',
+} as const
+const SPEED_KEY = 'toolhead.speed_limit'
+const IDLE_PRESET: PresetState = { status: 'idle' }
 
 function fileData(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -39,6 +51,73 @@ function fileData(file: File): Promise<string> {
     reader.onload = () => resolve(String(reader.result).split(',')[1])
     reader.readAsDataURL(file)
   })
+}
+
+/** Load a local preset file into a PresetState so the vision modal can edit its
+ * offsets via useCalibration without switching the app's active preset (底账). */
+function usePresetAtRow(row: PresetPickerRow | null): PresetState {
+  const [loaded, setLoaded] = useState<{ key: string; state: PresetState } | null>(null)
+  useEffect(() => {
+    if (row === null) {
+      setLoaded(null)
+      return
+    }
+    let alive = true
+    const failed: PresetState = { status: 'failed', name: row.fileName }
+    void Promise.all([
+      api.readPresetParams(row.ref),
+      api.getMachineParams(row.machineId, row.versionId).catch(() => []),
+    ]).then(
+      ([values, params]) => {
+        if (!alive) return
+        const num = (key: string): number | null => {
+          const raw = values.values[key]
+          if (raw === undefined) return null
+          const n = Number(raw)
+          return Number.isFinite(n) ? n : null
+        }
+        const x = num(OFFSET_KEYS.x)
+        const y = num(OFFSET_KEYS.y)
+        const z = num(OFFSET_KEYS.z)
+        const speed = num(SPEED_KEY)
+        if (values.problem !== null || x === null || y === null || z === null || speed === null) {
+          setLoaded({ key: row.key, state: failed })
+          return
+        }
+        const limitOf = (key: string): AxisLimit => {
+          const p = params.find((q) => q.key === key)
+          return { min: p?.min, max: p?.max }
+        }
+        setLoaded({
+          key: row.key,
+          state: {
+            status: 'ready',
+            preset: {
+              name: row.fileName,
+              bundleName: row.fileName,
+              bundlePath: row.ref,
+              path: row.ref,
+              axes: { x, y, z },
+              axisLimits: {
+                x: limitOf(OFFSET_KEYS.x),
+                y: limitOf(OFFSET_KEYS.y),
+                z: limitOf(OFFSET_KEYS.z),
+              },
+              speed,
+              local: { path: row.ref, fileName: row.fileName },
+            },
+          },
+        })
+      },
+      () => {
+        if (alive) setLoaded({ key: row.key, state: failed })
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [row])
+  return loaded !== null && loaded.key === row?.key ? loaded.state : IDLE_PRESET
 }
 
 /** Blue marks, green center-hole ellipse and the orange picked tip, drawn on
@@ -102,11 +181,90 @@ function PhotoMarks({ frame, picked, zoomK, menuPoint }: {
   )
 }
 
-export default function VisionCalibration({ onClose, calib }: {
+/** 预设选择器：借 Modal 的标题栏动作槽落在 × 左边，下拉向下展开不被裁。
+ *  ★ 必须是 Modal 的子组件 —— 动作槽的 Context Provider 在 Modal 内部，
+ *    在外层调用 useModalHeadSlot() 永远拿到 null。 */
+function PresetPicker({
+  rows, editedKey, editedName, loading, onSelect,
+  label, noneLabel, inUseLabel, loadingLabel,
+}: {
+  rows: PresetPickerRow[]
+  editedKey: string | null
+  editedName: string | null
+  loading: boolean
+  onSelect: (row: PresetPickerRow) => void
+  label: string
+  noneLabel: string
+  inUseLabel: string
+  loadingLabel: string
+}) {
+  const slot = useModalHeadSlot()
+  const [open, setOpen] = useState(false)
+  const node = (
+    <div className={s.presetRow}>
+      <button
+        type="button"
+        className={s.presetBtn}
+        aria-label={label}
+        data-tip={label}
+        aria-expanded={open}
+        onClick={() => setOpen(v => !v)}
+      >
+        <strong>{editedName ?? noneLabel}</strong>
+        <span className={s.presetCue}>
+          {loading ? loadingLabel : ''}
+          <Icon name="chevron" size={13} />
+        </span>
+      </button>
+      {open && <div className={s.presetBackdrop} onClick={() => setOpen(false)} />}
+      {open && (
+        <div className={s.presetList}>
+          {rows.map((row) => (
+            <button
+              type="button"
+              key={row.key}
+              aria-pressed={row.key === editedKey}
+              onClick={() => {
+                onSelect(row)
+                setOpen(false)
+              }}
+            >
+              <span className={s.presetItemMain}>
+                <strong>{row.fileName}</strong>
+                <span>{row.machineDisplay} · {row.versionName}</span>
+              </span>
+              {row.key === editedKey && <em className={s.presetInUse}>{inUseLabel}</em>}
+            </button>
+          ))}
+          {!rows.length && <p className={s.note}>{noneLabel}</p>}
+        </div>
+      )}
+    </div>
+  )
+  return slot === null ? node : createPortal(node, slot)
+}
+
+export default function VisionCalibration({ onClose, calib: activeCalib, presetRows, activeKey }: {
   onClose: () => void
+  /** 当前在用那份预设的偏移状态机；选了别份预设时由弹窗自己的那份接管 */
   calib: VisionCalibHandle
+  /** 本机真有的预设列表（与校准页抽屉同一份数据） */
+  presetRows: PresetPickerRow[]
+  /** 在用那份的行键（机型/版本/文件名） */
+  activeKey: string | null
 }) {
   const tr = useT()
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const selectedRow = selectedKey === null
+    ? null
+    : presetRows.find((r) => r.key === selectedKey) ?? null
+  const otherPreset = usePresetAtRow(selectedRow)
+  const otherCalib = useCalibration(otherPreset)
+  const calib: VisionCalibHandle = selectedRow === null ? activeCalib : otherCalib
+  const editedKey = selectedRow?.key ?? activeKey
+  const editedName = selectedRow?.fileName
+    ?? presetRows.find((r) => r.key === activeKey)?.fileName
+    ?? null
   const input = useRef<HTMLInputElement>(null)
   const loadGeneration = useRef(0)
   const measureGeneration = useRef(0)
@@ -501,6 +659,22 @@ export default function VisionCalibration({ onClose, calib }: {
             )}
           </div>
         </div>
+        {!zoom && (
+          <PresetPicker
+            rows={presetRows}
+            editedKey={editedKey}
+            editedName={editedName}
+            loading={calib.view === 'loading'}
+            onSelect={row => {
+              clearResult()
+              setSelectedKey(row.key === activeKey ? null : row.key)
+            }}
+            label={tr('vision.preset')}
+            noneLabel={tr('vision.presetNone')}
+            inUseLabel={tr('params.picker.inUse')}
+            loadingLabel={tr('calib.loadingPreset')}
+          />
+        )}
         <div className={s.readings} data-debug-id="calib.vision.result">
           <div className={s.readingsHead}>
             <strong>{tr('vision.offsets')}</strong>

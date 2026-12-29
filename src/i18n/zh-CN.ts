@@ -834,6 +834,8 @@ export const zhCN = {
   'vision.legend.tip': '笔尖',
   'vision.compensationHint': '建议补偿',
   'vision.offsets': '三轴偏移（原值 → 可编辑）',
+  'vision.preset': '改哪份预设',
+  'vision.presetNone': '本机没有预设',
   'vision.menuClearTip': '清除笔尖标记',
   'vision.confirmAxis': '橙线贴合笔杆两侧，孔位正确',
   'vision.count': '已核对 {count} 张，至少需三个不同方位。',
