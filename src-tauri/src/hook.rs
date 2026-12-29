@@ -3094,6 +3094,10 @@ pub fn run_with_channel(_boot: &crate::boot::Runtime, job: &HookJob) -> ExitCode
         /* 失败出口那份记录挂在错误上（成功出口读 `Outcome.relocation`） */
         done.as_ref().err().and_then(HookError::relocation),
     );
+    /* 先落终态凭据、再走通道：通道写失败 / 丢行 / 前端订阅缝时，界面仍能从盘上收敛 */
+    if let Some(root) = &root {
+        crate::hook_ipc::write_finished_receipt(root, &payload);
+    }
     client.send(&crate::hook_ipc::FromHook::Finished(Box::new(payload)));
 
     /*

@@ -19,7 +19,6 @@ import type {
 } from '../../api'
 import { useT } from '../../i18n'
 import ZoomLayer from '../../components/zoom/ZoomLayer'
-import { useInsideModal } from '../../components/modal/modalHeadSlot'
 import { useMachinePlate } from './plateWorld'
 import { frontFrameOf, leftFrameOf, nozzleConeOf, penShapeOf, topViewFrameOf } from './orthoView'
 import { marginOf, partKey, profileFamilyOf, shiftOf } from './compactTower'
@@ -114,7 +113,6 @@ export default function CompactTowerBoards({
 }: CompactTowerBoardsProps) {
   const tr = useT()
   const plate = useMachinePlate(machineType)
-  const insideModal = useInsideModal()
   const [zoomIndex, setZoomIndex] = useState<number | null>(null)
   const fromRef = useRef<DOMRect | null>(null)
   const btnRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -372,7 +370,6 @@ export default function CompactTowerBoards({
             returnTo={() => measureAt(zoomIndex)}
             onGone={() => setZoomIndex(null)}
             label={tr('compact.zoom.close')}
-            elevated={insideModal}
             itemCount={views.length}
             index={zoomIndex}
             onStep={(delta) => setZoomIndex(zoomIndex + delta)}

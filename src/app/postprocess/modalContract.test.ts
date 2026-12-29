@@ -6,8 +6,9 @@
  *
  *   · 15 扇后处理框固定高度，正文自己滚，页脚不被顶掉；
  *   · 跨文件复用的 z-index 只能写在 tokens.css 的 --z-* 里；
- *   · 页面图片放大层 91 < 后处理层 92 < 框内图片放大层 95 < 标题栏 99999；
- *   · morph 飞行层 100000 只在过场期间生效，落位后由 data-morph-phase 降回 92。
+ *   · 页面放大层 91 < 框内放大层 95 < 后处理层 97 < 嵌套教程 98 <
+ *     后处理内放大层 99 < 标题栏 99999；
+ *   · morph 飞行层 100000 只在过场期间生效，落位后由 data-morph-phase 降回 97。
  */
 
 import { readFileSync } from 'node:fs'
@@ -108,25 +109,36 @@ describe('后处理框样式契约', () => {
   it('跨文件层级只由 tokens.css 的 --z-* 定义', () => {
     expect(zIndexVar(ZOOM_CSS, '.layer')).toBe('--z-zoom-page')
     expect(zIndexVar(PP_CSS, '.layer')).toBe('--z-postprocess')
-    expect(zIndexVar(ZOOM_CSS, ".layer[data-elevated='true']")).toBe('--z-zoom-elevated')
+    expect(zIndexVar(ZOOM_CSS, ".layer[data-tier='elevated']")).toBe('--z-zoom-elevated')
+    expect(zIndexVar(ZOOM_CSS, ".layer[data-tier='postprocess']")).toBe('--z-zoom-postprocess')
     expect(zIndexVar(TOPTABS_CSS, '.bar')).toBe('--z-titlebar')
     expect(zIndexVar(MODAL_CSS, '.morphFrame')).toBe('--z-morph-frame')
 
     const pageZoom = tokenNumber('--z-zoom-page')
-    const postprocess = tokenNumber('--z-postprocess')
     const elevatedZoom = tokenNumber('--z-zoom-elevated')
+    const postprocess = tokenNumber('--z-postprocess')
     const nested = tokenNumber('--z-modal-nested')
+    const postprocessZoom = tokenNumber('--z-zoom-postprocess')
     const titlebar = tokenNumber('--z-titlebar')
     const morphFrame = tokenNumber('--z-morph-frame')
 
-    expect([pageZoom, postprocess, elevatedZoom, nested, titlebar, morphFrame]).toEqual([
-      91, 97, 95, 98, 99999, 100000,
+    expect([pageZoom, elevatedZoom, postprocess, nested, postprocessZoom, titlebar, morphFrame]).toEqual([
+      91, 95, 97, 98, 99, 99999, 100000,
     ])
     expect(pageZoom).toBeLessThan(postprocess)
     expect(elevatedZoom).toBeLessThan(postprocess)
     expect(postprocess).toBeLessThan(nested)
-    expect(nested).toBeLessThan(titlebar)
+    expect(nested).toBeLessThan(postprocessZoom)
+    /* 例外：从后处理内部点开的放大层必须盖过后处理那一整屏，但仍低于标题栏 */
+    expect(postprocessZoom).toBeGreaterThan(postprocess)
+    expect(postprocessZoom).toBeLessThan(titlebar)
     expect(morphFrame).toBeGreaterThan(titlebar)
+    /* 档位由状态机按来源判定，调用点不许再写死 elevated */
+    expect(ZOOM_TSX).toContain('data-tier={tier}')
+    expect(ZOOM_TSX).not.toContain('elevated?: boolean')
+    expect(read('src/app/report/CollisionMap.tsx')).not.toContain('elevated={insideModal}')
+    expect(read('src/app/report/CompactTowerBoards.tsx')).not.toContain('elevated={insideModal}')
+    expect(read('src/app/postprocess/RelocatePanel.tsx')).not.toContain('elevated={insideModal}')
   })
 
   it('模态框圆角由 CSS token 统一控制，morph 也读同一个值', () => {

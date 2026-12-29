@@ -319,7 +319,7 @@ pub struct FactsPayload {
 }
 
 /// 那一趟的结论（成功 / 失败 / 取消都走这一条）。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FinishedPayload {
     pub ok: bool,
@@ -618,8 +618,46 @@ struct Replay {
 /// 只写**问句在等的那一刻**，不写进度 —— 进度掉几条没人看得出来，问句掉一条就是卡住。
 pub const PENDING_FILE: &str = "run/pending-question.json";
 
+/// **终态凭据**：钩子发 `Finished` 之前先原子落到同一份内部根 —— 通道写失败 /
+/// 反序列化丢行 / 前端订阅缝时，界面靠它把这一趟收敛到终态（不许卡在 95%「写回文件」）。
+pub const FINISHED_FILE: &str = "run/hook-finished.json";
+
 /// 超过这个岁数就当过期（钩子被强杀时留下的残档，不许下次开窗再问一遍）。
 const PENDING_TTL_MS: u64 = 10 * 60 * 1000;
+
+/// 终态凭据的落盘形状：结论 + 落盘时刻（用于过期判定）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishedReceipt {
+    pub finished: FinishedPayload,
+    pub at_unix_ms: u64,
+}
+
+/// 落一份终态凭据（失败只告警，不挡钩子退出码）。
+pub fn write_finished_receipt(root: &Path, finished: &FinishedPayload) {
+    let receipt = FinishedReceipt {
+        finished: finished.clone(),
+        at_unix_ms: now_ms(),
+    };
+    let Ok(bytes) = serde_json::to_vec(&receipt) else {
+        return;
+    };
+    if let Err(e) = crate::fsx::atomic::atomic_write(&root.join(FINISHED_FILE), &bytes) {
+        tracing::warn!(error = %e, "终态凭据没落盘");
+    }
+}
+
+/// 读一份没过期的终态凭据；没有 / 读不动 / 过期 ⇒ `None`。
+pub fn load_finished_receipt(root: &Path) -> Option<FinishedPayload> {
+    let text = std::fs::read_to_string(root.join(FINISHED_FILE)).ok()?;
+    let receipt: FinishedReceipt = serde_json::from_str(&text).ok()?;
+    (now_ms().saturating_sub(receipt.at_unix_ms) < PENDING_TTL_MS).then_some(receipt.finished)
+}
+
+/// 结论已由通道送达时清掉凭据，免得下一趟断连误读上一趟的结论。
+pub fn clear_finished_receipt(root: &Path) {
+    let _ = std::fs::remove_file(root.join(FINISHED_FILE));
+}
 
 #[derive(Debug, Clone, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1174,8 +1212,9 @@ fn spawn_display() {
 /// 界面那一侧的监听器（**bind 成功就是唯一那扇窗**）。
 pub struct Listener {
     listener: LoopbackListener,
-    /// 当前那条连接的写端（界面回写"取消 / 答复"用它）
-    current: Arc<Mutex<Option<LoopbackStream>>>,
+    /// 当前那条连接的写端（界面回写"取消 / 答复"用它），带单调连接 id ——
+    /// 旧连接 EOF 时不许清掉后来者的写端
+    current: Arc<Mutex<Option<(u64, LoopbackStream)>>>,
 }
 
 /// 界面能不能当"那扇窗"：已经有人在做显示时给 `None`。
@@ -1203,17 +1242,31 @@ impl Listener {
     where
         F: Fn(FromHook) + Send + Sync + 'static,
     {
+        self.serve_with_disconnect(on_message, || {})
+    }
+
+    /// 同 [`Self::serve`]，另在每条连接 EOF 时调一次 `on_disconnect`，
+    /// 让界面能收敛「钩子退了但结论没送达」的终态。
+    pub fn serve_with_disconnect<F, G>(self, on_message: F, on_disconnect: G) -> Handle
+    where
+        F: Fn(FromHook) + Send + Sync + 'static,
+        G: Fn() + Send + Sync + 'static,
+    {
         let current = self.current.clone();
         let handle = Handle {
             current: current.clone(),
         };
         let on_message = Arc::new(on_message);
+        let on_disconnect = Arc::new(on_disconnect);
+        let next_id = std::sync::atomic::AtomicU64::new(1);
         std::thread::spawn(move || {
             for stream in self.listener.incoming().flatten() {
-                let writer = stream.try_clone().ok();
+                let id = next_id.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let writer = stream.try_clone().ok().map(|s| (id, s));
                 *current.lock().expect("锁没坏") = writer;
 
                 let on_message = on_message.clone();
+                let on_disconnect = on_disconnect.clone();
                 let current = current.clone();
                 std::thread::spawn(move || {
                     let mut lines = BufReader::new(stream);
@@ -1249,8 +1302,14 @@ impl Listener {
                             }
                         }
                     }
-                    /* 钩子退出了：这一趟到此为止，写端收掉（结果留在屏上等用户看） */
-                    *current.lock().expect("锁没坏") = None;
+                    /* 钩子退出了：只收掉属于本次连接的写端，旧连接不许清掉后来者 */
+                    {
+                        let mut guard = current.lock().expect("锁没坏");
+                        if guard.as_ref().is_some_and(|(cur, _)| *cur == id) {
+                            *guard = None;
+                        }
+                    }
+                    on_disconnect();
                 });
             }
         });
@@ -1260,7 +1319,7 @@ impl Listener {
 
 /// 回写那一头（界面 → 钩子）。
 pub struct Handle {
-    current: Arc<Mutex<Option<LoopbackStream>>>,
+    current: Arc<Mutex<Option<(u64, LoopbackStream)>>>,
 }
 
 impl Handle {
@@ -1272,7 +1331,7 @@ impl Handle {
     /// 写一行回去。写不出去就算了（钩子可能已经退出了）。
     pub fn send(&self, msg: ToHook) {
         let mut guard = self.current.lock().expect("锁没坏");
-        let Some(conn) = guard.as_mut() else {
+        let Some((_, conn)) = guard.as_mut() else {
             return;
         };
         let wrote = serde_json::to_string(&msg).ok().and_then(|mut line| {

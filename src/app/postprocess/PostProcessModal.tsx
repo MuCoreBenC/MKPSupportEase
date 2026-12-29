@@ -1835,6 +1835,16 @@ export default function PostProcessModal({
    */
   const finishedNull = finished === null
   const finishedOk = finished !== null && finished.ok
+  /*
+   * 终态一到就把过期答复的报错与「正在答」清掉：
+   * 答晚了半步时 `act` 会把「这一趟已经结束了」落到标题右边，而钩子其实已经跑完 ——
+   * 那句红字不该留在结果屏上（也不该挡着收尾）。
+   */
+  useEffect(() => {
+    if (finishedNull) return
+    setErr(null)
+    setAnswering(null)
+  }, [finishedNull])
   useEffect(() => {
     if (finishedNull) {
       setBarDone(false)
@@ -3080,8 +3090,9 @@ export default function PostProcessModal({
    * 这一屏只铺**内容区**（`.stage`），标题栏不归它管 —— 标题栏是 99999，永远最上，
    * 拖窗 / 页签 / 窗控键都照旧。
    *
-   * 内容区这一层两态都是 92：压过普通模态框（40）、参数弹窗（70）与页面里点开的
-   * 放大层（91）；模态框里点开的放大层（95）压过它，但同样盖不到标题栏。
+   * 内容区这一层两态都是 97：压过普通模态框（40）、参数弹窗（70）、页面里点开的
+   * 放大层（91）、普通模态框里的放大层（95）与通知（96）；只有从后处理内部点开的
+   * 放大层（99）与嵌套教程（98）压过它，但同样盖不到标题栏。
    * 窗口四边那圈命中条（93）在它之上，跑着的时候窗口大小照旧改得动。
    */
   return (

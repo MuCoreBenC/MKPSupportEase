@@ -21,14 +21,17 @@
   --z-tour: 89;
   --z-field-layer: 90;
   --z-zoom-page: 91;
-  /* 后处理那一屏 = 内容区最高层：压过教程 / 放大层 / 通知；只低于标题栏（含红绿灯）。 */
-  --z-postprocess: 97;
-  /* 从后处理框里再打开的那一层（嵌套教程）：它属于后处理内部，所以要压过后处理。 */
-  --z-modal-nested: 98;
   --z-resize-edges: 93;
   --z-window-controls: 94;
   --z-zoom-elevated: 95;
   --z-notification: 96;
+  /* 后处理那一屏 = 内容区最高层：压过教程 / 页面放大层 / 通知；只低于标题栏（含红绿灯）。 */
+  --z-postprocess: 97;
+  /* 从后处理框里再打开的那一层（嵌套教程）：它属于后处理内部，所以要压过后处理。 */
+  --z-modal-nested: 98;
+  /* 例外：从后处理（含其嵌套教程）内部点开的放大层，必须盖过后处理那一整屏。
+     档位由 `components/zoom/zoomTier.ts` 按触发来源判定，不靠调用点写死。 */
+  --z-zoom-postprocess: 99;
   --z-titlebar: 99999;
   /* morph 飞行期间压过标题栏；落位后由 data-morph-phase 降回 --z-postprocess */
   --z-morph-frame: 100000;

@@ -492,21 +492,26 @@ pub fn run(_boot: boot::Runtime) {
                     Some(listener) => {
                         let view = for_setup.clone();
                         let to_ui = handle.clone();
-                        let writer = listener.serve(move |msg| {
-                            /* 开发台的演出指令（工作台发的）与真钩子的消息**分流**：
-                            它要在后台线程里按节奏演，不能堵住收消息这一段 */
-                            match msg {
-                                hook_ipc::FromHook::DevScene { scene } => {
-                                    view.run_preview(&to_ui, &scene);
+                        let view_gone = for_setup.clone();
+                        let to_ui_gone = handle.clone();
+                        let writer = listener.serve_with_disconnect(
+                            move |msg| {
+                                /* 开发台的演出指令（工作台发的）与真钩子的消息**分流**：
+                                它要在后台线程里按节奏演，不能堵住收消息这一段 */
+                                match msg {
+                                    hook_ipc::FromHook::DevScene { scene } => {
+                                        view.run_preview(&to_ui, &scene);
+                                    }
+                                    /* 开发台 · 故障注入（2026-10-19）：让后端失一次真 ——
+                                    客户端自己按 id 造那条错，emit 给前端的拦截表 */
+                                    hook_ipc::FromHook::DevFault { fault } => {
+                                        view.run_fault(&to_ui, fault.as_deref());
+                                    }
+                                    other => view.apply(&to_ui, other),
                                 }
-                                /* 开发台 · 故障注入（2026-10-19）：让后端失一次真 ——
-                                客户端自己按 id 造那条错，emit 给前端的拦截表 */
-                                hook_ipc::FromHook::DevFault { fault } => {
-                                    view.run_fault(&to_ui, fault.as_deref());
-                                }
-                                other => view.apply(&to_ui, other),
-                            }
-                        });
+                            },
+                            move || view_gone.on_hook_disconnected(&to_ui_gone),
+                        );
                         for_setup.attach_writer(writer);
                         /* 问句落盘那条路的根（窗口被钩子拉起来时，前端晚一步靠它捞问句） */
                         for_setup.set_root(&root);

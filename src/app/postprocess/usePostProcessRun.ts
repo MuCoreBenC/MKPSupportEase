@@ -115,6 +115,12 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
   useEffect(() => {
     let alive = true
     const offs: (() => void)[] = []
+    /** 所有事件订阅的就绪凭据 —— 全挂上之后才补推，杜绝「补推先于订阅」的缝 */
+    const ready: Promise<unknown>[] = []
+    const track = <T,>(p: Promise<T>): Promise<T> => {
+      ready.push(p)
+      return p
+    }
 
     const snapshotDone = api
       .getPostProcessRun()
@@ -147,16 +153,16 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
       })
 
     const bind = <T,>(event: string, apply: (prev: PostProcessRun, payload: T) => PostProcessRun) => {
-      void listen<T>(event, (payload) => {
+      track(listen<T>(event, (payload) => {
         if (!alive) return
         setRun((prev) => (prev === null ? prev : apply(prev, payload)))
-      }).then((off) => {
+      })).then((off) => {
         if (alive) offs.push(off)
         else off()
       })
     }
 
-    const startedReady = listen<PostProcessStarted>(STARTED_EVENT, (started: PostProcessStarted) => {
+    track(listen<PostProcessStarted>(STARTED_EVENT, (started: PostProcessStarted) => {
       if (!alive) return
       sawRun.current = true
       setRun({
@@ -171,26 +177,19 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
       })
       setSinceMs(Date.now())
       dispatch({ type: 'start', silent: silentRef.current })
-    }).then((off) => {
+    })).then((off) => {
       if (alive) offs.push(off)
       else off()
-    })
-
-    void Promise.all([snapshotDone, startedReady]).then(() => {
-      if (!alive || sawRun.current) return
-      void api.replayPostProcessRun().catch(() => {
-        /* 补推失败不致命：后面每一条进度仍是正常事件，只是这一趟的开场没接上 */
-      })
     })
 
     bind<PostProcessFacts>(FACTS_EVENT, (prev, facts) => ({ ...prev, facts }))
     bind<PostProcessProgress>(PROGRESS_EVENT, (prev, progress) => ({ ...prev, progress }))
 
-    void listen<PostProcessQuestion>(QUESTION_EVENT, (question) => {
+    track(listen<PostProcessQuestion>(QUESTION_EVENT, (question) => {
       if (!alive) return
       setRun((prev) => (prev === null ? prev : { ...prev, question }))
       dispatch({ type: 'question' })
-    }).then((off) => {
+    })).then((off) => {
       if (alive) offs.push(off)
       else off()
     })
@@ -200,7 +199,7 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
       finished,
       question: null,
     }))
-    void listen<PostProcessFinished>(FINISHED_EVENT, (finished) => {
+    track(listen<PostProcessFinished>(FINISHED_EVENT, (finished) => {
       if (!alive) return
       dispatch({
         type: 'finish',
@@ -208,7 +207,7 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
         silent: silentRef.current,
         failure: !finished.ok && !finished.cancelled,
       })
-    }).then((off) => {
+    })).then((off) => {
       if (alive) offs.push(off)
       else off()
     })
@@ -222,6 +221,18 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
           result: { ...(prev.finished.result ?? {}), printTimeSeconds: payload.totalSeconds },
         },
       }
+    })
+
+    void Promise.all([snapshotDone, ...ready]).then(() => {
+      if (!alive) return
+      /*
+       * 订阅全部就绪后补推一次整趟（开场 → 进度 → 问句 → 结论）：
+       * 既补「开场掉进订阅缝」，也补「快照已读到一趟、但 Finished 落在订阅缝里」
+       * —— 后者会让界面永远停在 95%「写回文件」。状态一个都不动，只是重放事件。
+       */
+      void api.replayPostProcessRun().catch(() => {
+        /* 补推失败不致命：后面每一条进度仍是正常事件，Rust 侧断连也有终态收敛 */
+      })
     })
 
     return () => {

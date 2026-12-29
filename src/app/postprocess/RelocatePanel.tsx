@@ -25,7 +25,6 @@ import type {
 } from '../../api/contract'
 import { useT } from '../../i18n'
 import ZoomLayer from '../../components/zoom/ZoomLayer'
-import { useInsideModal } from '../../components/modal/modalHeadSlot'
 import CollisionMap from '../report/CollisionMap'
 import CompactTowerTopView from '../report/CompactTowerTopView'
 import { profileFamilyOf } from '../report/compactTower'
@@ -55,7 +54,6 @@ export function CompactRelocateMaps({
 }) {
   const tr = useT()
   const plate = useMachinePlate(machineType)
-  const insideModal = useInsideModal()
   const [zoomIndex, setZoomIndex] = useState<number | null>(null)
   const fromRef = useRef<DOMRect | null>(null)
   const btnRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -208,7 +206,6 @@ export function CompactRelocateMaps({
             returnTo={() => measureAt(zoomIndex)}
             onGone={() => setZoomIndex(null)}
             label={tr('compact.zoom.close')}
-            elevated={insideModal}
             itemCount={views.length}
             index={zoomIndex}
             onStep={(delta) => setZoomIndex(zoomIndex + delta)}

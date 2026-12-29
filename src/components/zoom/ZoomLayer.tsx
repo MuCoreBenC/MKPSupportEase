@@ -18,8 +18,10 @@
  *   - Esc **捕获阶段**抢先收这一层，不连模态框一起关。
  *   - 多图组：调用方给 `itemCount/index/onStep` ⇒ 上方常显第几/共几张，鼠标在舞台内悬停时
  *     左右出现切换箭头；到边的那一侧箭头整个消失，只有一张图时两样都不摆。
- *   - **跟页面走**：外壳切页时由 `zoomPreview` 统一收（立即卸、不播倒放）——
- *     这一层 portal 到 body，页面 `hidden` 不会把它带走。
+ *   - **跟页面走 + 层级按来源定**：外壳切页立即卸（不播倒放），档位由
+ *     `zoomPreview` / `zoomTier` 这套状态机按「这张图从哪个窗口触发出来」算出
+ *     （页面 91 / 普通模态框 95 / 后处理内部 99）—— 这一层 portal 到 body，
+ *     页面 `hidden` 不会把它带走，调用方不用再传 `elevated`。
  *
  * 放哪：调用方说了算 —— 模态框里走 `Modal` 的 `overlay` 槽（同一个遮罩、压在框之上）；
  * 不在模态框里的（报告页整页）走 `createPortal(…, document.body)`。两层都是
@@ -29,7 +31,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { t } from '../../i18n'
 import Icon from '../Icon'
-import { useCloseOnPageChange } from './zoomPreview'
+import { useZoomLayerSession } from './zoomPreview'
 import s from './ZoomLayer.module.css'
 
 /** 缩放范围。大图本身已放大一档，再放到 4 倍足够看清细节 */
@@ -77,7 +79,6 @@ export default function ZoomLayer({
   onContextMenuAt,
   closeOnBlank = true,
   closeSignal = 0,
-  elevated = false,
   itemCount = 1,
   index = 0,
   onStep,
@@ -114,13 +115,6 @@ export default function ZoomLayer({
   closeOnBlank?: boolean
   /** 变化（> 0）时从外部请求收起，供右键菜单"收起预览"用 */
   closeSignal?: number
-  /**
-   * **从模态框里点开**（`CollisionMap` 读 `InsideModalContext` 传进来）。
-   *
-   * `true` ⇒ 层高抬到 95，盖过那扇框（后处理那一屏是 92）；默认 91，低于后处理那一屏，
-   * 报告页点开的图压不住进度框。通知与提示气泡（96）两种情况都在上面。
-   */
-  elevated?: boolean
   /** 这一组的张数；`> 1` 且有 `onStep` 才摆左右箭头 */
   itemCount?: number
   /** 当前第几张（从 0 起），由调用方持有 */
@@ -135,6 +129,9 @@ export default function ZoomLayer({
   const contentRef = useRef<HTMLDivElement>(null)
   const hintRef = useRef<HTMLSpanElement>(null)
   const closing = useRef(false)
+  /* 状态机的进场 / 收起通知经 ref 接住，避免与下面的 close 形成声明顺序环 */
+  const markOpenedRef = useRef<() => void>(() => {})
+  const requestCloseRef = useRef<() => void>(() => {})
 
   /** 缩放倍率 / 平移（只活在 ref 里：每帧改的是 DOM，不是 React 状态） */
   const scaleRef = useRef(1)
@@ -244,6 +241,7 @@ export default function ZoomLayer({
     const to = el.getBoundingClientRect()
     if (from.width === 0 || from.height === 0 || to.width === 0 || to.height === 0) {
       measureBase()
+      markOpenedRef.current()
       return
     }
     const dx = from.left + from.width / 2 - (to.left + to.width / 2)
@@ -267,6 +265,7 @@ export default function ZoomLayer({
       () => {
         enterFlyRef.current = null
         measureBase()
+        markOpenedRef.current()
       },
       () => undefined,
     )
@@ -445,6 +444,8 @@ export default function ZoomLayer({
    */
   const close = (immediate = false) => {
     if (closing.current) return
+    /* 所有收起入口都先向状态机报备，切页 / 宿主消失才不会再重复叫这一层 */
+    requestCloseRef.current()
     if (immediate) {
       closing.current = true
       onGone()
@@ -508,8 +509,10 @@ export default function ZoomLayer({
     return () => document.removeEventListener('keydown', onKey, true)
   }, [])
 
-  /* 切页 = 这一层不该还在新页上：外壳叫收时立即卸（见 `zoomPreview` 那份事务） */
-  useCloseOnPageChange(() => closeRef.current(true))
+  /* 接入全局状态机：档位按触发来源自动算、切页 / 宿主消失 / 后处理出现由它统一收 */
+  const { tier, markOpened, requestClose } = useZoomLayerSession(() => closeRef.current(true))
+  markOpenedRef.current = markOpened
+  requestCloseRef.current = requestClose
 
   const firstCloseSignal = useRef(closeSignal)
   useEffect(() => {
@@ -522,7 +525,7 @@ export default function ZoomLayer({
     <div
       ref={layerRef}
       className={s.layer}
-      data-elevated={elevated ? 'true' : undefined}
+      data-tier={tier}
       onContextMenu={(e) => {
         e.preventDefault()
         if (onContextMenuAt === undefined) return

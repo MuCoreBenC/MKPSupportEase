@@ -383,8 +383,8 @@ export default function App() {
    * **切页的唯一出口**：先收掉所有还开着的放大预览，再换页。
    *
    * 放大层 portal 到 `body`，页面切走只是 `PageSlot` 给一层 `hidden`（组件还挂着）——
-   * 不先收的话，报告页点开的板子图会跟着停在新页上。登记表在
-   * `components/zoom/zoomPreview.ts`；顶栏、跨页跳转、开发台都走这里。
+   * 不先收的话，报告页点开的板子图会跟着停在新页上。状态机 store 在
+   * `components/zoom/zoomPreview.ts`（判据在 `zoomTier.ts`）；顶栏、跨页跳转、开发台都走这里。
    */
   const switchTab = useCallback((next: string) => {
     closeAllZoomPreviews()

@@ -245,6 +245,10 @@ export default function Modal({
   children,
 }: ModalProps) {
   const tr = useT()
+  /** 这一扇框的唯一身份：与 `modalSession` 的记录对应，放大层据此认出触发来源 */
+  const originLayerIdRef = useRef<symbol | null>(null)
+  if (originLayerIdRef.current === null) originLayerIdRef.current = Symbol('modal-origin')
+  const originLayerId = originLayerIdRef.current
   const boxRef = useRef<HTMLDivElement>(null)
   /** morph 那一套：外壳挂 body，遮罩背景留在宿主层 —— 两者互不遮挡 */
   const morphFrameRef = useRef<HTMLDivElement>(null)
@@ -343,6 +347,7 @@ export default function Modal({
     close: () => requestCloseRef.current(),
     scrimActive,
     priority: modalPriority,
+    id: originLayerId,
   })
 
   /*
@@ -720,9 +725,9 @@ export default function Modal({
   )
 
   /* 两个槽的 context 要罩住**框里的内容**（`children` 就在 `box` 里），才找得到落点；
-     `InsideModalContext` 一起罩住 —— 框里点开的放大层要据此盖过这扇框 */
+     `InsideModalContext` 一起罩住 —— 框里点开的放大层据此认出触发来源，自动定档 */
   const tree = (
-    <InsideModalContext.Provider value={true}>
+    <InsideModalContext.Provider value={{ layerId: originLayerId, priority: modalPriority, nested }}>
       <ModalHeadSlotContext.Provider value={headSlot}>
         <ModalHeadNoteSlotContext.Provider value={headNoteSlot}>
           {scrim}

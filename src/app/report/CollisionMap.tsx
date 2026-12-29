@@ -27,7 +27,6 @@ import TowerCoreSvg from '../params/TowerCoreSvg'
 import type { ReportBoundaryPiece, ReportBox4, ReportCollision } from '../../api'
 import { useT } from '../../i18n'
 import ZoomLayer from '../../components/zoom/ZoomLayer'
-import { useInsideModal } from '../../components/modal/modalHeadSlot'
 import { arrowPathOf, fineArrowOf, minArrowLength } from './arrowGeometry'
 import { boundaryNumbering } from './boundaryNumbering'
 import { rasterScreenRect } from './rasterRect'
@@ -203,10 +202,8 @@ export default function CollisionMap({
   const plate = useMachinePlate(machineType)
 
   /* 点图 = 浮起来看大的（通用放大层 `components/zoom/ZoomLayer`，内容是这份 SVG 俯视图）。
-     放大层一律 portal 到 body；档位看这块图住在哪：模态框里点开 ⇒ 盖过那扇框，
-     报告页点开 ⇒ 低于后处理那一屏（见 `ZoomLayer` 的 `elevated`）。
-     `fromRef` 记点的那一下小图在哪（FLIP First） */
-  const insideModal = useInsideModal()
+     放大层一律 portal 到 body；档位由 `zoomTier` 按触发来源自动判定（含后处理内部例外），
+     不用这里传 `elevated`。`fromRef` 记点的那一下小图在哪（FLIP First） */
   const [zoom, setZoom] = useState(false)
   const fromRef = useRef<DOMRect | null>(null)
   const mapBtnRef = useRef<HTMLButtonElement>(null)
@@ -1064,7 +1061,6 @@ export default function CollisionMap({
             }
             onGone={() => setZoom(false)}
             label={tr('report.map.zoomClose')}
-            elevated={insideModal}
           >
             <div
               className={s.zoomed}

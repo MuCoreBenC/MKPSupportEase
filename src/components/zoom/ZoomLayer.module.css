@@ -11,11 +11,12 @@
  * 标题栏、下面多出空白）。所以上沿让出标题栏：舞台与 `.stage` 同几何，居中不用另减。
  * 挂 `Modal` 的 `overlay` 里时（`.overlayLayer` 本来就在内容区里）同样落在这条上沿。
  *
- * 两档（全站层表见 `app/App.module.css` 头注释）：
- *   · 默认 91 —— 页面里点开的图（报告页）：低于后处理那一屏（92），
+ * 三档（全站层表见 `app/App.module.css` 头注释，档位由 `zoomTier.ts` 按来源判定）：
+ *   · `page` 91 —— 页面里点开的图（报告页）：低于后处理那一屏（97），
  *     跑着 / 结果框摆着时不许反过来盖住它；
- *   · `[data-elevated='true']` 95 —— **模态框里点开的图**：盖过那扇框，
- *     仍低于通知与提示气泡（96）。
+ *   · `elevated` 95 —— 普通模态框里点开的图：盖过那扇框，仍低于通知与提示气泡（96）；
+ *   · `postprocess` 99 —— **后处理内部（含其嵌套教程）点开的图**：盖过后处理那一整屏（97/98），
+ *     「后处理最高」的唯一例外，标题栏（99999）仍在它上面。
  */
 .layer {
   position: fixed;
@@ -37,9 +38,14 @@
   -webkit-user-select: none;
 }
 
-/* 模态框里点开的放大层：盖过那扇框（后处理那一屏是 92），通知 / 气泡仍在它上面 */
-.layer[data-elevated='true'] {
+/* 普通模态框里点开的放大层：盖过那扇框，通知 / 气泡（96）仍在它上面 */
+.layer[data-tier='elevated'] {
   z-index: var(--z-zoom-elevated);
+}
+
+/* 后处理内部点开的放大层：盖过后处理那一屏（97）与嵌套教程（98） */
+.layer[data-tier='postprocess'] {
+  z-index: var(--z-zoom-postprocess);
 }
 
 /*

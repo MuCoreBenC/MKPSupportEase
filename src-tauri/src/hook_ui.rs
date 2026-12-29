@@ -429,6 +429,51 @@ impl HookView {
         *self.writer.lock().expect("锁没坏") = Some(handle);
     }
 
+    /// 钩子连接断开时这一趟该补的终态（纯判据，便于单测）：
+    /// 已有结论 / 预览 / 没开场 ⇒ `None`；
+    /// 盘上有凭据 ⇒ 真结论；否则 ⇒ 一条诚实的「这一趟已结束，未收到结论」。
+    fn terminal_on_disconnect(&self) -> Option<FinishedPayload> {
+        let (has_run, has_finished, preview, stage) = {
+            let g = self.shared.lock().expect("锁没坏");
+            (
+                g.preset_name.is_some(),
+                g.finished.is_some(),
+                g.preview,
+                g.progress.as_ref().map(|p| p.step.clone()),
+            )
+        };
+        if !has_run || has_finished || preview {
+            return None;
+        }
+        let from_disk = self
+            .root
+            .lock()
+            .expect("锁没坏")
+            .as_ref()
+            .and_then(|root| hook_ipc::load_finished_receipt(root));
+        if let Some(finished) = from_disk {
+            tracing::info!("钩子断连但盘上有终态凭据：补发这一趟的结论");
+            return Some(finished);
+        }
+        tracing::warn!("钩子断连且没有终态凭据：合成一条诚实终态，不让界面卡在进度屏");
+        Some(FinishedPayload {
+            ok: false,
+            cancelled: true,
+            message: "这一趟已结束，未收到结论（详见报告页）".to_owned(),
+            stage,
+            exit_code: 1,
+            ..FinishedPayload::default()
+        })
+    }
+
+    /// 钩子连接断开（进程退出）时的终态收敛：走与正常 `Finished` 同一条 `apply`，
+    /// 快照 / 事件 / 通知 / 清问句全都不另起一套。
+    pub fn on_hook_disconnected(&self, app: &AppHandle) {
+        if let Some(finished) = self.terminal_on_disconnect() {
+            self.apply(app, FromHook::Finished(Box::new(finished)));
+        }
+    }
+
     /// 通道来了一条消息：存快照 + 推事件。
     pub fn apply(&self, app: &AppHandle, msg: FromHook) {
         match msg {
@@ -534,6 +579,10 @@ impl HookView {
                     cancelled = finished.cancelled,
                     "钩子那一趟结束"
                 );
+                /* 结论已由通道送达 ⇒ 清掉终态凭据，免得下一趟断连误读这一趟的结论 */
+                if let Some(root) = self.root.lock().expect("锁没坏").as_ref() {
+                    hook_ipc::clear_finished_receipt(root);
+                }
                 /* 静默档在下面两处要读（闪不闪 Dock、发不发通知的那条口子同源） */
                 let silent = silent_mode(app);
                 /* 通知正文要文件名：`FinishedPayload` 不带它（那一份在 `Hello` 里），
@@ -1614,5 +1663,62 @@ mod tests {
             is_fresh_question(Some(&first), &q("machine-mismatch", 1_763_000_000_999)),
             "同一类但换了截止时刻 = 新的一问"
         );
+    }
+
+    /// 答晚了 + 结论在通道里丢了时，断连收敛必须把这一趟带到终态，
+    /// 不许停在 `95% 写回文件`；盘上有凭据则用真结论，没有凭据也要诚实收场。
+    #[test]
+    fn a_disconnected_hook_converges_to_the_terminal_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let view = HookView::new();
+        view.set_root(dir.path());
+        {
+            let mut g = view.shared.lock().expect("锁没坏");
+            *g = Shared {
+                preset_name: Some("A1_MINI-fast.toml".to_owned()),
+                gcode_name: Some("板.gcode".to_owned()),
+                progress: Some(ProgressPayload {
+                    step: "write".to_owned(),
+                    fraction_in_step: Some(0.95),
+                    message: "写回文件".to_owned(),
+                }),
+                question: Some(QuestionPayload {
+                    question_kind: crate::hook_ipc::QKIND_TOWER_RELOCATION.to_owned(),
+                    text: "是否自动调整？".to_owned(),
+                    deadline_unix_ms: 1_763_000_000_000,
+                    choices: Vec::new(),
+                    geo: None,
+                    fields: Vec::new(),
+                    compact: None,
+                }),
+                ..Shared::default()
+            };
+        }
+
+        /* ① 盘上有真结论 ⇒ 原样补发（用户看到的是真实的成功/失败，不是假失败） */
+        let real = FinishedPayload {
+            ok: true,
+            exit_code: 0,
+            message: "写回完成".to_owned(),
+            ..FinishedPayload::default()
+        };
+        hook_ipc::write_finished_receipt(dir.path(), &real);
+        assert_eq!(view.terminal_on_disconnect(), Some(real.clone()));
+
+        /* ② 结论已由通道送达 ⇒ 凭据清掉、断连不再补任何终态 */
+        hook_ipc::clear_finished_receipt(dir.path());
+        view.shared.lock().expect("锁没坏").finished = Some(real.clone());
+        assert_eq!(view.terminal_on_disconnect(), None);
+        view.shared.lock().expect("锁没坏").finished = None;
+
+        /* ③ 凭据也没了 ⇒ 合成一条诚实终态，仍给出停在的那一步 */
+        let fallback = view.terminal_on_disconnect().expect("必须收敛到终态");
+        assert!(!fallback.ok && fallback.cancelled);
+        assert_eq!(fallback.stage.as_deref(), Some("write"));
+        assert!(fallback.message.contains("已结束"));
+
+        /* ④ 开发台预览没有真钩子线 ⇒ 不参与断连收敛 */
+        view.shared.lock().expect("锁没坏").preview = true;
+        assert_eq!(view.terminal_on_disconnect(), None);
     }
 }

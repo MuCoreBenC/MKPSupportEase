@@ -43,15 +43,26 @@ export function useModalHeadNoteSlot(): HTMLElement | null {
 }
 
 /**
- * **这块内容是不是住在一扇打开的 Modal 里**（2026-11-24）。
+ * **这块内容是从哪一扇 Modal 里触发出来的**（2026-11-24 立、2026-12-29 升级为来源身份）。
  *
- * 判据只有这一处：`CollisionMap` 点开俯视图时拿它决定放大层的档位 ——
- *   · 框里点开的图：**要盖过那扇框**（后处理结果 / 问句那两屏都走这条）；
- *   · 页面里（报告页）点开的图：低于后处理那一屏，不许反过来压住进度框。
+ * 放大层不再靠调用点写 `elevated` 布尔值，而是读这份来源：
+ *   · `layerId` = Modal 实例的唯一身份（与 `modalSession` 的记录一一对应），
+ *     宿主消失 / 隐藏时状态机据此自动收起它打开的放大层；
+ *   · `priority` = 与 `modalPriority` / `modalSession` 同一套优先级，
+ *     后处理那一屏（97）及其嵌套教程（98）由此认出「我是后处理内部」；
+ *   · `nested` = 从另一扇框内部再打开的那一层。
+ *
+ * `null` = 不在任何 Modal 里（页面里直接点开的图，例如报告页俯视图）。
  */
-export const InsideModalContext = createContext(false)
+export interface LayerOrigin {
+  layerId: symbol
+  priority: number
+  nested: boolean
+}
+
+export const InsideModalContext = createContext<LayerOrigin | null>(null)
 
 /** 当前组件在不在打开的 Modal 里 */
 export function useInsideModal(): boolean {
-  return useContext(InsideModalContext)
+  return useContext(InsideModalContext) !== null
 }

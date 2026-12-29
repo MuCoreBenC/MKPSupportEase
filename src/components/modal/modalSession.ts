@@ -54,6 +54,11 @@ export function getModalSessionVersion(): number {
   return version
 }
 
+/** 当前可见 / 隐藏的全部模态记录（只读快照，数组本身不可变） */
+export function getModalRecords(): readonly ModalRecord[] {
+  return records
+}
+
 /** 隐藏的页面框不算"在场"：不画幕、不接 Esc、不算下面的页面框 */
 export function isModalVisible(record: ModalRecord): boolean {
   return record.active
@@ -108,6 +113,8 @@ export interface ModalSessionOptions {
   close: () => void
   scrimActive?: boolean
   priority?: number
+  /** 外部指定的唯一身份（Modal 传给放大层来源上下文的那一个）；不传则自己生成 */
+  id?: symbol
 }
 
 /**
@@ -121,10 +128,11 @@ export function useModalSession({
   close,
   scrimActive = true,
   priority = MODAL_PRIORITY_PAGE,
+  id: externalId,
 }: ModalSessionOptions): boolean {
   const idRef = useRef<symbol | null>(null)
   if (idRef.current === null) idRef.current = Symbol('modal')
-  const id = idRef.current
+  const id = externalId ?? idRef.current
 
   const closeRef = useRef(close)
   closeRef.current = close
