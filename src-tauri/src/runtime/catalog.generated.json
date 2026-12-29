@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "a1653f2a910dfc1c",
+  "revision": "a7b6b1af73718d8c",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -836,6 +836,46 @@
         "guides/reslice-plate-switch-dark.rendered.frame.webp",
         "guides/reslice-plate-switch-dark.rendered.webp"
       ]
+    },
+    {
+      "id": "guide-vision-calib-01",
+      "type": "guide",
+      "name": "视觉粗校准 · 切片软件粗略校准盘",
+      "path": "guides/vision-calib-01.compressed.webp",
+      "delivery": "download",
+      "variants": [
+        "guides/vision-calib-01.rendered.frame.webp"
+      ]
+    },
+    {
+      "id": "guide-vision-calib-02",
+      "type": "guide",
+      "name": "视觉粗校准 · 打印机 XYZ 居中与 Z 降低",
+      "path": "guides/vision-calib-02.compressed.webp",
+      "delivery": "download",
+      "variants": [
+        "guides/vision-calib-02.rendered.frame.webp"
+      ]
+    },
+    {
+      "id": "guide-vision-calib-03",
+      "type": "guide",
+      "name": "视觉粗校准 · 校准板与笔尖实物照",
+      "path": "guides/vision-calib-03.compressed.webp",
+      "delivery": "download",
+      "variants": [
+        "guides/vision-calib-03.rendered.frame.webp"
+      ]
+    },
+    {
+      "id": "guide-vision-calib-04",
+      "type": "guide",
+      "name": "视觉粗校准 · 导入照片并点选笔尖",
+      "path": "guides/vision-calib-04.compressed.webp",
+      "delivery": "download",
+      "variants": [
+        "guides/vision-calib-04.rendered.frame.webp"
+      ]
     }
   ],
   "groups": [
@@ -1119,6 +1159,90 @@
         }
       ],
       "pages": []
+    },
+    {
+      "id": "vision-calib",
+      "name": "XY 笔尖视觉粗校准怎么用",
+      "title": "XY 笔尖视觉粗校准怎么用",
+      "titleEn": "How to use visual XY tip calibration",
+      "titleJa": "XY ペン先の画像粗校正の使い方",
+      "titleTw": "XY 筆尖視覺粗校準怎麼用",
+      "lead": "只打一块「粗略校准」板，多角度拍照导进来，让软件量出笔尖相对板子的偏移。",
+      "leadEn": "Print only the “Coarse calibration” plate, take photos from several angles and import them so the app measures the tip offset.",
+      "leadJa": "「粗略校正」プレートだけを印刷し、多角度から撮影して読み込むと、プレートに対するペン先のズレを測定します。",
+      "leadTw": "只打一塊「粗略校準」板，多角度拍照匯進來，讓軟體量出筆尖相對板子的偏移。",
+      "note": "这套校准很不准确，只是粗略校准：适合自己改的模型（比如朱雀这类没有提供参考偏移值的）先取个大概；用正常机型时开发者已给参考偏移值，在上面微调就够了。",
+      "noteEn": "This is only a rough calibration and is quite inaccurate: use it to get a ballpark for custom models (such as Zhuque, where no reference offsets are provided). For standard machines, the developer already supplies reference offsets — just fine-tune from those.",
+      "noteJa": "これはあくまで粗い校正で、精度は高くありません。朱雀などリファレンスオフセットが提供されていない自作モデルで目安を得るのに向いています。標準機種では開発者が基準値を用意しているので、そちらを微調整してください。",
+      "noteTw": "這套校準很不準確，只是粗略校準：適合自己改的模型（例如朱雀這類沒有提供參考偏移值的）先取個大概；用正常機型時開發者已給參考偏移值，在上面微調就夠了。",
+      "steps": [
+        {
+          "text": "在切片软件里只打印「粗略校准」这一盘（校准板）即可。",
+          "textEn": "In the slicer, print only the “Coarse calibration” plate.",
+          "textJa": "スライサーでは「粗略校正」のプレートだけを印刷します。",
+          "textTw": "在切片軟體裡只列印「粗略校準」這一盤（校準板）即可。"
+        },
+        {
+          "text": "打完后按打印机屏幕的「居中」；喷嘴还热，可能要等一会降温。",
+          "textEn": "When it finishes, press “Home” on the printer screen; the nozzle is still hot, so wait a moment for it to cool down.",
+          "textJa": "印刷終了後、プリンター画面の「ホーム」を押します。ノズルがまだ熱いので、少し冷めるまで待ってください。",
+          "textTw": "打完後按印表機螢幕的「居中」；噴嘴還熱，可能要等一會降溫。"
+        },
+        {
+          "text": "居中后按 Z 降低一点，再用手把笔尖轻轻拨下去，让它伸出来。",
+          "textEn": "After homing, lower Z a little, then gently push the tip down by hand so it extends.",
+          "textJa": "ホーム後、Z を少し下げてから、手でペン先をそっと押し出します。",
+          "textTw": "居中後按 Z 降低一點，再用手把筆尖輕輕撥下去，讓它伸出來。"
+        },
+        {
+          "text": "按住时笔尖可能一直在漏胶水：趁机从多个角度拍几张不同的照片（拍清四角和中心孔、板子对齐机器），传到电脑上。",
+          "textEn": "The tip may keep dripping glue while pressed down: take several photos from different angles (make all four corners, the center hole and the plate alignment clear) and copy them to your computer.",
+          "textJa": "押したままペン先から接着剤が垂れ続けることがあります。その間に四隅・中心穴・プレートの位置関係がはっきり写るよう、複数の角度から数枚撮影してパソコンへコピーしてください。",
+          "textTw": "按住時筆尖可能一直在漏膠水：趁機從多個角度拍幾張不同的照片（拍清四角和中心孔、板子對齊機器），傳到電腦上。"
+        },
+        {
+          "text": "回到这个窗口点「导入照片」把图片导进去，等软件识别出校准板。",
+          "textEn": "Back in this window, click “Import photos” and wait for the app to detect the calibration plate.",
+          "textJa": "このウィンドウに戻り「写真を読み込む」を押して、キャリブレーションプレートが認識されるまで待ちます。",
+          "textTw": "回到這個視窗點「匯入照片」把圖片導進去，等軟體辨識出校準板。"
+        },
+        {
+          "text": "点「点击放大预览」，用手点选笔尖的位置，再点「测量偏移」，确认建议补偿后「保存偏移」。",
+          "textEn": "Click “Click to enlarge preview” and pick the tip position by hand, then click “Measure offset” and “Save offset” once the suggested compensation looks right.",
+          "textJa": "「拡大プレビュー」をクリックしてペン先の位置を手で指定し、「オフセットを測定」→ 提案された補正値を確認して「オフセットを保存」を押します。",
+          "textTw": "點「點擊放大預覽」，用手點選筆尖的位置，再點「測量偏移」，確認建議補償後「儲存偏移」。"
+        }
+      ],
+      "pages": [
+        {
+          "asset": "guide-vision-calib-01",
+          "caption": "切片软件里只打印「粗略校准」这一盘",
+          "captionEn": "Print only the “Coarse calibration” plate in the slicer",
+          "captionJa": "スライサーでは「粗略校正」のプレートだけを印刷",
+          "captionTw": "切片軟體裡只列印「粗略校準」這一盤"
+        },
+        {
+          "asset": "guide-vision-calib-02",
+          "caption": "打完按「居中」（等喷嘴降温），按 Z 降低一点、用手把笔尖拨下去",
+          "captionEn": "After printing, press “Home” (wait for the nozzle to cool), lower Z a little and push the tip down by hand",
+          "captionJa": "印刷後に「ホーム」（ノズルの冷却を待つ）、Z を少し下げて手でペン先を押し出す",
+          "captionTw": "打完按「居中」（等噴嘴降溫），按 Z 降低一點、用手把筆尖撥下去"
+        },
+        {
+          "asset": "guide-vision-calib-03",
+          "caption": "笔尖按压时可能漏胶：多角度拍几张照片，传到电脑上",
+          "captionEn": "The pressed tip may drip glue: take several photos from different angles and copy them to your computer",
+          "captionJa": "押したペン先から接着剤が漏れることがあります：多角度から数枚撮影してパソコンへ",
+          "captionTw": "筆尖按壓時可能漏膠：多角度拍幾張照片，傳到電腦上"
+        },
+        {
+          "asset": "guide-vision-calib-04",
+          "caption": "导入照片后等识别出校准板，点放大预览、手选笔尖位置，再测量并保存偏移",
+          "captionEn": "After importing, wait for the plate to be detected, open the enlarged preview, pick the tip position, then measure and save the offset",
+          "captionJa": "読み込み後にプレート認識を待ち、拡大プレビューでペン先位置を指定してオフセットを測定・保存",
+          "captionTw": "匯入照片後等辨識出校準板，點放大預覽、手選筆尖位置，再測量並儲存偏移"
+        }
+      ]
     }
   ],
   "assetLqip": {
@@ -1130,7 +1254,11 @@
     "guide-open-with-dark": "data:image/webp;base64,UklGRnoDAABXRUJQVlA4TG4DAAAvE8AFEM1VICICHggMFxsHAIDv30uWXJqkvXXHxtbNAFhv25gNAAAAAAAAAAAAAAAAAAAAAAAA2xgAju06tt7lrtvlJU2Tvv+lSQAA8ECKgiA3AADO//3Zm3SPJK1CAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFACCKoXe5m7/R5IURDkBgDA+b8/e7fphSNQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKBARAsNl52Z74EYcDERAACc//dfc8cAACBg8AQwDQAAAAAAAAAgAAAAD0DQAIwAAAgA4A4iDlEYVURavYQAEETAjAZAgQm8oXjgISTqeGuTbbud+1nmnd2cLqNL6XwanU+1S3WZ0sbaCDUEgCCqaNO8/rlXH1+/8md/8qfbZ/7SmT+keT12vszO79L8XvM6zW/TvE7zq1g9jgYqCC+nn+DsPPnWxo9zEXhP0eVMYaQzTQkpjhRqMpqCSD7SRZK2AXPhB8JrVJzq8//j+83t+RXkd8TXjzjLiEXEkphVNMR9xI6whMZX2HwLtVJBAGEmUiUaz0ooUSfxQNwRO8ISLeEI3xEPsBHaVsIM9GjcJr4NitSN+hu28EWiARAo2tK2NAlwUlhsi8UBLY7ocFQK0GsgSAucXMKVOGGgEEylgEFaBovWRckgABMNYNAECsywRAoBGCPASOFUhQamCMBYWmCQlnlurjTY4V/QFhijwElDuJaXf/96+vFP/vVyfkz5MWX3JT8u+TFlx2V2XJJjSo5Lcp+CR2kCnDRhntvy33+Lr5eLtawey2otq7W9WMvztT1Z22It2XOb36dobdLSADzFjdi/P9jfT93LKUiYxHEedB7MPETzkM0hvQy6Hf6/HJo5aEIK6MO15J/f7PdWjLhp/en2aw5X+03/c7+7vt7d/bgp97v2MqBAT6Kdh+s/T7dvv1QjylCOoRY1rCqDr9AGaRGkgF5abuRT/noU8/6G/W5/PdXXk9sCIKR4gRQETYEP6JV3J5cq49+OcX40xphsY3QyNozjhvNe/zu5KG8ABaYDh9+n/nuz/tpsfpz6K+k3Tb/p6IeNbDay3jb9gQNMUDw8lVPN7l62BUMhQ1lD1QxVDUPVDFWz3ctOOcETiocJ7nBU9sqf8jtR/pQ9HOEOExQABV7wgBtc4TKBK9zgAS8oAA==",
     "guide-open-with-light": "data:image/webp;base64,UklGRooDAABXRUJQVlA4TH0DAAAvE8AFEM1VICICHgjwG+UEAIDf/3t779y7t8vttCWzYgHrHbKqCgAAAAAALRABSMTWHbQxAQAAAAAAMGeiLJ0t0C4pOVfv9rW77nvf7//u3Q4AgAdSoAQpAABw/u/P3M7ZXUmXAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQCCAgFDN3s413wMxXIJVAQA4/+/M7JtNi54AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBE6Eq5szO/B2KgBjUAAHD+33tKAAAEJAB+syMAAAAAAAAAAAIALQDoBwAAANgGAIAAMFAc2wYOWNmulyAAIQCTEiEARpEMYA6U5wGQAlSIiNWGbLdqnlN7SHMPrcyQMtxlKFOGLZ432EashACEkJQ3w+bZc/adp5/Tfnz1w+O7v5+7H0jv0N/S9+i79A5d25xesl9nA1IINWHZZP30rN2T3p+2819r1dFSWku1e7Rt2gPaY9ojmj7k6T67JuuApRAESMMq7rXA/SWtt/jRXrNfWn4nf5EjMiKvkXUyJkhOWJAVSAIAgZS5xH8EKmpRUY+KJrFCJEREBIQQhkgQE0KCAAoSU0VKE4rVjLWMNayiiQoAFYSIIARQLiGChtAASwggAGYEUBroOMOB8FCiBK7m+IsBLDwEgGAGqAAoCckALAawIIDFkiFRAsSoZHgQADEDFAlQMor/32RGlNSTZIbMwAzMjRmYW8EZEMAMUfJzGX58uPz8dPHzZ3hMoz5lx1PWn7I+jfrN9sn2m+3Tvz5Nxw0CKN1jGX8/2N9fv8dyPpbzsX17bP3H9nPcBmP7M5ZsLNl9ujwXAlGAQmoxL5fp23++DQ6+EFwaLF2+dOOlu2iNbZ1ph/r1UG0HATKAwo9t+vWQ/E2NUq7jxoxb18OdddjcTpvbcHsd1vfTynaK1yFsHRSgQEbQusb7u+XbpVqa5VC12qoaKg6VSCVULapqmQoDKQUKUAgAKfWovF6V3y5mGyr7qbqfTGkIRYYSyABIkQcgIDw1ZPpc6+O0tuuHSxuPahtPSo29qLHHqF+iRu0xao/rCR9DJk8RpMh/n8u71F9zeMPLK44vOO5wnNvh5TmHNr3PhfyTAkXmCdNXzh95/8SrHvPW5a3s8qpd3s84T5jIDAoAM7mRyfHj+HZ8OT7nHF+Ob8cPmcgNzEABZvJH7uR3AbmTPzADCgA=",
     "guide-reslice-plate-menu-dark": "data:image/webp;base64,UklGRmYEAABXRUJQVlA4TFoEAAAvF4AEEM1VICICHgjQEuQGAID3Z2Z3suuyTXJppInmKkVVoQUkCgAFAAAAAAAAAAAAAAAAAAAAAMB12+YaSCWy2Wva5vZ2Z2bm/2kLAAAeCGwWGwkAwPl//7yXNkl6BUuPBcACAAAAAAAAAAAAAAAAAAAAAAAAAABwAM4Ci90eewfpJc3M74HALsGNAACc//e/mZndbFxoAQUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABFQdtGe3dpMtnM+z2QAiRQEQCA838TdJwAkL8ADgCBAwAAAAAAAWAAAGABBAAAAyAAAEAIgDgAsALs75JiJwl+7YT/7Hn8VdV+KwIVqMxLfIiEQIAB8A8CGQCwAQj8H/CLF/8U3DbSw4J4XFh5fjgv3z/z06+3/Pj7PV9vMxeKPLXyzOQJ5BHKU5Qn5Xy5zXyzjnxbznePR158fOfFx8/j88f+oItboBuVuitqvTdqF7P5srveB+YysCyjjjrmFeM8Y7yqGEepsWtGZUaFxo40VG9Do1G1emnm7TJbtnvb6x2JG9hCYQMRhXGIWL8eg98ixp9L0FBilooPpbgsxfuqceYax9R4oRbH0eOgL7FHjWro4S8HbmrBQyERRMhkU2Vo8nvaPOYfnEWBGcGCWlYDi5SINUqJBSViAFWy3//obUdlBEhCEZyCpDXfN+lfwBHitov77rGsIwQnvd2Z/wNVEgHgr5LoY6JMwAAUMIIKcCvCqXK98q2ItsC0bdPUEx9Dcf+h7n+F5+SRSRgFJ4kCACQAGYKx1IZq4eHlZH3dPI0Njws6d9SEhWmsutvJj9uT7nzQq+rpfrrLGzdiUBkAEG0QCEDKks0JLmRsEgQRki20Yhq7aamGW7edujGP/PPE5YmvVaKQEAACGhib3R+MJyVTQmlTNsESwhJB2AGR0suVXB5sXuj6RTFI7EACyIJ5wQGdSYeUESrEIqVhDGCwJSaJHbIwf4pi3VEfZLxBv5AYRAk2gCykMKSnS+FOEgcLPQ0tbYUgMMhaw/z0qtGH8p7UCu5BGogkIAPJAAqxKcFhLBkTrkQKAgpwgBwilkJqZSx1TrM9NYlnZZVNAZQBAxCQLAkhq7nUmdKtiCboKNpDR9PspWV/aft87v1Sz8t9mNlzu/dNN+XWEgBgAICA3YAGnMzSSfZhOFtzrovzGZ0+Oebg2MpjlIeaD8tHMo8xp4TmaW1pJYAQIPzD6CPaV8FXlrbAJryBd4Q9SHtD7rBed3E/b/v5te3neWf7dd767//NOa8ccfXL+pF6+QFg+B7g7RY/3+PqyVp7Vk/WGldP1p1cN3LdBLXqqnaq1c6t2rlWO7dqp1pfpqircK1a1mqI51+htyS+Bb5GeL0nnzo8ezx7cj6Q8w7PDs9bPK/J+R3Pr+eY7Y9lLq/rzMvrMpfXdbZTm1eR85tyrjpPf+RXhi/AEfwZ4T3hlWDlCCviFWFFvDwsby8Py4XWfy+Wk1YO+D2JT8AB",
-    "guide-reslice-plate-switch-dark": "data:image/webp;base64,UklGRuoDAABXRUJQVlA4TN0DAAAvF4AEEM1VICICHghgE90GAIDv/+9eXt+6NW3SqY21a6sUA8MGhgEFDAAAAAAAAAAAAAAAAAAAAACAJ4NOKslLpUmbvLu7//4/7QAA4IEYrcFSAACc/3f+mald1tKLXhQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUASRgFgAZNabezwQFAXaCQCA8z/nPm+VtfYrAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADDUJSg/f/u8UAMlPA2AADO/3uBjikAKgdgAAgYAAAAAAAoAB4AAByAAgDAASgAAKAoAGUA4BRwfxaRci8Jvw5Wf477/y/P+ZsdaGJhjRToEuC/5rxDk/aDRibL/1t9BP5jPB3Fy4V5vah5eZE///7Oux9v+ev3e16fV341eV7yinlZ84vJK+b1g/zx71/e/XrPPz/f8vefX/n9/yO/mdeTzMXhCTzx5XM1n1+886zjuX/+1Fa3lxZfn1uzn+10bDdztNvraLcz7bzTPs/RPuVog9u3Rvcfrbrd2uHr1/NoP8/j8aUpz9xOaNLgmZGDsBndp+eYfv8e3ZfXoOOIQSfOZuKsxMeZ+DBGXaPOhLx8iaf7Lebffsbz55eQ46QMFBppYNRww0HZDz7wYA40MAIEBqBGlxBoBgCEAEBAES2FjBSVJYrcQt+VEidu4nrx5wd33tEsADUAEsAbgw94QddAJBmZYpUtbJdqX/T44N/+4rc/0vtDLPpoF4UoRxDAHoGv3hV1gainAFVQZZDkpf7pyezrq3/3m8Xzk+WmxwV7DF6gECoAyBUECfC46HUJQQwC5ESXBGQpfjzlp9PhQp04EIhBEg0ARuDANwfnne+F1nBSAQUKUiloUIDhxBpCAwyAEikgAajEIABPeBt10FBNg8I3ADS5yJRhZWxgQwJKJdAGBcDUSsfavBzCB+UjaV8vW7ZBgtLkQESiAqtqbWQBUFNIGwA1AKb6UjJ2o92FMNKBBg48cOGCyhoUjRx1DcHei5/F7w80C6AgldFYZSyjq2IWlYqx1qxnlrKOhxq1GpUalzq9tmw81bAVHwdEAAMCKqCAbSVuabtgh7KX3Iu2Nxe7utp121y2lJ25Ddw1i9dRGkMjAtJP4TW3Q3WUsBSLtKAlWBGrD2uLFdKSsATrVXBIPIquih9AweMFX1O9z+zo7Fh2R2fH0o7OjofsuE/jPo7JarRptHa0uUa7dry2ucYk1/uTvooeivsOnzP7Nkfv1DvbF7Y/qM/Vp+p/bZ/YbpNsb13dWo/+Nklv6/RZcAe26pbxLZqCaRlznzUjZmwzalrEDHHGMveB05K+BTdgAwA="
+    "guide-reslice-plate-switch-dark": "data:image/webp;base64,UklGRuoDAABXRUJQVlA4TN0DAAAvF4AEEM1VICICHghgE90GAIDv/+9eXt+6NW3SqY21a6sUA8MGhgEFDAAAAAAAAAAAAAAAAAAAAACAJ4NOKslLpUmbvLu7//4/7QAA4IEYrcFSAACc/3f+mald1tKLXhQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUASRgFgAZNabezwQFAXaCQCA8z/nPm+VtfYrAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADDUJSg/f/u8UAMlPA2AADO/3uBjikAKgdgAAgYAAAAAAAoAB4AAByAAgDAASgAAKAoAGUA4BRwfxaRci8Jvw5Wf477/y/P+ZsdaGJhjRToEuC/5rxDk/aDRibL/1t9BP5jPB3Fy4V5vah5eZE///7Oux9v+ev3e16fV341eV7yinlZ84vJK+b1g/zx71/e/XrPPz/f8vefX/n9/yO/mdeTzMXhCTzx5XM1n1+886zjuX/+1Fa3lxZfn1uzn+10bDdztNvraLcz7bzTPs/RPuVog9u3Rvcfrbrd2uHr1/NoP8/j8aUpz9xOaNLgmZGDsBndp+eYfv8e3ZfXoOOIQSfOZuKsxMeZ+DBGXaPOhLx8iaf7Lebffsbz55eQ46QMFBppYNRww0HZDz7wYA40MAIEBqBGlxBoBgCEAEBAES2FjBSVJYrcQt+VEidu4nrx5wd33tEsADUAEsAbgw94QddAJBmZYpUtbJdqX/T44N/+4rc/0vtDLPpoF4UoRxDAHoGv3hV1gainAFVQZZDkpf7pyezrq3/3m8Xzk+WmxwV7DF6gECoAyBUECfC46HUJQQwC5ESXBGQpfjzlp9PhQp04EIhBEg0ARuDANwfnne+F1nBSAQUKUiloUIDhxBpCAwyAEikgAajEIABPeBt10FBNg8I3ADS5yJRhZWxgQwJKJdAGBcDUSsfavBzCB+UjaV8vW7ZBgtLkQESiAqtqbWQBUFNIGwA1AKb6UjJ2o92FMNKBBg48cOGCyhoUjRx1DcHei5/F7w80C6AgldFYZSyjq2IWlYqx1qxnlrKOhxq1GpUalzq9tmw81bAVHwdEAAMCKqCAbSVuabtgh7KX3Iu2Nxe7utp121y2lJ25Ddw1i9dRGkMjAtJP4TW3Q3WUsBSLtKAlWBGrD2uLFdKSsATrVXBIPIquih9AweMFX1O9z+zo7Fh2R2fH0o7OjofsuE/jPo7JarRptHa0uUa7dry2ucYk1/uTvooeivsOnzP7Nkfv1DvbF7Y/qM/Vp+p/bZ/YbpNsb13dWo/+Nklv6/RZcAe26pbxLZqCaRlznzUjZmwzalrEDHHGMveB05K+BTdgAwA=",
+    "guide-vision-calib-01": "data:image/webp;base64,UklGRkwDAABXRUJQVlA4TD8DAAAvFwAEEM1VICICHgiAFtwGAID3/uXueidbc6eRNIZZZe1MYRaNmNWYdu02NgyAZctIAQBwMUAAMACgQFmmacokzZLGrLQWg9XYtpC7a1Bdu21Jm+Tu3r8EAAA8kLYgSgEAgPM/d9rQAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAVQL95HkhbFBoAAMD5n9umAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgvafB3KgxDUDAHD+vxfGJwBqBwDAFwAAAwAAEAAOABwgAAAAAAAAAACMBzDAHAQQAILJ1T8vRf7N8P82XyJ7AgLAEQI4gp4/OKFzGYIA4AQGh799vn/yK/Fxg1OG8xr9JT1N95/T+St6Vj1LX3tOz9Bf0NP0UYae5jzHSeID2AXYX+YQ5RjmU6dxjcZDNIl2Yq39nHbxeZr2+7TYPS1Cm6LpNJ3PEEeVg8ge2AFcnBNdwiUChEyIW7iEPfHhLgp3UXh9Y/N9x0HF6QQjZCJAIOERQ8IFYISYgAIKWz6O0mZv2PgdX39u2++fjZPa6ECEChEIgC9gAioILby/vN00Rgch3MSVEE7+4HDsjHd3vow+FHABAIQAQHuUx8aob6wBJo6Vk8fxDHcwVRh65jtKozi+jQEEIDjh16a4qd4x7wxAoWBa4rhUIrEUq00MDDSO8WkUxsE4HwACg4YYFAA44S9+mENcYIgeoIhAeAGbAIJGBQLAEdNluSyehEMYhAFaKG22Rm1UR/ViDncw6CVhHsR8KABwAoMWqVgus1AGwJVjNMcePt+x0C8y5vAolk6ulyAwABxBAGhImJWyAB0AEsf8H91C0JGKp5E0UUgAjJECCim1Kn7U/VPdq4pRAkUqqpKpa9TD1GrV1SqpCimgkAL4RLlsHi+Pp8dirHCtZNbdrBlbqq3gtm7ZenKsZNZkFrA8lsfT4+WyEQVw2GxudX4qpF8mdyz3yX+kdEqHZH9vyv8n25MNskzyCunX+bG5OWx9Hk0yz8Vg5BgGI8fw8xnrjN2MyvdnvHld43WGwcgxuMHIMQxGnkuT7PMg3l3uR1xNpsUcm8wO86zmydc1rZom02KOTeYR1y534g0A",
+    "guide-vision-calib-02": "data:image/webp;base64,UklGRhoFAABXRUJQVlA4TA4FAAAvF4AEEM1VICICHggAECQFAICZmZndvZu9vT37XSr3Jy8p+ofKo1cUJEh6IgAAAAAAAAAAAIIiIXrh1NU7FbyOgrvq2//vrtu73d2dnd3dnZkDAAB4IIA7bCYAAOf/vSRJk27d/u3g4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACcO1jXrE2XvPeeBwKUxTgCAHD+781Mspuf7W7XXQvnHA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOBA26Npd5Psz888D8QACVcEAOD8vw06RwDIWwAHQIADAAAAAEAAMAAAMAAEAIABEAAAcCAAcgBgBdifeGInMemXl7Y/l6f5L6L8LQGIO5kFT8UF/YqySs25+I2hQmqiUczOi1JC24vjhZgwIWb6/sH+71j5n5Aee2l+uf94f330+Ij92xTPy3c8KffYL3M8Lbe4d7nH7vUWd5Yp9m5T7C732Jla3Epb3M019kqNB6XGw1zjcVnjWX68Xgv5YgCPAHjALp9s3557I247+3C73ft5dfg85X4OxjCn+ziD12V+//d7Hv79O0f//8zf9To59xPDpqk28z2mqMPNEt5Mh2cCPEHgAUAUQQ065cEXHsd4lOG3Msb7OMZ1HH49jeX6NILXZSzW5xG8TyP6HAc/u1GNbpgSo7IYC7ZRqVOACqRAGqRIcgdTdR/44HMbzfZiYxttbqN2PXL3onMUXnXeZjY2c7Ga7u68r+uCrJwaIbUIAASYAIAiEB4CRz7CRMKUg2DQQ0gHJVKpSCWlBg1Dvw6PoIexyLgxQQ/UAYEAgjUESJI8UZklmOGvpzlTfeyc2jhbQ1tKvFtOIQlBslHdcPQqI4sEOJAOkCMIgibIAIpRw+TDZAPoKaw1Zt9ZPTXP5B7JPkGpgULsK81GZTecnCZSBClBRQAgGgS4Yx4D2ozawTjE2xtkkEVIfcVjQpALtXE6aJCAEUilptQoMggJTggygCKABkAC6g4bYJKGJEsEWcJt4v37h33eGbZhmppd4uT+lTCPIfKGKxWg0kA7gBBooAElJPWGTonNDQlJOwBuZ7Ube/vkfr846YH6BElqR4UjDickZOKUASYQBJxAEkAAIWhQcqixsamCpEFyD/Hj2dmfX6rfV/acqpiKCKamTt85XRCbgihUyJB8hf8CUgEQUYgFwUKKDYgkFlcnh/II/vxklwJGs5hDkg0BUAeIJHWUWeIGNVKbqjYlTABNMMgwQGBreKOoLi5qcUUXE7pIbJmyw8I+XrzTqOZJ7V/Yk4U9n7KzoJakZrZ1X1cd2iACACJGDTM2qS2nI91+smk7i3s7/rOdya/9nDzb8e/bWc718LyeKC9ndlnO/HI/Ik+nDvMxaDsd1G65hjgBAAigyh9bu2sTuLZDvbZC3f342L1p3d3rst3nvO2f+3bmeZ+f592/fu6t2/995faxr9/f9o37297O0745Ldel2C4LvJDxBwKk4X7G3efoGN+PWqmEo4CwoLKoqojbC4RHrZAVmkpTq2ZYqxXnYmkuGpaqaatCVH73en+e6t1xfv8z+s9aca+B+1Ti400b3l63kgftkIPzkMPW57Ad8+un5NH6lMP1R47e1/z5Kfltu+bh+yU/ra/58fWag9dLvq3nfPk55Yv3OV/V09tkdB81cFfgKQ3fsfIrUq5IbcVqa52IrVRscYmVjlicfQm1xTlWMrq1jrlf8ehWyLFW4itkX5H4V2n8VuAB",
+    "guide-vision-calib-03": "data:image/webp;base64,UklGRl4EAABXRUJQVlA4TFIEAAAvF4AEEM1VICICHgiAFhsHAID//n//J2nbtut1m82G2cBst9kw2DCGgYG5wdgGDAwDAAAAAAAAAAAAAJt1u95Nd3e9TpNc0rbXSy9tmiTJT//vAQAAHghaDGsHAMD5n3OT1v42AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADvte1PrgeCtkQ3AgBw/ue+dOYntQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAts1v5h4PpAAJVAQA4PzfBJ0jAOIvgANAwAEAAAAAQABYAAAMAAEAgAEIAAA4CIA4ALAC7E9U2kkKv1r45zb8TeE3FTugWlBggQbQIAWsYaAMrIWquJBEViWJZfmYkX9r+M/w9gY8vKCPT+l8ZOcbOt/b+cHOz3R+p/Mbne+856v5O7945lc6P9G5h/NjO/fofBvmyzqfwOPd+sDhFuCGwZ0o90281ODCcRg4LBw1HR06Wu2I0zE6/49i3KMqYwdGmw5LRgNHBS+olzbet+SOwY0mEmM8ErHYlPCb6DdxXMKBiE2giU4T99YjjE6MSjglFibOmwhJkE3UiZsYDJBqI1aBM8s+NBoaBP2Bg6ETlCFLPe54/b5U98Ox46fjh9ENesIzZKEbOVAGKTYoppZqTgQzlkNBNAsWIAECABERwdDFPIJZ06PsedjH8W/WYNZlsAGg2DjYqBLFYNUKrUJlUSBSlAOf2AdujotRwah5NFdnwG7MRIIU0ERJZB1xH5RQAYL7a+y+gxc5SsUQ/Gpcf3FngYBEReIcyAQWtAFAF3JFuoYGmBLUrY2HKx6s4I1IhFGEru14/juevaOzoIEWJMpTUbABBBABgEXCEqqFasR0KIzCxn5xiIo9dou6KlSNQMQsIweMYzkqiRSACgAirkyLqyjlzvpzHr15HI0xYKRDq/Pj9KzBWUqZFLcqqaqHkQ8aASKACBAUUSuJZqMm8zg6Pw5+/rh/37yft+H/H91/t99/PvyjJkfJQAT1qcqQGGKKGAQAoOIKU0xRC4aM40/jvNXPm3Xc5HFczgpHLVRhCGWmuAUGAVtiMMQBhkZtLm2kbcQWaZvaTdvtnG56usJpwzaXZqFRGwdNaqvagCgiACqGIWxvhRyMR+gR8XB7AA/qMe3BcEAOhyPo4fQIzsH2qHKUaYAmEAQQAfCN+I56Rbxiu9FuxA1mK7PLZktmrzs7JxtwU9hbBlvDlp2raq4a3jX5hkqRr2znNViP5/m7avK7yn93+c8u977KuXYNv1cdfr+r+/lX+59XDb5XOc9V3rNr/K7y313Oc5V77/KfXdP76zne86rgS5fPZM/L9FlP43uld+107yvt68rRvfP/9cyT65l/P8/sfZ7Z/7zy9Hql/d3p3jv9a6V/rzy7dnrPSv9ZOXn2U7LmRZFPAj+KfJTNm2zWVcGsorOKZuWdle+sbM/Km1U0q2CW3Fmys7ayWbKzyp1VNm+qfBD4AQ==",
+    "guide-vision-calib-04": "data:image/webp;base64,UklGRuADAABXRUJQVlA4TNQDAAAvF8AEEM1VICICHghgF+MGAIDvT5KX1+QlSXOZstoZg4IBHTAGK1AwAAAAAAAAAAAAAAAAYAB0Y6CK2Yx1OxdMz/KSuyaX5O79L7ftBgDggcBusa0AAJz/9597bpesTTsMwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwbk2XJy9tkt7fAzHcYe0AADj/7zTtbvsMBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADbepOc3wMxQKMaAAA4/0+wDAKA3g8DAAgAAAAAAAAQAPQDAADgHUABAAAAADBIAAYAuB4wFe4S+PLxE+Fk8G0A8IeBwDI4YADAFHLsBYDxP+J3jz/CXuCU4pzhkmImmDbGVJg2xkyomWJmmDbFTDCnGDPGReHs40TYM3Z7HHw7nmE5xzJzRowR20gwbIwRkRFiWImhMDKMGRk5RoElxxLiCBwYOwCBUAmNVAlVFCgRgYIEUnEKBdiCeAIF5CIDBRIIAJZVqDWzb+O68LaIdQm3TbSWEue0C9obb++8XWt5q+WK9trt0u05LQYHABO1EHubPaZ0+Qrnl1i+3OXlvMIFqYhoudpLtVdaLnJ6QZsTc7U5kQEBYGLRlcNDd6m7S/v+0fW/tP3HLg9NxH22uywfkh8RhUu2H26Dmxq3ySpiECwAh10pj3XoDqfhcLJjHUyUMeJ3xK/S+rIN2jZMP4mHmBY53WX7XGgUMAyAf2H2LjuVqCxPYyPKV4V2eeaiSuuybbINagACwBECEeGVVub2sf+6OU+L4bU4Ln1dVFlknUwBcIwcjkKokaIprPpt6Laqn+5z0zrI0oLSnAjAX3DAAA6CEjlOCCl8iiWKQ/FcqEH7wXsVqAAO3qupdYnXST2n8DkF6+KvSzAvwVTcvwHj0F1Pq+9bfb1hvIjx4I4X736S8+ZtG2AiI9cl//ffdDr9k0x/qfkl51cwTf5tc27NjLH7gX4juG1ybOF9k9Mk/k/uvsEAJmM6dCu9dXq05jiaVM1xNKvaRLVRtd1KP6p6S3Wv6hbdo4fWbQAKgGWx7a7Wl5/W55/SHz9l6/NTerirPn6qGZ7anJ7aDE9tTk+tT0+th7tsN9w1HO862brOprfDx2wyAKAN3m3Uput4Wl1HVm9n6jqyqiOreqauIw91PVLXkXWOXOfIdR65bXmarZ9js7HzJqeB9w73lXMrnVgilhZlS0ylE2VLHJYWdon4jvimIz59/o73X3/iy+W59THurHoDH4NHj2uH9T8t1lbWJsdaHa61LXU15AF8gAJerNpYlUCyKo8AyUggJ5YENuAFFA=="
   },
   "bundles": [
     {
@@ -10037,6 +10165,50 @@
       "versionId": "",
       "sha256": "1c3c143c56e436ebf117033b4f075d074bbe645fa63ebd76a1a403ac202e6320",
       "size": 43204
+    },
+    {
+      "kind": "guide",
+      "fileName": "vision-calib-01.compressed.webp",
+      "path": "assets/guides/vision-calib-01.compressed.webp",
+      "remotePath": "presets/assets/guides/vision-calib-01.compressed.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "ed86d3013001e4716b381eaa38ae422408c8921c37bb37d8a7c278e7feee17d3",
+      "size": 76762
+    },
+    {
+      "kind": "guide",
+      "fileName": "vision-calib-02.compressed.webp",
+      "path": "assets/guides/vision-calib-02.compressed.webp",
+      "remotePath": "presets/assets/guides/vision-calib-02.compressed.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "985967edbd3a56d17c8e2f35bf00f2342b38607059ffc56e5daf54963375ecae",
+      "size": 100524
+    },
+    {
+      "kind": "guide",
+      "fileName": "vision-calib-03.compressed.webp",
+      "path": "assets/guides/vision-calib-03.compressed.webp",
+      "remotePath": "presets/assets/guides/vision-calib-03.compressed.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "f6e62f4475ff68221b0f20ff9a0bb85e85459888db8bfc4052145176094ff760",
+      "size": 122206
+    },
+    {
+      "kind": "guide",
+      "fileName": "vision-calib-04.compressed.webp",
+      "path": "assets/guides/vision-calib-04.compressed.webp",
+      "remotePath": "presets/assets/guides/vision-calib-04.compressed.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "614ec0cc051de804d00ee6f9f22d441078e920860d1eee1118e38da998daa75c",
+      "size": 60552
     }
   ],
   "generatedAtByFile": {

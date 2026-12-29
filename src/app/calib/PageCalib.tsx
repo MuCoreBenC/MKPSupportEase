@@ -100,7 +100,7 @@ const STEPS: { id: Step; label: StringKey }[] = [
   { id: 'models', label: 'calib.tab.models' },
 ]
 
-/* 板面图案（新型 / EASE）走 calibPatterns.ts；这里只留与步骤和「打开模型」有关的口径 */
+/* 板面图案（Z 步的新型 / EASE）走 calibPatterns.ts；这里只留与步骤和「打开模型」有关的口径 */
 const PLATE = {
   z: {
     axis: 'z',
@@ -122,8 +122,25 @@ type OpeningModel = {
   id: string
 }
 
-/** 测试模型那一份图片教程（`presets/tutorials.toml` 的 id） */
+/** 测试模型 / 视觉粗校准两份图片教程（`presets/tutorials.toml` 的 id） */
 const TEST_MODEL_TUTORIAL_ID = 'test-model'
+const VISION_TUTORIAL_ID = 'vision-calib'
+
+/** 旧目录 / 还没同步时视觉粗校准退回的纯文字版教程（与 `tutorials.toml` 同内容） */
+const VISION_TUTORIAL_FALLBACK: TutorialViewDef = {
+  title: 'XY 笔尖视觉粗校准怎么用',
+  lead: '只打一块「粗略校准」板，多角度拍照导进来，让软件量出笔尖相对板子的偏移。',
+  steps: [
+    { text: '在切片软件里只打印「粗略校准」这一盘（校准板）即可。' },
+    { text: '打完后按打印机屏幕的「居中」；喷嘴还热，可能要等一会降温。' },
+    { text: '居中后按 Z 降低一点，再用手把笔尖轻轻拨下去，让它伸出来。' },
+    { text: '按住时笔尖可能一直在漏胶水：趁机从多个角度拍几张不同的照片（拍清四角和中心孔、板子对齐机器），传到电脑上。' },
+    { text: '回到这个窗口点「导入照片」把图片导进去，等软件识别出校准板。' },
+    { text: '点「点击放大预览」，用手点选笔尖的位置，再点「测量偏移」，确认建议补偿后「保存偏移」。' },
+  ],
+  note: '这套校准很不准确，只是粗略校准：适合自己改的模型（比如朱雀这类没有提供参考偏移值的）先取个大概；用正常机型时开发者已给参考偏移值，在上面微调就够了。',
+  pages: [],
+}
 
 /**
  * 开发台「打开模型 · 校验码对不上」那一格的对照样例（只摆出来给看，不动真缓存）。
@@ -197,6 +214,22 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
         steps: [{ text: tr('calib.tutorialPending') }],
         pages: [],
       }
+  const visionTutorial = tutorialById(catalog.tutorials, VISION_TUTORIAL_ID)
+  const visionTutorialView = visionTutorial === null ? null : localizeTutorial(visionTutorial, locale)
+  const visionTutorialForModal: TutorialViewDef =
+    visionTutorial !== null && visionTutorialView !== null
+      ? visionTutorialView
+      : VISION_TUTORIAL_FALLBACK
+  const visionTutorialFigures =
+    visionTutorial !== null && visionTutorialView !== null
+      ? tutorialFigures(
+        visionTutorial,
+        visionTutorialView,
+        catalog.assets,
+        catalog.catalogFiles,
+        catalog.assetLqip,
+      )
+      : []
 
   /*
    * 对准「正在使用的那一条」（AppState 的 activePreset 格）—— 与首页共用
@@ -522,6 +555,8 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   )
 
   const plate = step === 'models' ? null : PLATE[step]
+  /* XY 步只剩「新型」一个图案，不给多余的选择器；Z 步仍有新型 / EASE 可切 */
+  const stepPatterns = plate ? patternsFor(plate.axis) : []
 
   /*
    * 下缘的常驻件（a05 第十四轮，作者从抽卡页 14 号挑的）：气泡里只留
@@ -808,25 +843,29 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
             data-step={step}
             style={{ '--plate-aspect': `${patternDef?.mm.w ?? 1} / ${patternDef?.mm.h ?? 1}` } as CSSProperties}
           >
-            {/* 板面图案选择器：与步骤条同一套胶囊语言，默认「新型」，可切「EASE」及以后更多 SVG */}
+            {/* 板面图案选择器：只有多于一档时才出（现在只有 Z 步的新型 / EASE） */}
             <div className={s.patternBar}>
-              <span className={s.patternLabel}>{tr('calib.pattern.label')}</span>
-              <div className={s.patternSeg} role="group" aria-label={tr('calib.pattern.label')}>
-                {patternsFor(plate.axis === 'z' ? 'z' : 'xy').map((it) => (
-                  <button
-                    key={it.id}
-                    type="button"
-                    className={s.patternBtn}
-                    data-on={it.id === patternDef?.id}
-                    onMouseDown={noFocus}
-                    onClick={() =>
-                      setPatternByStep((prev) => ({ ...prev, [step]: it.id }))
-                    }
-                  >
-                    {tr(it.label)}
-                  </button>
-                ))}
-              </div>
+              {stepPatterns.length > 1 && (
+                <>
+                  <span className={s.patternLabel}>{tr('calib.pattern.label')}</span>
+                  <div className={s.patternSeg} role="group" aria-label={tr('calib.pattern.label')}>
+                    {stepPatterns.map((it) => (
+                      <button
+                        key={it.id}
+                        type="button"
+                        className={s.patternBtn}
+                        data-on={it.id === patternDef?.id}
+                        onMouseDown={noFocus}
+                        onClick={() =>
+                          setPatternByStep((prev) => ({ ...prev, [step]: it.id }))
+                        }
+                      >
+                        {tr(it.label)}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               {step === 'xy' && (
                 <button
                   type="button"
@@ -963,6 +1002,8 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
       {visionOpen && (
         <VisionCalibration
           onClose={() => setVisionOpen(false)}
+          tutorial={visionTutorialForModal}
+          tutorialFigures={visionTutorialFigures}
           presetRows={pickerRows}
           activeKey={
             sel.model !== null && sel.variant !== null && activeForSel !== null

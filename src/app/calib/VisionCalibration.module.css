@@ -99,6 +99,28 @@
   gap: 6px;
 }
 
+/* 教程入口：与预设选择器同借 Modal 标题栏动作槽，落在标题与预设之间 */
+.tutorialBtn {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.tutorialBtn:hover {
+  color: var(--text-1);
+  border-color: var(--accent-line);
+}
+
 /* 选择器借 Modal 标题栏的动作槽，落在 × 左边；列表向下展开，空间足、不被裁 */
 .presetRow {
   position: relative;
@@ -327,6 +349,20 @@
   color: #fff;
 }
 
+.thumbWarn {
+  position: absolute;
+  left: 10px;
+  bottom: 34px;
+  max-width: calc(100% - 20px);
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  white-space: normal;
+  background: rgb(150 32 28 / 88%);
+  color: #fff;
+}
+
 .thumbPlaceholder,
 .empty {
   display: flex;
@@ -428,6 +464,11 @@
 
 .zoomTip {
   opacity: 0.82;
+}
+
+.zoomWarn {
+  color: #ffb3ae;
+  font-weight: 600;
 }
 
 /* Custom right-click menu inside the zoom layer (replaces the browser menu). */

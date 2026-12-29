@@ -1,21 +1,18 @@
 /*
  * 把生成的板子坐标画成 SVG。
- * `src/calib/*.generated` 那两份坐标数据**不复制**：它是共享资产（263 KB），照旧直接 import。
+ * `src/calib/*.generated` 那些坐标数据**不复制**：是共享资产，照旧直接 import。
  */
 
 import { useEffect, useRef, type CSSProperties } from 'react'
 import * as precise from '../../calib/precise-calibration.generated'
 import * as zoffset from '../../calib/zoffset-calibration-v2.generated'
 import * as ease2Zoffset from '../../calib/ease2-zoffset.generated'
-import * as ease1Precise from '../../calib/ease1-precise.generated'
-import * as xyRing from '../../calib/xy-ring.generated'
 import s from './CalibPlate.module.css'
 
 /*
- * 一次性板的 THEMES 已由生成规格按下面 VAR_PATCHES 的定稿配色写死（浅色选中 #3a3a3a /
- * 深色 #5e5e5e，XY 选中 #1c1c1e / #f2f2f7），所以不需要再补 VAR_PATCHES —— 加新板只登记到这。
+ * 一次性板的 THEMES 已由生成规格按定稿配色写死，不需要再补 VAR_PATCHES —— 加新板只登记到这。
  */
-const PLATES = { zoffset, precise, 'ease2-zoffset': ease2Zoffset, 'ease1-precise': ease1Precise, 'xy-ring': xyRing }
+const PLATES = { zoffset, precise, 'ease2-zoffset': ease2Zoffset }
 
 export type PlateModel = keyof typeof PLATES
 

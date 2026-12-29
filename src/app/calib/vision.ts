@@ -2,11 +2,18 @@ import type { VisionFrame, VisionIssue, VisionMeasurement, VisionObservations, V
 
 export interface Shot {
   name: string
+  /** Identity of the source file so re-importing the same photo is a no-op. */
+  key?: string
   /** Object URL of the original, unmodified photo. */
   photo?: string
   analysis?: VisionResult<VisionFrame>
   /** Tip picked by the operator on the original photo (normalized [0,1]). */
   picked?: VisionPoint
+}
+
+/** Same name, size and modification time => same source photo. */
+export function fileKey(file: File): string {
+  return `${file.name}\u0000${file.size}\u0000${file.lastModified}`
 }
 
 type Homo = readonly number[]
@@ -35,6 +42,11 @@ export function photoToBoard(p: VisionPoint, frame: VisionFrame): VisionPoint {
   const x = (r1 * D - B * r2) / det
   const y = (A * r2 - r1 * C) / det
   return [(1 + x / frame.half) / 2, (1 - y / frame.half) / 2]
+}
+
+/** A fit that corroborates too few locator marks is likely a mis-match. */
+export function suspect(frame: VisionFrame): boolean {
+  return frame.confidence < 0.85
 }
 
 export function reason(shot: Shot): VisionIssue | null {

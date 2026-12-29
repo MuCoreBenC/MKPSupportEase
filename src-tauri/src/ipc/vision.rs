@@ -28,6 +28,14 @@ pub async fn analyze_xy_photo(data: String) -> Analysis<Frame> {
 }
 
 #[tauri::command]
+pub async fn analyze_xy_photo_tuned(data: String, level: Option<usize>) -> Analysis<Frame> {
+    tauri::async_runtime::spawn_blocking(move || vision::analyze_tuned(&data, level))
+        .await
+        .unwrap_or(Err(Issue::Image))
+        .into()
+}
+
+#[tauri::command]
 pub fn measure_xy(observations: Observations) -> Analysis<Measurement> {
     vision::measure(observations).into()
 }

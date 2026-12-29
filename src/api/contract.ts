@@ -4778,6 +4778,10 @@ export interface VisionFrame {
   contact: VisionPoint | null
   mapNorm: number[]
   half: number
+  /** Projected outer frame + locator contours in normalized photo coordinates. */
+  outline: VisionPoint[][]
+  /** Corroborated locator fraction in [0,1]; low values mean a weak fit. */
+  confidence: number
 }
 export type VisionIssue = 'image' | 'size' | 'clutter' | 'board' | 'ambiguous' | 'hole'
   | 'axis' | 'views' | 'inconsistent' | 'outside' | 'desktop' | 'failed' | 'contact'

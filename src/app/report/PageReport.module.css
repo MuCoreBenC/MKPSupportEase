@@ -453,6 +453,13 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  /*
+   * ★ 固定整数行高：原来高度由 `padding + 10.5px 字号的行高` 凑出来（小数像素），
+   * 每一行底下那条 1px 横线就落到不同的亚像素 y 上，高 DPI 抗锯齿后有的 1px、有的 2px
+   * （作者：「这个线为什么有的粗有的细」）。行高钉成整数后，每组的横线起点小数部分
+   * 完全一致，粗细就统一了。
+   */
+  height: 34px;
   margin: 0;
   padding: 12px 18px 6px;
   border: 0;
@@ -479,13 +486,23 @@
   white-space: nowrap;
 }
 
-/* 日期行底下那条横线 */
-.dayRow::after {
-  content: '';
+/* 日期行底下那条横线：显式 1px 元素（排在折叠箭头与条数之间） */
+.dayLine {
   flex: 1;
+  min-width: 0;
   height: 1px;
   margin-left: 2px;
   background: var(--line);
+}
+
+/* 这一天有多少条记录：右端一个数字，悬停给出完整句（复用 report.side.count） */
+.dayCount {
+  flex-shrink: 0;
+  margin-left: 10px;
+  color: var(--text-3);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 折叠箭头 */

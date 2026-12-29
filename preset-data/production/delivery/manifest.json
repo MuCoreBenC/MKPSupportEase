@@ -164,8 +164,8 @@
       "machineId": "",
       "fileName": "calibration_models.toml",
       "relativePath": "assets/calibration/calibration_models.toml",
-      "sha256": "ebb449d2c19e0b6b9336125f484a76089e43370ca060d15cf82b2e02d8ce85be",
-      "size": 20443
+      "sha256": "b9045b186f81ab13d1cac66bb727b0813c2171ea7da08bbae87d8b0a3f9e5fa5",
+      "size": 20016
     },
     {
       "id": "a1-bbs-02-010",
@@ -319,6 +319,42 @@
       "relativePath": "assets/guides/reslice-plate-switch-dark.compressed.webp",
       "sha256": "1c3c143c56e436ebf117033b4f075d074bbe645fa63ebd76a1a403ac202e6320",
       "size": 43204
+    },
+    {
+      "id": "guide-vision-calib-01",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "vision-calib-01.compressed.webp",
+      "relativePath": "assets/guides/vision-calib-01.compressed.webp",
+      "sha256": "ed86d3013001e4716b381eaa38ae422408c8921c37bb37d8a7c278e7feee17d3",
+      "size": 76762
+    },
+    {
+      "id": "guide-vision-calib-02",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "vision-calib-02.compressed.webp",
+      "relativePath": "assets/guides/vision-calib-02.compressed.webp",
+      "sha256": "985967edbd3a56d17c8e2f35bf00f2342b38607059ffc56e5daf54963375ecae",
+      "size": 100524
+    },
+    {
+      "id": "guide-vision-calib-03",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "vision-calib-03.compressed.webp",
+      "relativePath": "assets/guides/vision-calib-03.compressed.webp",
+      "sha256": "f6e62f4475ff68221b0f20ff9a0bb85e85459888db8bfc4052145176094ff760",
+      "size": 122206
+    },
+    {
+      "id": "guide-vision-calib-04",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "vision-calib-04.compressed.webp",
+      "relativePath": "assets/guides/vision-calib-04.compressed.webp",
+      "sha256": "614ec0cc051de804d00ee6f9f22d441078e920860d1eee1118e38da998daa75c",
+      "size": 60552
     }
   ]
 }

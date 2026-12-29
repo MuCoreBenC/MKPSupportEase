@@ -584,6 +584,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     b.invoke_handler(tauri::generate_handler![
         ipc::get_calib_models,
         ipc::vision::analyze_xy_photo,
+        ipc::vision::analyze_xy_photo_tuned,
         ipc::vision::measure_xy,
         ipc::open_model,
         // 打开这份模型所在的文件夹（在访达 / 资源管理器里选中它）/ 清掉本机这一份
@@ -848,6 +849,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     b.invoke_handler(tauri::generate_handler![
         ipc::get_calib_models,
         ipc::vision::analyze_xy_photo,
+        ipc::vision::analyze_xy_photo_tuned,
         ipc::vision::measure_xy,
         ipc::open_model,
         ipc::reveal_model_file,

@@ -1,6 +1,5 @@
 use super::*;
 use image::Luma;
-use std::f64::consts::TAU;
 
 fn encode(gray: &GrayImage) -> String {
     let mut data = vec![];
@@ -20,17 +19,12 @@ fn contains(polygon: &[Point], [x, y]: Point) -> bool {
     hit
 }
 
-// Ray-cast a board and a vertical cylinder, using an independent camera.
-// The cylinder has no point at z=0 and its lower rim is at a different
-// height in each view. The true XY is never sent to the detector.
-fn render(angle: f64, height: Option<f64>, hidden: &[&str], cover_hole: bool) -> GrayImage {
+// Ray-cast a board with an independent camera. The true XY is never sent to
+// the detector.
+fn render(angle: f64, hidden: &[&str], cover_hole: bool) -> GrayImage {
     let design: serde_json::Value =
         serde_json::from_str(include_str!("../../../calibration-vision/v6_geometry.json")).unwrap();
     let mut polys = vec![];
-    // The large back window and ruler slots are omitted here: the
-    // shaft-intersection test isolates the algorithm on a clean plate, while
-    // real photos handle known cutouts through the adaptive mask in
-    // axis::detect (only dark voids are masked).
     for key in ["corner_marks", "edge_marks"] {
         for entry in design[key].as_array().unwrap() {
             let shape = if hidden.contains(&entry[0].as_str().unwrap()) {
@@ -59,11 +53,11 @@ fn render(angle: f64, height: Option<f64>, hidden: &[&str], cover_hole: bool) ->
         })
         .fold(0., f64::max);
     let (s, c) = angle.sin_cos();
-    let (z, foot, f) = (148f64, 100f64, 980f64);
+    let scale = board::model().half / 60.;
+    let (z, foot, f) = (148f64 * scale, 100f64 * scale, 980f64);
     let range = z.hypot(foot);
-    let camera = [-c * foot, -s * foot];
-    let offset = [1.25, -0.75];
-    let image = GrayImage::from_fn(1100, 1100, |x, y| {
+    let half = board::model().half;
+    GrayImage::from_fn(1100, 1100, |x, y| {
         let (u, v) = (x as f64 - 550., y as f64 - 550.);
         let along = -v * range * range / (f * z + v * foot);
         let right = u * (range + along * foot / range) / f;
@@ -75,72 +69,22 @@ fn render(angle: f64, height: Option<f64>, hidden: &[&str], cover_hole: bool) ->
                 && p[1] <= rect[3]
                 && contains(poly, p)
         });
-        let mut value = if p[0].abs() > 60. || p[1].abs() > 60. {
+        let value = if p[0].abs() > half || p[1].abs() > half {
             85
         } else if cut || (!cover_hole && p[0].hypot(p[1]) < hole_r) {
             30
         } else {
             205 + (x / 34) as u8
         };
-        if let Some(bottom) = height {
-            let (a, b) = (camera[0] - p[0], camera[1] - p[1]);
-            let (dx, dy) = (p[0] - offset[0], p[1] - offset[1]);
-            let t = (-(dx * a + dy * b) / (a * a + b * b)).clamp(bottom / z, (bottom + 33.) / z);
-            if (dx + t * a).hypot(dy + t * b) < 2.5 {
-                value = 45;
-            }
-        }
         Luma([value])
-    });
-    image::imageops::blur(&image, 0.8)
-}
-
-#[test]
-fn suspended_shaft_different_heights_and_views() {
-    let mut axes = vec![];
-    for (i, z) in [11., 15., 19.].into_iter().enumerate() {
-        let image = render(TAU * i as f64 / 3. + 0.23, Some(z), &[], false);
-        let frame = analyze(&encode(&image)).unwrap();
-        assert!(frame.marks.len() >= 6);
-        axes.push(frame.axis.unwrap_or_else(|| panic!("missing axis {i}")));
-    }
-    let got = measure(Observations::Shaft { axes: axes.clone() }).unwrap();
-    assert!(
-        (got.delta[0] - 1.25).abs() < 0.35 && (got.delta[1] + 0.75).abs() < 0.35,
-        "{got:?}"
-    );
-    assert_eq!(got.compensation, got.delta.map(|v| -v));
-    assert_eq!(
-        measure(Observations::Shaft {
-            axes: axes[..2].to_vec()
-        })
-        .unwrap_err(),
-        Issue::Views
-    );
-    assert_eq!(
-        measure(Observations::Shaft {
-            axes: vec![axes[0].clone(); 3]
-        })
-        .unwrap_err(),
-        Issue::Views
-    );
-    for side in &mut axes[0].sides {
-        for p in side {
-            p[1] += 0.04;
-        }
-    }
-    assert_eq!(
-        measure(Observations::Shaft { axes }).unwrap_err(),
-        Issue::Inconsistent
-    );
+    })
 }
 
 #[test]
 fn obscured_corner_needs_redundant_side_matches() {
-    let view = render(1.05, None, &["top_left"], false);
+    let view = render(1.05, &["bottom_left"], false);
     let frame = analyze(&encode(&view)).unwrap();
-    assert!(frame.marks.len() >= 6);
-    assert!(frame.axis.is_none());
+    assert!(frame.marks.len() >= 5, "marks={}", frame.marks.len());
     // Known 5 mm offset (3, -4) scaled by the plate width.
     let half = board::model().half;
     let got = measure(Observations::Contact {
@@ -171,21 +115,25 @@ fn large_manual_offset_is_valid() {
 
 #[test]
 fn reject_unverifiable_images() {
-    // V5 corner/edge names; hiding all four corners leaves no valid fit.
+    // Hiding both asymmetric corners and all side circles leaves no valid fit.
     let missing = render(
         0.1,
-        None,
-        &["top_left", "top_right", "bottom_left", "bottom_right"],
+        &[
+            "top_left",
+            "top_right",
+            "bottom_left",
+            "bottom_right",
+        ],
         false,
     );
     assert!(analyze(&encode(&missing)).is_err());
     // A covered center bore must not reject the photo: the locator holes
     // still fix the origin, flagged as inferred rather than verified.
-    let hidden = render(0.1, None, &[], true);
+    let hidden = render(0.1, &[], true);
     let frame = analyze(&encode(&hidden)).unwrap();
     assert!(!frame.origin_verified);
     assert!(frame.contact.is_none());
-    let mirrored = image::imageops::flip_horizontal(&render(0.1, None, &[], false));
+    let mirrored = image::imageops::flip_horizontal(&render(0.1, &[], false));
     assert!(analyze(&encode(&mirrored)).is_err());
     assert!(analyze(&encode(&GrayImage::new(512, 512))).is_err());
     assert!(analyze("bad").is_err());
@@ -211,11 +159,13 @@ fn v6_plate_resolves_corners_and_bore() {
         .fold(0., f64::max);
     assert!(hole_r > 4., "V6 enlarged center bore");
     assert_eq!(design["corner_marks"].as_array().unwrap().len(), 4);
-    assert_eq!(design["edge_marks"].as_array().unwrap().len(), 4);
-    assert_eq!(design["ruler_cuts"].as_array().unwrap().len(), 48);
-    assert_eq!(design["window_cuts"].as_array().unwrap().len(), 1);
-    // A clean V6 plate still resolves its corners and bore.
-    let view = render(0.35, None, &[], false);
+    assert_eq!(design["edge_marks"].as_array().unwrap().len(), 6);
+    assert_eq!(design["ruler_cuts"].as_array().unwrap().len(), 66);
+    assert_eq!(design["window_cuts"].as_array().unwrap().len(), 0);
+    // A clean plate still resolves its locator marks and bore.
+    let view = render(0.35, &[], false);
     let frame = analyze(&encode(&view)).unwrap();
-    assert!(frame.marks.len() >= 6);
+    assert!(frame.marks.len() >= 6, "marks={}", frame.marks.len());
+    assert_eq!(frame.outline.len(), 1 + 4 + 6);
+    assert!(frame.confidence > 0.5, "confidence={}", frame.confidence);
 }

@@ -2831,6 +2831,7 @@ export default function PageReport({
           )}
           {days.map((day) => {
             const collapsed = collapsedDays.has(day)
+            const count = byDay.get(day)?.length ?? 0
             return (
               <li key={day}>
                 <button
@@ -2868,6 +2869,10 @@ export default function PageReport({
                   >
                     <path d="M6 15l6-6 6 6" />
                   </svg>
+                  <span className={s.dayLine} aria-hidden="true" />
+                  <span className={s.dayCount} title={tr('report.side.count', { n: count })}>
+                    {count}
+                  </span>
                 </button>
                 {!collapsed && (
                   <ul className={s.dayList}>

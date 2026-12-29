@@ -225,3 +225,83 @@ text = '按结果回到校准页调整，再打一遍确认。'
 textEn = 'Adjust on the calibration page and print again to confirm.'
 textJa = '結果に合わせてキャリブレーションページで調整し、もう一度印刷して確認します。'
 textTw = '依結果回到校準頁調整，再打一遍確認。'
+
+[[tutorials]]
+id = 'vision-calib'
+name = 'XY 笔尖视觉粗校准怎么用'
+title = 'XY 笔尖视觉粗校准怎么用'
+titleEn = 'How to use visual XY tip calibration'
+titleJa = 'XY ペン先の画像粗校正の使い方'
+titleTw = 'XY 筆尖視覺粗校準怎麼用'
+lead = '只打一块「粗略校准」板，多角度拍照导进来，让软件量出笔尖相对板子的偏移。'
+leadEn = 'Print only the “Coarse calibration” plate, take photos from several angles and import them so the app measures the tip offset.'
+leadJa = '「粗略校正」プレートだけを印刷し、多角度から撮影して読み込むと、プレートに対するペン先のズレを測定します。'
+leadTw = '只打一塊「粗略校準」板，多角度拍照匯進來，讓軟體量出筆尖相對板子的偏移。'
+note = '这套校准很不准确，只是粗略校准：适合自己改的模型（比如朱雀这类没有提供参考偏移值的）先取个大概；用正常机型时开发者已给参考偏移值，在上面微调就够了。'
+noteEn = 'This is only a rough calibration and is quite inaccurate: use it to get a ballpark for custom models (such as Zhuque, where no reference offsets are provided). For standard machines, the developer already supplies reference offsets — just fine-tune from those.'
+noteJa = 'これはあくまで粗い校正で、精度は高くありません。朱雀などリファレンスオフセットが提供されていない自作モデルで目安を得るのに向いています。標準機種では開発者が基準値を用意しているので、そちらを微調整してください。'
+noteTw = '這套校準很不準確，只是粗略校準：適合自己改的模型（例如朱雀這類沒有提供參考偏移值的）先取個大概；用正常機型時開發者已給參考偏移值，在上面微調就夠了。'
+
+[[tutorials.steps]]
+text = '在切片软件里只打印「粗略校准」这一盘（校准板）即可。'
+textEn = 'In the slicer, print only the “Coarse calibration” plate.'
+textJa = 'スライサーでは「粗略校正」のプレートだけを印刷します。'
+textTw = '在切片軟體裡只列印「粗略校準」這一盤（校準板）即可。'
+
+[[tutorials.steps]]
+text = '打完后按打印机屏幕的「居中」；喷嘴还热，可能要等一会降温。'
+textEn = 'When it finishes, press “Home” on the printer screen; the nozzle is still hot, so wait a moment for it to cool down.'
+textJa = '印刷終了後、プリンター画面の「ホーム」を押します。ノズルがまだ熱いので、少し冷めるまで待ってください。'
+textTw = '打完後按印表機螢幕的「居中」；噴嘴還熱，可能要等一會降溫。'
+
+[[tutorials.steps]]
+text = '居中后按 Z 降低一点，再用手把笔尖轻轻拨下去，让它伸出来。'
+textEn = 'After homing, lower Z a little, then gently push the tip down by hand so it extends.'
+textJa = 'ホーム後、Z を少し下げてから、手でペン先をそっと押し出します。'
+textTw = '居中後按 Z 降低一點，再用手把筆尖輕輕撥下去，讓它伸出來。'
+
+[[tutorials.steps]]
+text = '按住时笔尖可能一直在漏胶水：趁机从多个角度拍几张不同的照片（拍清四角和中心孔、板子对齐机器），传到电脑上。'
+textEn = 'The tip may keep dripping glue while pressed down: take several photos from different angles (make all four corners, the center hole and the plate alignment clear) and copy them to your computer.'
+textJa = '押したままペン先から接着剤が垂れ続けることがあります。その間に四隅・中心穴・プレートの位置関係がはっきり写るよう、複数の角度から数枚撮影してパソコンへコピーしてください。'
+textTw = '按住時筆尖可能一直在漏膠水：趁機從多個角度拍幾張不同的照片（拍清四角和中心孔、板子對齊機器），傳到電腦上。'
+
+[[tutorials.steps]]
+text = '回到这个窗口点「导入照片」把图片导进去，等软件识别出校准板。'
+textEn = 'Back in this window, click “Import photos” and wait for the app to detect the calibration plate.'
+textJa = 'このウィンドウに戻り「写真を読み込む」を押して、キャリブレーションプレートが認識されるまで待ちます。'
+textTw = '回到這個視窗點「匯入照片」把圖片導進去，等軟體辨識出校準板。'
+
+[[tutorials.steps]]
+text = '点「点击放大预览」，用手点选笔尖的位置，再点「测量偏移」，确认建议补偿后「保存偏移」。'
+textEn = 'Click “Click to enlarge preview” and pick the tip position by hand, then click “Measure offset” and “Save offset” once the suggested compensation looks right.'
+textJa = '「拡大プレビュー」をクリックしてペン先の位置を手で指定し、「オフセットを測定」→ 提案された補正値を確認して「オフセットを保存」を押します。'
+textTw = '點「點擊放大預覽」，用手點選筆尖的位置，再點「測量偏移」，確認建議補償後「儲存偏移」。'
+
+[[tutorials.pages]]
+asset = 'guide-vision-calib-01'
+caption = '切片软件里只打印「粗略校准」这一盘'
+captionEn = 'Print only the “Coarse calibration” plate in the slicer'
+captionJa = 'スライサーでは「粗略校正」のプレートだけを印刷'
+captionTw = '切片軟體裡只列印「粗略校準」這一盤'
+
+[[tutorials.pages]]
+asset = 'guide-vision-calib-02'
+caption = '打完按「居中」（等喷嘴降温），按 Z 降低一点、用手把笔尖拨下去'
+captionEn = 'After printing, press “Home” (wait for the nozzle to cool), lower Z a little and push the tip down by hand'
+captionJa = '印刷後に「ホーム」（ノズルの冷却を待つ）、Z を少し下げて手でペン先を押し出す'
+captionTw = '打完按「居中」（等噴嘴降溫），按 Z 降低一點、用手把筆尖撥下去'
+
+[[tutorials.pages]]
+asset = 'guide-vision-calib-03'
+caption = '笔尖按压时可能漏胶：多角度拍几张照片，传到电脑上'
+captionEn = 'The pressed tip may drip glue: take several photos from different angles and copy them to your computer'
+captionJa = '押したペン先から接着剤が漏れることがあります：多角度から数枚撮影してパソコンへ'
+captionTw = '筆尖按壓時可能漏膠：多角度拍幾張照片，傳到電腦上'
+
+[[tutorials.pages]]
+asset = 'guide-vision-calib-04'
+caption = '导入照片后等识别出校准板，点放大预览、手选笔尖位置，再测量并保存偏移'
+captionEn = 'After importing, wait for the plate to be detected, open the enlarged preview, pick the tip position, then measure and save the offset'
+captionJa = '読み込み後にプレート認識を待ち、拡大プレビューでペン先位置を指定してオフセットを測定・保存'
+captionTw = '匯入照片後等辨識出校準板，點放大預覽、手選筆尖位置，再測量並儲存偏移'

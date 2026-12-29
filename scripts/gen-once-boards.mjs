@@ -1,12 +1,11 @@
 /*
- * 一次性校准板（ease2-zoffset / ease1-precise）离线生成器。
+ * 一次性 Z 校准板（ease2-zoffset）离线生成器。
  *
  * 几何走 tools/stl-svg 的 clean core（重叠三角面并集 → 干净轮廓，字不发糊）。
  * 可点格子**直接从 STL 真实轮廓切出**，不自造矩形：
  * - ease2-zoffset：s111 是「横杠 + 上下各 10 个圆角矩形齿」的梳齿板，
  *   横杠和 s112 底板是连好线、不可点的骨架；从 s111 真实轮廓把 20 个齿
  *   各自裁成 pad，位置/圆角/宽窄全跟 STL 一致，点一格只亮一格。
- * - ease1-precise：按 spec 的 11 横 + 9 竖线热区注入 mark（与刻线重合）。
  *
  * 用法：node scripts/gen-once-boards.mjs
  */
@@ -31,14 +30,6 @@ const jobs = [
     out: join(ROOT, 'src/calib/ease2-zoffset.generated.ts'),
     hitRole: 'pad',
     cellMode: 'teeth',
-  },
-  {
-    name: 'ease1-precise',
-    stl: `${SRC}/校准模型-Precise EASE1svg.stl`,
-    spec: join(ROOT, 'scripts/calib/ease1-precise.spec.json'),
-    out: join(ROOT, 'src/calib/ease1-precise.generated.ts'),
-    hitRole: 'mark',
-    cellMode: 'xy-comb',
   },
 ]
 
@@ -167,116 +158,10 @@ function splitComb(comb, spec) {
   return { cells, bar }
 }
 
-/**
- * 从 XY 板 s36 / s37 的真实 E 形梳齿轮廓切出 11 横 + 9 竖共 20 条可点线
- * 以及两条不可点的连接条（s36 左侧竖梁 bar_left、s37 底部横梁 bar_bottom）：
- * 每条齿的 delta 按中心坐标匹配 spec 的 lines 标定值。
- */
-function linesFromXYComb(doc, spec, minX, maxY) {
-  const s36 = doc.shapes.find((s) => s.id === 's36')
-  const s37 = doc.shapes.find((s) => s.id === 's37')
-  const specs = (spec.hotspotGroups ?? []).filter((g) => g.kind === 'lines')
-  const out = []
-  const bars = []
-  const fmt = (v) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1))
-
-  const matchSpec = (g, center, axis) => {
-    let best = null
-    let bestD = Infinity
-    for (let i = 0; i < g.count; i += 1) {
-      const stlPos = g.start + g.step * i
-      const svgPos = axis === 'y' ? maxY - stlPos : stlPos - minX
-      const d = Math.abs(svgPos - center)
-      if (d < bestD) {
-        bestD = d
-        best = { id: `${g.prefix}${i}`, value: g.deltas[i], label: `${g.axis.toUpperCase()} ${fmt(g.deltas[i])}`, axis: g.axis }
-      }
-    }
-    return bestD < 0.6 ? best : null
-  }
-
-  // s36：竖梁右侧 x=10.54，横齿从 10.54 伸到各自末端；在 x=12 扫出 11 条齿的 y 区间
-  if (s36) {
-    const loop = s36.loops[0]
-    const barRight = 10.54
-    const yIv = intervalsAt(loop, 12, 'y').filter(([a, b]) => b - a > 1)
-    const g = specs.find((x) => x.horizontal)
-    if (g) {
-      yIv.forEach(([ya, yb], i) => {
-        const pts = clipRect(loop, barRight, ya, s36.bbox[2] + 0.5, yb)
-        if (pts.length < 3) return
-        const xs = pts.map((p) => p[0])
-        const ys = pts.map((p) => p[1])
-        const bbox = [round(Math.min(...xs)), round(Math.min(...ys)), round(Math.max(...xs)), round(Math.max(...ys))]
-        const m = matchSpec(g, (bbox[1] + bbox[3]) / 2, 'y')
-        if (!m) return
-        out.push({
-          ...m,
-          role: 'mark',
-          loops: [pts],
-          bbox,
-          w: round(bbox[2] - bbox[0]),
-          h: round(bbox[3] - bbox[1]),
-          area: round(shoelace(pts)),
-          z: s36.z,
-          points: pts.length,
-          locked: true,
-          calibrated: true,
-        })
-      })
-    }
-    // 左侧竖梁：x=7.54..10.54 的纯竖梁，role 'bar'（不可点、与底板不同色）
-    const spinePts = clipRect(loop, s36.bbox[0] - 0.5, s36.bbox[1] - 0.5, barRight, s36.bbox[3] + 0.5)
-    if (spinePts.length >= 3) bars.push(shapeOfPts('bar_left', 'bar', spinePts, s36.z))
-  }
-
-  // s37：底梁上沿 y=48，竖齿从各自顶端伸到 48；在 y=44 扫出 9 条齿的 x 区间
-  if (s37) {
-    const loop = s37.loops[0]
-    const barTop = 48
-    const xIv = intervalsAt(loop, 44, 'x').filter(([a, b]) => b - a > 1)
-    const g = specs.find((x) => !x.horizontal)
-    if (g) {
-      xIv.forEach(([xa, xb], i) => {
-        const pts = clipRect(loop, xa, s37.bbox[1] - 0.5, xb, barTop)
-        if (pts.length < 3) return
-        const xs = pts.map((p) => p[0])
-        const ys = pts.map((p) => p[1])
-        const bbox = [round(Math.min(...xs)), round(Math.min(...ys)), round(Math.max(...xs)), round(Math.max(...ys))]
-        const m = matchSpec(g, (bbox[0] + bbox[2]) / 2, 'x')
-        if (!m) return
-        out.push({
-          ...m,
-          role: 'mark',
-          loops: [pts],
-          bbox,
-          w: round(bbox[2] - bbox[0]),
-          h: round(bbox[3] - bbox[1]),
-          area: round(shoelace(pts)),
-          z: s37.z,
-          points: pts.length,
-          locked: true,
-          calibrated: true,
-        })
-      })
-    }
-    // 底梁：y=48..51 的纯横梁，role 'bar'（不可点、与底板不同色）
-    const beamPts = clipRect(loop, s37.bbox[0] - 0.5, barTop, s37.bbox[2] + 0.5, s37.bbox[3] + 0.5)
-    if (beamPts.length >= 3) bars.push(shapeOfPts('bar_bottom', 'bar', beamPts, s37.z))
-  }
-  return { cells: out, bars }
-}
-
 for (const j of jobs) {
   const spec = JSON.parse(readFileSync(j.spec, 'utf8'))
   const buf = readFileSync(j.stl)
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
-
-  // clean core 几何坐标基准：x_svg = x - minX，y_svg = maxY - y
-  const parsed = parseStl(ab)
-  reorient(parsed)
-  const minX = parsed.bbox[0]
-  const maxY = parsed.bbox[4]
 
   const cfg = mergeConfig(DEFAULTS, {
     geom: legacy.geom,
@@ -293,33 +178,22 @@ for (const j of jobs) {
   })
   const doc = buildDoc(ab, j.name, cfg)
 
-  let hotspots = []
-  if (j.cellMode === 'teeth') {
-    // 按几何找凸起的梳齿（新 STL 里 id 从 s111 变成 s191，不能认死 id）
-    const comb = doc.shapes.find(
-      (s) => s.z > 0.1 && s.w > 80 && s.w < 130 && s.h > 15 && s.h < 25,
-    )
-    if (!comb) throw new Error(`${j.name}: 找不到梳齿底板`)
-    const { cells, bar } = splitComb(comb, spec)
-    cells.sort((a, b) => a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0])
-    cells.forEach((c, i) => { c.index = i })
-    hotspots = cells
-    // 去掉原来的整块梳齿，换成 20 个 pad + 1 条中横杠，避免悬停整块描边
-    const at = doc.shapes.indexOf(comb)
-    const added = bar ? [bar, ...cells] : [...cells]
-    doc.shapes.splice(at < 0 ? doc.shapes.length : at, 1, ...added)
-    // 外框 s0 默认隐藏（保留在列表里可再切显隐）
-    const frame = doc.shapes.find((s) => s.id === 's0')
-    if (frame) frame.hidden = true
-  } else {
-    const { cells, bars } = linesFromXYComb(doc, spec, minX, maxY)
-    cells.sort((a, b) => a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0])
-    cells.forEach((c, i) => { c.index = i })
-    hotspots = cells
-    const added = [...cells, ...bars]
-    const firstGlyph = doc.shapes.findIndex((s) => s.role === 'glyph')
-    doc.shapes.splice(firstGlyph < 0 ? doc.shapes.length : firstGlyph, 0, ...added)
-  }
+  // 按几何找凸起的梳齿（新 STL 里 id 从 s111 变成 s191，不能认死 id）
+  const comb = doc.shapes.find(
+    (s) => s.z > 0.1 && s.w > 80 && s.w < 130 && s.h > 15 && s.h < 25,
+  )
+  if (!comb) throw new Error(`${j.name}: 找不到梳齿底板`)
+  const { cells, bar } = splitComb(comb, spec)
+  cells.sort((a, b) => a.bbox[1] - b.bbox[1] || a.bbox[0] - b.bbox[0])
+  cells.forEach((c, i) => { c.index = i })
+  const hotspots = cells
+  // 去掉原来的整块梳齿，换成 20 个 pad + 1 条中横杠，避免悬停整块描边
+  const at = doc.shapes.indexOf(comb)
+  const added = bar ? [bar, ...cells] : [...cells]
+  doc.shapes.splice(at < 0 ? doc.shapes.length : at, 1, ...added)
+  // 外框 s0 默认隐藏（保留在列表里可再切显隐）
+  const frame = doc.shapes.find((s) => s.id === 's0')
+  if (frame) frame.hidden = true
 
   const themes = {
     浅色: appPaletteOf(j.name, false),

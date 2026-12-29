@@ -13,7 +13,10 @@ import type { AxisLimit, AxisLimits } from '../../api/contract'
 import type { PresetPickerRow } from '../params/PresetPickerDrawer'
 import type { PresetState } from './usePreset'
 import { useCalibration } from './useCalibration'
-import { boardToPhoto, detection, observations, type Shot } from './vision'
+import { boardToPhoto, detection, fileKey, observations, suspect, type Shot } from './vision'
+import TutorialModal from '../guide/TutorialModal'
+import type { GuideFigureSpec } from '../guide/GuideImage'
+import type { TutorialViewDef } from '../guide/tutorials'
 import s from './VisionCalibration.module.css'
 
 /** Subset of the calibration state machine owned by PageCalib, so the visual
@@ -36,6 +39,9 @@ export interface VisionCalibHandle {
 }
 
 const MAX_SHOTS = 30
+/** Cap concurrent native analyses so dropping 30 photos queues work instead
+ * of saturating every blocking worker thread at once. */
+const MAX_CONCURRENT = 3
 const OFFSET_KEYS = {
   x: 'toolhead.offset.x',
   y: 'toolhead.offset.y',
@@ -120,8 +126,9 @@ function usePresetAtRow(row: PresetPickerRow | null): PresetState {
   return loaded !== null && loaded.key === row?.key ? loaded.state : IDLE_PRESET
 }
 
-/** Blue marks, green center-hole ellipse and the orange picked tip, drawn on
- * the enlarged photo inside the zoom preview. Normalized 0..1 coordinates. */
+/** Board outline (yellow), locator contours (red/orange), blue corroborated
+ * marks, green center-hole ellipse and the orange picked tip. Normalized 0..1
+ * coordinates on the enlarged photo inside the zoom preview. */
 function PhotoMarks({ frame, picked, zoomK, menuPoint }: {
   frame: VisionFrame
   picked?: VisionPoint
@@ -140,6 +147,12 @@ function PhotoMarks({ frame, picked, zoomK, menuPoint }: {
   return (
     <svg className={s.overlay} viewBox="0 0 1 1" preserveAspectRatio="none">
       <g fill="none" strokeWidth={u(0.0022)}>
+        {frame.outline.map((poly, i) => {
+          if (poly.length < 3) return null
+          // outline points are already normalized photo coordinates.
+          const d = poly.map(([x, y], j) => `${j ? 'L' : 'M'}${x} ${y}`).join(' ') + ' Z'
+          return <path key={i} d={d} stroke={i === 0 ? '#ffe14d' : '#ff6a5b'} strokeWidth={u(i === 0 ? 0.0028 : 0.0022)} />
+        })}
         {frame.marks.map((p, i) => {
           const [cx, cy] = toPhoto(p)
           return <circle key={i} cx={cx} cy={cy} r={u(0.009)} stroke="#54ceff" />
@@ -179,6 +192,24 @@ function PhotoMarks({ frame, picked, zoomK, menuPoint }: {
       </g>
     </svg>
   )
+}
+
+/** 教程入口：与 PresetPicker 同借 Modal 标题栏动作槽，落在标题与预设选择器之间。 */
+function TutorialButton({ label, onClick }: { label: string; onClick: () => void }) {
+  const slot = useModalHeadSlot()
+  const node = (
+    <button
+      type="button"
+      className={s.tutorialBtn}
+      data-debug-id="calib.vision.tutorial"
+      data-tip={label}
+      aria-label={label}
+      onClick={onClick}
+    >
+      <span>{label}</span>
+    </button>
+  )
+  return slot === null ? node : createPortal(node, slot)
 }
 
 /** 预设选择器：借 Modal 的标题栏动作槽落在 × 左边，下拉向下展开不被裁。
@@ -244,8 +275,11 @@ function PresetPicker({
   return slot === null ? node : createPortal(node, slot)
 }
 
-export default function VisionCalibration({ onClose, calib: activeCalib, presetRows, activeKey }: {
+export default function VisionCalibration({ onClose, tutorial, tutorialFigures, calib: activeCalib, presetRows, activeKey }: {
   onClose: () => void
+  /** 由 PageCalib 按当前语言算好的图片教程（与测试模型教程同源） */
+  tutorial: TutorialViewDef
+  tutorialFigures: readonly GuideFigureSpec[]
   /** 当前在用那份预设的偏移状态机；选了别份预设时由弹窗自己的那份接管 */
   calib: VisionCalibHandle
   /** 本机真有的预设列表（与校准页抽屉同一份数据） */
@@ -254,6 +288,7 @@ export default function VisionCalibration({ onClose, calib: activeCalib, presetR
   activeKey: string | null
 }) {
   const tr = useT()
+  const [tutorialOpen, setTutorialOpen] = useState(false)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const selectedRow = selectedKey === null
     ? null
@@ -266,6 +301,8 @@ export default function VisionCalibration({ onClose, calib: activeCalib, presetR
     ?? presetRows.find((r) => r.key === activeKey)?.fileName
     ?? null
   const input = useRef<HTMLInputElement>(null)
+  const activeAnalyses = useRef(0)
+  const analysisQueue = useRef<Array<() => Promise<void>>>([])
   const loadGeneration = useRef(0)
   const measureGeneration = useRef(0)
   const shotsRef = useRef<Shot[]>([])
@@ -335,29 +372,51 @@ export default function VisionCalibration({ onClose, calib: activeCalib, presetR
    * analyses and picked tips stay intact. Only unmount revokes object URLs. */
   async function load(files: File[]) {
     if (!files.length) return
+    const existing = new Set(shotsRef.current.map(shot => shot.key).filter(Boolean))
+    const fresh: File[] = []
+    for (const file of files) {
+      const key = fileKey(file)
+      if (existing.has(key)) continue
+      existing.add(key)
+      fresh.push(file)
+    }
+    if (!fresh.length) return
     const room = MAX_SHOTS - shotsRef.current.length
     if (room <= 0) {
       setLimit(true)
       return
     }
-    const accepted = files.slice(0, room)
-    setLimit(files.length > room)
+    const accepted = fresh.slice(0, room)
+    setLimit(fresh.length > room)
     const token = loadGeneration.current
     const firstNew = shotsRef.current.length
     const batch: Shot[] = accepted.map(file => ({
       name: file.name,
+      key: fileKey(file),
       photo: URL.createObjectURL(file),
     }))
     shotsRef.current = [...shotsRef.current, ...batch]
     setShots(shotsRef.current)
     setAnalysisPending(prev => prev + accepted.length)
 
-    // Start every native analysis independently. Tauri runs the CPU-heavy
-    // decoder in its blocking pool, while the UI remains free to switch shots,
-    // pick a point, or import another batch.
+    // Run analyses through a small concurrency gate: Tauri's blocking pool is
+    // CPU-bound, so queuing 30 photos beats launching 30 heavy jobs at once.
+    const pump = () => {
+      while (activeAnalyses.current < MAX_CONCURRENT && analysisQueue.current.length > 0) {
+        const next = analysisQueue.current.shift()!
+        activeAnalyses.current += 1
+        void next().then(() => {
+          activeAnalyses.current -= 1
+          pump()
+        }, () => {
+          activeAnalyses.current -= 1
+          pump()
+        })
+      }
+    }
     for (const [offset, file] of accepted.entries()) {
       const index = firstNew + offset
-      void (async () => {
+      analysisQueue.current.push(async () => {
         let analysis: VisionResult<VisionFrame>
         try {
           analysis = file.size > 24 * 1024 * 1024
@@ -366,11 +425,13 @@ export default function VisionCalibration({ onClose, calib: activeCalib, presetR
         } catch {
           analysis = { rejected: 'failed' }
         }
-        if (token !== loadGeneration.current) return
-        setShots(prev => prev.map((shot, i) => i === index ? { ...shot, analysis } : shot))
+        if (token === loadGeneration.current) {
+          setShots(prev => prev.map((shot, i) => i === index ? { ...shot, analysis } : shot))
+        }
         setAnalysisPending(prev => Math.max(0, prev - 1))
-      })()
+      })
     }
+    pump()
   }
 
   const shot = shots[current]
@@ -473,6 +534,7 @@ export default function VisionCalibration({ onClose, calib: activeCalib, presetR
               label={tr('vision.zoomClose')}
               closeOnBlank={false}
               closeSignal={closeSignal}
+              closePlacement="bottom-right"
               onScaleChange={setZoomK}
               onContextMenuAt={info => setMenu({ x: info.clientX, y: info.clientY, point: info.point })}
               hint={
@@ -483,6 +545,9 @@ export default function VisionCalibration({ onClose, calib: activeCalib, presetR
                     <span><i className={s.dotTip} />{tr('vision.legend.tip')}</span>
                   </span>
                   <span className={s.zoomTip}>{tr('vision.zoomPreviewHint')}</span>
+                  {frame && suspect(frame) && (
+                    <span className={s.zoomWarn} role="alert">{tr('vision.lowConfidence')}</span>
+                  )}
                   {frame && !frame.originVerified && (
                     <span className={s.zoomTip}>{tr('vision.originInferred')}</span>
                   )}
@@ -608,7 +673,11 @@ export default function VisionCalibration({ onClose, calib: activeCalib, presetR
                   onClick={() => { clearResult(); setCurrent(i) }}
                 >
                   <strong>{row.name}</strong>
-                  <span>{tr(detection(row))}</span>
+                  <span>
+                    {tr(detection(row))}
+                    {row.analysis && 'value' in row.analysis && suspect(row.analysis.value)
+                      && ` · ${tr('vision.lowConfidence')}`}
+                  </span>
                 </button>
               ))}
               {limit && <p role="alert">{tr('vision.limit')}</p>}
@@ -652,6 +721,7 @@ export default function VisionCalibration({ onClose, calib: activeCalib, presetR
                   )}
                 </span>
                 <span className={s.thumbCue}>{tr('vision.zoomPreview')}</span>
+                {frame && suspect(frame) && <span className={s.thumbWarn}>{tr('vision.lowConfidence')}</span>}
                 {shot.picked && <span className={s.thumbBadge}>{tr('vision.picked')}</span>}
               </button>
             ) : (
@@ -659,6 +729,9 @@ export default function VisionCalibration({ onClose, calib: activeCalib, presetR
             )}
           </div>
         </div>
+        {!zoom && (
+          <TutorialButton label={tr('vision.tutorial')} onClick={() => setTutorialOpen(true)} />
+        )}
         {!zoom && (
           <PresetPicker
             rows={presetRows}
@@ -710,6 +783,14 @@ export default function VisionCalibration({ onClose, calib: activeCalib, presetR
           )}
         </div>
       </div>
+      <TutorialModal
+        open={tutorialOpen}
+        tutorial={tutorial}
+        figures={tutorialFigures}
+        host={typeof document === 'undefined' ? null : document.body}
+        nested
+        onClose={() => setTutorialOpen(false)}
+      />
     </Modal>
   )
 }

@@ -41,6 +41,13 @@ pub struct Frame {
     /// un-cropped photo instead of the square rectified preview.
     map_norm: [f64; 8],
     half: f64,
+    /// Projected CAD contours (outer frame, corner marks, side circles) in
+    /// normalized photo coordinates, so the UI can draw alignment outlines
+    /// and the operator can spot a wrong fit at a glance.
+    outline: Vec<Vec<Point>>,
+    /// Fraction of locator marks corroborated, in [0,1]. Low values indicate
+    /// a weak / possibly wrong placement that should not be used.
+    confidence: f64,
 }
 
 fn decode(bytes: &[u8]) -> Result<GrayImage, Issue> {
@@ -159,13 +166,20 @@ fn pixel([x, y]: Point) -> Point {
 }
 
 pub fn analyze(data: &str) -> Result<Frame, Issue> {
+    analyze_tuned(data, None)
+}
+
+/// `level` steers the recognition parameter ladder (0 = strict, 2 = most
+/// permissive, `None` = automatic). Lets a difficult photo be retried with a
+/// looser setting from the UI without changing the plate or calibration data.
+pub fn analyze_tuned(data: &str, level: Option<usize>) -> Result<Frame, Issue> {
     if data.len() > MAX_BYTES * 4 / 3 {
         return Err(Issue::Size);
     }
     let bytes = STANDARD.decode(data).map_err(|_| Issue::Image)?;
     let gray = decode(&bytes)?;
     let small = enhance(&thumbnail(&gray));
-    let board = board::locate(&small)?;
+    let board = board::locate_tuned(&small, level)?;
     let half = board::model().half;
     let mm = half * 2. / SIDE as f64;
     let view = GrayImage::from_fn(SIDE, SIDE, |u, v| {
@@ -183,19 +197,31 @@ pub fn analyze(data: &str) -> Result<Frame, Issue> {
     let sw = small.width() as f64;
     let sh = small.height() as f64;
     let map_norm = [a / sw, b / sw, c / sw, d / sh, e / sh, f / sh, g, h];
+    let project = |[x, y]: Point| -> Point {
+        let z = 1. + g * x + h * y;
+        [(a * x + b * y + c) / z / sw, (d * x + e * y + f) / z / sh]
+    };
+    let outline = board::contours()
+        .into_iter()
+        .map(|poly| poly.into_iter().map(&project).collect())
+        .collect();
+    let confidence = board.marks.len() as f64 / board::total_marks() as f64;
     Ok(Frame {
         preview: STANDARD.encode(jpg),
         marks: board.marks.into_iter().map(pixel).collect(),
         origin: pixel(board.hole),
         radius: board::model().radius / (half * 2.),
         origin_verified: board.hole_verified,
-        axis: axis::detect(&view, board.map, board.hole),
+        // The tip/shaft is picked by the user; no automatic shaft detection.
+        axis: None,
         // Contact height is a user instruction, not an image-classification
         // result. Keep the optional field for wire compatibility, but never
         // infer it from a photo.
         contact: None,
         map_norm,
         half,
+        outline,
+        confidence,
     })
 }
 

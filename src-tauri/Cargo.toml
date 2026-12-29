@@ -77,6 +77,13 @@ name = "clear-stale"
 path = "src/bin/clear-stale.rs"
 required-features = ["workbench"]
 
+# 教程配图离线成品器：复用 workbench::app::frame 的圆角与两层投影，
+# 把原图做成登记在 assets.toml 的 .rendered.frame.webp / .compressed.webp。
+[[bin]]
+name = "guide-frame"
+path = "src/bin/guide-frame.rs"
+required-features = ["workbench"]
+
 # 随包 catalog 的生成器（`presets/` 源 + `crates/preset/assets/presets/` → `runtime/catalog.generated.json`）。
 #
 # ★ 为什么也要这道闸（2026-11-18 作者真机）：Tauri 打包时会把本包在**默认 feature 下

@@ -79,6 +79,7 @@ export default function ZoomLayer({
   onContextMenuAt,
   closeOnBlank = true,
   closeSignal = 0,
+  closePlacement = 'top-right',
   itemCount = 1,
   index = 0,
   onStep,
@@ -111,8 +112,10 @@ export default function ZoomLayer({
   onScaleChange?: (k: number) => void
   /** 右键落点（已挡掉浏览器原生菜单）；`point` 是落在图片上的归一化坐标 */
   onContextMenuAt?: (info: { clientX: number; clientY: number; onPhoto: boolean; point?: [number, number] }) => void
-  /** 点空白处 / 点内容是否收起；校准大图只走右上角 ×，传 false */
+  /** 点空白处 / 点内容是否收起；校准大图只走关闭按钮，传 false */
   closeOnBlank?: boolean
+  /** 关闭按钮落点：右下角 + 醒目配色可与系统窗口的 × 分开，避免误点 */
+  closePlacement?: 'top-right' | 'bottom-right'
   /** 变化（> 0）时从外部请求收起，供右键菜单"收起预览"用 */
   closeSignal?: number
   /** 这一组的张数；`> 1` 且有 `onStep` 才摆左右箭头 */
@@ -549,7 +552,7 @@ export default function ZoomLayer({
     >
       <button
         type="button"
-        className={s.close}
+        className={closePlacement === 'bottom-right' ? `${s.close} ${s.closeBottom}` : s.close}
         data-zoom-ui="true"
         data-tip={label}
         aria-label={label}
@@ -623,7 +626,7 @@ export default function ZoomLayer({
         </>
       )}
       {hint !== '' && (
-        <span ref={hintRef} className={s.hint}>
+        <span ref={hintRef} className={closePlacement === 'bottom-right' ? `${s.hint} ${s.hintRightPad}` : s.hint}>
           {hint}
         </span>
       )}

@@ -122,6 +122,21 @@
   outline-offset: 2px;
 }
 
+/* 右下角醒目配色：和窗口/system 的右上角 × 分开，防止误点关掉整个程序 */
+.closeBottom {
+  top: auto;
+  bottom: clamp(12px, 2.4vw, 24px);
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgb(255 255 255 / 70%);
+  background: rgb(198 56 42 / 92%);
+}
+
+.closeBottom:hover {
+  background: rgb(220 66 50 / 100%);
+  border-color: #fff;
+}
+
 /* 图的原生拖拽（按住一拖 = "拖走这张图"）禁掉 —— 平移靠 pointer，不靠它 */
 .layer img {
   -webkit-user-drag: none;
@@ -144,6 +159,10 @@
   color: #fff;
   opacity: 0.8;
   pointer-events: none;
+}
+
+.hintRightPad {
+  padding-right: 56px;
 }
 
 /*
