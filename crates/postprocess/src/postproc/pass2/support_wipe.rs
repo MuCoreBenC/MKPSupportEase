@@ -61,6 +61,56 @@ pub(super) fn line_width_for_nozzle(nozzle_diameter: f64) -> f64 {
     (d * 1.05).clamp(0.1, 1.2)
 }
 
+/// 以 0.4 喷嘴为基准的几何缩放系数：0.4 严格为 1.0，0.2→0.5、0.6→1.5、0.8→2.0。
+/// 与 `pass2::template_e_scale_for_nozzle` 的 `nozzle/0.4` 同源，0.4 时乘 1 保证既有行为逐字节不变。
+pub(super) fn nozzle_scale(nozzle_diameter: f64) -> f64 {
+    let d = if nozzle_diameter > 0.0 {
+        nozzle_diameter
+    } else {
+        0.4
+    };
+    (d / 0.4).clamp(0.5, 2.0)
+}
+
+/// 把以 0.4 喷嘴为基准的 mm 值按喷嘴等比派生；0.4 时逐字节返回 `base`。
+pub(super) fn nozzle_scaled_base(base: f64, nozzle_diameter: f64) -> f64 {
+    base * nozzle_scale(nozzle_diameter)
+}
+
+/// 小喷嘴的挤出补偿：换笔后要吸收的余料不随喷嘴缩小，而支撑 flow 随层高×线宽
+/// 约按喷嘴²缩小，故对小喷嘴适度补挤出；0.4 严格为 1.0，0.6/0.8 不放大以免过挤。
+/// 上限 1.35 让单线等效宽度保持在约 1.2×线宽以内，不产生 blob。
+pub(super) fn extrude_compensation_for_nozzle(nozzle_diameter: f64) -> f64 {
+    let d = if nozzle_diameter > 0.0 {
+        nozzle_diameter
+    } else {
+        0.4
+    };
+    (0.4 / d).clamp(1.0, 1.35)
+}
+
+/// 小阳台/擦料线线距的唯一派生口径（规划与行流状态机共用，避免分叉）。
+/// `raw` 是预设里的 0.4 基准值（0 或负取默认 0.38）。
+pub(super) fn line_spacing_for_nozzle(raw: f64, nozzle_diameter: f64) -> f64 {
+    let base = if raw > 0.0 {
+        raw.clamp(MIN_LINE_SPACING_MM, MAX_LINE_SPACING_MM)
+    } else {
+        0.38
+    };
+    nozzle_scaled_base(base, nozzle_diameter).clamp(MIN_LINE_SPACING_MM, MAX_LINE_SPACING_MM)
+}
+
+/// U 型擦料线宽度的唯一派生口径（与线距同系数，保证列数不随喷嘴变化）。
+/// `raw` 是预设里的 0.4 基准值（0 或负取默认 1.6）。
+pub(super) fn wipe_width_for_nozzle(raw: f64, nozzle_diameter: f64) -> f64 {
+    let base = if raw > 0.0 {
+        raw.clamp(MIN_WIPE_WIDTH_MM, MAX_WIPE_WIDTH_MM)
+    } else {
+        1.6
+    };
+    nozzle_scaled_base(base, nozzle_diameter).clamp(MIN_WIPE_WIDTH_MM, MAX_WIPE_WIDTH_MM)
+}
+
 /// 离塔擦料线形状。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WipeShape {
@@ -94,20 +144,6 @@ pub(super) struct SupportParams {
 
 impl SupportParams {
     pub fn from_tower(t: &crate::ir::TowerIr, nozzle_diameter: f64) -> Self {
-        let spacing_or = |v: f64| {
-            if v > 0.0 {
-                v.clamp(MIN_LINE_SPACING_MM, MAX_LINE_SPACING_MM)
-            } else {
-                0.38
-            }
-        };
-        let width_or = |v: f64| {
-            if v > 0.0 {
-                v.clamp(MIN_WIPE_WIDTH_MM, MAX_WIPE_WIDTH_MM)
-            } else {
-                1.6
-            }
-        };
         let scale_or = |v: f64| if v > 0.0 { v.clamp(0.2, 5.0) } else { 1.0 };
         let wipe_shape = match t
             .no_sparse_support_wipe_shape
@@ -118,6 +154,10 @@ impl SupportParams {
             "u" => WipeShape::U,
             _ => WipeShape::I,
         };
+        // 横向几何按 0.4 基准等比派生（线距与擦料宽度同系数 → 列数不随喷嘴变化，
+        // 且 0.38/0.4 < 1.05 = 线宽/喷嘴 保证任意喷嘴下 line_spacing < line_width 搭接成片）。
+        // 径向长度是相对支撑墙的绝对外伸尺度，保留基准 mm，不随喷嘴缩小，避免小喷嘴路径塌缩。
+        // 挤出倍率乘小喷嘴补偿：0.4 严格为 1.0，既有行为逐字节不变。
         Self {
             balcony_enabled: t.no_sparse_support_balcony,
             layers: t
@@ -130,10 +170,15 @@ impl SupportParams {
             wipe_inside: t.no_sparse_support_wipe_inside.clamp(0.0, 3.0),
             min_height: t.no_sparse_support_min_height.max(0.0),
             line_width: line_width_for_nozzle(nozzle_diameter),
-            line_spacing: spacing_or(t.no_sparse_support_line_spacing),
+            line_spacing: line_spacing_for_nozzle(
+                t.no_sparse_support_line_spacing,
+                nozzle_diameter,
+            ),
             wipe_shape,
-            wipe_width: width_or(t.no_sparse_support_wipe_width),
-            extrude_scale: scale_or(t.no_sparse_support_extrude_scale),
+            wipe_width: wipe_width_for_nozzle(t.no_sparse_support_wipe_width, nozzle_diameter),
+            extrude_scale: (scale_or(t.no_sparse_support_extrude_scale)
+                * extrude_compensation_for_nozzle(nozzle_diameter))
+            .clamp(0.2, 5.0),
         }
     }
 
@@ -2158,8 +2203,118 @@ mod tests {
         assert!((p.line_width - 0.21).abs() < 1e-9);
         assert!((p.balcony_length - 10.0).abs() < 1e-9);
         assert!((p.wipe_length - 9.5).abs() < 1e-9);
-        assert!((p.line_spacing - 0.38).abs() < 1e-9);
+        // 0.2 喷嘴线距按 0.4 基准等比缩到 0.19（≤ 线宽 0.21，搭接成片）。
+        assert!((p.line_spacing - 0.19).abs() < 1e-9);
         assert_eq!(p.wipe_shape, WipeShape::I);
+    }
+
+    /// 0.4 基准逐字节等价：任何派生函数在 0.4 下都返回基准值，保证既有黄金快照不回归。
+    #[test]
+    fn nozzle_derivation_is_identity_at_0_4() {
+        assert!((nozzle_scale(0.4) - 1.0).abs() < 1e-12);
+        assert!((extrude_compensation_for_nozzle(0.4) - 1.0).abs() < 1e-12);
+        assert!((line_spacing_for_nozzle(0.38, 0.4) - 0.38).abs() < 1e-12);
+        assert!((wipe_width_for_nozzle(1.6, 0.4) - 1.6).abs() < 1e-12);
+
+        let tower = crate::ir::TowerIr {
+            no_sparse_support_line_spacing: 0.38,
+            no_sparse_support_wipe_width: 1.6,
+            no_sparse_support_extrude_scale: 1.0,
+            no_sparse_support_wipe_shape: "u".into(),
+            no_sparse_support_wipe_length: 2.0,
+            no_sparse_support_wipe_inside: 0.3,
+            no_sparse_support_balcony: true,
+            no_sparse_support_balcony_length: 2.0,
+            no_sparse_support_balcony_inside: 0.3,
+            ..Default::default()
+        };
+        let p = SupportParams::from_tower(&tower, 0.4);
+        assert!((p.line_width - 0.42).abs() < 1e-12);
+        assert_eq!(p.line_spacing, 0.38);
+        assert_eq!(p.wipe_width, 1.6);
+        assert_eq!(p.extrude_scale, 1.0);
+        assert_eq!(p.wipe_length, 2.0);
+        assert_eq!(p.wipe_inside, 0.3);
+        assert_eq!(p.balcony_length, 2.0);
+        assert_eq!(p.balcony_inside, 0.3);
+    }
+
+    /// 全喷嘴搭接不变量：线距 < 线宽（相邻线互相搭接成连续片），U 型列数恒定，
+    /// 径向长度保留基准 mm，小喷嘴有挤出补偿而大喷嘴不放大挤出。
+    #[test]
+    fn nozzle_derivation_keeps_overlap_and_lanes_across_nozzles() {
+        let tower = crate::ir::TowerIr {
+            no_sparse_support_line_spacing: 0.38,
+            no_sparse_support_wipe_width: 1.6,
+            no_sparse_support_extrude_scale: 1.0,
+            no_sparse_support_wipe_shape: "u".into(),
+            no_sparse_support_wipe_length: 2.0,
+            no_sparse_support_wipe_inside: 0.3,
+            no_sparse_support_balcony: true,
+            no_sparse_support_balcony_length: 2.0,
+            no_sparse_support_balcony_inside: 0.3,
+            ..Default::default()
+        };
+        let p = SupportParams::from_tower(&tower, 0.4);
+        let ref_lanes = (p.wipe_width / p.line_spacing).floor() as usize + 1;
+
+        for nozzle in [0.2, 0.4, 0.6, 0.8] {
+            let q = SupportParams::from_tower(&tower, nozzle);
+            assert!(
+                q.line_spacing < q.line_width,
+                "nozzle={nozzle} 线距 {} 必须小于线宽 {} 才搭接成片",
+                q.line_spacing,
+                q.line_width
+            );
+            let lanes = (q.wipe_width / q.line_spacing).floor() as usize + 1;
+            assert_eq!(lanes, ref_lanes, "nozzle={nozzle} U 型列数须恒定");
+            assert_eq!(q.wipe_length, 2.0, "径向长度保留基准 mm");
+            assert_eq!(q.wipe_inside, 0.3, "径向内嵌保留基准 mm");
+            assert_eq!(q.balcony_length, 2.0, "阳台外伸保留基准 mm");
+            assert_eq!(q.balcony_inside, 0.3, "阳台内嵌保留基准 mm");
+        }
+
+        let p02 = SupportParams::from_tower(&tower, 0.2);
+        let p04 = SupportParams::from_tower(&tower, 0.4);
+        let p06 = SupportParams::from_tower(&tower, 0.6);
+        let p08 = SupportParams::from_tower(&tower, 0.8);
+        assert!((p02.line_spacing - 0.19).abs() < 1e-9);
+        assert!((p02.wipe_width - 0.8).abs() < 1e-9);
+        assert!(p02.extrude_scale > 1.0, "0.2 需补偿挤出");
+        assert_eq!(p04.extrude_scale, 1.0);
+        assert_eq!(p06.extrude_scale, 1.0, "0.6 不放大挤出");
+        assert_eq!(p08.extrude_scale, 1.0, "0.8 不放大挤出");
+
+        // 0.2 下 U 型擦料线总挤出量应高于未补偿（补偿确实补足了料量），
+        // 且单线等效宽度 ≤ 1.25×线宽不过挤。
+        let points = wipe_points([0.0, 0.0], [1.0, 0.0], [0.0, 1.0], &p02);
+        let wipe_len = polyline_length(&points);
+        let compensated_e = p02.extrude_scale * 0.0078 * wipe_len;
+        let uncompensated_e = 1.0 * 0.0078 * wipe_len;
+        assert!(compensated_e > uncompensated_e);
+        let equiv_width = compensated_e / wipe_len * 2.405 / 0.1;
+        assert!(
+            equiv_width <= 1.25 * p02.line_width,
+            "0.2 擦料线等效宽度 {equiv_width} 不应超过 1.25×线宽 {}",
+            p02.line_width
+        );
+    }
+
+    /// 规划/行流状态机两处 line_spacing 派生同源，避免分叉。
+    #[test]
+    fn style_line_spacing_matches_support_params() {
+        for nozzle in [0.2, 0.4, 0.6, 0.8] {
+            let toml = crate::ir::TowerIr {
+                no_sparse_support_line_spacing: 0.38,
+                ..Default::default()
+            };
+            let p = SupportParams::from_tower(&toml, nozzle);
+            assert_eq!(
+                line_spacing_for_nozzle(toml.no_sparse_support_line_spacing, nozzle),
+                p.line_spacing,
+                "nozzle={nozzle} Style 与小阳台规划的线距必须一致"
+            );
+        }
     }
 
     #[test]

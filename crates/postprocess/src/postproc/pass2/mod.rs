@@ -2433,14 +2433,10 @@ pub fn second_pass_with_schedule(
         balcony_f: speed_mm_min(ctx.ir_data.tower.no_sparse_support_balcony_speed),
         wipe_f: speed_mm_min(ctx.ir_data.tower.no_sparse_support_wipe_speed),
         safe_z_offset: ctx.ir_data.tower.safe_z_offset,
-        line_spacing: if ctx.ir_data.tower.no_sparse_support_line_spacing > 0.0 {
-            ctx.ir_data
-                .tower
-                .no_sparse_support_line_spacing
-                .clamp(0.1, 2.0)
-        } else {
-            0.38
-        },
+        line_spacing: support_wipe::line_spacing_for_nozzle(
+            ctx.ir_data.tower.no_sparse_support_line_spacing,
+            ctx.ir_data.machine.nozzle_diameter,
+        ),
         line_width: support_wipe::line_width_for_nozzle(ctx.ir_data.machine.nozzle_diameter),
         retract_len: ctx.ir_data.machine.retract_length.max(0.05),
         prime_len: if ctx.ir_data.tower.return_prime > 0.0 {
