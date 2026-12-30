@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "a7b6b1af73718d8c",
+  "revision": "19453c216f2aa2f9",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -671,7 +671,7 @@
     {
       "id": "calibration-combined",
       "type": "model",
-      "name": "校准模型（多合一 · Z + XY + EASE + 大范围 Z）",
+      "name": "校准模型（多合一 · V6 粗校 + Z + Z EASE）",
       "path": "models/Calibration_Combined.3mf",
       "delivery": "download",
       "calibration": "Combined"

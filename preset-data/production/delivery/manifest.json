@@ -1,7 +1,7 @@
 {
   "manifestVersion": 3,
-  "channel": "production",
-  "updated": null,
+  "channel": "stable",
+  "updated": "2026-12-30T05:53:11Z",
   "minimumClient": "0.0.6",
   "version": "",
   "assets": [
@@ -155,8 +155,8 @@
       "machineId": "",
       "fileName": "Calibration_Combined.3mf",
       "relativePath": "assets/models/Calibration_Combined.3mf",
-      "sha256": "3d1a1740b1e743010abc4dea583c6ce4b366299b5ffb40d42593fa23c49e6027",
-      "size": 1511505
+      "sha256": "232a96ef7043aecf4178e4b8addb2bbe9b869bf9dcc736ef8226779e8ba06262",
+      "size": 814238
     },
     {
       "id": "calibration-table",
@@ -164,8 +164,8 @@
       "machineId": "",
       "fileName": "calibration_models.toml",
       "relativePath": "assets/calibration/calibration_models.toml",
-      "sha256": "b9045b186f81ab13d1cac66bb727b0813c2171ea7da08bbae87d8b0a3f9e5fa5",
-      "size": 20016
+      "sha256": "0470d30e2a5213bbf78051550bd011d972fbf01c8d7e68ecfff11816b46cd6ad",
+      "size": 22210
     },
     {
       "id": "a1-bbs-02-010",
