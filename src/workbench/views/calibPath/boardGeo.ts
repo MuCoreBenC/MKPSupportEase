@@ -41,6 +41,138 @@ export function buildBoardLayers(plate: PlateModel): BoardLayers {
   return { zs, layers }
 }
 
+export interface CoalescedLayers {
+  /** 每层合并后的闭合轮廓环（mm 坐标，未翻转 Y；外环与孔环都在，SVG 用 evenodd 填充） */
+  loops: Map<string, Array<Array<[number, number]>>>
+}
+
+const QUANT = 10000
+const edgeKey = (u: number, v: number): string => `${Math.min(u, v)}_${Math.max(u, v)}`
+
+/** 去掉共线 / 近共线折点，把碎边并成光滑轮廓（类似 Blender 有限溶解的显示层效果） */
+function simplifyLoop(pts: Array<[number, number]>): Array<[number, number]> {
+  const n = pts.length
+  if (n < 3) return pts
+  const out: Array<[number, number]> = []
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n]
+    const cur = pts[i]
+    const next = pts[(i + 1) % n]
+    if (Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) < 0.015) continue
+    const ax = cur[0] - prev[0]
+    const ay = cur[1] - prev[1]
+    const bx = next[0] - cur[0]
+    const by = next[1] - cur[1]
+    const la = Math.hypot(ax, ay)
+    const lb = Math.hypot(bx, by)
+    if (la < 1e-9 || lb < 1e-9) continue
+    const cross = Math.abs(ax * by - ay * bx) / (la * lb)
+    if (cross < 0.015) continue
+    out.push(cur)
+  }
+  return out.length >= 3 ? out : pts
+}
+
+/**
+ * 把同一高度的共面三角形合并成外轮廓环：量化焊接顶点 → 有向边抵消取真实边界 →
+ * 沿有向边界追踪闭环 → 共线简化。只用于显示层描边，不改动 3MF/STL 原始三角数据。
+ *
+ * 与旧版「无向边奇偶」相比：内部共享边被相邻两个方向相反的三角形各用一次，
+ * 净方向为 0；只有真正的外边界（含孔洞内壁）净方向非 0。这样即使齿层有
+ * T 型节点、重复三角或共面重叠，也不会把内部三角对角线误当成边界描出来。
+ */
+export function coalesceLayerOutlines(layers: BoardLayers): CoalescedLayers {
+  const loops = new Map<string, Array<Array<[number, number]>>>()
+  for (const z of layers.zs) {
+    const tris = layers.layers.get(z) ?? []
+    const vid = new Map<string, number>()
+    const coords: Array<[number, number]> = []
+    const vertexIndex = (x: number, y: number): number => {
+      const k = `${Math.round(x * QUANT)}_${Math.round(y * QUANT)}`
+      let id = vid.get(k)
+      if (id === undefined) {
+        id = coords.length
+        vid.set(k, id)
+        coords.push([x, y])
+      }
+      return id
+    }
+    const dirCount = new Map<string, { u: number; v: number; n: number }>()
+    const addDir = (u: number, v: number) => {
+      const key = `${u}_${v}`
+      const e = dirCount.get(key)
+      if (e) e.n++
+      else dirCount.set(key, { u, v, n: 1 })
+    }
+    for (const t of tris) {
+      const ia = vertexIndex(t[0][0], t[0][1])
+      const ib = vertexIndex(t[1][0], t[1][1])
+      const ic = vertexIndex(t[2][0], t[2][1])
+      if (ia === ib || ib === ic || ic === ia) continue
+      addDir(ia, ib)
+      addDir(ib, ic)
+      addDir(ic, ia)
+    }
+    /* 净方向边：正向次数 > 反向次数（反向为孔洞/朝向不一致的抵消） */
+    const adj = new Map<number, number[]>()
+    for (const e of dirCount.values()) {
+      const rev = dirCount.get(`${e.v}_${e.u}`)?.n ?? 0
+      if (e.n <= rev) continue
+      if (!adj.has(e.u)) adj.set(e.u, [])
+      for (let k = 0; k < e.n - rev; k++) adj.get(e.u)!.push(e.v)
+    }
+    const usedEdge = new Set<string>()
+    const found: Array<Array<[number, number]>> = []
+    const turn = (a: number, b: number, c: number): number => {
+      const p = coords[a]
+      const q = coords[b]
+      const r = coords[c]
+      const ax = q[0] - p[0]
+      const ay = q[1] - p[1]
+      const bx = r[0] - q[0]
+      const by = r[1] - q[1]
+      const la = Math.hypot(ax, ay)
+      const lb = Math.hypot(bx, by)
+      if (la < 1e-9 || lb < 1e-9) return 0
+      return (ax * bx + ay * by) / (la * lb)
+    }
+    for (const start of [...adj.keys()].sort((a, b) => a - b)) {
+      for (let attempt = 0; attempt < (adj.get(start)?.length ?? 0); attempt++) {
+        const loop: number[] = []
+        let cur = start
+        let prev = -1
+        for (let guard = 0; guard < 200000; guard++) {
+          loop.push(cur)
+          const cands = (adj.get(cur) ?? []).filter((n) => !usedEdge.has(edgeKey(cur, n)))
+          if (!cands.length) break
+          /* T 型节点多出边时优先沿最直的方向走，跳过被切分的长边 */
+          let next = cands[0]
+          if (cands.length > 1 && prev >= 0) {
+            let best = -Infinity
+            for (const c of cands) {
+              const score = turn(prev, cur, c)
+              if (score > best) {
+                best = score
+                next = c
+              }
+            }
+          }
+          usedEdge.add(edgeKey(cur, next))
+          prev = cur
+          cur = next
+          if (cur === start) break
+        }
+        if (loop.length >= 3 && cur === start) {
+          const pts = simplifyLoop(loop.map((i) => coords[i]))
+          if (pts.length >= 3) found.push(pts)
+        }
+      }
+    }
+    loops.set(z, found)
+  }
+  return { loops }
+}
+
 export interface StlDiscOutline {
   id: string
   cx: number

@@ -2993,12 +2993,35 @@ export interface RectGlueDoc {
   fillStep: number
 }
 
-/** `workbench::app::calib_strokes::CalibBoardDoc` —— 按盘存的一份线条 / 圆环阵列 / 矩形涂胶 */
+/** Z 涂胶的一排小方格（`workbench::app::calib_strokes::ZGlueRowDoc`） */
+export interface ZGlueRowDoc {
+  x: number
+  y: number
+  spacing: number
+  count: number
+  offsets: number[]
+}
+
+/** Z 偏移涂胶格子参数（`workbench::app::calib_strokes::ZGlueDoc`） */
+export interface ZGlueDoc {
+  squareW: number
+  squareH: number
+  shiftX: number
+  shiftY: number
+  rows: ZGlueRowDoc[]
+  legacy?: boolean
+  /** Δ = 挤出盒左下 − 3MF 网格最小角；仅用于顶视显示换算，不写回档表 */
+  meshDatumX?: number
+  meshDatumY?: number
+}
+
+/** `workbench::app::calib_strokes::CalibBoardDoc` —— 按盘存的一份线条 / 圆环阵列 / 矩形涂胶 / Z 格子 */
 export interface CalibBoardDoc {
   key: string
   strokes?: CalibStroke[]
   ringGrid?: RingGridDoc
   rectGlue?: RectGlueDoc
+  zGlue?: ZGlueDoc
 }
 
 /** `workbench::app::calib_strokes::CalibStrokesDoc` */
@@ -3063,9 +3086,10 @@ export interface CalibApplyRecord {
   kind?: string
   ringChanges?: CalibWalkChange[]
   rectChanges?: CalibWalkChange[]
+  zChanges?: CalibWalkChange[]
 }
 
-/** 单个映射盘（EASE 线条盘 / 圆环盘）的草稿与正式状态 */
+/** 单个映射盘（EASE 线条盘 / 圆环盘 / Z 涂胶盘）的草稿与正式状态 */
 export interface CalibBoardState {
   boardKey: string
   profileId: string
@@ -3079,6 +3103,8 @@ export interface CalibBoardState {
   draftChangedRingCount: number
   draftRectExists: boolean
   draftChangedRectCount: number
+  draftZExists: boolean
+  draftChangedZCount: number
   canApply: boolean
   formalValid: boolean
   formalError: string | null
@@ -3120,6 +3146,8 @@ export interface CalibState {
   mappedBoardKey: string
   profileId: string
   boards: CalibBoardState[]
+  /** 正式档表里各 Z 涂胶盘的当前格子参数（按 boardKey 索引） */
+  zGlueByBoard: Record<string, ZGlueDoc>
   runtime: CalibRuntimeInfo
   delivered: CalibDeliveredInfo
   historyCount: number
@@ -3147,12 +3175,15 @@ export interface CalibApplyPreview {
   nextRingGrid: RingGridDoc | null
   currentRectGlue: RectGlueDoc | null
   nextRectGlue: RectGlueDoc | null
+  currentZGlue?: ZGlueDoc | null
+  nextZGlue?: ZGlueDoc | null
   currentWalk: CalibWalkFields
   nextWalk: CalibWalkFields
   changes: CalibStrokeChange[]
   walkChanges: CalibWalkChange[]
   ringChanges: CalibWalkChange[]
   rectChanges: CalibWalkChange[]
+  zChanges?: CalibWalkChange[]
   changedStrokeCount: number
   valid: boolean
   validationError: string | null
@@ -3177,6 +3208,7 @@ export interface CalibApplyResult {
   walkChanges: CalibWalkChange[]
   ringChanges: CalibWalkChange[]
   rectChanges: CalibWalkChange[]
+  zChanges?: CalibWalkChange[]
   warnings: string[]
   state: CalibState
 }
@@ -3207,6 +3239,7 @@ export interface CalibHistoryVersion {
   strokes: CalibStroke[]
   ringGrid: RingGridDoc | null
   rectGlue: RectGlueDoc | null
+  zGlue?: ZGlueDoc | null
   walk: CalibWalkFields | null
   note: string | null
 }

@@ -68,6 +68,13 @@ pub struct ModelProfile {
     pub datum_x: f64,
     #[serde(default)]
     pub datum_y: f64,
+    /// 3MF 网格最小角 → 打印区包围盒左下角的偏移（Δ = model_bbox.min − mesh_min）。
+    /// 后处理运行时从 G-code 量 `model_bbox`，不需要这两项；工作台顶视用它把档表坐标
+    /// 换算到网格归零坐标系，使显示的涂胶格子与后处理实际落点逐毫米一致。
+    #[serde(default)]
+    pub mesh_datum_x: f64,
+    #[serde(default)]
+    pub mesh_datum_y: f64,
     /// Z 方块梯子的间距 / 个数。
     #[serde(default)]
     pub square_spacing: f64,
@@ -1247,6 +1254,8 @@ mod tests {
             tolerance: DEFAULT_TOLERANCE,
             datum_x: 0.079,
             datum_y: 3.755,
+            mesh_datum_x: 0.0,
+            mesh_datum_y: 0.0,
             square_spacing: 11.0,
             square_count: 11,
             pattern: None,

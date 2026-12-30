@@ -109,7 +109,9 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
                   ? `${result.ringChanges.length} 项圆环参数 · ${result.walkChanges.length} 项走法`
                   : result.kind === 'rectGlue'
                     ? `${result.rectChanges.length} 项矩形参数 · ${result.walkChanges.length} 项走法`
-                    : `${result.changes.length} 条线 · ${result.walkChanges.length} 项走法`}
+                    : result.kind === 'zGlue'
+                      ? `${(result.zChanges ?? []).length} 项 Z 格子参数`
+                      : `${result.changes.length} 条线 · ${result.walkChanges.length} 项走法`}
               </span>
             </div>
             <div className={s.resultRow}>
@@ -143,7 +145,9 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
         ? `${preview.ringChanges.length} 项圆环参数 / ${preview.walkChanges.length} 项走法变化`
         : preview.kind === 'rectGlue'
           ? `${preview.rectChanges.length} 项矩形参数 / ${preview.walkChanges.length} 项走法变化`
-          : `${preview.changedStrokeCount} 条线 / ${preview.walkChanges.length} 项走法变化`
+          : preview.kind === 'zGlue'
+            ? `${(preview.zChanges ?? []).length} 项 Z 格子参数变化`
+            : `${preview.changedStrokeCount} 条线 / ${preview.walkChanges.length} 项走法变化`
   const subtitle =
     loadErr !== null
       ? '预演失败（没有写入任何文件）'
@@ -219,6 +223,12 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
                     ? `${preview.nextRectGlue.count} 槽位${preview.nextRectGlue.reserveRight ? '（最右预留）' : ''} · 精度 ${preview.nextRectGlue.offsetStep} mm · ${preview.nextRectGlue.rectW}×${preview.nextRectGlue.rectH} mm`
                     : '矩形涂胶'}
                 </span>
+              ) : preview.kind === 'zGlue' ? (
+                <span className={s.badge}>
+                  {preview.nextZGlue
+                    ? `${preview.nextZGlue.rows.length} 排 · 平移 (${preview.nextZGlue.shiftX}, ${preview.nextZGlue.shiftY})`
+                    : 'Z 涂胶格子'}
+                </span>
               ) : (
                 <span className={s.badge}>{preview.strokeCountBefore} → {preview.strokeCountAfter} 条线</span>
               )}
@@ -236,7 +246,7 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
               <div className={s.err}>{preview.validationError ?? '候选正式档表校验不过'}</div>
             )}
 
-            <div className={s.section} hidden={preview.kind === 'rectGlue'}>
+            <div className={s.section} hidden={preview.kind === 'rectGlue' || preview.kind === 'zGlue'}>
               <div className={s.sectionHead}>
                 <span>线条差异</span>
                 <span className={s.sectionMeta}>{preview.changes.length} 条变化</span>
@@ -270,7 +280,7 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
               )}
             </div>
 
-            <div className={s.section}>
+            <div className={s.section} hidden={preview.kind === 'zGlue'}>
               <div className={s.sectionHead}>
                 <span>走法差异</span>
                 <span className={s.sectionMeta}>{preview.walkChanges.length} 项变化</span>
@@ -332,6 +342,29 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
                         <span className={`${s.mono} ${s.rowOld}`}>{rc.before}</span>
                         <span className={s.rowArrow}>→</span>
                         <span className={s.mono}>{rc.after}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {preview.kind === 'zGlue' && (
+              <div className={s.section}>
+                <div className={s.sectionHead}>
+                  <span>Z 涂胶格子差异</span>
+                  <span className={s.sectionMeta}>{(preview.zChanges ?? []).length} 项变化</span>
+                </div>
+                {(preview.zChanges ?? []).length === 0 ? (
+                  <p className={s.muted}>Z 涂胶格子参数没有变化。</p>
+                ) : (
+                  <div className={s.list}>
+                    {(preview.zChanges ?? []).map((zc) => (
+                      <div key={zc.key} className={`${s.row} ${s.rowEdit}`}>
+                        <span className={s.rowTag}>{zc.key}</span>
+                        <span className={`${s.mono} ${s.rowOld}`}>{zc.before}</span>
+                        <span className={s.rowArrow}>→</span>
+                        <span className={s.mono}>{zc.after}</span>
                       </div>
                     ))}
                   </div>
@@ -413,7 +446,9 @@ export default function CalibApplyModal({ boardKey, onClose, onApplied }: Props)
                 ? '只写入 圆环阵列参数 与 直落 / 抬笔高度 / 无等待 三项走法；页面上涂胶速度、空驶速度、首层高、胶面 Z 偏移、等待秒数只影响预览与导出。'
                 : preview.kind === 'rectGlue'
                   ? '只写入 矩形涂胶参数 与 直落 / 抬笔高度 / 无等待 三项走法；页面上涂胶速度、空驶速度、首层高、胶面 Z 偏移、等待秒数只影响预览与导出。'
-                  : '只写入 线条清单 与 来回 / 直落 / 抬笔高度 / 无等待 四项走法；页面上涂胶速度、空驶速度、首层高、胶面 Z 偏移、等待秒数、线序只影响预览与导出。'}
+                  : preview.kind === 'zGlue'
+                    ? '只写入 [models.glue]（或旧式 datumX/datumY/squareSpacing/squareCount）的涂胶格子位置；页面上走法参数只影响预览与导出。'
+                    : '只写入 线条清单 与 来回 / 直落 / 抬笔高度 / 无等待 四项走法；页面上涂胶速度、空驶速度、首层高、胶面 Z 偏移、等待秒数、线序只影响预览与导出。'}
             </p>
           </>
         )}

@@ -1955,7 +1955,7 @@ export const en: Record<StringKey, string> = {
   'postproc.ask.machineTitle': 'Preset and machine don’t match',
   'postproc.ask.debugTitle': 'Pen up/down point test — moves only',
   'postproc.ask.calibTitle': 'Calibration part: choose how to run',
-  'postproc.ask.v6ZCalibTitle': 'V6 coarse calibration: also measure Z offset?',
+  'postproc.ask.v6ZCalibTitle': 'Coarse calibration: also measure Z offset?',
   'postproc.ask.calibNotModelTitle': 'This plate isn’t a calibration model',
   'postproc.err.code': 'Error code {code}',
   'postproc.err.exit': 'Exit code {code}',

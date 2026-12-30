@@ -16,6 +16,9 @@
   --cp-board-edge: var(--accent);
   --cp-stl-disc: #0d9488;
   --cp-stl-fill: rgb(13 148 136 / 14%);
+  --cp-zglue-fill: rgb(22 163 74 / 22%);
+  --cp-zglue-edge: #15803d;
+  --cp-zglue-label: #14532d;
   --cp-grid: rgb(16 24 32 / 7%);
   --cp-3d-bg: #f2f5f9;
   --cp-3d-board: #5b8fe6;
@@ -41,6 +44,9 @@
   --cp-board-edge: #60a5fa;
   --cp-stl-disc: #2dd4bf;
   --cp-stl-fill: rgb(45 212 191 / 18%);
+  --cp-zglue-fill: rgb(74 222 128 / 20%);
+  --cp-zglue-edge: #4ade80;
+  --cp-zglue-label: #bbf7d0;
   --cp-grid: rgb(255 255 255 / 8%);
   --cp-3d-bg: #1f1f1f;
   --cp-3d-board: #3b82f6;
@@ -692,4 +698,25 @@
   .sideRight {
     display: none;
   }
+}
+
+/* Z 涂胶格子：浅绿填充 + 细描边，指针可直接拖动整体平移 */
+.zGlueCell {
+  fill: var(--cp-zglue-fill);
+  stroke: var(--cp-zglue-edge);
+  stroke-width: 0.16;
+  cursor: default;
+}
+
+.zGlueCellEditable {
+  cursor: grab;
+}
+
+.zGlueCellEditable:active {
+  cursor: grabbing;
+}
+
+.zGlueLabel {
+  fill: var(--cp-zglue-label);
+  user-select: none;
 }

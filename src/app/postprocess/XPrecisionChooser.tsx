@@ -123,7 +123,16 @@ export default function XPrecisionChooser({
               onKeyDown={(e) => onKeyDown(e, idx, c.id)}
             >
               <span className={`${s.mark} ${selected ? s.markOn : ''}`} aria-hidden="true">
-                {selected ? '●' : '○'}
+                <svg viewBox="0 0 16 16" width="16" height="16" focusable="false">
+                  <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="3.2"
+                    fill="currentColor"
+                    className={selected ? s.markDotOn : s.markDot}
+                  />
+                </svg>
               </span>
               <span className={s.text}>
                 <span className={s.label}>{c.label}</span>

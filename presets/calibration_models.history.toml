@@ -7,6 +7,10 @@ appliedAt = "2026-12-25 19:59:02"
 strokeCount = 20
 changedStrokeCount = 0
 changes = []
+kind = ""
+ringChanges = []
+rectChanges = []
+zChanges = []
 
 [applies.source]
 draftPath = "presets/calib-strokes.toml"
@@ -26,3 +30,86 @@ otaSha256 = "1eaf243e64dcf9c7f1bd59d1f0ce9fba5245115be94733b914a17ae5c0974498"
 key = "strokeOffsets"
 before = "[-0.075, -0.025, 0.025, 0.075]"
 after = "[-0.75, -0.25, 0.25, 0.75]"
+
+[[applies]]
+appliedAt = "2026-12-30 20:17:42"
+strokeCount = 0
+changedStrokeCount = 0
+changes = []
+walkChanges = []
+kind = "zGlue"
+ringChanges = []
+rectChanges = []
+
+[applies.source]
+draftPath = "presets/calib-strokes.toml"
+draftSha256 = "d45e94f8a2e151d3c8f7f1e84b3f452c1cc455a610a1a9c432163817978b4df9"
+assetId = "calibration-combined"
+plate = "#p4"
+profileId = "v6-rough"
+
+[applies.target]
+formalPath = "presets/calibration_models.toml"
+previousSha256 = "c40c952f49914f879b26776982fee80925a52052272a7dcf20232afd6280b556"
+sha256 = "6326a20dc8edef60c7efe0f1d6adb1e69e8051dec5604bf11ed69fa4a0cab622"
+otaPath = "presets/assets/calibration/calibration_models.toml"
+otaSha256 = "6326a20dc8edef60c7efe0f1d6adb1e69e8051dec5604bf11ed69fa4a0cab622"
+
+[[applies.zChanges]]
+key = "rows[0].x"
+before = "0.0"
+after = "-1.75"
+
+[[applies.zChanges]]
+key = "rows[0].y"
+before = "67.5"
+after = "69.5"
+
+[[applies.zChanges]]
+key = "rows[0].spacing"
+before = "10.2"
+after = "11.0"
+
+[[applies.zChanges]]
+key = "rows[1].x"
+before = "0.0"
+after = "-1.75"
+
+[[applies.zChanges]]
+key = "rows[1].y"
+before = "57.5"
+after = "55.5"
+
+[[applies.zChanges]]
+key = "rows[1].spacing"
+before = "10.2"
+after = "11.0"
+
+[[applies]]
+appliedAt = "2026-12-30 20:18:30"
+strokeCount = 0
+changedStrokeCount = 0
+changes = []
+walkChanges = []
+kind = "zGlue"
+ringChanges = []
+rectChanges = []
+
+[applies.source]
+draftPath = "presets/calib-strokes.toml"
+draftSha256 = "15c6c4f662a9a502cdb93a8fc6e4f5160f622e1efd7d4c93d28e2f805cea31e2"
+assetId = "calibration-combined"
+plate = "#p3"
+profileId = "zoffset-ease2"
+
+[applies.target]
+formalPath = "presets/calibration_models.toml"
+previousSha256 = "6326a20dc8edef60c7efe0f1d6adb1e69e8051dec5604bf11ed69fa4a0cab622"
+sha256 = "7d8ccb75af29b97ee754b9fd89889fda74d71ad5ae191e30fdaf523e06afed40"
+otaPath = "presets/assets/calibration/calibration_models.toml"
+otaSha256 = "7d8ccb75af29b97ee754b9fd89889fda74d71ad5ae191e30fdaf523e06afed40"
+
+[[applies.zChanges]]
+key = "rows[0].y"
+before = "14.0"
+after = "14.5"

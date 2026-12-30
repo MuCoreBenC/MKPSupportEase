@@ -32,9 +32,9 @@ export interface BoardSpec {
   v: SlotLineV[]
 }
 
-export type BoardKey = 'ease1' | 'oldA' | 'oldB' | 'ring' | 'xrect'
+export type BoardKey = 'ease1' | 'oldA' | 'oldB' | 'ring' | 'xrect' | 'zglue'
 
-export const BOARD_KEYS: BoardKey[] = ['ease1', 'oldA', 'oldB', 'ring', 'xrect']
+export const BOARD_KEYS: BoardKey[] = ['ease1', 'oldA', 'oldB', 'ring', 'xrect', 'zglue']
 
 const range11 = (f: (i: number) => number): number[] =>
   Array.from({ length: LINE_N }, (_, i) => round2(f(i)))
@@ -63,7 +63,7 @@ const uniformSpec = (
   v: gridX.map((x) => ({ x, y1: vy[0], y2: vy[1] })),
 })
 
-export const BOARD_SPECS: Record<Exclude<BoardKey, 'ring' | 'xrect'>, BoardSpec> = {
+export const BOARD_SPECS: Record<Exclude<BoardKey, 'ring' | 'xrect' | 'zglue'>, BoardSpec> = {
   ease1: { h: ease1H, v: ease1V },
   /* 校准模型-Precise Calibration（旧版 XY 板；资产里 Precise_Calibration.3mf / 多合一盘 2） */
   oldA: uniformSpec(
@@ -104,6 +104,16 @@ export function matchBoardKey(plateName: string, hint: BoardIdentifyHint = {}): 
   if (Math.abs(W - 143.5) < 1.0 && Math.abs(H - 27.062) < 1.0) return 'xrect'
 
   const n = normName(plateName)
+  /* Z 偏移涂胶盘（4 盘多合一的盘 1 / 盘 3 / 盘 4）：三盘统一认成 zglue，
+   * 稳定键按盘序 #pN 走，与盘名解耦；这里只负责认形态，兼容改名前后两种盘名。 */
+  if (
+    n.includes('zoffset') ||
+    n.includes('粗略校准') ||
+    n.includes('粗略校正') ||
+    (n.includes('v6 plate') && Math.abs(W - 115.8) < 1)
+  ) {
+    return 'zglue'
+  }
   if (n.includes('wplane') || n.includes('wring')) return 'ring'
   if (n.includes('ease1') || n.includes('ease 1') || n.includes('precise ease')) return 'ease1'
   if (n.includes('calibration.001') || n.includes('calibration 001')) return 'oldB'
@@ -133,7 +143,9 @@ export interface SlotSet {
 
 /** 当前板可用的槽参考；认不出的板给空槽（用户可手动加线）。 */
 export function slotsFor(key: BoardKey | null): SlotSet {
-  if (!key || key === 'ring' || key === 'xrect') return { slotY: [], slotX: [], h: [], v: [] }
+  if (!key || key === 'ring' || key === 'xrect' || key === 'zglue') {
+    return { slotY: [], slotX: [], h: [], v: [] }
+  }
   const s = BOARD_SPECS[key]
   return {
     slotY: s.h.map((l) => l.y),
@@ -148,7 +160,7 @@ export function slotsFor(key: BoardKey | null): SlotSet {
  * EASE1 为 11 横 + 9 竖（扇形端点）；旧板仍是 11 + 11；认不出则空。
  */
 export function defaultLinesFor(key: BoardKey | null): Stroke[] {
-  if (!key || key === 'ring' || key === 'xrect') return []
+  if (!key || key === 'ring' || key === 'xrect' || key === 'zglue') return []
   const s = BOARD_SPECS[key]
   const out: Stroke[] = []
   const hMid = (s.h.length - 1) / 2

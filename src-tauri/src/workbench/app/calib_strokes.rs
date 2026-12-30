@@ -113,6 +113,47 @@ pub struct RectGlueDoc {
     pub fill_step: f64,
 }
 
+/// Z 涂胶的一排小方格（与后处理 `calib_models::GlueRow` 同义）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ZGlueRowDoc {
+    pub x: f64,
+    pub y: f64,
+    pub spacing: f64,
+    pub count: usize,
+    pub offsets: Vec<f64>,
+}
+
+/// 旧式 Z 档每格高度偏移：与 `postproc::disk::calibration::generate_z_offset_calibration_new`
+/// 的 `z_accumulate = 0.5` 起步、每格 -= 0.1 逐位一致（11 格即 +0.5 … -0.5，依次往下压）。
+/// 派生与校验共用这一份，杜绝工作台草稿里出现全 0 的假偏移序列。
+pub(crate) fn legacy_z_offsets(count: usize) -> Vec<f64> {
+    (0..count)
+        .map(|i| (5_i64 - i as i64) as f64 / 10.0)
+        .collect()
+}
+
+/// Z 偏移涂胶格子参数（与后处理 `calib_models::GlueConfig` 同名字段）。
+///
+/// 旧式档（无 `[models.glue]`）也折算成同一形状：一排、`offsets` 由 [`legacy_z_offsets`]
+/// 派生（只读，不写回档表），写回时只改 `datumX/datumY/squareSpacing/squareCount`（`legacy = true`）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ZGlueDoc {
+    pub square_w: f64,
+    pub square_h: f64,
+    pub shift_x: f64,
+    pub shift_y: f64,
+    pub rows: Vec<ZGlueRowDoc>,
+    #[serde(default)]
+    pub legacy: bool,
+    /// 3MF 网格最小角 → 挤出包围盒左下角（Δ），只用于工作台显示换算，不写回档表。
+    #[serde(default)]
+    pub mesh_datum_x: f64,
+    #[serde(default)]
+    pub mesh_datum_y: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalibBoardDoc {
@@ -127,6 +168,9 @@ pub struct CalibBoardDoc {
     /// 矩形涂胶（第 7 盘 xrect 用；其它盘为 None）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rect_glue: Option<RectGlueDoc>,
+    /// Z 涂胶格子（Z / Z EASE / 粗略校准板用；其它盘为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z_glue: Option<ZGlueDoc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -332,6 +376,89 @@ pub(crate) fn check_rect_glue(key: &str, rg: &RectGlueDoc) -> Result<(), AppErro
     Ok(())
 }
 
+/// 校验 Z 涂胶格子参数：有限数、正尺寸、排数与每排格数/偏移长度配套。
+pub(crate) fn check_z_glue(key: &str, zg: &ZGlueDoc) -> Result<(), AppError> {
+    let err = |field: &str, detail: String| -> AppError {
+        AppError::invalid_argument(format!("盘 {key} 的 zGlue.{field} {detail}"))
+    };
+    if !(zg.square_w.is_finite() && zg.square_w > 0.0) {
+        return Err(err("squareW", format!("必须是正数，收到 {}", zg.square_w)));
+    }
+    if !(zg.square_h.is_finite() && zg.square_h > 0.0) {
+        return Err(err("squareH", format!("必须是正数，收到 {}", zg.square_h)));
+    }
+    if !(zg.shift_x.is_finite() && zg.shift_y.is_finite()) {
+        return Err(err(
+            "shiftX/shiftY",
+            format!("必须是有限数，收到 {}, {}", zg.shift_x, zg.shift_y),
+        ));
+    }
+    if !(zg.mesh_datum_x.is_finite() && zg.mesh_datum_y.is_finite()) {
+        return Err(err(
+            "meshDatumX/meshDatumY",
+            format!(
+                "必须是有限数，收到 {}, {}",
+                zg.mesh_datum_x, zg.mesh_datum_y
+            ),
+        ));
+    }
+    if zg.rows.is_empty() || zg.rows.len() > 16 {
+        return Err(err(
+            "rows",
+            format!("必须在 1..=16，收到 {}", zg.rows.len()),
+        ));
+    }
+    for (i, row) in zg.rows.iter().enumerate() {
+        if !(row.x.is_finite() && row.y.is_finite() && row.spacing.is_finite()) {
+            return Err(err(
+                &format!("rows[{i}]"),
+                "坐标或间距不是有限数".to_owned(),
+            ));
+        }
+        if row.spacing <= 0.0 {
+            return Err(err(&format!("rows[{i}].spacing"), "必须是正数".to_owned()));
+        }
+        if row.count == 0 || row.count > 64 {
+            return Err(err(
+                &format!("rows[{i}].count"),
+                format!("必须在 1..=64，收到 {}", row.count),
+            ));
+        }
+        if row.offsets.len() != row.count {
+            return Err(err(
+                &format!("rows[{i}].offsets"),
+                format!(
+                    "长度必须等于 count（{}），收到 {}",
+                    row.count,
+                    row.offsets.len()
+                ),
+            ));
+        }
+        if !row.offsets.iter().all(|v| v.is_finite()) {
+            return Err(err(&format!("rows[{i}].offsets"), "含非有限数".to_owned()));
+        }
+        /* 旧式档偏移序列由内核公式派生、不写回档表：草稿必须与之逐格一致，防写回全 0 假偏移 */
+        if zg.legacy {
+            let want = legacy_z_offsets(row.count);
+            if row
+                .offsets
+                .iter()
+                .zip(want.iter())
+                .any(|(a, b)| (a - b).abs() > 1e-6)
+            {
+                return Err(err(
+                    &format!("rows[{i}].offsets"),
+                    format!("旧式档偏移须为 0.5 起步每格 -0.1 的派生序列 {want:?}"),
+                ));
+            }
+        }
+    }
+    if zg.legacy && zg.rows.len() != 1 {
+        return Err(err("rows", "旧式档只能有一排".to_owned()));
+    }
+    Ok(())
+}
+
 fn check_doc(doc: &CalibStrokesDoc) -> Result<(), AppError> {
     if !matches!(doc.opt.order.as_str(), "seq" | "hfirst" | "vfirst") {
         return Err(AppError::invalid_argument(format!(
@@ -361,6 +488,9 @@ fn check_doc(doc: &CalibStrokesDoc) -> Result<(), AppError> {
         }
         if let Some(rg) = &b.rect_glue {
             check_rect_glue(&b.key, rg)?;
+        }
+        if let Some(zg) = &b.z_glue {
+            check_z_glue(&b.key, zg)?;
         }
     }
     Ok(())
@@ -423,6 +553,7 @@ mod tests {
                 }],
                 ring_grid: None,
                 rect_glue: None,
+                z_glue: None,
             }],
         }
     }
@@ -442,6 +573,35 @@ mod tests {
             "{:?}",
             (d.opt.order.as_str(), &d.boards, &d.opt.stroke_offsets)
         )
+    }
+
+    #[test]
+    fn legacy_z_offsets_match_kernel_and_check() {
+        let want = vec![0.5, 0.4, 0.3, 0.2, 0.1, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5];
+        assert_eq!(legacy_z_offsets(11), want, "与内核 z_accumulate 逐位一致");
+
+        let mut doc = sample();
+        doc.boards[0].z_glue = Some(ZGlueDoc {
+            square_w: 9.166,
+            square_h: 9.166,
+            shift_x: -0.271,
+            shift_y: 3.255,
+            rows: vec![ZGlueRowDoc {
+                x: 0.0,
+                y: 0.0,
+                spacing: 11.0,
+                count: 11,
+                offsets: want.clone(),
+            }],
+            legacy: true,
+            mesh_datum_x: 8.32,
+            mesh_datum_y: 21.65,
+        });
+        check_doc(&doc).expect("派生序列应通过校验");
+
+        let mut zero = doc.clone();
+        zero.boards[0].z_glue.as_mut().unwrap().rows[0].offsets = vec![0.0; 11];
+        assert!(check_doc(&zero).is_err(), "旧式档全 0 假偏移应被拒");
     }
 
     #[test]
@@ -508,6 +668,7 @@ mod tests {
                 }],
                 ring_grid: None,
                 rect_glue: None,
+                z_glue: None,
             }],
         };
         write_in(&mut ctx, doc).unwrap();
@@ -549,6 +710,7 @@ mod tests {
                     strokes: Vec::new(),
                     ring_grid: Some(rg.clone()),
                     rect_glue: None,
+                    z_glue: None,
                 },
             ],
         };
@@ -644,6 +806,7 @@ mod tests {
                 strokes: Vec::new(),
                 ring_grid: None,
                 rect_glue: Some(rg.clone()),
+                z_glue: None,
             }],
         };
         check_doc(&doc).expect("合法矩形涂胶草稿");

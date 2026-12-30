@@ -159,3 +159,93 @@ offsetStepY = 0.2
 segments = 24
 order = "shortest"
 start = "center"
+
+[[boards]]
+key = "calibration-combined::#p4"
+
+[boards.zGlue]
+squareW = 9.0
+squareH = 9.0
+shiftX = 22.0
+shiftY = 0.0
+legacy = false
+meshDatumX = 0.21
+meshDatumY = 0.21
+
+[[boards.zGlue.rows]]
+x = -1.75
+y = 69.5
+spacing = 11.0
+count = 7
+offsets = [
+    0.7,
+    0.6,
+    0.5,
+    0.4,
+    0.3,
+    0.2,
+    0.1,
+]
+
+[[boards.zGlue.rows]]
+x = -1.75
+y = 55.5
+spacing = 11.0
+count = 7
+offsets = [
+    0.0,
+    -0.1,
+    -0.2,
+    -0.3,
+    -0.4,
+    -0.5,
+    -0.6,
+]
+
+[[boards]]
+key = "calibration-combined::#p3"
+
+[boards.zGlue]
+squareW = 9.166
+squareH = 9.166
+shiftX = 1.6
+shiftY = 0.5
+legacy = false
+meshDatumX = 1.28
+meshDatumY = 8.8
+
+[[boards.zGlue.rows]]
+x = 0.32
+y = 14.5
+spacing = 11.0
+count = 10
+offsets = [
+    1.1,
+    1.0,
+    0.9,
+    0.8,
+    0.7,
+    0.6,
+    0.5,
+    0.4,
+    0.3,
+    0.2,
+]
+
+[[boards.zGlue.rows]]
+x = 0.32
+y = 0.6
+spacing = 11.0
+count = 10
+offsets = [
+    0.1,
+    0.0,
+    -0.1,
+    -0.2,
+    -0.3,
+    -0.4,
+    -0.5,
+    -0.6,
+    -0.7,
+    -0.8,
+]

@@ -2018,7 +2018,7 @@ export const zhCN = {
   'postproc.ask.machineTitle': '预设与机型不匹配',
   'postproc.ask.debugTitle': '收落笔点位测试 · 不打印模型',
   'postproc.ask.calibTitle': '校准件：选择运行方式',
-  'postproc.ask.v6ZCalibTitle': 'V6 粗略校准：是否顺便测 Z 偏移',
+  'postproc.ask.v6ZCalibTitle': '粗略校准：是否顺便测 Z 偏移',
   'postproc.ask.calibNotModelTitle': '这一盘不是校准模型',
   'postproc.err.code': '错误码 {code}',
   'postproc.err.exit': '退出码 {code}',

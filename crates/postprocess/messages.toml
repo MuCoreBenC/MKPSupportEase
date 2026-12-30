@@ -6128,10 +6128,10 @@ params = ["fromX", "fromY", "toX", "toY", "moved"]
 
 ["hook.v6_z_calibration_question"]
 code = "Q_V6_Z_CALIB_001"
-text = "识别到 V6 粗略校准板。要顺便做一次 Z 偏移校准吗？"
-text_en = "V6 coarse calibration plate detected. Also run a Z-offset calibration?"
-text_zh_tw = "識別到 V6 粗略校準板。要順便做一次 Z 偏移校準嗎？"
-text_ja = "V6 粗キャリブレーション盤を検出しました。Z オフセット校正も一緒に行いますか？"
+text = "识别到粗略校准板。要顺便做一次 Z 偏移校准吗？"
+text_en = "Coarse calibration plate detected. Also run a Z-offset calibration?"
+text_zh_tw = "識別到粗略校準板。要順便做一次 Z 偏移校準嗎？"
+text_ja = "粗キャリブレーション盤を検出しました。Z オフセット校正も一緒に行いますか？"
 params = []
 note = "V6 粗略校准板开跑前的二选一问句；两个选项见下方 choice_v6_z_*"
 

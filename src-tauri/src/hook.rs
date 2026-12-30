@@ -3369,16 +3369,16 @@ impl ChannelAsker<'_> {
         };
         let choices = vec![
             QuestionChoice {
-                id: CHOICE_V6_Z_WITH.to_owned(),
-                label: Reason::new(keys::CHOICE_V6_Z_WITH).text(),
-                hint: Some(Reason::new(keys::CHOICE_V6_Z_WITH_HINT).text()),
-                accent: false,
-            },
-            QuestionChoice {
                 id: CHOICE_V6_Z_XY_ONLY.to_owned(),
                 label: Reason::new(keys::CHOICE_V6_Z_XY_ONLY).text(),
                 hint: Some(Reason::new(keys::CHOICE_V6_Z_XY_ONLY_HINT).text()),
                 accent: true,
+            },
+            QuestionChoice {
+                id: CHOICE_V6_Z_WITH.to_owned(),
+                label: Reason::new(keys::CHOICE_V6_Z_WITH).text(),
+                hint: Some(Reason::new(keys::CHOICE_V6_Z_WITH_HINT).text()),
+                accent: false,
             },
         ];
         let answer = self.client.ask(

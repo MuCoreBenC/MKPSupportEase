@@ -1982,7 +1982,7 @@ export const zhTW: Record<StringKey, string> = {
   'postproc.ask.machineTitle': '預設與機型不相符',
   'postproc.ask.debugTitle': '收落筆點位測試 · 不列印模型',
   'postproc.ask.calibTitle': '校正件：選擇執行方式',
-  'postproc.ask.v6ZCalibTitle': 'V6 粗略校正：是否順便測 Z 偏移',
+  'postproc.ask.v6ZCalibTitle': '粗略校正：是否順便測 Z 偏移',
   'postproc.ask.calibNotModelTitle': '這一盤不是校準模型',
   'postproc.err.code': '錯誤碼 {code}',
   'postproc.err.exit': '結束碼 {code}',

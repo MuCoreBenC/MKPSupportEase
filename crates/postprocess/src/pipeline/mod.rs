@@ -742,7 +742,7 @@ fn run(
             crate::postproc::calibration::V6_ROUGH_XY_ONLY_Z,
         )
         .ok_or_else(|| PostprocError::Calibration {
-            message: "V6 粗略校准（不测 Z）：找不到 0.6mm 之后的层边界或结束段，无法按层高截断"
+            message: "粗略校准（不测 Z）：找不到 0.6mm 之后的层边界或结束段，无法按层高截断"
                 .to_string(),
         })?;
     }

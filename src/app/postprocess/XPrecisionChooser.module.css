@@ -1,10 +1,12 @@
-/* 说明页通用选择卡片（现用于 V6 粗略校准 Z 偏移二选一）：两列可选卡片 + 清晰键盘焦点环。 */
+/* 说明页通用选择卡片（现用于粗略校准 Z 偏移二选一）：两列可选卡片 + 清晰键盘焦点环。 */
 
 .wrap {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+  /* 问句屏下方留白全给选项：卡片拉高、提示钉在正文底部，不随卡片高度浮动 */
+  min-height: 198px;
   text-align: left;
 }
 
@@ -12,6 +14,8 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+  flex: 1;
+  align-items: stretch;
 }
 
 .option {
@@ -21,7 +25,9 @@
   gap: 10px;
   width: 100%;
   min-width: 0;
-  padding: 11px 12px;
+  min-height: 150px;
+  box-sizing: border-box;
+  padding: 14px 13px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg-2);
@@ -56,12 +62,29 @@
   opacity: 0.65;
 }
 
+/* 两态共用同一枚 16px SVG 圆，只切内点显隐，选中前后文字起点像素级不动 */
 .mark {
-  flex: 0 0 auto;
-  margin-top: 1px;
+  flex: 0 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
   color: var(--text-3);
-  font-size: 15px;
-  line-height: 1.4;
+}
+
+.mark svg {
+  display: block;
+}
+
+.markDot {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.markDotOn {
+  opacity: 1;
 }
 
 .markOn {
@@ -70,8 +93,9 @@
 
 .text {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -79,18 +103,25 @@
   font-size: var(--fs-body);
   font-weight: 600;
   line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .hintLine {
   color: var(--text-2);
   font-size: var(--fs-label);
-  line-height: 1.45;
+  line-height: 1.5;
+  white-space: normal;
   overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .hint {
   margin: 0;
+  margin-top: auto;
+  flex: 0 0 auto;
   color: var(--text-2);
   font-size: var(--fs-label);
   line-height: 1.5;
+  text-align: left;
 }

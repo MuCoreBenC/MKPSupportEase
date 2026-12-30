@@ -294,12 +294,12 @@ calibration = 'ZOffset'
 #   「校准模型-wPlane.005.stl」，靠外形与第 5 盘 55×55 圆环板区分）。3MF 原样使用。
 # 2026-12-30：整份换成新的 4 盘多合一（旧 7 盘里的 X / XY / 圆环等校准盘退役）：
 #   plate_1 / plate_2（沿用 Z / XY 盘）、plate_3「校准模型-ZOffset EASE2.stl」
-#   （134.239×26.0）、plate_4「校准模型-v6_plate.stl」（115.8×82.36，V6 视觉粗校板，
+#   （134.239×26.0）、plate_4「校准模型-粗略校准.stl」（115.8×82.36，粗略校准板，
 #   上半区留 Z 校准窗）。3MF 原样使用，不改动字节；SHA 由生成器重算。
 [[assets]]
 id = 'calibration-combined'
 type = 'model'
-name = '校准模型（多合一 · V6 粗校 + Z + Z EASE）'
+name = '校准模型（多合一 · 粗略校准 + Z + Z EASE）'
 path = 'models/Calibration_Combined.3mf'
 calibration = 'Combined'
 

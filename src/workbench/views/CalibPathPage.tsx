@@ -25,6 +25,7 @@ import {
   type CalibWalkOptDoc,
   type RectGlueDoc,
   type RingGridDoc,
+  type ZGlueDoc,
 } from '../api'
 import { usePageActions } from '../pageActions'
 import { toasts } from '../c14/toast'
@@ -109,11 +110,14 @@ type RingNumKey =
   | 'offsetStepX'
   | 'offsetStepY'
   | 'segments'
+type ZGlueNumKey = 'shiftX' | 'shiftY' | 'squareW' | 'squareH'
+type ZGlueRowNumKey = 'x' | 'y' | 'spacing' | 'count'
 
 type DragState =
   | { type: 'end'; i: number; end: 'a' | 'b'; before: Stroke[] }
   | { type: 'move'; ids: number[]; start: { x: number; y: number }; orig: Stroke[]; before: Stroke[] }
   | { type: 'box'; start: { x: number; y: number }; cur: { x: number; y: number } }
+  | { type: 'zglue'; start: { x: number; y: number }; orig: ZGlueDoc }
 
 interface BoxRect {
   x0: number
@@ -191,6 +195,13 @@ const specToRingGridDoc = (s: RingGridSpec): RingGridDoc => ({
   start: s.start,
 })
 
+const cloneZGlueDoc = (d: ZGlueDoc): ZGlueDoc => ({
+  ...d,
+  meshDatumX: d.meshDatumX ?? 0,
+  meshDatumY: d.meshDatumY ?? 0,
+  rows: d.rows.map((r) => ({ ...r, offsets: [...r.offsets] })),
+})
+
 const cloneDoc = (d: CalibStrokesDoc): CalibStrokesDoc => ({
   opt: optToDoc(docToOpt(d.opt)),
   boards: d.boards.map((b) => ({
@@ -198,6 +209,7 @@ const cloneDoc = (d: CalibStrokesDoc): CalibStrokesDoc => ({
     ...(b.strokes ? { strokes: cloneStrokes(b.strokes) } : {}),
     ...(b.ringGrid ? { ringGrid: { ...b.ringGrid } } : {}),
     ...(b.rectGlue ? { rectGlue: { ...b.rectGlue } } : {}),
+    ...(b.zGlue ? { zGlue: cloneZGlueDoc(b.zGlue) } : {}),
   })),
 })
 
@@ -227,6 +239,7 @@ const docStamp = (d: CalibStrokesDoc | null): string => {
       strokes: (b.strokes ?? []).map((s) => [round1(s.x1), round1(s.y1), round1(s.x2), round1(s.y2)]),
       ...(b.ringGrid ? { ringGrid: specToRingGridDoc(ringGridDocToSpec(b.ringGrid)) } : {}),
       ...(b.rectGlue ? { rectGlue: { ...b.rectGlue } } : {}),
+      ...(b.zGlue ? { zGlue: cloneZGlueDoc(b.zGlue) } : {}),
     }))
   return JSON.stringify({ opt: d.opt, boards })
 }
@@ -235,12 +248,15 @@ const docStamp = (d: CalibStrokesDoc | null): string => {
  * 按盘存草稿时的稳定键：资产 + 盘名（与具体网格解析批次无关）。
  * 多合一第 5/7 盘同名 `校准模型-wPlane.005.stl`：第 5 盘保持旧键，第 7 盘（xrect）
  * 用 `#p7` 后缀区分，避免两盘草稿互串。
+ * Z 涂胶盘（zglue）按「资产 + 盘序」命名：与 3MF 盘名字符串解耦，
+ * 作者重存 3MF 改盘名（v6_plate → 校准模型-粗略校准）后仍能认到同一盘、同一档。
  */
 const boardDocKey = (
   assetId: string,
   plate: { name: string; plateId: number | null; objectId: string },
   boardKey: BoardKey | null,
 ): string => {
+  if (boardKey === 'zglue') return `${assetId}::#p${plate.plateId ?? plate.objectId}`
   const base = `${assetId}::${plate.name}`
   return boardKey === 'xrect' ? `${base}#p${plate.plateId ?? plate.objectId}` : base
 }
@@ -279,6 +295,7 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const draftKey = plate ? boardDocKey(assetId, plate, boardKey) : ''
   const ringBoard = boardKey === 'ring'
   const rectBoard = boardKey === 'xrect'
+  const zGlueBoard = boardKey === 'zglue'
 
   /* ---------- 正式配置状态 / 应用与历史（只读状态 + 模态框） ---------- */
   const [calib, setCalib] = useState<CalibState | null>(null)
@@ -332,6 +349,15 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     setDraftDoc({ ...d, boards })
   }
 
+  /** 把当前 Z 涂胶格子参数并进草稿（用户编辑才走这条） */
+  const syncBoardZGlue = (next: ZGlueDoc): void => {
+    const d = draftRef.current
+    if (!d || !draftKey) return
+    const boards = d.boards.filter((b) => b.key !== draftKey)
+    boards.push({ key: draftKey, zGlue: cloneZGlueDoc(next) })
+    setDraftDoc({ ...d, boards })
+  }
+
   useEffect(() => {
     let alive = true
     void wb
@@ -381,6 +407,18 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     syncBoardRectGlue(next)
   }
 
+  /* ---------- Z 涂胶格子（Z / Z EASE / 粗略校准板） ---------- */
+  const [zGlue, setZGlueState] = useState<ZGlueDoc | null>(null)
+  const zGlueRef = useRef<ZGlueDoc | null>(null)
+  const setZGlue = (next: ZGlueDoc | null): void => {
+    zGlueRef.current = next
+    setZGlueState(next)
+  }
+  const commitZGlue = (next: ZGlueDoc): void => {
+    setZGlue(next)
+    syncBoardZGlue(next)
+  }
+
   /* ---------- 线条 / 选择 / 撤销重做 ---------- */
   const [lines, setLinesState] = useState<Stroke[]>([])
   const linesRef = useRef<Stroke[]>([])
@@ -407,6 +445,13 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
 
   const undoRef = useRef<Stroke[][]>([])
   const redoRef = useRef<Stroke[][]>([])
+  /* Z 格子参数独立于线条撤销栈：Z 盘上 Ctrl+Z 优先退回格子位置 */
+  const zHistRef = useRef<{ undo: ZGlueDoc[]; redo: ZGlueDoc[] }>({ undo: [], redo: [] })
+  const pushZHist = (before: ZGlueDoc): void => {
+    zHistRef.current.undo.push(cloneZGlueDoc(before))
+    if (zHistRef.current.undo.length > 200) zHistRef.current.undo.shift()
+    zHistRef.current.redo = []
+  }
   /* 版本号只负责驱动重渲染（撤销 / 重做是否可点的判断直接读 undoRef/redoRef） */
   const [, setHistVer] = useState(0)
   const bumpHist = (): void => setHistVer((v) => v + 1)
@@ -424,6 +469,14 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     bumpHist()
   }
   const doUndo = (): void => {
+    const zu = zHistRef.current.undo
+    if (zGlueBoard && zu.length) {
+      const cur = zGlueRef.current
+      if (cur) zHistRef.current.redo.push(cloneZGlueDoc(cur))
+      commitZGlue(cloneZGlueDoc(zu.pop() as ZGlueDoc))
+      bumpHist()
+      return
+    }
     const u = undoRef.current
     if (!u.length) return
     redoRef.current.push(cloneStrokes(linesRef.current))
@@ -432,6 +485,14 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     bumpHist()
   }
   const doRedo = (): void => {
+    const zr = zHistRef.current.redo
+    if (zGlueBoard && zr.length) {
+      const cur = zGlueRef.current
+      if (cur) zHistRef.current.undo.push(cloneZGlueDoc(cur))
+      commitZGlue(cloneZGlueDoc(zr.pop() as ZGlueDoc))
+      bumpHist()
+      return
+    }
     const r = redoRef.current
     if (!r.length) return
     undoRef.current.push(cloneStrokes(linesRef.current))
@@ -467,6 +528,15 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       loadLines([])
       undoRef.current = []
       redoRef.current = []
+    } else if (boardKey === 'zglue') {
+      setRingGrid(null)
+      setRectGlue(null)
+      const saved = draftRef.current?.boards.find((b) => b.key === key)
+      setZGlue(saved?.zGlue ? cloneZGlueDoc(saved.zGlue) : null)
+      loadLines([])
+      undoRef.current = []
+      redoRef.current = []
+      zHistRef.current = { undo: [], redo: [] }
     } else {
       setRingGrid(null)
       setRectGlue(null)
@@ -484,6 +554,13 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     setSel(new Set())
     bumpHist()
   }, [plate, boardKey, docReady, assetId])
+
+  /* 正式档表状态晚于草稿到达时，Z 盘用正式参数补齐默认格子（不改草稿） */
+  useEffect(() => {
+    if (!zGlueBoard || zGlueRef.current || !draftKey) return
+    const formal = calib?.zGlueByBoard?.[draftKey]
+    if (formal) setZGlue(cloneZGlueDoc(formal))
+  }, [zGlueBoard, draftKey, calib?.zGlueByBoard])
 
   /* ---------- 视图 / 模式 / 参数 / 面板 ---------- */
   const [view, setView] = useState<View>('top')
@@ -542,6 +619,13 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       setRingGrid(null)
       setRectGlue(saved?.rectGlue ? rectGlueDocToSpec(saved.rectGlue) : defaultRectGlueFor('xrect'))
       loadLines([])
+    } else if (boardKey === 'zglue') {
+      setRingGrid(null)
+      setRectGlue(null)
+      const formal = calib?.zGlueByBoard?.[draftKey]
+      setZGlue(saved?.zGlue ? cloneZGlueDoc(saved.zGlue) : formal ? cloneZGlueDoc(formal) : null)
+      loadLines([])
+      zHistRef.current = { undo: [], redo: [] }
     } else {
       setRingGrid(null)
       setRectGlue(null)
@@ -581,6 +665,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const [showTeeth, setShowTeeth] = useState(true)
   const [showStlDiscs, setShowStlDiscs] = useState(true)
   const [showRectRange, setShowRectRange] = useState(true)
+  const [showZGlue, setShowZGlue] = useState(true)
+  /* Z 涂胶格子编辑开关：默认关，防止随手拖动把档表派生位置拖歪；数值输入始终可用 */
+  const [zGlueEdit, setZGlueEdit] = useState(false)
   const [snapDrag, setSnapDrag] = useState(false)
 
   /* 导入 */
@@ -838,6 +925,15 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       if (def) commitRectGlue(def)
       return
     }
+    if (zGlueBoard) {
+      const formal = draftKey ? calib?.zGlueByBoard?.[draftKey] : undefined
+      const cur = zGlueRef.current
+      if (formal && cur) {
+        pushZHist(cur)
+        commitZGlue(cloneZGlueDoc(formal))
+      }
+      return
+    }
     pushHist()
     commit(defaultLinesFor(boardKey))
     setSel(new Set())
@@ -909,6 +1005,48 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
       }
     }
     commitRectGlue({ ...cur, [key]: r })
+    return true
+  }
+
+  const commitZGlueField = (key: ZGlueNumKey, raw: string): boolean => {
+    const cur = zGlueRef.current
+    if (!cur) return false
+    const v = parseFloat(raw)
+    if (!Number.isFinite(v)) return false
+    const r = Math.round(v * 1000) / 1000
+    if ((key === 'squareW' || key === 'squareH') && r <= 0) return false
+    if (Math.abs(cur[key] - r) < 1e-9) return false
+    pushZHist(cur)
+    commitZGlue({ ...cur, [key]: r })
+    return true
+  }
+
+  const commitZGlueRowField = (rowIdx: number, key: ZGlueRowNumKey, raw: string): boolean => {
+    const cur = zGlueRef.current
+    const row = cur?.rows[rowIdx]
+    if (!cur || !row) return false
+    const v = parseFloat(raw)
+    if (!Number.isFinite(v)) return false
+    const next = cloneZGlueDoc(cur)
+    const nr = next.rows[rowIdx]
+    if (key === 'count') {
+      const iv = Math.round(v)
+      if (iv !== v || iv < 1 || iv > 64 || nr.count === iv) return false
+      nr.count = iv
+      if (cur.legacy) {
+        nr.offsets = Array.from({ length: iv }, (_, k) => (5 - k) / 10)
+      } else {
+        while (nr.offsets.length < iv) nr.offsets.push(0)
+        nr.offsets.length = iv
+      }
+    } else {
+      const r = Math.round(v * 1000) / 1000
+      if (key === 'spacing' && r <= 0) return false
+      if (Math.abs(nr[key] - r) < 1e-9) return false
+      nr[key] = r
+    }
+    pushZHist(cur)
+    commitZGlue(next)
     return true
   }
 
@@ -1139,6 +1277,14 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
     const iAttr = target.getAttribute('data-i')
     const q = clientToBoard(e.clientX, e.clientY)
     if (!q) return
+    if (target.getAttribute('data-zglue') === '1' && zGlueRef.current) {
+      /* 编辑开关关时点格子不产生任何拖动：位置由档表真相源派生，防随手拖歪 */
+      if (zGlueEdit && !moveMode) {
+        dragRef.current = { type: 'zglue', start: q, orig: cloneZGlueDoc(zGlueRef.current) }
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }
+      return
+    }
     if (endAttr === 'a' || endAttr === 'b') {
       const i = Number(iAttr)
       const ns = new Set(selRef.current)
@@ -1228,6 +1374,14 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         next[i] = { ...l, x1, y1, x2, y2 }
       }
       commit(next)
+    } else if (d.type === 'zglue') {
+      const dx = round1(q.x - d.start.x)
+      const dy = round1(q.y - d.start.y)
+      commitZGlue({
+        ...d.orig,
+        shiftX: round1(d.orig.shiftX + dx),
+        shiftY: round1(d.orig.shiftY + dy),
+      })
     } else if (d.type === 'box') {
       d.cur = q
       setBox({
@@ -1242,7 +1396,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   const onSvgPointerUp = (e: ReactPointerEvent<SVGSVGElement>): void => {
     const d = dragRef.current
     if (!d) return
-    if (d.type === 'box') {
+    if (d.type === 'zglue') {
+      if (JSON.stringify(d.orig) !== JSON.stringify(zGlueRef.current)) pushZHist(d.orig)
+    } else if (d.type === 'box') {
       const q = clientToBoard(e.clientX, e.clientY) ?? d.cur
       const x0 = Math.min(d.start.x, q.x)
       const x1 = Math.max(d.start.x, q.x)
@@ -1391,6 +1547,27 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
         defaultValue={String(value)}
         onBlur={(e: FocusEvent<HTMLInputElement>) => {
           if (!commitRectField(key, e.target.value)) e.target.value = String(value)
+        }}
+        onKeyDown={blurOnEnter}
+      />
+      <span className={p.optUnit}>{unit}</span>
+    </div>
+  )
+
+  const zGlueFieldInput = (key: ZGlueNumKey | ZGlueRowNumKey, label: string, value: number, unit = '', rowIdx?: number) => (
+    <div key={`${rowIdx ?? 'g'}-${key}`} className={p.optRow}>
+      <span className={p.optLabel}>{label}</span>
+      <input
+        key={`${rowIdx ?? 'g'}-${key}:${value}`}
+        className={p.inp}
+        type="text"
+        inputMode={key === 'count' ? 'numeric' : 'decimal'}
+        defaultValue={String(value)}
+        onBlur={(e: FocusEvent<HTMLInputElement>) => {
+          const ok = rowIdx === undefined
+            ? commitZGlueField(key as ZGlueNumKey, e.target.value)
+            : commitZGlueRowField(rowIdx, key as ZGlueRowNumKey, e.target.value)
+          if (!ok) e.target.value = String(value)
         }}
         onKeyDown={blurOnEnter}
       />
@@ -1791,8 +1968,13 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
             <div className={p.switchList}>
               {(
                 [
-                  ...(ringBoard
-                    ? [{ key: 'stlDiscs', label: 'STL 圆片轮廓（3MF）', on: showStlDiscs, set: setShowStlDiscs }]
+                  ...(zGlueBoard
+                    ? [
+                        { key: 'zGlue', label: 'Z 涂胶格子', on: showZGlue, set: setShowZGlue },
+                        { key: 'zGlueEdit', label: '编辑格子（开启后可拖动）', on: zGlueEdit, set: setZGlueEdit },
+                      ]
+                    : ringBoard
+                      ? [{ key: 'stlDiscs', label: 'STL 圆片轮廓（3MF）', on: showStlDiscs, set: setShowStlDiscs }]
                     : rectBoard
                       ? [
                           { key: 'rectRange', label: '半透明涂胶范围', on: showRectRange, set: setShowRectRange },
@@ -1829,7 +2011,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
               ? '切到盘 5（校准模型-wPlane.005.stl）就是圆环盘。右侧「走法 → 圆环阵列」可改胶圈半径、内部填充间距、偏移步距、中心、行列、间距、分段数、顺序与起点；画布上青绿轮廓是 STL 圆片，蓝紫线是胶。'
               : rectBoard
                 ? '第 7 盘（与盘 5 同名但外形 143.5×27.06）是新增的 X 矩形涂胶盘。右侧「走法 → 矩形涂胶」可改宽高、间距、数量、起点与内缩/填充步距；画布上青绿半透明块是涂胶范围，绿线是双圈与 45° 之字填充。'
-                : '点线选中、框选或 Ctrl / Shift 点击多选；改位置用上面的坐标框、微调按钮或方向键（Shift = 0.5 mm）。要拖线身 / 端点，先点右上角「拖动移动 · 开」。Ctrl+Z 撤销 / Ctrl+Y 重做。'}
+                : zGlueBoard
+                  ? 'Z 涂胶盘：浅绿小方格就是后处理实际要涂的 Z 校准格子，格内数字是高度偏移值（由档表派生，旧式档依次往下压）。优先在右侧「走法 → Z 涂胶格子」填精确数值；要拖动画布格子，先打开左侧「编辑格子」开关。Ctrl+Z 撤销 / Ctrl+Y 重做。'
+                  : '点线选中、框选或 Ctrl / Shift 点击多选；改位置用上面的坐标框、微调按钮或方向键（Shift = 0.5 mm）。要拖线身 / 端点，先点右上角「拖动移动 · 开」。Ctrl+Z 撤销 / Ctrl+Y 重做。'}
           </p>
           <p className={p.hint}>
             {`这里改的是草稿（${draftPath}）：页头「保存改动」只保存草稿，后处理不读它。正式生效要走上方「应用为正式配置…」（校验 → 看差异 → 确认）。`}
@@ -1857,6 +2041,21 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                     空驶（虚线）
                   </span>
                   <span className={p.legendItem}>上方数字 = 涂胶顺序</span>
+                </>
+              ) : zGlueBoard ? (
+                <>
+                  <span className={p.legendItem}>
+                    <i
+                      className={p.legendLine}
+                      style={{ background: 'var(--cp-zglue-fill)', height: 8, border: '1px solid var(--cp-zglue-edge)' }}
+                    />
+                    Z 涂胶格子（档表派生）
+                  </span>
+                  <span className={p.legendItem}>
+                    <i className={p.legendLine} style={{ background: 'var(--cp-board-teeth)', height: 8 }} />
+                    STL 齿块
+                  </span>
+                  <span className={p.legendItem}>格内数字 = 高度偏移 mm</span>
                 </>
               ) : rectBoard ? (
                 <>
@@ -1939,6 +2138,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 ringGrid={ringBoard ? ringGrid : null}
                 stlDiscs={ringBoard ? stlDiscs : undefined}
                 rectPlan={rectBoard ? rectPlan : null}
+                zGlue={zGlueBoard ? zGlue : null}
+                showZGlue={showZGlue}
+                zGlueEditable={zGlueEdit && !moveMode}
                 showRectRange={showRectRange}
                 showStlDiscs={showStlDiscs}
                 sel={sel}
@@ -2005,7 +2207,9 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                   ? '圆环阵列：最中间圆环偏移 0，其余按每格偏移步距在 X/Y 方向偏移；按最短路径排序，环与环之间抬笔空驶。'
                   : rectBoard
                     ? '矩形涂胶：每个矩形依次画内圈 → 外圈 → 45° 之字填充；子路径之间抬笔空驶，胶面不拖线。'
-                    : MODE_DESC[mode]}
+                    : zGlueBoard
+                      ? 'Z 涂胶格子：按排逐格涂胶，格内数字是每格相对基准层的高度偏移（mm），直接拖动或输入坐标调整落点。'
+                      : MODE_DESC[mode]}
               </p>
               <div className={p.block}>
                 <div className={p.blockTitle}>
@@ -2145,7 +2349,42 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                 </div>
               )}
 
-              {!ringBoard && !rectBoard && (
+              {zGlueBoard && zGlue && (
+                <div className={p.block}>
+                  <div className={p.blockTitle}>
+                    <span>Z 涂胶格子</span>
+                    <small>数值优先 · 实时预览</small>
+                  </div>
+                  <div className={p.optList}>
+                    {zGlueFieldInput('shiftX', '整体 X 平移', zGlue.shiftX, 'mm')}
+                    {zGlueFieldInput('shiftY', '整体 Y 平移', zGlue.shiftY, 'mm')}
+                    {!zGlue.legacy && (
+                      <>
+                        {zGlueFieldInput('squareW', '方块宽', zGlue.squareW, 'mm')}
+                        {zGlueFieldInput('squareH', '方块高', zGlue.squareH, 'mm')}
+                      </>
+                    )}
+                    {zGlue.rows.map((r, i) => (
+                      <div key={i} className={p.block} style={{ padding: '6px 0' }}>
+                        <div className={p.optLabel}>
+                          第 {i + 1} 排（偏移{' '}
+                          {r.offsets.map((o) => (o >= 0 ? '+' : '') + o.toFixed(1)).join(' / ')}
+                          {zGlue.legacy ? ' · 内核派生' : ''}）
+                        </div>
+                        {zGlueFieldInput('x', '首格 X', r.x, 'mm', i)}
+                        {zGlueFieldInput('y', '首格 Y', r.y, 'mm', i)}
+                        {zGlueFieldInput('spacing', '格间距', r.spacing, 'mm', i)}
+                        {zGlueFieldInput('count', '格数', r.count, '', i)}
+                      </div>
+                    ))}
+                  </div>
+                  <p className={p.hint}>
+                    浅绿小方格与格内数字由档表唯一真相源派生（旧式档偏移 +0.5 起步、每格 -0.1 依次往下压，不写回档表），坐标原点 = 模型包围盒左下角、+X 向右、+Y 向上。<b>优先在上方填数值</b>；要拖动画布格子整体平移，先打开左侧「编辑格子」开关（默认关，防误拖）。改完点页头「保存改动」写草稿，再点「应用为正式配置」后处理按此落点。
+                  </p>
+                </div>
+              )}
+
+              {!ringBoard && !rectBoard && !zGlueBoard && (
                 <div className={p.block}>
                   <div className={p.blockTitle}>
                     <span>偏移趟次</span>

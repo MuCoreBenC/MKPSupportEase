@@ -4,7 +4,8 @@
  */
 import { useMemo, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import type { PlateModel } from './mesh3mf'
-import type { BoardLayers, StlDiscOutline } from './boardGeo'
+import type { ZGlueDoc } from '../../api'
+import { coalesceLayerOutlines, type BoardLayers, type StlDiscOutline } from './boardGeo'
 import {
   lineLen,
   rectGlueSubpaths,
@@ -41,6 +42,11 @@ export interface CalibTopSvgProps {
   stlDiscs?: StlDiscOutline[]
   /** 矩形涂胶板：一份轨迹模板 + 各矩形摆放（范围框与轨迹全按模板平移复用） */
   rectPlan?: RectGluePlan | null
+  /** Z 涂胶格子（Z / Z EASE / 粗略校准板）：方格坐标 = shift + row + ci*spacing */
+  zGlue?: ZGlueDoc | null
+  showZGlue?: boolean
+  /** 编辑格子开关：开时格子显示可拖光标，关时只读 */
+  zGlueEditable?: boolean
   showRectRange?: boolean
   showStlDiscs?: boolean
   sel: Set<number>
@@ -71,6 +77,9 @@ export default function CalibTopSvg({
   ringGrid,
   stlDiscs,
   rectPlan,
+  zGlue,
+  showZGlue = true,
+  zGlueEditable = false,
   showRectRange = true,
   showStlDiscs = true,
   sel,
@@ -94,6 +103,8 @@ export default function CalibTopSvg({
   const H = plate.H
   const gridN = Math.ceil(W)
   const gridM = Math.ceil(H)
+  /* 共面三角形合并后的外轮廓：只描外轮廓，不给每个三角单独描边（消除齿面斜线） */
+  const outlineLoops = useMemo(() => coalesceLayerOutlines(layers), [layers])
   const ringPathDs = useMemo(() => {
     if (!rings || !ringGrid) return []
     return rings.map((r) => {
@@ -109,6 +120,30 @@ export default function CalibTopSvg({
     () => (rectPlan ? rectGlueSubpaths(rectPlan.template) : []),
     [rectPlan],
   )
+  const zCells = useMemo(() => {
+    if (!zGlue) return []
+    const out: Array<{ key: string; x: number; y: number; w: number; h: number; offset: number }> = []
+    /* Δ = 挤出包围盒左下 − 3MF 网格最小角，把后处理档表坐标换算到网格归零坐标系，
+       使顶视格子与后处理实际落点逐毫米一致；旧式档模板另有 0.417 内缩，见下方 legacy 分支。 */
+    const dx = zGlue.meshDatumX ?? 0
+    const dy = zGlue.meshDatumY ?? 0
+    /* 旧式 Z_OFFSET_SING_LINES 模板笔画范围 [0.417, 9.583]，中心 5.0；
+       工作台方块画在 [shift+datum, shift+datum+9.166]，需补 0.417 才与笔画重合。 */
+    const legacyInset = zGlue.legacy ? 0.417 : 0
+    zGlue.rows.forEach((r, ri) => {
+      for (let ci = 0; ci < r.count; ci++) {
+        out.push({
+          key: `${ri}-${ci}`,
+          x: dx + zGlue.shiftX + r.x + ci * r.spacing + legacyInset,
+          y: dy + zGlue.shiftY + r.y + legacyInset,
+          w: zGlue.squareW,
+          h: zGlue.squareH,
+          offset: r.offsets[ci] ?? 0,
+        })
+      }
+    })
+    return out
+  }, [zGlue])
 
   return (
     <svg
@@ -132,7 +167,9 @@ export default function CalibTopSvg({
         </g>
       )}
 
-      {/* 水平顶面按 z 分层着色（低 = 底灰，最高 = 刻度齿） */}
+      {/* 水平顶面按 z 分层着色（低 = 底灰，最高 = 刻度齿）：
+          填充永远用整层三角形纯色（不描三角边，杜绝三角形拼色），
+          描边只加在合并后的外轮廓上（同一高度的共面边互相抵消）。 */}
       {layers.zs.map((z, i) => {
         const isTop = i === layers.zs.length - 1
         if (isTop ? !showTeeth : !showBase) return null
@@ -145,24 +182,67 @@ export default function CalibTopSvg({
             ? 'var(--cp-board-plate)'
             : 'var(--cp-board-base)'
         const edge = isTop ? 'var(--cp-board-edge)' : col
-        const d = tris
+        const fillD = tris
           .map(
             (t) =>
               `M${t[0][0].toFixed(2)} ${(H - t[0][1]).toFixed(2)}L${t[1][0].toFixed(2)} ${(H - t[1][1]).toFixed(2)}L${t[2][0].toFixed(2)} ${(H - t[2][1]).toFixed(2)}Z`,
           )
           .join('')
+        const loops = outlineLoops.loops.get(z) ?? []
+        const outlineD = loops
+          .map(
+            (loop) =>
+              loop
+                .map((p, k) => `${k === 0 ? 'M' : 'L'}${p[0].toFixed(2)} ${(H - p[1]).toFixed(2)}`)
+                .join('') + 'Z',
+          )
+          .join('')
         return (
-          <path
-            key={'layer' + z}
-            d={d}
-            fill={col}
-            stroke={edge}
-            strokeWidth={0.04}
-            strokeOpacity={0.6}
-            pointerEvents="none"
-          />
+          <g key={'layer' + z} pointerEvents="none">
+            <path d={fillD} fill={col} stroke="none" fillRule="nonzero" />
+            {outlineD && (
+              <path
+                d={outlineD}
+                fill="none"
+                stroke={edge}
+                strokeWidth={0.07}
+                strokeOpacity={0.75}
+                strokeLinejoin="round"
+              />
+            )}
+          </g>
         )
       })}
+
+      {/* Z 涂胶格子：后处理实际落点，浅绿填充 + 偏移值标签，可直接拖动整体平移 */}
+      {zGlue && showZGlue && zCells.length > 0 && (
+        <g>
+          {zCells.map((c) => (
+            <g key={c.key}>
+              <rect
+                data-zglue="1"
+                className={zGlueEditable ? `${p.zGlueCell} ${p.zGlueCellEditable}` : p.zGlueCell}
+                x={c.x}
+                y={H - (c.y + c.h)}
+                width={c.w}
+                height={c.h}
+                rx={0.2}
+              />
+              <text
+                className={p.zGlueLabel}
+                x={c.x + c.w / 2}
+                y={H - (c.y + c.h / 2) + 0.35}
+                textAnchor="middle"
+                fontSize={1.5}
+                fontWeight={600}
+                pointerEvents="none"
+              >
+                {c.offset > 0 ? `+${c.offset}` : c.offset}
+              </text>
+            </g>
+          ))}
+        </g>
+      )}
 
       {showSlot && (
         <>

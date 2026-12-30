@@ -1956,7 +1956,7 @@ export const ja: Record<StringKey, string> = {
   'postproc.ask.machineTitle': 'プリセットと機種が一致しません',
   'postproc.ask.debugTitle': '離座・着座ポイントテスト · 動作のみ',
   'postproc.ask.calibTitle': '校正パーツ：実行方法を選択',
-  'postproc.ask.v6ZCalibTitle': 'V6 粗校正：Z オフセットも測定しますか？',
+  'postproc.ask.v6ZCalibTitle': '粗校正：Z オフセットも測定しますか？',
   'postproc.ask.calibNotModelTitle': 'このプレートは校正パーツではありません',
   'postproc.err.code': 'エラーコード {code}',
   'postproc.err.exit': '終了コード {code}',

@@ -33,7 +33,9 @@ use crate::ipc::traced;
 
 use postprocess::postproc::calib_models::{RectGlue, RingGrid, RingOrder, RingStart};
 
-use super::calib_strokes::{CalibBoardDoc, CalibStroke, CalibStrokesDoc, RectGlueDoc, RingGridDoc};
+use super::calib_strokes::{
+    CalibBoardDoc, CalibStroke, CalibStrokesDoc, RectGlueDoc, RingGridDoc, ZGlueDoc, ZGlueRowDoc,
+};
 use super::{with_ctx, with_ctx_mut, Ctx};
 
 pub const FORMAL_FILE: &str = "calibration_models.toml";
@@ -55,8 +57,21 @@ pub const EASE_BOARD_KEY: &str = "calibration-combined::校准模型-Precise EAS
 pub const RING_BOARD_KEY: &str = "calibration-combined::校准模型-wPlane.005.stl";
 /// 多合一资产第 7 盘（与第 5 盘同名 `校准模型-wPlane.005.stl`，按盘号 `#p7` 区分）。
 pub const RECT_BOARD_KEY: &str = "calibration-combined::校准模型-wPlane.005.stl#p7";
+/// Z 涂胶盘的稳定键按「资产 + 盘序 `#pN`」命名，与 3MF 盘名字符串解耦：
+/// 作者重存 3MF 改盘名（v6_plate → 校准模型-粗略校准）后键不变，草稿 / 档位 / 应用不断链。
+/// 与前端 `CalibPathPage.tsx` 的 `boardDocKey` 对 zglue 的口径逐字一致。
+/// 4 盘多合一第 1 盘（旧式 Z 涂胶，datumX/datumY + squareSpacing/squareCount）。
+/// 2026-12-30 实测切片挤出盒 119.511×15.272，命中 `zoffset-ext`（119.58×15.272）而非 `zoffset`（119.58×13.063）。
+pub const Z_LEGACY_BOARD_KEY: &str = "calibration-combined::#p1";
+pub const Z_LEGACY_PROFILE_ID: &str = "zoffset-ext";
+/// 4 盘多合一第 3 盘（新式 [models.glue] Z 涂胶）。
+pub const Z_EASE2_BOARD_KEY: &str = "calibration-combined::#p3";
+pub const Z_EASE2_PROFILE_ID: &str = "zoffset-ease2";
+/// 4 盘多合一第 4 盘（粗略校准板）。
+pub const Z_COARSE_BOARD_KEY: &str = "calibration-combined::#p4";
+pub const Z_COARSE_PROFILE_ID: &str = "v6-rough";
 
-/// 盘参与后处理的三种配置形态。
+/// 盘参与后处理的四种配置形态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoardKind {
     /// 逐条线清单 + 多趟偏移（`xy-ease`）。
@@ -65,6 +80,8 @@ pub enum BoardKind {
     RingGrid,
     /// 矩形涂胶（`xoffset-rect`，独立 X 校准）。
     RectGlue,
+    /// Z 偏移涂胶格子（`zoffset` / `zoffset-ease2` / `v6-rough`）。
+    ZGlue,
 }
 
 impl BoardKind {
@@ -73,6 +90,7 @@ impl BoardKind {
             BoardKind::Strokes => "strokes",
             BoardKind::RingGrid => "ringGrid",
             BoardKind::RectGlue => "rectGlue",
+            BoardKind::ZGlue => "zGlue",
         }
     }
 }
@@ -85,7 +103,7 @@ pub struct BoardMapping {
     pub kind: BoardKind,
 }
 
-pub const BOARD_MAPPINGS: [BoardMapping; 3] = [
+pub const BOARD_MAPPINGS: [BoardMapping; 6] = [
     BoardMapping {
         board_key: EASE_BOARD_KEY,
         profile_id: PROFILE_ID,
@@ -100,6 +118,21 @@ pub const BOARD_MAPPINGS: [BoardMapping; 3] = [
         board_key: RECT_BOARD_KEY,
         profile_id: RECT_PROFILE_ID,
         kind: BoardKind::RectGlue,
+    },
+    BoardMapping {
+        board_key: Z_LEGACY_BOARD_KEY,
+        profile_id: Z_LEGACY_PROFILE_ID,
+        kind: BoardKind::ZGlue,
+    },
+    BoardMapping {
+        board_key: Z_EASE2_BOARD_KEY,
+        profile_id: Z_EASE2_PROFILE_ID,
+        kind: BoardKind::ZGlue,
+    },
+    BoardMapping {
+        board_key: Z_COARSE_BOARD_KEY,
+        profile_id: Z_COARSE_PROFILE_ID,
+        kind: BoardKind::ZGlue,
     },
 ];
 
@@ -204,6 +237,8 @@ pub struct ApplyRecord {
     pub ring_changes: Vec<RingGridChange>,
     #[serde(default)]
     pub rect_changes: Vec<RingGridChange>,
+    #[serde(default)]
+    pub z_changes: Vec<RingGridChange>,
 }
 
 fn ledger_version() -> u32 {
@@ -263,6 +298,8 @@ pub struct CalibBoardState {
     pub draft_changed_ring_count: usize,
     pub draft_rect_exists: bool,
     pub draft_changed_rect_count: usize,
+    pub draft_z_exists: bool,
+    pub draft_changed_z_count: usize,
     pub can_apply: bool,
     pub formal_valid: bool,
     pub formal_error: Option<String>,
@@ -293,8 +330,10 @@ pub struct CalibState {
     pub draft_walk_differs: bool,
     pub mapped_board_key: String,
     pub profile_id: String,
-    /// 全部可应用盘（EASE 线条盘 + 圆环盘）的状态
+    /// 全部可应用盘（XY 线条 / 圆环 / 矩形 / Z 涂胶各盘）的状态
     pub boards: Vec<CalibBoardState>,
+    /// 正式档表里各 Z 涂胶盘的当前格子参数（按 board_key 索引）
+    pub z_glue_by_board: HashMap<String, ZGlueDoc>,
     pub runtime: CalibRuntimeInfo,
     pub delivered: CalibDeliveredInfo,
     pub history_count: usize,
@@ -324,12 +363,18 @@ pub struct CalibApplyPreview {
     pub next_ring_grid: Option<RingGridDoc>,
     pub current_rect_glue: Option<RectGlueDoc>,
     pub next_rect_glue: Option<RectGlueDoc>,
+    #[serde(default)]
+    pub current_z_glue: Option<ZGlueDoc>,
+    #[serde(default)]
+    pub next_z_glue: Option<ZGlueDoc>,
     pub current_walk: WalkFields,
     pub next_walk: WalkFields,
     pub changes: Vec<StrokeChange>,
     pub walk_changes: Vec<WalkChange>,
     pub ring_changes: Vec<RingGridChange>,
     pub rect_changes: Vec<RingGridChange>,
+    #[serde(default)]
+    pub z_changes: Vec<RingGridChange>,
     pub changed_stroke_count: usize,
     pub valid: bool,
     pub validation_error: Option<String>,
@@ -357,6 +402,8 @@ pub struct CalibApplyResult {
     pub ring_changes: Vec<RingGridChange>,
     #[serde(default)]
     pub rect_changes: Vec<RingGridChange>,
+    #[serde(default)]
+    pub z_changes: Vec<RingGridChange>,
     pub warnings: Vec<String>,
     pub state: CalibState,
 }
@@ -398,6 +445,8 @@ pub struct CalibHistoryVersion {
     pub ring_grid: Option<RingGridDoc>,
     #[serde(default)]
     pub rect_glue: Option<RectGlueDoc>,
+    #[serde(default)]
+    pub z_glue: Option<ZGlueDoc>,
     pub walk: Option<WalkFields>,
     pub note: Option<String>,
 }
@@ -503,6 +552,7 @@ struct ProfileSnapshot {
     strokes: Vec<CalibStroke>,
     ring_grid: Option<RingGridDoc>,
     rect_glue: Option<RectGlueDoc>,
+    z_glue: Option<ZGlueDoc>,
     walk: WalkFields,
     #[allow(dead_code)]
     datum_x: f64,
@@ -576,6 +626,7 @@ fn parse_profile_text(text: &str, profile_id: &str) -> Result<ProfileSnapshot, S
             .collect(),
         ring_grid: pattern.ring_grid.as_ref().map(ring_grid_doc_from_model),
         rect_glue: pattern.rect_glue.as_ref().map(rect_glue_doc_from_model),
+        z_glue: None,
         walk: WalkFields {
             round_trip: pattern.round_trip,
             right_angle: pattern.plunge_right_angle,
@@ -585,6 +636,76 @@ fn parse_profile_text(text: &str, profile_id: &str) -> Result<ProfileSnapshot, S
         },
         datum_x: pattern.datum_x,
         datum_y: pattern.datum_y,
+    })
+}
+
+/// Z 涂胶档的格子参数：新式直接读 `[models.glue]`，旧式折算成单排 `datumX/datumY` 布局。
+/// 旧式档的 `offsets` 由内核公式派生（只读，不随草稿写回档表），工作台与后处理同源。
+fn z_glue_from_profile(p: &postprocess::postproc::calib_models::ModelProfile) -> ZGlueDoc {
+    if let Some(g) = &p.glue {
+        return ZGlueDoc {
+            square_w: g.square_w,
+            square_h: g.square_h,
+            shift_x: g.shift_x,
+            shift_y: g.shift_y,
+            rows: g
+                .rows
+                .iter()
+                .map(|r| ZGlueRowDoc {
+                    x: r.x,
+                    y: r.y,
+                    spacing: r.spacing,
+                    count: r.count,
+                    offsets: r.offsets.clone(),
+                })
+                .collect(),
+            legacy: false,
+            mesh_datum_x: p.mesh_datum_x,
+            mesh_datum_y: p.mesh_datum_y,
+        };
+    }
+    ZGlueDoc {
+        square_w: 9.166,
+        square_h: 9.166,
+        shift_x: p.datum_x,
+        shift_y: p.datum_y,
+        rows: vec![ZGlueRowDoc {
+            x: 0.0,
+            y: 0.0,
+            spacing: p.square_spacing,
+            count: p.square_count,
+            offsets: super::calib_strokes::legacy_z_offsets(p.square_count),
+        }],
+        legacy: true,
+        mesh_datum_x: p.mesh_datum_x,
+        mesh_datum_y: p.mesh_datum_y,
+    }
+}
+
+/// Z 涂胶档没有 `[models.pattern]`，单走这一条解析（其余字段按空走法填）。
+fn parse_z_profile_text(text: &str, profile_id: &str) -> Result<ProfileSnapshot, String> {
+    let profiles =
+        postprocess::postproc::calib_models::parse(text, "presets/calibration_models.toml")?;
+    let profile = profiles
+        .iter()
+        .find(|p| p.id == profile_id)
+        .ok_or_else(|| format!("档表里没有 id = '{profile_id}' 这一档"))?;
+    let z = z_glue_from_profile(profile);
+    super::calib_strokes::check_z_glue(profile_id, &z).map_err(|e| e.message)?;
+    Ok(ProfileSnapshot {
+        strokes: Vec::new(),
+        ring_grid: None,
+        rect_glue: None,
+        z_glue: Some(z),
+        walk: WalkFields {
+            round_trip: true,
+            right_angle: true,
+            no_dwell: profile.no_dwell,
+            lift_z: 3.0,
+            stroke_offsets: Vec::new(),
+        },
+        datum_x: profile.datum_x,
+        datum_y: profile.datum_y,
     })
 }
 
@@ -638,6 +759,7 @@ fn build_candidate_text(
     strokes: &[CalibStroke],
     ring_grid: Option<&RingGridDoc>,
     rect_glue: Option<&RectGlueDoc>,
+    z_glue: Option<&ZGlueDoc>,
     walk: &WalkFields,
 ) -> Result<String, AppError> {
     let profile_id = mapping.profile_id;
@@ -664,6 +786,66 @@ fn build_candidate_text(
             AppError::not_found(format!("正式档表里找不到档 '{profile_id}'"))
                 .with_message_code(E_CALIB_APPLY_FORMAL_001)
         })?;
+
+    /* Z 涂胶档没有 [models.pattern]，只有顶层 datum / [models.glue]，走独立分支 */
+    if mapping.kind == BoardKind::ZGlue {
+        let zg = z_glue.ok_or_else(|| {
+            AppError::invalid_argument("Z 涂胶盘缺少 zGlue 参数")
+                .with_message_code(E_CALIB_APPLY_INVALID_001)
+        })?;
+        super::calib_strokes::check_z_glue(profile_id, zg)?;
+        if zg.legacy {
+            let row = zg.rows.first().ok_or_else(|| {
+                AppError::invalid_argument("Z 涂胶盘缺少排参数")
+                    .with_message_code(E_CALIB_APPLY_INVALID_001)
+            })?;
+            table["datumX"] = toml_value(zg.shift_x + row.x);
+            table["datumY"] = toml_value(zg.shift_y + row.y);
+            table["squareSpacing"] = toml_value(row.spacing);
+            table["squareCount"] = toml_value(row.count as i64);
+        } else {
+            let glue = table
+                .get_mut("glue")
+                .and_then(|i| i.as_table_mut())
+                .ok_or_else(|| {
+                    AppError::corrupted(format!("档 '{profile_id}' 缺 [models.glue]"))
+                        .with_message_code(E_CALIB_APPLY_FORMAL_001)
+                })?;
+            glue["squareW"] = toml_value(zg.square_w);
+            glue["squareH"] = toml_value(zg.square_h);
+            glue["shiftX"] = toml_value(zg.shift_x);
+            glue["shiftY"] = toml_value(zg.shift_y);
+            let body = zg
+                .rows
+                .iter()
+                .map(|r| {
+                    let offs = r
+                        .offsets
+                        .iter()
+                        .map(|v| fmt_toml_f64(*v))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!(
+                        "    {{ x = {}, y = {}, spacing = {}, count = {}, offsets = [{offs}] }},\n",
+                        fmt_toml_f64(r.x),
+                        fmt_toml_f64(r.y),
+                        fmt_toml_f64(r.spacing),
+                        r.count,
+                    )
+                })
+                .collect::<String>();
+            let snippet = format!("rows = [\n{body}]\n");
+            let mini: DocumentMut = snippet
+                .parse()
+                .map_err(|e| AppError::invalid_argument(format!("涂胶排写法不合法：{e}")))?;
+            let arr = mini
+                .get("rows")
+                .cloned()
+                .ok_or_else(|| AppError::internal("构造涂胶排失败：缺 rows 键"))?;
+            glue["rows"] = arr;
+        }
+        return Ok(doc.to_string());
+    }
 
     table["noDwell"] = toml_value(walk.no_dwell);
     let pattern = table
@@ -767,6 +949,7 @@ fn build_candidate_text(
             rg_table["fillInset"] = toml_value(rgl.fill_inset);
             rg_table["fillStep"] = toml_value(rgl.fill_step);
         }
+        BoardKind::ZGlue => unreachable!("ZGlue 已在前面返回"),
     }
     Ok(doc.to_string())
 }
@@ -852,6 +1035,7 @@ fn walk_changes(before: &WalkFields, after: &WalkFields) -> Vec<WalkChange> {
 /// 按盘类型比较走法：圆环盘不比较 `strokeOffsets` / `roundTrip`（与圆环无关）。
 fn walk_changes_for(kind: BoardKind, before: &WalkFields, after: &WalkFields) -> Vec<WalkChange> {
     match kind {
+        BoardKind::ZGlue => Vec::new(),
         BoardKind::Strokes => walk_changes(before, after),
         BoardKind::RingGrid | BoardKind::RectGlue => {
             let mut b = before.clone();
@@ -1031,6 +1215,80 @@ fn rect_glue_changes(
     }
 }
 
+fn z_glue_summary(zg: &ZGlueDoc) -> String {
+    format!(
+        "{}x{} shift=({}, {}) rows={}",
+        fmt_toml_f64(zg.square_w),
+        fmt_toml_f64(zg.square_h),
+        fmt_toml_f64(zg.shift_x),
+        fmt_toml_f64(zg.shift_y),
+        zg.rows.len()
+    )
+}
+
+fn z_glue_changes(before: Option<&ZGlueDoc>, after: Option<&ZGlueDoc>) -> Vec<RingGridChange> {
+    match (before, after) {
+        (None, None) => Vec::new(),
+        (Some(b), Some(a)) => {
+            let mut out = Vec::new();
+            let mut push = |key: &str, bv: String, av: String| {
+                if bv != av {
+                    out.push(RingGridChange {
+                        key: key.to_owned(),
+                        before: bv,
+                        after: av,
+                    });
+                }
+            };
+            push(
+                "squareW",
+                fmt_toml_f64(b.square_w),
+                fmt_toml_f64(a.square_w),
+            );
+            push(
+                "squareH",
+                fmt_toml_f64(b.square_h),
+                fmt_toml_f64(a.square_h),
+            );
+            push("shiftX", fmt_toml_f64(b.shift_x), fmt_toml_f64(a.shift_x));
+            push("shiftY", fmt_toml_f64(b.shift_y), fmt_toml_f64(a.shift_y));
+            push("rows", b.rows.len().to_string(), a.rows.len().to_string());
+            for i in 0..b.rows.len().min(a.rows.len()) {
+                let rb = &b.rows[i];
+                let ra = &a.rows[i];
+                let p = format!("rows[{i}].");
+                push(&format!("{p}x"), fmt_toml_f64(rb.x), fmt_toml_f64(ra.x));
+                push(&format!("{p}y"), fmt_toml_f64(rb.y), fmt_toml_f64(ra.y));
+                push(
+                    &format!("{p}spacing"),
+                    fmt_toml_f64(rb.spacing),
+                    fmt_toml_f64(ra.spacing),
+                );
+                push(
+                    &format!("{p}count"),
+                    rb.count.to_string(),
+                    ra.count.to_string(),
+                );
+                push(
+                    &format!("{p}offsets"),
+                    fmt_offsets(&rb.offsets),
+                    fmt_offsets(&ra.offsets),
+                );
+            }
+            out
+        }
+        _ => vec![RingGridChange {
+            key: "zGlue".to_owned(),
+            before: before
+                .map(z_glue_summary)
+                .unwrap_or_else(|| "（无）".to_owned()),
+            after: after
+                .map(z_glue_summary)
+                .unwrap_or_else(|| "（无）".to_owned()),
+        }],
+    }
+}
+
 /* ---------------- 台账 ---------------- */
 
 fn ledger_path(real: &Path) -> PathBuf {
@@ -1166,11 +1424,13 @@ fn board_state_for(
     let draft_stroke_count = board.map(|b| b.strokes.len()).unwrap_or(0);
     let draft_ring_exists = board.and_then(|b| b.ring_grid.as_ref()).is_some();
     let draft_rect_exists = board.and_then(|b| b.rect_glue.as_ref()).is_some();
+    let draft_z_exists = board.and_then(|b| b.z_glue.as_ref()).is_some();
     let mut differs = false;
     let mut changed_strokes = 0usize;
     let mut walk_differs = false;
     let mut changed_ring = 0usize;
     let mut changed_rect = 0usize;
+    let mut changed_z = 0usize;
     if let (Some(b), Some(dw), Ok(fs)) = (board, draft_walk_fields, formal) {
         match mapping.kind {
             BoardKind::Strokes => {
@@ -1194,6 +1454,10 @@ fn board_state_for(
                 walk_differs = !wc.is_empty();
                 differs = !ch.is_empty() || walk_differs;
             }
+            BoardKind::ZGlue => {
+                changed_z = z_glue_changes(fs.z_glue.as_ref(), b.z_glue.as_ref()).len();
+                differs = changed_z > 0;
+            }
         }
     } else if board.is_some() {
         differs = true;
@@ -1202,6 +1466,7 @@ fn board_state_for(
         BoardKind::Strokes => board.is_some(),
         BoardKind::RingGrid => draft_ring_exists,
         BoardKind::RectGlue => draft_rect_exists,
+        BoardKind::ZGlue => draft_z_exists,
     };
     CalibBoardState {
         board_key: mapping.board_key.to_owned(),
@@ -1216,6 +1481,8 @@ fn board_state_for(
         draft_changed_ring_count: changed_ring,
         draft_rect_exists,
         draft_changed_rect_count: changed_rect,
+        draft_z_exists,
+        draft_changed_z_count: changed_z,
         can_apply: draft_exists && board_ready && formal_valid,
         formal_valid,
         formal_error,
@@ -1227,19 +1494,16 @@ fn state_at(env: &ApplyEnv<'_>) -> Result<CalibState, AppError> {
     let ota = read_raw(&env.real.join(OTA_FILE))?;
     let draft = read_raw(&env.real.join(DRAFT_FILE))?;
 
-    let formal_ease = match &formal.text {
-        Some(text) => parse_profile_text(text, PROFILE_ID),
-        None => Err("正式档表不存在".to_owned()),
-    };
-    let formal_ring = match &formal.text {
-        Some(text) => parse_profile_text(text, RING_PROFILE_ID),
-        None => Err("正式档表不存在".to_owned()),
-    };
-    let formal_rect = match &formal.text {
-        Some(text) => parse_profile_text(text, RECT_PROFILE_ID),
-        None => Err("正式档表不存在".to_owned()),
-    };
-    let (formal_valid, formal_error, formal_strokes) = match &formal_ease {
+    let formal_snaps: Vec<Result<ProfileSnapshot, String>> = BOARD_MAPPINGS
+        .iter()
+        .map(|m| match &formal.text {
+            Some(text) if m.kind == BoardKind::ZGlue => parse_z_profile_text(text, m.profile_id),
+            Some(text) => parse_profile_text(text, m.profile_id),
+            None => Err("正式档表不存在".to_owned()),
+        })
+        .collect();
+    let formal_ease = &formal_snaps[0];
+    let (formal_valid, formal_error, formal_strokes) = match formal_ease {
         Ok(x) => (true, None, Some(x.strokes.clone())),
         Err(e) => (false, Some(e.clone()), None),
     };
@@ -1249,29 +1513,25 @@ fn state_at(env: &ApplyEnv<'_>) -> Result<CalibState, AppError> {
         Err(e) => (Some(e), None),
     };
     let draft_walk_fields = draft_doc.as_ref().map(draft_walk);
-    let boards = vec![
-        board_state_for(
-            BOARD_MAPPINGS[0],
-            &formal_ease,
-            draft_doc.as_ref(),
-            draft_walk_fields.as_ref(),
-            draft.exists,
-        ),
-        board_state_for(
-            BOARD_MAPPINGS[1],
-            &formal_ring,
-            draft_doc.as_ref(),
-            draft_walk_fields.as_ref(),
-            draft.exists,
-        ),
-        board_state_for(
-            BOARD_MAPPINGS[2],
-            &formal_rect,
-            draft_doc.as_ref(),
-            draft_walk_fields.as_ref(),
-            draft.exists,
-        ),
-    ];
+    let mut z_glue_by_board = HashMap::new();
+    let boards = BOARD_MAPPINGS
+        .iter()
+        .zip(formal_snaps.iter())
+        .map(|(m, snap)| {
+            if let Ok(s) = snap {
+                if let Some(z) = &s.z_glue {
+                    z_glue_by_board.insert(m.board_key.to_owned(), z.clone());
+                }
+            }
+            board_state_for(
+                *m,
+                snap,
+                draft_doc.as_ref(),
+                draft_walk_fields.as_ref(),
+                draft.exists,
+            )
+        })
+        .collect::<Vec<_>>();
     let ease_can_apply = boards[0].can_apply;
     let ease_differs = boards[0].draft_differs_from_formal;
     let ease_changed_strokes = boards[0].draft_changed_stroke_count;
@@ -1322,6 +1582,7 @@ fn state_at(env: &ApplyEnv<'_>) -> Result<CalibState, AppError> {
         mapped_board_key: EASE_BOARD_KEY.to_owned(),
         profile_id: PROFILE_ID.to_owned(),
         boards,
+        z_glue_by_board,
         runtime,
         delivered,
         history_count,
@@ -1343,10 +1604,12 @@ struct Prepared {
     current_strokes: Vec<CalibStroke>,
     current_ring_grid: Option<RingGridDoc>,
     current_rect_glue: Option<RectGlueDoc>,
+    current_z_glue: Option<ZGlueDoc>,
     current_walk: WalkFields,
     next_strokes: Vec<CalibStroke>,
     next_ring_grid: Option<RingGridDoc>,
     next_rect_glue: Option<RectGlueDoc>,
+    next_z_glue: Option<ZGlueDoc>,
     next_walk: WalkFields,
     candidate_text: Option<String>,
     candidate_sha256: Option<String>,
@@ -1356,6 +1619,7 @@ struct Prepared {
     walk_changes: Vec<WalkChange>,
     ring_changes: Vec<RingGridChange>,
     rect_changes: Vec<RingGridChange>,
+    z_changes: Vec<RingGridChange>,
     unchanged: bool,
 }
 
@@ -1369,7 +1633,12 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         );
     };
     let formal_sha256 = formal.sha256.clone().unwrap_or_default();
-    let current = parse_profile_text(&formal_text, mapping.profile_id).map_err(|e| {
+    let parse_current = if mapping.kind == BoardKind::ZGlue {
+        parse_z_profile_text
+    } else {
+        parse_profile_text
+    };
+    let current = parse_current(&formal_text, mapping.profile_id).map_err(|e| {
         AppError::corrupted(format!("正式档表校验不过：{e}"))
             .with_message_code(E_CALIB_APPLY_FORMAL_001)
     })?;
@@ -1392,8 +1661,8 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         ))
         .with_message_code(E_CALIB_APPLY_DRAFT_001)
     })?;
-    let (next_strokes, next_ring_grid, next_rect_glue) = match mapping.kind {
-        BoardKind::Strokes => (board.strokes.clone(), None, None),
+    let (next_strokes, next_ring_grid, next_rect_glue, next_z_glue) = match mapping.kind {
+        BoardKind::Strokes => (board.strokes.clone(), None, None, None),
         BoardKind::RingGrid => {
             let rg = board.ring_grid.clone().ok_or_else(|| {
                 AppError::invalid_argument(format!(
@@ -1401,7 +1670,7 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
                 ))
                 .with_message_code(E_CALIB_APPLY_DRAFT_001)
             })?;
-            (Vec::new(), Some(rg), None)
+            (Vec::new(), Some(rg), None, None)
         }
         BoardKind::RectGlue => {
             let rgl = board.rect_glue.clone().ok_or_else(|| {
@@ -1410,25 +1679,38 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
                 ))
                 .with_message_code(E_CALIB_APPLY_DRAFT_001)
             })?;
-            (Vec::new(), None, Some(rgl))
+            (Vec::new(), None, Some(rgl), None)
+        }
+        BoardKind::ZGlue => {
+            let zg = board.z_glue.clone().ok_or_else(|| {
+                AppError::invalid_argument(format!(
+                    "草稿里没有这块盘（{board_key}）的 zGlue：先在工作台保存草稿"
+                ))
+                .with_message_code(E_CALIB_APPLY_DRAFT_001)
+            })?;
+            (Vec::new(), None, None, Some(zg))
         }
     };
     let next_walk = draft_walk(&doc);
     let changes = match mapping.kind {
         BoardKind::Strokes => stroke_changes(&current.strokes, &next_strokes),
-        BoardKind::RingGrid | BoardKind::RectGlue => Vec::new(),
+        BoardKind::RingGrid | BoardKind::RectGlue | BoardKind::ZGlue => Vec::new(),
     };
     let ring_changes = match mapping.kind {
         BoardKind::RingGrid => {
             ring_grid_changes(current.ring_grid.as_ref(), next_ring_grid.as_ref())
         }
-        BoardKind::Strokes | BoardKind::RectGlue => Vec::new(),
+        BoardKind::Strokes | BoardKind::RectGlue | BoardKind::ZGlue => Vec::new(),
     };
     let rect_changes = match mapping.kind {
         BoardKind::RectGlue => {
             rect_glue_changes(current.rect_glue.as_ref(), next_rect_glue.as_ref())
         }
-        BoardKind::Strokes | BoardKind::RingGrid => Vec::new(),
+        BoardKind::Strokes | BoardKind::RingGrid | BoardKind::ZGlue => Vec::new(),
+    };
+    let z_changes = match mapping.kind {
+        BoardKind::ZGlue => z_glue_changes(current.z_glue.as_ref(), next_z_glue.as_ref()),
+        BoardKind::Strokes | BoardKind::RingGrid | BoardKind::RectGlue => Vec::new(),
     };
     let walk_changes = walk_changes_for(mapping.kind, &current.walk, &next_walk);
 
@@ -1438,11 +1720,12 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         &next_strokes,
         next_ring_grid.as_ref(),
         next_rect_glue.as_ref(),
+        next_z_glue.as_ref(),
         &next_walk,
     ) {
         Ok(text) => {
             let sha = sha_hex(text.as_bytes());
-            match parse_profile_text(&text, mapping.profile_id) {
+            match parse_current(&text, mapping.profile_id) {
                 Ok(_) => (Some(text), Some(sha), true, None),
                 Err(e) => (
                     Some(text),
@@ -1472,10 +1755,12 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         current_strokes: current.strokes,
         current_ring_grid: current.ring_grid,
         current_rect_glue: current.rect_glue,
+        current_z_glue: current.z_glue,
         current_walk: current.walk,
         next_strokes,
         next_ring_grid,
         next_rect_glue,
+        next_z_glue,
         next_walk,
         candidate_text,
         candidate_sha256,
@@ -1485,6 +1770,7 @@ fn prepare_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<Prepared, AppError>
         walk_changes,
         ring_changes,
         rect_changes,
+        z_changes,
         unchanged,
     })
 }
@@ -1534,12 +1820,15 @@ fn preview_at(env: &ApplyEnv<'_>, board_key: &str) -> Result<CalibApplyPreview, 
         next_ring_grid: p.next_ring_grid,
         current_rect_glue: p.current_rect_glue,
         next_rect_glue: p.next_rect_glue,
+        current_z_glue: p.current_z_glue,
+        next_z_glue: p.next_z_glue,
         current_walk: p.current_walk,
         next_walk: p.next_walk,
         changes: p.changes,
         walk_changes: p.walk_changes,
         ring_changes: p.ring_changes,
         rect_changes: p.rect_changes,
+        z_changes: p.z_changes,
         changed_stroke_count,
         valid: p.valid,
         validation_error: p.validation_error,
@@ -1661,6 +1950,7 @@ fn confirm_at(
         kind: p.mapping.kind.as_str().to_owned(),
         ring_changes: p.ring_changes.clone(),
         rect_changes: p.rect_changes.clone(),
+        z_changes: p.z_changes.clone(),
     };
     ledger.applies.push(record);
     let ledger_bytes = render_ledger(&ledger)?;
@@ -1688,6 +1978,7 @@ fn confirm_at(
         walk_changes: p.walk_changes,
         ring_changes: p.ring_changes,
         rect_changes: p.rect_changes,
+        z_changes: p.z_changes,
         warnings: state.warnings.clone(),
         state,
     })
@@ -1807,7 +2098,12 @@ fn history_version_at(env: &ApplyEnv<'_>, index: usize) -> Result<CalibHistoryVe
 
     match text_res {
         Some(text) => {
-            let snap = parse_profile_text(&text, &profile_id).map_err(|e| {
+            let parse_one = if kind == BoardKind::ZGlue.as_str() {
+                parse_z_profile_text
+            } else {
+                parse_profile_text
+            };
+            let snap = parse_one(&text, &profile_id).map_err(|e| {
                 AppError::corrupted(format!("这一版的正式档表解析失败：{e}"))
                     .with_message_code(E_CALIB_HISTORY_001)
             })?;
@@ -1830,6 +2126,7 @@ fn history_version_at(env: &ApplyEnv<'_>, index: usize) -> Result<CalibHistoryVe
                 strokes: snap.strokes,
                 ring_grid: snap.ring_grid,
                 rect_glue: snap.rect_glue,
+                z_glue: snap.z_glue,
                 walk: Some(snap.walk),
                 note,
             })
@@ -1846,6 +2143,7 @@ fn history_version_at(env: &ApplyEnv<'_>, index: usize) -> Result<CalibHistoryVe
             strokes: Vec::new(),
             ring_grid: None,
             rect_glue: None,
+            z_glue: None,
             walk: None,
             note: Some("这一版在 git 历史里找不到（可能尚未提交过），无法回看或载入".to_owned()),
         }),
@@ -1919,6 +2217,24 @@ datumX = -0.271
 datumY = 3.255
 squareSpacing = 11.0
 squareCount = 11
+
+[models.centroid]
+dxSign = 1
+dySign = 0
+minRatio = 0.01
+square = false
+
+[[models]]
+id = 'zoffset-ext'
+mode = ['ZOffset']
+footprintW = 119.58
+footprintH = 15.272
+datumX = -0.271
+datumY = 4.255
+squareSpacing = 11.0
+squareCount = 11
+meshDatumX = 8.32
+meshDatumY = 21.65
 
 [models.centroid]
 dxSign = 1
@@ -2057,6 +2373,7 @@ square = false
             &sample_strokes(),
             None,
             None,
+            None,
             &sample_walk(),
         )
         .unwrap();
@@ -2084,6 +2401,7 @@ square = false
             &sample_strokes(),
             None,
             None,
+            None,
             &bad_walk,
         )
         .unwrap();
@@ -2100,6 +2418,7 @@ square = false
             &sample_formal(),
             BOARD_MAPPINGS[0],
             &zero,
+            None,
             None,
             None,
             &sample_walk(),
@@ -2182,6 +2501,7 @@ square = false
             &sample_strokes(),
             None,
             None,
+            None,
             &walk,
         )
         .unwrap();
@@ -2240,6 +2560,7 @@ square = false
             kind: "strokes".to_owned(),
             ring_changes: Vec::new(),
             rect_changes: Vec::new(),
+            z_changes: Vec::new(),
         });
         ledger.applies.push(ApplyRecord {
             applied_at: "2026-12-25 14:05:00".to_owned(),
@@ -2264,6 +2585,7 @@ square = false
             kind: "strokes".to_owned(),
             ring_changes: Vec::new(),
             rect_changes: Vec::new(),
+            z_changes: Vec::new(),
         });
         let text = render_ledger(&ledger).expect("台账序列化");
         let back: LedgerDoc = toml_edit::de::from_str(&text).expect("台账反序列化");
@@ -2338,6 +2660,29 @@ square = false
                 loop_inset: 0.457,
                 fill_inset: 0.846,
                 fill_step: 0.656,
+            }),
+            z_glue: None,
+        });
+        doc.boards.push(CalibBoardDoc {
+            key: Z_LEGACY_BOARD_KEY.to_owned(),
+            strokes: Vec::new(),
+            ring_grid: None,
+            rect_glue: None,
+            z_glue: Some(ZGlueDoc {
+                square_w: 9.166,
+                square_h: 9.166,
+                shift_x: 0.229,
+                shift_y: 4.255,
+                rows: vec![ZGlueRowDoc {
+                    x: 0.0,
+                    y: 0.0,
+                    spacing: 11.0,
+                    count: 11,
+                    offsets: crate::workbench::app::calib_strokes::legacy_z_offsets(11),
+                }],
+                legacy: true,
+                mesh_datum_x: 8.32,
+                mesh_datum_y: 21.65,
             }),
         });
         let body = toml_edit::ser::to_string_pretty(&doc).unwrap();
@@ -2611,5 +2956,47 @@ square = false
         )
         .expect_err("无变化应拒绝");
         assert!(err.message.contains("没有需要应用的改动"), "{err:?}");
+    }
+
+    /// Z 涂胶盘（旧式 datum 档）：预演只读、确认只改 datumX，正式/OTA 同字节。
+    #[test]
+    fn z_glue_board_preview_and_confirm_rewrites_datum_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = write_fixture(dir.path());
+        let formal_before = std::fs::read(dir.path().join(FORMAL_FILE)).unwrap();
+
+        let preview = preview_at(&env, Z_LEGACY_BOARD_KEY).expect("Z 盘预演");
+        assert_eq!(preview.kind, "zGlue");
+        assert!(preview.valid, "{:?}", preview.validation_error);
+        assert_eq!(preview.z_changes.len(), 1, "{:?}", preview.z_changes);
+        assert_eq!(preview.z_changes[0].key, "shiftX");
+        assert_eq!(preview.current_z_glue.as_ref().unwrap().shift_x, -0.271);
+        assert_eq!(preview.next_z_glue.as_ref().unwrap().shift_x, 0.229);
+        assert_eq!(
+            std::fs::read(dir.path().join(FORMAL_FILE)).unwrap(),
+            formal_before,
+            "预演一个字节都不写"
+        );
+
+        let result = confirm_at(
+            &env,
+            Z_LEGACY_BOARD_KEY,
+            &preview.draft_sha256,
+            &preview.formal_sha256,
+        )
+        .expect("确认应用 Z 盘");
+        assert_eq!(result.kind, "zGlue");
+        assert_eq!(result.z_changes.len(), 1);
+        let after = std::fs::read_to_string(dir.path().join(FORMAL_FILE)).unwrap();
+        assert!(after.contains("datumX = 0.229"), "{after}");
+        assert!(after.contains("datumY = 4.255"), "{after}");
+        /* meshDatumX/Y 是显示换算量，写回档表时保持原值不动 */
+        assert!(after.contains("meshDatumX = 8.32"), "{after}");
+        assert!(after.contains("meshDatumY = 21.65"), "{after}");
+        assert_eq!(
+            std::fs::read(dir.path().join(FORMAL_FILE)).unwrap(),
+            std::fs::read(dir.path().join(OTA_FILE)).unwrap(),
+            "正式配置与 OTA 副本必须逐字节一致"
+        );
     }
 }

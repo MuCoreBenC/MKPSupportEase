@@ -156,17 +156,26 @@ export default function CalibPath3D({
     scene.background = new THREE.Color(readCss(hostRef.current, '--cp-3d-bg'))
     clearGroup(root)
 
-    /* 模型：位置映射（与旧独立编辑器同一套坐标系） */
+    /* 模型：位置映射（与旧独立编辑器同一套坐标系），显示层焊接共享顶点以平滑法线 */
     const src = plate.positions
-    const pos = new Float32Array(src.length)
-    for (let k = 0; k < src.length; k += 3) {
-      pos[k] = src[k] - plate.W / 2
-      pos[k + 1] = src[k + 2] * zScale
-      pos[k + 2] = -(src[k + 1] - plate.H / 2)
+    const srcIdx = plate.indices
+    const vid = new Map<string, number>()
+    const pos: number[] = []
+    const idx = new Uint32Array(srcIdx.length)
+    for (let k = 0; k < srcIdx.length; k++) {
+      const o = srcIdx[k] * 3
+      const key = `${Math.round(src[o] * 10000)}_${Math.round(src[o + 1] * 10000)}_${Math.round(src[o + 2] * 10000)}`
+      let v = vid.get(key)
+      if (v === undefined) {
+        v = pos.length / 3
+        vid.set(key, v)
+        pos.push(src[o] - plate.W / 2, src[o + 2] * zScale, -(src[o + 1] - plate.H / 2))
+      }
+      idx[k] = v
     }
     const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    geo.setIndex(new THREE.BufferAttribute(plate.indices, 1))
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    geo.setIndex(new THREE.BufferAttribute(idx, 1))
     geo.computeVertexNormals()
     const boardMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(readCss(hostRef.current, '--cp-3d-board')),
