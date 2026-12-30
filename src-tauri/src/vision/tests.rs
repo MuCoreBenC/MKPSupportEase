@@ -118,12 +118,7 @@ fn reject_unverifiable_images() {
     // Hiding both asymmetric corners and all side circles leaves no valid fit.
     let missing = render(
         0.1,
-        &[
-            "top_left",
-            "top_right",
-            "bottom_left",
-            "bottom_right",
-        ],
+        &["top_left", "top_right", "bottom_left", "bottom_right"],
         false,
     );
     assert!(analyze(&encode(&missing)).is_err());

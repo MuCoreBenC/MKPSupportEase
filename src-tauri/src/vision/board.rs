@@ -188,14 +188,14 @@ struct Mask {
 /// conservative-to-relaxed ladder of these.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Tune {
-    pub contrast: i32,     // local threshold for dark/bright holes
-    pub recall: f64,       // minimum fraction of template interior covered
-    pub spill: f64,        // maximum fraction of template exterior covered
-    pub mirror: f64,       // mirror rejection margin
-    pub area_lo: f64,      // blob/template area ratio lower bound
-    pub area_hi: f64,      // blob/template area ratio upper bound
-    pub min_marks: usize,  // corroborating locator marks required
-    pub min_score: f64,    // minimum template match score
+    pub contrast: i32,    // local threshold for dark/bright holes
+    pub recall: f64,      // minimum fraction of template interior covered
+    pub spill: f64,       // maximum fraction of template exterior covered
+    pub mirror: f64,      // mirror rejection margin
+    pub area_lo: f64,     // blob/template area ratio lower bound
+    pub area_hi: f64,     // blob/template area ratio upper bound
+    pub min_marks: usize, // corroborating locator marks required
+    pub min_score: f64,   // minimum template match score
 }
 
 impl Default for Tune {
@@ -279,7 +279,11 @@ impl Mask {
             );
             let area = sum[b * s + right] + sum[t * s + l] - sum[t * s + right] - sum[b * s + l];
             let diff = v as i32 - (area / ((b - t) * (right - l)) as u32) as i32;
-            if if dark { diff < -contrast } else { diff > contrast } {
+            if if dark {
+                diff < -contrast
+            } else {
+                diff > contrast
+            } {
                 ids[i] = u32::MAX;
             }
         }
@@ -479,12 +483,7 @@ fn search(
     // The four asymmetric corners anchor orientation. Try that base quadruple
     // first and stop early on a strong, complete match; only fall back to
     // corner-replacement groups when no such match exists.
-    let base: [&Template; 4] = [
-        &m.corners[0],
-        &m.corners[1],
-        &m.corners[2],
-        &m.corners[3],
-    ];
+    let base: [&Template; 4] = [&m.corners[0], &m.corners[1], &m.corners[2], &m.corners[3]];
     let mut replacements: Vec<[&Template; 4]> = Vec::new();
     for (i, corner) in m.corners.iter().enumerate() {
         for side in &m.sides {
