@@ -251,7 +251,7 @@ pub fn wb_bundles(query: Option<String>) -> Result<BundleList, AppError> {
 ///（**文件不存在没关系** —— 预设是生成产物，作者 2026-10-03：套餐先挂名字）、
 /// 改完至少一条 BBS、内容没变不写盘。
 /// `updatedAt` 由那次写盖上当天 —— 内容变了就是改了套餐。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_bundle_refs(
     bundle_id: String,
     asset_ids: Vec<String>,
@@ -286,7 +286,7 @@ pub fn wb_set_bundle_refs(
 
 /// 新建一条套餐。**新建时就得挑内容**（至少一条 BBS）—— 落一份空套餐出去，
 /// 下一次加载就会被「成套配发」判据拦住
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_add_bundle(
     id: String,
     machine_id: String,
@@ -325,7 +325,7 @@ pub fn wb_add_bundle(
 
 /// 编辑一条套餐：改 id 与/或显示名。**改 id 会连带重指机型文件里的引用**
 /// （`defaultBundle` + 各版本的 `recommendedBundle`），两边一起落盘
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_rename_bundle(
     bundle_id: String,
     new_id: String,
@@ -371,7 +371,7 @@ pub fn wb_rename_bundle(
 }
 
 /// 复制一条套餐：内容沿用、id 必须是新的；复制出来的那份没人指着
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_copy_bundle(
     bundle_id: String,
     new_id: String,
@@ -429,7 +429,7 @@ pub(super) fn assign_files_of(uids: &[String]) -> Vec<String> {
 /// **把一批版本指到这份套餐**（作者 2026-10-03：多选 + 确认）。
 /// 回一份新的清单；改动细节（哪些真的变了）在 toasts 里说 —— 界面在确认前
 /// 已经用预览框把影响摆出来
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_assign_bundle_versions(
     bundle_id: String,
     uids: Vec<String>,
@@ -460,7 +460,7 @@ pub fn wb_assign_bundle_versions(
 
 /// 删一条套餐。被机型默认或版本指着时整次拒绝并点名是谁
 /// （界面把它转成拦截页：先去解除那些指向）
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_remove_bundle(bundle_id: String) -> Result<BundleList, AppError> {
     traced("wb_remove_bundle", |_| {
         with_struct_ctx(

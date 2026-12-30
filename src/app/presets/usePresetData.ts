@@ -56,6 +56,7 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorText } from '../../api'
+import { onWindowFocusGained } from '../../api/windowFocus'
 import { activePresetSnapshot, appStateMutated, useActivePreset } from '../state/appState'
 import {
   deliveryMutated,
@@ -1361,10 +1362,10 @@ export function usePresetData(importRevision = 0): PresetData {
     const onVisible = () => {
       if (document.visibilityState === 'visible') reread()
     }
-    window.addEventListener('focus', reread)
+    const off = onWindowFocusGained(reread)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
-      window.removeEventListener('focus', reread)
+      off()
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [refreshSlicerCopied])

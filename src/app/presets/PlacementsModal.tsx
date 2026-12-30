@@ -41,6 +41,7 @@ import type {
   SlicerPlacements,
   SlicerTarget,
 } from '../../api/contract'
+import { onWindowFocusGained } from '../../api/windowFocus'
 import Icon from '../../components/Icon'
 import { HeadNote, Modal } from '../../components/modal'
 import AutoHeight from '../../components/motion/AutoHeight'
@@ -136,11 +137,11 @@ export default function PlacementsModal({
       if (document.visibilityState === 'visible') read()
     }
     read()
-    window.addEventListener('focus', read)
+    const off = onWindowFocusGained(read)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       alive = false
-      window.removeEventListener('focus', read)
+      off()
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [open, fileName, load])

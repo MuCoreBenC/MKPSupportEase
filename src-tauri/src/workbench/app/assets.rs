@@ -661,7 +661,7 @@ pub fn wb_assets(
 ///
 /// 守卫在数据层（[`crate::presetdata::Assets::upsert_group`]）：成员必须在同一个目录、
 /// 一张资产至多属于一个组、组 id 得能当文件名。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_group(
     id: String,
     name: String,
@@ -814,7 +814,7 @@ fn group_change_fields(
 }
 
 /// 删掉一个分组。**成员原地变回"未分组"** —— 资产一条不动
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_remove_group(id: String) -> Result<AssetList, AppError> {
     traced("wb_remove_group", |_| {
         with_struct_ctx(
@@ -921,7 +921,7 @@ fn calibration_status_of(
 ///    同一个实现，不碰界面状态、不往旁边塞一份 JSON；
 /// 2. 写前先留一份 `.bak`（已存在就不覆盖：保住用户第一次的原始件）；
 /// 3. 写完**重新读盘**再回状态，不做乐观更新 —— 显示的就是盘上那份。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_calibration_identity(
     asset_id: String,
     value: Option<String>,
@@ -982,7 +982,7 @@ pub fn wb_set_calibration_identity(
 ///
 /// 校验：资产要存在；**mkPreset 不许设成 bundled** —— 它的文件是生成产物、
 /// 落点在交付根 `mkp/presets/`，没有「随包复制」这条路径
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_asset_delivery(asset_id: String, delivery: String) -> Result<AssetList, AppError> {
     traced("wb_set_asset_delivery", |_| {
         with_struct_ctx(
@@ -1826,7 +1826,7 @@ pub fn wb_asset_variant_delete(asset_id: String, rel: String) -> Result<AssetLis
 }
 
 /// **切换同族里当前选用的那张**：只把 `path` 与同族里的对应项对调，文件一个都不动。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_asset_variant(asset_id: String, rel: String) -> Result<AssetList, AppError> {
     traced("wb_set_asset_variant", |_| {
         with_struct_ctx(
@@ -1875,7 +1875,7 @@ pub(super) fn set_asset_variant_in(
 
 /// 删一条资产。**反查守卫在数据层**：有人引用（机型 image/icon、套餐 assetRefs）
 /// 整次拒绝并说清是谁 —— 界面把它转成拦截页。即时落盘，回一份新的清单
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_remove_asset(asset_id: String) -> Result<AssetList, AppError> {
     traced("wb_remove_asset", |_| {
         with_struct_ctx(
@@ -2220,7 +2220,7 @@ pub fn wb_rename_assets_preview(items: Vec<AssetRenameInput>) -> Result<RenamePl
 /// （id 不改），显示名从 `path`（切片器）或 `name`（其余）派生 ⇒ 改一处全部跟上。
 /// 唯一抄过名字的副本是 BBS 那份 JSON 的 `name` / `print_settings_id`，在
 /// [`rewrite_preset_name`] 里同步。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_rename_assets(items: Vec<AssetRenameInput>) -> Result<AssetList, AppError> {
     traced("wb_rename_assets", |_| {
         with_struct_ctx(

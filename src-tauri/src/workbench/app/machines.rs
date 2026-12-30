@@ -154,7 +154,7 @@ pub fn wb_machines() -> Result<MachineList, AppError> {
 /// 套餐页「被哪些版本指向」于是纹丝不动（作者截图点名「改了没反应」）。
 /// 返回值仍从影子树重读：**界面看到的应该是写完的结果**。
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_add_version(
     machine_id: String,
     id: String,
@@ -204,7 +204,7 @@ pub fn wb_add_version(
 /// 第五处是 2026-11-12 补的：`FASTV3.3` 改成 `FAST260628` 之后版本行还显示
 /// `A1_FASTV3.3` —— 套餐 id 没跟着版本走。只改**这一版独占**的套餐；
 /// 多版共用的不碰（那会把别人的指向一起改掉）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_version_id(
     machine_id: String,
     old_version_id: String,
@@ -277,7 +277,7 @@ pub fn wb_set_version_id(
 /// 都显示 `A1_FASTV3.3`：复制把指针沿用了，而「一版一套」要求每版有自己的套餐。
 /// 现在复制版本时一并建 `{机型}_{新版本 id}` 的套餐（内容拷自模板，MKP 登记换成
 /// 新版本自己的那份），新版本指过去；模板那份不动。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_copy_version(
     machine_id: String,
     template_version_id: String,
@@ -331,7 +331,7 @@ pub fn wb_copy_version(
 /// 风险与加版本不同：那个最坏是排版被搅乱（数据还在），
 /// 这个最坏是**覆盖掉一台已存在的机型**。所以底下用 `create_new` 原子地占路径，
 /// 已存在一律拒绝 —— 详见 `Catalog::add_machine` 的注释
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_add_machine(id: String, brand: String, display: String) -> Result<MachineList, AppError> {
     traced("wb_add_machine", |_| {
         with_struct_ctx(
@@ -398,7 +398,7 @@ pub fn wb_version_assets(
 ///
 /// 连带清掉的东西（归属资产、套餐里指向它的引用、参数四张表的键）必须在确认框里
 /// 先摆出来 —— 界面上是两步确认，因为这一步确实会让东西消失，只是能撤销。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_remove_version(machine_id: String, version_id: String) -> Result<MachineList, AppError> {
     traced("wb_remove_version", |_| {
         with_struct_ctx(
@@ -465,7 +465,7 @@ pub fn wb_remove_version(machine_id: String, version_id: String) -> Result<Machi
 /// 不是写 `tag = ''`（后者读成"填过，填了个空"）。
 ///
 /// `name` 不许清空 —— 空了之后版本卡上只剩一个 ID，人就认不出它是什么了
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_version_field(
     machine_id: String,
     version_id: String,
@@ -510,7 +510,7 @@ pub fn wb_set_version_field(
 }
 
 /// 改机型自己的一格。`display` / `brand` 不许清空
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_machine_field(
     machine_id: String,
     field: MachineField,
@@ -556,7 +556,7 @@ pub fn wb_set_machine_field(
 /// 清空 = 删键（消费侧回落内置字标，那是兜底不是常态）。
 ///
 /// 2026-10-03（作者：「品牌也要像机型一样能编辑，不管客户端消不消费都提供」）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_brand_field(
     brand_id: String,
     field: BrandField,
@@ -587,7 +587,7 @@ pub fn wb_set_brand_field(
 /// 多出来的一件事是**校验目标品牌真的存在**：手动改一格时前端给的是下拉里的选项，
 /// 而移动是一次显式动作，打错一个字就会在盘上留下一个悬空的 `brand` 值
 /// （界面上那台机器会从所有分组里消失，因为没有一个品牌认领它）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_move_machine_to_brand(
     machine_id: String,
     brand_id: String,
@@ -675,7 +675,7 @@ fn version_name_of(ctx: &super::Ctx, machine_id: &str, version_id: &str) -> Stri
 /// —— `NaN` / 无穷大写进 TOML 之后**每一次读都失败**，现场却已经没了。
 ///
 /// 全零的可选组由 `set_dimensions` 剔除（口径写死在后端一处，前端那颗只是为了少发几个字节）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_machine_dimensions(
     machine_id: String,
     dimensions: Dimensions,
@@ -725,7 +725,7 @@ pub fn wb_set_machine_dimensions(
 /// 三道校验都在这里（数据层只管落盘）：每块至少 3 点（少于 3 点围不出面）、
 /// 坐标必须有限、块数上限 32（防手滑把整屏点都塞进来 —— 这个数字是"人画得出来的
 /// 禁区数量"的上界，不是技术限制）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_set_machine_zones(
     machine_id: String,
     zones: Vec<ZoneView>,
@@ -775,7 +775,7 @@ pub fn wb_set_machine_zones(
 ///
 /// 与「新增机型」不同：品牌全住一个 `brands.toml`，这里是往 `[[brands]]` 里加一段 ——
 /// 不新建文件、不覆盖任何东西（那个「create_new 占路径」的风险在这里不存在）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_add_brand(id: String, name: String) -> Result<MachineList, AppError> {
     traced("wb_add_brand", |_| {
         with_struct_ctx(

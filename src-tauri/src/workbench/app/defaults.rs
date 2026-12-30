@@ -531,13 +531,13 @@ fn apply_in(ctx: &mut Ctx, key: &str, value: &Value) -> Result<DefaultsView, App
 }
 
 /// 读整页：出厂默认值的当前草稿态
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_defaults_view() -> Result<DefaultsView, AppError> {
     traced("wb_defaults_view", |_| with_ctx(view_from))
 }
 
 /// 改一格：写进影子树，保存才进真仓库
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_defaults_apply(key: String, value: Value) -> Result<DefaultsView, AppError> {
     traced("wb_defaults_apply", move |_| {
         with_struct_ctx(

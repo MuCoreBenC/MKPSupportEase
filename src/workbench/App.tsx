@@ -33,6 +33,7 @@ import type { CSSProperties, ReactNode } from 'react'
 /* 气泡层：全站唯一一份（客户端 `src/app/App.tsx` 早就挂了，工作台一直漏着） */
 import { TipLayer } from '../components/tooltip'
 import { listen } from '@tauri-apps/api/event'
+import { onWindowFocusGained } from '../api/windowFocus'
 import { FieldLayer } from './components/field'
 import PageSkeleton from './components/Skeleton'
 import { modalShortcutGate } from './components/modal'
@@ -48,7 +49,6 @@ import {
   wb,
   type BookView,
   type Boot,
-  type CloudTagView,
   type IssueReport,
   type MetaApplied,
   type Patch,
@@ -288,85 +288,48 @@ const shortRoot = (p: string): string => {
   return parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : p
 }
 
-/** 页头那行序号的云端两格（数组次序就是显示次序） */
-const CLOUD_PLATFORMS = ['gitee', 'github'] as const
-type CloudPlatform = (typeof CLOUD_PLATFORMS)[number]
-type CloudTags = Record<CloudPlatform, CloudTagView | null>
-const NO_CLOUD_TAGS: CloudTags = { gitee: null, github: null }
-
-const CLOUD_LABEL: Record<CloudPlatform, string> = { gitee: 'Gitee', github: 'GitHub' }
-
 /**
- * 页头那行序号：**开发中 / Gitee / GitHub / 本机**。
+ * 页头那行序号：**只显示本机**。
  *
- * 四格各读各的：读不到的那一格写「读不到」并把自己的原因放进 tooltip，
- * 另外三格照常出数 —— 一格连不上不许把整行变成问号。
- * 号是 `null` 时写「未发布 / 未下载」，**不写 0**：0 是个合法的号，
- * 摆上去等于说"发过第 0 号"。
+ * 2026-12-30：去掉「开发中 / Gitee / GitHub」的自动拉取 —— 云端两格每次进页 / focus
+ * 都同步请求 Gitee + GitHub（各 12s 超时），既拖慢主线程又让窗口卡死；「开发中」格
+ * 也跟着每次重算。现在只有点「刷新序号」才手动取一次本机读数（不联网），其余信息
+ * 一律不自动摸盘、不联网。
+ * 号是 `null` 时写「未下载」，**不写 0**：0 是个合法的号，摆上去等于说"发过第 0 号"。
  */
 function TagStrip({
   strip,
   error,
-  cloud,
+  onRefresh,
 }: {
   strip: TagStripView | null
   error: string | null
-  cloud: CloudTags
+  onRefresh: () => void
 }) {
   const digits = `${s.tnum} ${s.serialNum}`
-  if (error !== null) {
-    return (
-      <span className={`${s.tag} ${s.tagGhost}`} data-tip={error}>
-        序号读不到
-      </span>
-    )
-  }
-  if (strip === null) {
-    return <span className={`${s.tag} ${s.tagGhost}`}>序号…</span>
-  }
   return (
     <>
       <span
-        className={s.tag}
+        className={`${s.tag} ${strip?.localTag == null ? s.tagGhost : ''}`}
         data-tip={
-          strip.devTag === null
-            ? '这条线还没发过正式预设。'
-            : '显示这条线最新的正式预设 Tag。'
-        }
-      >
-        <span className={s.serialKey}>开发中</span>
-        <span className={digits}>{strip.devTag ?? '未发布'}</span>
-      </span>
-      {CLOUD_PLATFORMS.map((p) => {
-        const cell = cloud[p]
-        const state = cell?.state ?? null
-        return (
-          <span
-            key={p}
-            className={`${s.tag} ${state === 'ok' ? '' : s.tagGhost}`}
-            data-tip={state === 'unreachable' ? (cell?.detail ?? undefined) : undefined}
-          >
-            <span className={s.serialKey}>{CLOUD_LABEL[p]}</span>
-            <span className={digits}>
-              {state === null ? '…' : null}
-              {state === 'ok' ? (cell?.serial ?? '未发布') : null}
-              {state === 'unconfigured' ? '未配置' : null}
-              {state === 'unreachable' ? '读不到' : null}
-            </span>
-          </span>
-        )
-      })}
-      <span
-        className={`${s.tag} ${strip.localTag === null ? s.tagGhost : ''}`}
-        data-tip={
-          strip.localTag === null
-            ? '本机还没有下载过带来源记录的预设。'
-            : `本机下载记录里最新的 Tag 是 ${strip.localTag}（${strip.localFiles} 份）。`
+          error !== null
+            ? error
+            : strip?.localTag == null
+              ? '本机还没有下载过带来源记录的预设。'
+              : `本机下载记录里最新的 Tag 是 ${strip.localTag}（${strip.localFiles} 份）。`
         }
       >
         <span className={s.serialKey}>本机</span>
-        <span className={digits}>{strip.localTag ?? '未下载'}</span>
+        <span className={digits}>{strip?.localTag ?? '未下载'}</span>
       </span>
+      <button
+        type="button"
+        className={`${s.btn} ${s.btnSm}`}
+        data-tip="手动刷新本机序号（不联网）"
+        onClick={onRefresh}
+      >
+        刷新序号
+      </button>
     </>
   )
 }
@@ -520,53 +483,24 @@ export function WorkbenchApp() {
   const [tick, setTick] = useState(0)
 
   /**
-   * **页头那行序号**：开发中 / Gitee / GitHub / 本机（见 [`TagStrip`]）。
+   * **页头那行序号**：只显示本机（见 [`TagStrip`]）。
    *
-   * 只在生成页取，每次 `tick` 与进页各取一次：
-   * - 盘上与本机那两格读盘，进页就有；
-   * - 云端两格现拉远端目录 —— 慢，回来一格填一格，读不到只脏自己那一格。
-   * 全是只读命令：不写盘、不分配号。
+   * 2026-12-30：不再随进页 / focus / tick 自动拉取 —— 之前每次都同步请求 Gitee + GitHub
+   * （各 12s 超时）并重算「开发中」格，是生成页卡死的主因。现在只有点「刷新序号」才手动
+   * 取一次本机读数（不联网）。
    */
   const [tagStrip, setTagStrip] = useState<TagStripView | null>(null)
   const [tagStripError, setTagStripError] = useState<string | null>(null)
-  const [cloudTags, setCloudTags] = useState<CloudTags>(NO_CLOUD_TAGS)
-  useEffect(() => {
-    if (page !== 'build') return
-    let alive = true
-    /* 换过页再回来先清空：别拿上一轮的云端号冒充这一次的 */
-    setCloudTags(NO_CLOUD_TAGS)
+  const refreshTagStrip = useCallback(() => {
     wb.serialStrip()
       .then((v) => {
-        if (!alive) return
         setTagStrip(v)
         setTagStripError(null)
       })
       .catch((e: unknown) => {
-        if (alive) setTagStripError(isAppError(e) ? e.message : String(e))
+        setTagStripError(isAppError(e) ? e.message : String(e))
       })
-    for (const platform of CLOUD_PLATFORMS) {
-      wb.cloudTag(platform)
-        .then((v) => {
-          if (alive) setCloudTags((prev) => ({ ...prev, [platform]: v }))
-        })
-        .catch((e: unknown) => {
-          if (!alive) return
-          setCloudTags((prev) => ({
-            ...prev,
-            [platform]: {
-              platform,
-              state: 'unreachable',
-              serial: null,
-              publishedAt: null,
-              detail: isAppError(e) ? e.message : String(e),
-            },
-          }))
-        })
-    }
-    return () => {
-      alive = false
-    }
-  }, [page, tick])
+  }, [])
 
 
   /* 页面常驻（C14 第十八轮）：第一次去才挂载，切走只藏起来 */
@@ -673,57 +607,51 @@ export function WorkbenchApp() {
   pageRef.current = page
 
   /**
-   * **外面的文件改过了**（2026-10-19，作者：「我直接改了那些模型，它这里面能不能知道」）。
+   * **进页 / 窗口 focus 的整条外壳刷新链**（2026-12-30 合并去重）。
    *
-   * 工作台读的是盘上的真字节，但读数只在写操作 / 进页时取 —— 作者在编辑器里改完
-   * 3MF 再切回来，屏幕还是旧的。这里在窗口重新获得焦点时重取一遍「会变的那几样」：
-   * 检查报告（交付目录对不对得上、导航徽标）+ `tick`（生成页交付清单 / 资产库列表）。
+   * 以前 focus 与进页各挂一个 effect，各自拨 tick、各自扫盘；切到生成页常紧跟着
+   * 一次 focus，于是同一批命令（preflight / book / delivery_files / baseline_diff /
+   * presets_changed…）连着跑两三轮 —— 是生成页卡顿的触发放大器。现在两条链共用
+   * 一个去抖定时器，进页用 0ms、focus 用 300ms（切窗常带一串 focus/blur），
+   * 相邻触发只留最后一轮。
    *
-   * ★ 2026-10-20 补上 `wb_book()`：生成与发布页那 9 行状态来自 `book.buildRows`，
-   *   它以前**不在**这条刷新链里 —— 于是外面显示「已生成」、明细显示「待更新」，
-   *   要重启才对齐。现在停在生成页时一起重取（别的页仍然只取报告，省一次全本推导）。
-   *
-   * 300ms 去抖：切窗常带一串 focus / blur（拖窗口、系统弹窗），不必每次都扫盘。
-   * **不做轮询、不引入文件监视** —— 作者要的是"切回来就能看到"，不是秒级同步。
+   * 生成页要**整本**（那 9 行 `BuildState` 不住在交付清单里，`refreshBook` 内部已拨 tick）；
+   * 其余页只取检查报告并拨一次 tick。不做轮询、不引入文件监视。
    */
-  useEffect(() => {
-    let t: number | null = null
-    const onFocus = () => {
-      if (t !== null) window.clearTimeout(t)
-      t = window.setTimeout(() => {
-        t = null
-        if (pageRef.current === 'build') refreshBook()
-        else refreshReport()
+  const shellTimer = useRef<number | null>(null)
+  const scheduleShellRefresh = useCallback(
+    (delay: number, full: boolean) => {
+      if (shellTimer.current !== null) window.clearTimeout(shellTimer.current)
+      shellTimer.current = window.setTimeout(() => {
+        shellTimer.current = null
+        if (full) {
+          // refreshBook 内部已经拨过 tick（含 preflight），不再重复拨
+          refreshBook()
+        } else {
+          refreshReport()
+          setTick((n) => n + 1)
+        }
         checkSourceStale()
-        setTick((n) => n + 1)
-      }, 300)
-    }
-    window.addEventListener('focus', onFocus)
-    return () => {
-      window.removeEventListener('focus', onFocus)
-      if (t !== null) window.clearTimeout(t)
-    }
-  }, [checkSourceStale, refreshBook, refreshReport])
+      }, delay)
+    },
+    [checkSourceStale, refreshBook, refreshReport],
+  )
 
-  /**
-   * 进这两页时也重取一次：它们是「盘上现在是什么样」的读数页
-   * （生成与发布看交付目录，资产库看载荷字节）。
-   *
-   * 生成页还要**整本**：那 9 行的 `BuildState` 不住在交付清单里。
-   */
   useEffect(() => {
-    if (page === 'build') {
-      refreshBook()
-      checkSourceStale()
-      setTick((n) => n + 1)
-      return
+    // 只听原生「切走再切回」，拖动窗口那一串 DOM focus 抖动不算，避免「拖一下又检查一遍」
+    const off = onWindowFocusGained(() =>
+      scheduleShellRefresh(300, pageRef.current === 'build'),
+    )
+    return () => {
+      off()
+      if (shellTimer.current !== null) window.clearTimeout(shellTimer.current)
     }
-    if (page === 'assets') {
-      refreshReport()
-      checkSourceStale()
-      setTick((n) => n + 1)
-    }
-  }, [checkSourceStale, page, refreshBook, refreshReport])
+  }, [scheduleShellRefresh])
+
+  useEffect(() => {
+    if (page === 'build') scheduleShellRefresh(0, true)
+    else if (page === 'assets') scheduleShellRefresh(0, false)
+  }, [page, scheduleShellRefresh])
 
   /**
    * 值写入那一路的检查报告**尾随去抖**（700ms）—— 见 `run` 的 `quiet`。
@@ -1640,7 +1568,7 @@ export function WorkbenchApp() {
                         <TagStrip
                           strip={tagStrip}
                           error={tagStripError}
-                          cloud={cloudTags}
+                          onRefresh={refreshTagStrip}
                         />
                       )}
                       {pageSlot !== null ? (

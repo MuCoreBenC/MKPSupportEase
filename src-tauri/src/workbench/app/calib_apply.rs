@@ -2171,7 +2171,7 @@ pub fn wb_calib_apply_preview(board_key: String) -> Result<CalibApplyPreview, Ap
 /// 确认应用到正式配置：乐观锁（草稿 SHA + 正式 SHA）→ 写入正式配置 / OTA 副本 / 台账。
 ///
 /// 只允许映射表里的盘（`xy-ease` / `xy-ring`）；校验不通过、无变化或预演后源变了都拒绝且零写入。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_calib_apply_confirm(
     board_key: String,
     draft_sha256: String,

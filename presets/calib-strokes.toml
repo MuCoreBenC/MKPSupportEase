@@ -208,7 +208,7 @@ key = "calibration-combined::#p3"
 [boards.zGlue]
 squareW = 9.166
 squareH = 9.166
-shiftX = 1.6
+shiftX = 1.8
 shiftY = 0.5
 legacy = false
 meshDatumX = 1.28
@@ -216,7 +216,7 @@ meshDatumY = 8.8
 
 [[boards.zGlue.rows]]
 x = 0.32
-y = 14.5
+y = 14.7
 spacing = 11.0
 count = 10
 offsets = [

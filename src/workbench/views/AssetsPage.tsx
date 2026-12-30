@@ -31,6 +31,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { assetUrl, isAppError, wb } from '../api'
+import { onWindowFocusGained } from '../../api/windowFocus'
 import { useScope } from '../scopeState'
 import type { AssetInspectView, AssetList, AssetRenameInput, AssetView, Words } from '../api'
 import { assetsBus } from '../assetsBus'
@@ -287,11 +288,10 @@ export default function AssetsPage({
         .catch(() => undefined)
     }
     read(true)
-    const onFocus = () => read(false)
-    window.addEventListener('focus', onFocus)
+    const off = onWindowFocusGained(() => read(false))
     return () => {
       alive = false
-      window.removeEventListener('focus', onFocus)
+      off()
     }
   }, [sel])
 

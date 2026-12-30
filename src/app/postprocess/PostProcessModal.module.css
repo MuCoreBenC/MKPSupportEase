@@ -697,8 +697,8 @@
   display: flex;
   align-items: center;
   gap: 18px;
-  /* 与上面那组坐标再拉开一点（26 + 8）：这一句是"状况"，不是坐标的注解 */
-  margin-top: 8px;
+  /* 与上面那组坐标共用 .relocateNote 的 26px 间距，不再额外拉开 */
+  margin-top: 0;
 }
 
 /* 冲突点点数：**关键事实** ⇒ 深色 + 加粗，比标签大一号（橙只给旁边那枚警告记号） */

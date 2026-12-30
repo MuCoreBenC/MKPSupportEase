@@ -169,11 +169,11 @@ meshDatumY = 8.80
 [models.glue]
 squareW = 9.166
 squareH = 9.166
-shiftX = 1.6
+shiftX = 1.8
 shiftY = 0.5
 
 rows = [
-    { x = 0.32, y = 14.5, spacing = 11.0, count = 10, offsets = [1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2] },
+    { x = 0.32, y = 14.7, spacing = 11.0, count = 10, offsets = [1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2] },
     { x = 0.32, y = 0.6, spacing = 11.0, count = 10, offsets = [0.1, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7, -0.8] },
 ]
 

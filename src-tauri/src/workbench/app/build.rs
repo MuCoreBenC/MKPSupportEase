@@ -85,7 +85,7 @@
 //! 快照里只有有效值，看不出当时是哪一层给的，所以恢复一律写在**版本**这一层。
 //! 原本继承来的那几项会从此脱钩，**名单当场列出来，不许闷着改**。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -93,6 +93,7 @@ use serde_json::Value;
 use crate::error::AppError;
 use crate::ipc::traced;
 use crate::presetdata::Origin;
+use crate::runtime::catalog::FileHashCache;
 use crate::workbench::clock;
 use crate::workbench::domain::derive::Book;
 use crate::workbench::domain::issues::{self, Report};
@@ -153,7 +154,7 @@ const PUBLISH_CHANNEL: &str = "stable";
 /// —— 保存 / 发布 / 外部改文件都不在这里，别把它们塞进同一套机制。
 ///
 /// 界面上「生成与发布」页可以翻它，回答"上一次生成到底做了什么、为什么失败"。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_receipts(
     limit: Option<usize>,
 ) -> Result<Vec<super::receipt::GenerationReceipt>, AppError> {
@@ -220,9 +221,9 @@ pub(super) fn publish_tag_at(root: &std::path::Path) -> Result<PublishTagView, A
 /// 2026-11-12：旧的「清单 ↔ `preset_recipes.toml` 配方」对齐已随 `gen-presets` 整链
 /// 退役。生成从来不读那份配方，工作台产物由 `presets/*.toml` 单一源渲染；那 8 条
 /// 「版本在配方里没有对应变体」是退役链留下的空转待办，不再报。
-#[tauri::command(async)]
-pub fn wb_preflight() -> Result<Report, AppError> {
-    traced("wb_preflight", |_| {
+#[tauri::command]
+pub async fn wb_preflight() -> Result<Report, AppError> {
+    crate::ipc::traced_blocking("wb_preflight", || {
         with_ctx(|ctx| {
             let (c, d, _) = state(ctx)?;
             /* 必须装渲染器（2026-11-01）：`build_state` 判"产物是不是旧的"靠的是
@@ -232,9 +233,10 @@ pub fn wb_preflight() -> Result<Report, AppError> {
             let probe = renderer_for(ctx);
             let book = book_with_probe(ctx, &ctx.presets, &c, &d, &probe);
             // 交付目录的「清单 ↔ 文件」自查在 app 层做（要摸盘），结果作为一条交给预检
-            let delivery = super::delivery::audit_catalog(
+            let delivery = super::delivery::audit_catalog_with_cache(
                 &crate::workbench::paths::delivery_root_path(),
                 &book,
+                &FileHashCache::new(),
             );
             // 内嵌目录（编译进安装包的那份）跟仓库数据对不对得上也是盘上的事实 ——
             // 同一条路交给预检：坏了自己成为报告里的一条，不让整个预检失败
@@ -242,6 +244,7 @@ pub fn wb_preflight() -> Result<Report, AppError> {
             Ok(issues::preflight(&book, delivery, embedded))
         })
     })
+    .await
 }
 
 /// 内嵌目录自查：盘上的 `catalog.generated.json`（下次构建会编进二进制、
@@ -253,8 +256,12 @@ pub fn wb_preflight() -> Result<Report, AppError> {
 /// 这是发布前该知道的事，而且**这条待办能就地修**（见 [`wb_regen_embedded_catalog`]）。
 fn audit_embedded_catalog() -> Result<(), String> {
     let repo = crate::workbench::paths::repo_root();
-    let catalog = crate::runtime::catalog::Catalog::build_from_repo(&repo)
-        .map_err(|e| format!("重新构建内嵌目录失败：{}", e.message))?;
+    // 预检每 1~3 秒成批复现；注入进程级共享缓存，13 张引导图的 SHA / LQIP 全进程只算一次。
+    let catalog = crate::runtime::catalog::Catalog::build_from_repo_with_cache(
+        &repo,
+        Some(&FileHashCache::new()),
+    )
+    .map_err(|e| format!("重新构建内嵌目录失败：{}", e.message))?;
     let json = catalog
         .to_pretty_json()
         .map_err(|e| format!("内嵌目录序列化失败：{}", e.message))?;
@@ -304,7 +311,10 @@ pub fn wb_regen_embedded_catalog() -> Result<EmbeddedCatalogReport, AppError> {
     traced("wb_regen_embedded_catalog", |_| {
         // 落点跟**仓库**走（会话根），与应用数据目录无关 —— 这份文件是要进 git 的
         let repo = crate::workbench::paths::repo_root();
-        let catalog = crate::runtime::catalog::Catalog::build_from_repo(&repo)?;
+        let catalog = crate::runtime::catalog::Catalog::build_from_repo_with_cache(
+            &repo,
+            Some(&FileHashCache::new()),
+        )?;
         let json = catalog.to_pretty_json()?;
         let path = embedded_catalog_path_at(&repo);
         let changed = std::fs::read(&path).ok().as_deref() != Some(json.as_bytes());
@@ -685,7 +695,7 @@ fn planned_todos(book: &Book<'_>, scope: &Scope) -> (Vec<String>, Vec<(String, S
 /// `&mut Ctx` 的自由函数里 —— **发布事务要复用同一台生成器**，而它已经在
 /// `with_ctx_mut` 里了（锁不可重入），只能调自由函数。要可变借出，是因为生成
 /// 事务要把台账记进 `built.json` 并同步会话内的 committed（见 [`generate_with`]）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_generate(scope: Scope, force: Option<bool>) -> Result<GenerateReport, AppError> {
     traced("wb_generate", |_| {
         with_ctx_mut(|ctx| {
@@ -1084,7 +1094,10 @@ fn generate_inner(
         /* 第 5 步：内嵌目录重建 —— 读的就是刚写出去的那批入库产物 */
         /* `build_from_repo` 收的是**仓库根**（它自己会拼 `presets/`），不是 presets 那一层 */
         let repo = crate::workbench::paths::repo_root();
-        let embedded = crate::runtime::Catalog::build_from_repo(&repo)?;
+        let embedded = crate::runtime::Catalog::build_from_repo_with_cache(
+            &repo,
+            Some(&FileHashCache::new()),
+        )?;
         let embedded_json = embedded.to_pretty_json()?;
         /* ★ 落点也必须是**仓库根**（`<repo>/src-tauri/src/runtime/…`）。
         `ctx.real_root()` 是 `presets/` 那一层 —— 拿它拼会写进
@@ -1220,7 +1233,7 @@ pub enum DiffLineKind {
 }
 
 /// 行级 diff 的**唯一实现**（`pub` 是为了给未保存改动的 diff 用 ——
-/// 别处再写一份 LCS 迟早两边给出的红绿不一样）。
+/// 别处再写一份迟早两边给出的红绿不一样）。
 ///
 /// 未保存改动那边（`domain::shadow_diff`）调的就是它：算法、行号口径、
 /// 「删在前、增在后」的顺序与生成前确认框**逐字相同**。
@@ -1277,15 +1290,16 @@ pub struct PreviewReport {
 /// 界面上「点生成 → 先看这个 → 再点确认」的第二步靠它。
 ///
 /// 阻断也照实报（`blocked` 非空 = 生成会被拒），不假装能生成。
-#[tauri::command(async)]
-pub fn wb_generate_preview(scope: Scope) -> Result<PreviewReport, AppError> {
-    traced("wb_generate_preview", |_| {
+#[tauri::command]
+pub async fn wb_generate_preview(scope: Scope) -> Result<PreviewReport, AppError> {
+    crate::ipc::traced_blocking("wb_generate_preview", move || {
         with_ctx(|ctx| {
             // 预演也只在已保存状态上算：否则「预演的东西」和「能生成的东西」不是一份
             require_clean(ctx)?;
             preview_with(ctx, &scope)
         })
     })
+    .await
 }
 
 /// 预演的**锁无关内核**：给定一份会话，把这次要写的产物都算出来。
@@ -1350,11 +1364,12 @@ pub(super) fn preview_with(ctx: &super::Ctx, scope: &Scope) -> Result<PreviewRep
     /* 与真生成**同一处构造**：候选集按当前源重算 catalog 的字节（发布戳与发布身份
      * 沿用旧目录，生成不盖新时间、序号一分不动）。预演自己再拼一份目录的话，
      * "确认框说会写这份、真生成写的是另一份"就又出现了。 */
-    let catalog_bytes = super::delivery::candidate_set(&delivery, &book)?
-        .into_iter()
-        .find(|c| c.rel == super::delivery::NEW_CATALOG_FILE)
-        .ok_or_else(|| AppError::internal("候选集里没有 catalog.json"))?
-        .want;
+    let catalog_bytes =
+        super::delivery::candidate_set_with_cache(&delivery, &book, &FileHashCache::new())?
+            .into_iter()
+            .find(|c| c.rel == super::delivery::NEW_CATALOG_FILE)
+            .ok_or_else(|| AppError::internal("候选集里没有 catalog.json"))?
+            .want;
     let catalog_text = String::from_utf8(catalog_bytes).map_err(|e| {
         AppError::internal("catalog.json 候选正文不是 UTF-8").with_detail(e.to_string())
     })?;
@@ -1580,11 +1595,16 @@ fn full_lines(text: &str) -> Vec<DiffLine> {
         .collect()
 }
 
-/// 行级 diff：先剥掉两端的公共行，中间那段做最简 LCS，再拼回来。
+/// 行级 diff：先剥掉两端的公共行，再按「两侧各出现一次」的唯一行做锚点分段，
+/// 每段内跑 Myers 最短编辑脚本，最后拼回来。
 ///
-/// **不引第三方 diff 库**（守"不引入新依赖"）。TOML 一行一条、行数在几十到几百，
-/// 这个 O(n·m) 的 LCS 在这里毫无压力。剥前缀/后缀是为了让"只改了一行"这种常见情形
-/// 退化成"一大段 context + 一两行变化"，避免整份文件都进 LCS。
+/// **不引第三方 diff 库**（守"不引入新依赖"）。原来这里的 O(n·m) LCS DP 在
+/// `catalog.json` 这种上万行文件上会分配上亿格（1 秒级卡顿）；改成 Myers 后，
+/// 代价只随**实际编辑距离 D** 增长（O((N+M)·D) 时间 / O(D²) 内存），
+/// 上万行只改几十行时从 1.4 亿次 DP 降到数十万次。唯一行锚点把两端相似、
+/// 中间大幅变动的情形再切成小段，避免极端 D 退化；段内 D 超阈值则按锚点
+/// 分块直出，保住线性上界。剥前缀/后缀让"只改几行"的常见情形直接退化成
+/// 一大段 context + 一两行变化。
 fn diff_lines(old: &str, new: &str) -> Vec<DiffLine> {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
@@ -1614,7 +1634,7 @@ fn diff_lines(old: &str, new: &str) -> Vec<DiffLine> {
             no: i + 1,
         });
     }
-    lcs_diff(mid_a, mid_b, head + 1, head + 1, &mut out);
+    myers_diff(mid_a, mid_b, head + 1, head + 1, &mut out);
     for (i, t) in a[a.len() - tail..].iter().enumerate() {
         out.push(DiffLine {
             kind: DiffLineKind::Context,
@@ -1625,62 +1645,268 @@ fn diff_lines(old: &str, new: &str) -> Vec<DiffLine> {
     out
 }
 
-/// 中间那段的最简 LCS（标准 DP + 回溯），产出 `context` / `added` / `removed` 三种行。
-fn lcs_diff(a: &[&str], b: &[&str], a_base: usize, b_base: usize, out: &mut Vec<DiffLine>) {
+/// Myers 编辑距离上限。单段超过它就不再追最短脚本，退化为按唯一行锚点切块、
+/// 块内直出（线性时间），避免两份完全不同的上万行文件让 D≈N+M 拖慢。
+const MYERS_MAX_D: usize = 2000;
+
+/// 一段文本的 Myers 最短编辑脚本 + 回溯，产出 `context` / `added` / `removed`。
+///
+/// 行号口径与原 LCS 一致：`context` / `removed` 记旧版行号（`a_base + i`），
+/// `added` 记新版行号（`b_base + j`）。每个变更块内固定「先 Removed 后 Added」，
+/// 保证与既有测试及「上红下绿」界面口径逐字一致。
+fn myers_diff(a: &[&str], b: &[&str], a_base: usize, b_base: usize, out: &mut Vec<DiffLine>) {
     let n = a.len();
     let m = b.len();
-    // dp[i][j] = a[i..] 与 b[j..] 的最长公共子序列长度
-    let mut dp = vec![vec![0usize; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            dp[i][j] = if a[i] == b[j] {
-                dp[i + 1][j + 1] + 1
-            } else {
-                dp[i + 1][j].max(dp[i][j + 1])
-            };
-        }
-    }
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < n && j < m {
-        if a[i] == b[j] {
-            out.push(DiffLine {
-                kind: DiffLineKind::Context,
-                text: a[i].to_owned(),
-                no: a_base + i,
-            });
-            i += 1;
-            j += 1;
-        } else if dp[i + 1][j] >= dp[i][j + 1] {
+    if n == 0 || m == 0 {
+        // 一边为空：全部直出，无需搜索
+        for (i, t) in a.iter().enumerate() {
             out.push(DiffLine {
                 kind: DiffLineKind::Removed,
-                text: a[i].to_owned(),
+                text: (*t).to_owned(),
                 no: a_base + i,
             });
-            i += 1;
-        } else {
+        }
+        for (j, t) in b.iter().enumerate() {
             out.push(DiffLine {
                 kind: DiffLineKind::Added,
-                text: b[j].to_owned(),
+                text: (*t).to_owned(),
                 no: b_base + j,
             });
-            j += 1;
+        }
+        return;
+    }
+
+    // 唯一行锚点：两侧各只出现一次的行，顺序必须一致（求 j 的最长严格递增子序列）。
+    // 这些行必然被最短脚本保留为 context，可安全地把整段切成互不干扰的小段。
+    let anchors = unique_line_anchors(a, b);
+    if !anchors.is_empty() {
+        let mut pa = 0usize;
+        let mut pb = 0usize;
+        for (ia, ib) in anchors {
+            myers_segment(&a[pa..ia], &b[pb..ib], a_base + pa, b_base + pb, out);
+            out.push(DiffLine {
+                kind: DiffLineKind::Context,
+                text: a[ia].to_owned(),
+                no: a_base + ia,
+            });
+            pa = ia + 1;
+            pb = ib + 1;
+        }
+        myers_segment(&a[pa..], &b[pb..], a_base + pa, b_base + pb, out);
+        return;
+    }
+    myers_segment(a, b, a_base, b_base, out);
+}
+
+/// 两侧都只出现一次、且顺序兼容的行，返回 `(a 下标, b 下标)` 的递增锚点序列。
+fn unique_line_anchors(a: &[&str], b: &[&str]) -> Vec<(usize, usize)> {
+    let mut ac: HashMap<&str, usize> = HashMap::new();
+    let mut bc: HashMap<&str, usize> = HashMap::new();
+    for &t in a {
+        *ac.entry(t).or_insert(0) += 1;
+    }
+    for &t in b {
+        *bc.entry(t).or_insert(0) += 1;
+    }
+    let mut b_pos: HashMap<&str, usize> = HashMap::new();
+    for (j, &t) in b.iter().enumerate() {
+        if bc.get(t).copied() == Some(1) {
+            b_pos.insert(t, j);
         }
     }
-    while i < n {
-        out.push(DiffLine {
-            kind: DiffLineKind::Removed,
-            text: a[i].to_owned(),
-            no: a_base + i,
-        });
-        i += 1;
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for (i, &t) in a.iter().enumerate() {
+        if ac.get(t).copied() == Some(1) {
+            if let Some(&j) = b_pos.get(t) {
+                pairs.push((i, j));
+            }
+        }
     }
-    while j < m {
-        out.push(DiffLine {
-            kind: DiffLineKind::Added,
-            text: b[j].to_owned(),
-            no: b_base + j,
+    // 按 a 顺序遍历，取 j 的最长严格递增子序列（patience diff 的锚点思路）
+    let mut tails: Vec<usize> = Vec::new();
+    let mut prev: Vec<Option<usize>> = vec![None; pairs.len()];
+    for (k, &(_, j)) in pairs.iter().enumerate() {
+        let pos = tails.partition_point(|&p| pairs[p].1 < j);
+        if pos > 0 {
+            prev[k] = Some(tails[pos - 1]);
+        }
+        if pos < tails.len() {
+            tails[pos] = k;
+        } else {
+            tails.push(k);
+        }
+    }
+    let mut chain = Vec::new();
+    if let Some(&last) = tails.last() {
+        let mut cur = Some(last);
+        while let Some(k) = cur {
+            chain.push(pairs[k]);
+            cur = prev[k];
+        }
+        chain.reverse();
+    }
+    chain
+}
+
+/// 对一段已无（可用）锚点的文本跑 Myers；D 超 [`MYERS_MAX_D`] 时线性直出。
+fn myers_segment(a: &[&str], b: &[&str], a_base: usize, b_base: usize, out: &mut Vec<DiffLine>) {
+    let n = a.len();
+    let m = b.len();
+    if n == 0 || m == 0 {
+        for (i, t) in a.iter().enumerate() {
+            out.push(DiffLine {
+                kind: DiffLineKind::Removed,
+                text: (*t).to_owned(),
+                no: a_base + i,
+            });
+        }
+        for (j, t) in b.iter().enumerate() {
+            out.push(DiffLine {
+                kind: DiffLineKind::Added,
+                text: (*t).to_owned(),
+                no: b_base + j,
+            });
+        }
+        return;
+    }
+    let max = n + m;
+    let offset = max as isize;
+    // v[k + offset] = 对角线 k 上走到的最远 x；trace[d] 存第 d 步前的 v 用于回溯。
+    let mut v = vec![0isize; 2 * max + 3];
+    let mut trace: Vec<Vec<isize>> = Vec::new();
+    let mut d_found = None;
+    for d in 0..=MYERS_MAX_D.min(max) {
+        trace.push(v.clone());
+        let mut k = -(d as isize);
+        while k <= d as isize {
+            let idx = (k + offset) as usize;
+            let mut x = if k == -(d as isize) || (k != d as isize && v[idx - 1] < v[idx + 1]) {
+                v[idx + 1] // 向下：新增 b 的一行
+            } else {
+                v[idx - 1] + 1 // 向右：删除 a 的一行
+            };
+            let mut y = x - k;
+            while x < n as isize && y < m as isize && a[x as usize] == b[y as usize] {
+                x += 1;
+                y += 1;
+            }
+            v[idx] = x;
+            if x >= n as isize && y >= m as isize {
+                d_found = Some(d);
+                break;
+            }
+            k += 2;
+        }
+        if d_found.is_some() {
+            break;
+        }
+    }
+    let Some(d_final) = d_found else {
+        // 编辑距离过大：按块直出，保住线性上界（不追求最短脚本）
+        for (i, t) in a.iter().enumerate() {
+            out.push(DiffLine {
+                kind: DiffLineKind::Removed,
+                text: (*t).to_owned(),
+                no: a_base + i,
+            });
+        }
+        for (j, t) in b.iter().enumerate() {
+            out.push(DiffLine {
+                kind: DiffLineKind::Added,
+                text: (*t).to_owned(),
+                no: b_base + j,
+            });
+        }
+        return;
+    };
+
+    // 回溯收集编辑动作（倒序），再翻正序。
+    // 动作带各自切片内的下标：Removed/Context 用 a 下标、Added 用 b 下标。
+    // 正向每一步是「一次编辑 + 其后沿对角线的公共蛇」，所以倒序时要先收蛇、
+    // 再收编辑动作，才能保证翻正序后 b 的行序与新版逐字一致。
+    enum Op {
+        Context(usize),
+        Removed(usize),
+        Added(usize),
+    }
+    let mut ops: Vec<Op> = Vec::new();
+    let (mut x, mut y) = (n as isize, m as isize);
+    for d in (1..=d_final).rev() {
+        let v = &trace[d];
+        let k = x - y;
+        let idx = (k + offset) as usize;
+        let down = k == -(d as isize) || (k != d as isize && v[idx - 1] < v[idx + 1]);
+        let prev_k = if down { k + 1 } else { k - 1 };
+        let prev_x = v[(prev_k + offset) as usize];
+        let prev_y = prev_x - prev_k;
+        // 这一步编辑落点：down = 新增 b[prev_y]，right = 删除 a[prev_x]
+        let (sx, sy) = if down {
+            (prev_x, prev_y + 1)
+        } else {
+            (prev_x + 1, prev_y)
+        };
+        // 倒序收蛇：从 (x, y) 退回 (sx, sy)
+        while x > sx && y > sy {
+            ops.push(Op::Context((x - 1) as usize));
+            x -= 1;
+            y -= 1;
+        }
+        // 再收编辑动作本身
+        ops.push(if down {
+            Op::Added(prev_y as usize)
+        } else {
+            Op::Removed(prev_x as usize)
         });
-        j += 1;
+        x = prev_x;
+        y = prev_y;
+    }
+    // d = 0 阶段剩余的公共前缀蛇
+    while x > 0 && y > 0 {
+        ops.push(Op::Context((x - 1) as usize));
+        x -= 1;
+        y -= 1;
+    }
+    ops.reverse();
+
+    // 把每个变更块规整成「先 Removed 后 Added」，与旧 LCS 的回溯次序逐字一致。
+    let mut i = 0usize;
+    while i < ops.len() {
+        match ops[i] {
+            Op::Context(ai) => {
+                out.push(DiffLine {
+                    kind: DiffLineKind::Context,
+                    text: a[ai].to_owned(),
+                    no: a_base + ai,
+                });
+                i += 1;
+            }
+            _ => {
+                let mut removed = Vec::new();
+                let mut added = Vec::new();
+                while i < ops.len() {
+                    match ops[i] {
+                        Op::Removed(ai) => removed.push(ai),
+                        Op::Added(bj) => added.push(bj),
+                        Op::Context(_) => break,
+                    }
+                    i += 1;
+                }
+                for ai in removed {
+                    out.push(DiffLine {
+                        kind: DiffLineKind::Removed,
+                        text: a[ai].to_owned(),
+                        no: a_base + ai,
+                    });
+                }
+                for bj in added {
+                    out.push(DiffLine {
+                        kind: DiffLineKind::Added,
+                        text: b[bj].to_owned(),
+                        no: b_base + bj,
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -1997,9 +2223,9 @@ fn publish_deliverable_only() -> Result<PublishReport, AppError> {
 ///
 /// 「不在本次交付集合内」的文件，按字典序。发布被残留拦下时，界面先给这一条
 /// 让人看清是什么，再决定要不要清理。
-#[tauri::command(async)]
-pub fn wb_dist_strays() -> Result<Vec<String>, AppError> {
-    traced("wb_dist_strays", |_| {
+#[tauri::command]
+pub async fn wb_dist_strays() -> Result<Vec<String>, AppError> {
+    crate::ipc::traced_blocking("wb_dist_strays", || {
         with_ctx(|ctx| {
             let (c, d, _) = state(ctx)?;
             let book = Book::new(&ctx.presets, &c, &d);
@@ -2010,11 +2236,12 @@ pub fn wb_dist_strays() -> Result<Vec<String>, AppError> {
             ))
         })
     })
+    .await
 }
 
 /// **清理残留**（b05 Task 13.5）：显式动作，走 `workbench/.trash/delivery/<stamp>/`
 /// 回收（保留相对路径，可还原），不直接删。清理完重新发布即可。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_clean_dist_strays() -> Result<usize, AppError> {
     traced("wb_clean_dist_strays", |_| {
         with_ctx(|ctx| {
@@ -2045,16 +2272,21 @@ pub fn wb_clean_dist_strays() -> Result<usize, AppError> {
 /// 还有什么文件需要生成的，我也想看到」。名单就是交付集合（与残留审计同一份），
 /// 分类见 [`super::delivery::DeliveryStage`]；2026-10-19 起连同 `catalog.json`
 /// 的登记漂移（改了 3MF 之后的那条提示）一起给。
-#[tauri::command(async)]
-pub fn wb_delivery_files() -> Result<super::delivery::DeliveryStatus, AppError> {
-    traced("wb_delivery_files", |_| {
+#[tauri::command]
+pub async fn wb_delivery_files() -> Result<super::delivery::DeliveryStatus, AppError> {
+    crate::ipc::traced_blocking("wb_delivery_files", || {
         with_ctx(|ctx| {
             let (c, d, _) = state(ctx)?;
             let book = Book::new(&ctx.presets, &c, &d);
             // 只读定位，不顺手建交付目录（和 `wb_dist_strays` 的读侧一样）
-            super::delivery::delivery_status(&paths::delivery_root_path(), &book)
+            super::delivery::delivery_status_with_cache(
+                &paths::delivery_root_path(),
+                &book,
+                &FileHashCache::new(),
+            )
         })
     })
+    .await
 }
 
 /// 看一份交付文件的**盘上原文**（只读）。
@@ -2210,9 +2442,9 @@ pub struct CredentialUpdate {
 /// 以及**每条问题能不能在这里修**。
 ///
 /// 它**不是**发布阶段，也不写任何正式凭据。真正的确立身份仍然只在发布事务里发生。
-#[tauri::command(async)]
-pub fn wb_finalize_preview() -> Result<FinalizePreview, AppError> {
-    traced("wb_finalize_preview", |_| with_ctx(finalize_preview_with))
+#[tauri::command]
+pub async fn wb_finalize_preview() -> Result<FinalizePreview, AppError> {
+    crate::ipc::traced_blocking("wb_finalize_preview", || with_ctx(finalize_preview_with)).await
 }
 
 /// **更新发布凭据**（写）：按盘上真字节重算 SHA / size 并写回 `manifest.json`。
@@ -2223,7 +2455,7 @@ pub fn wb_finalize_preview() -> Result<FinalizePreview, AppError> {
 ///
 /// **保护条件**：交付集合没收敛（盘上与当前源算出来的集合不同）、或目录还停在
 /// 上一代时，一个字节都不写 —— 否则会把"本来不该发布的东西"顺手登记进 manifest。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_update_publish_credentials() -> Result<CredentialUpdate, AppError> {
     traced("wb_update_publish_credentials", |_| {
         with_ctx_mut(update_credentials_with)
@@ -2240,7 +2472,8 @@ pub(super) fn finalize_preview_with(ctx: &super::Ctx) -> Result<FinalizePreview,
     let delivery = paths::delivery_root_at(ctx.real_root());
     let asset_root = paths::assets_root_at(ctx.real_root());
 
-    let (stale, reasons) = super::delivery::manifest_diagnosis(&delivery)?;
+    let cache = FileHashCache::new();
+    let (stale, reasons) = super::delivery::manifest_diagnosis_with_cache(&delivery, &cache)?;
     let checks = super::audit::finalize_checks(&delivery);
     /* 身份那两格里只有 ⑬（source）是 Blocker 档；⑭ 是提示档，红了也不该把
     一次"凭据失效"说成"身份坏了" —— 两者是不同的病。 */
@@ -2261,7 +2494,7 @@ pub(super) fn finalize_preview_with(ctx: &super::Ctx) -> Result<FinalizePreview,
     };
     let tag_on_disk = super::delivery::PublishIdentity::inherit_from(&delivery).tag;
 
-    let (manifest, plan_error) = match manifest_preview(&delivery, &asset_root, &book) {
+    let (manifest, plan_error) = match manifest_preview(&delivery, &asset_root, &book, &cache) {
         Ok(p) => (Some(p), None),
         Err(e) => (
             None,
@@ -2272,7 +2505,7 @@ pub(super) fn finalize_preview_with(ctx: &super::Ctx) -> Result<FinalizePreview,
         ),
     };
 
-    let mut issues = build_issues(&delivery, &checks, &book)?;
+    let mut issues = build_issues(&delivery, &checks, &book, &cache)?;
     /* 账本与盘上目录不是同一代（或账本根本读不出来）：说不出"下一号是几号"，
     这一类不在检查器里修 —— 列出来，交给发布闸判。 */
     if plan.ledger_out_of_step {
@@ -2336,7 +2569,8 @@ pub(super) fn update_credentials_with(ctx: &mut super::Ctx) -> Result<Credential
     let asset_root = paths::assets_root_at(ctx.real_root());
 
     // 保护：集合没收敛 / 目录不是当前代 ⇒ 一个字节都不写
-    let blockers = credential_blockers(&delivery, &book)?;
+    let cache = FileHashCache::new();
+    let blockers = credential_blockers(&delivery, &book, &cache)?;
     if !blockers.is_empty() {
         return Err(
             AppError::invalid_argument("交付集合还没准备好，不能更新发布凭据")
@@ -2362,7 +2596,8 @@ pub(super) fn update_credentials_with(ctx: &mut super::Ctx) -> Result<Credential
         identity: Some(preview_identity(&delivery)),
         commit_sha: None,
     };
-    let plan = super::delivery::plan_publish(&delivery, &asset_root, &book, &meta)?;
+    let plan =
+        super::delivery::plan_publish_with_cache(&delivery, &asset_root, &book, &meta, &cache)?;
     let new_bytes = serde_json::to_vec_pretty(&plan.manifest)?;
     let (_, changed) = entry_diff(old_value.as_ref(), &plan.manifest);
     let entries = plan
@@ -2495,6 +2730,7 @@ fn manifest_preview(
     delivery: &std::path::Path,
     asset_root: &std::path::Path,
     book: &Book<'_>,
+    cache: &FileHashCache,
 ) -> Result<FinalizeManifest, AppError> {
     let rel = super::delivery::MANIFEST_FILE;
     let (old_text, old_value) = read_manifest(delivery);
@@ -2514,7 +2750,7 @@ fn manifest_preview(
         identity: Some(preview_identity(delivery)),
         commit_sha: None,
     };
-    let plan = super::delivery::plan_publish(delivery, asset_root, book, &meta)?;
+    let plan = super::delivery::plan_publish_with_cache(delivery, asset_root, book, &meta, cache)?;
     let new_text = String::from_utf8(serde_json::to_vec_pretty(&plan.manifest)?).map_err(|e| {
         AppError::internal("定稿后的 manifest 不是 UTF-8").with_detail(e.to_string())
     })?;
@@ -2554,6 +2790,7 @@ fn build_issues(
     delivery: &std::path::Path,
     checks: &[super::audit::AuditItem],
     book: &Book<'_>,
+    cache: &FileHashCache,
 ) -> Result<Vec<FinalizeIssue>, AppError> {
     use super::delivery::DiffKind;
 
@@ -2563,7 +2800,7 @@ fn build_issues(
     vs 盘上真字节），**不依赖 `plan_publish` 算不算得出来**。
     否则只要定稿那一步算不出来（例如某份产物没进 catalog），这几条就会一起消失，
     人只看到"需处理源"，而真正能修的那一项被吞掉。 */
-    let drift = super::delivery::manifest_drift(delivery)?;
+    let drift = super::delivery::manifest_drift_with_cache(delivery, cache)?;
     if !drift.is_empty() {
         out.push(FinalizeIssue {
             id: "credentials.stale".to_owned(),
@@ -2579,7 +2816,7 @@ fn build_issues(
     }
 
     /* ② 集合 / 目录：这里修不了，只指路 */
-    let (candidates, diffs) = super::delivery::delivery_diffs(delivery, book)?;
+    let (candidates, diffs) = super::delivery::delivery_diffs_with_cache(delivery, book, cache)?;
     let mut unsettled: Vec<String> = Vec::new();
     for d in &diffs {
         match d.kind {
@@ -2699,10 +2936,11 @@ fn build_issues(
 fn credential_blockers(
     delivery: &std::path::Path,
     book: &Book<'_>,
+    cache: &FileHashCache,
 ) -> Result<Vec<String>, AppError> {
     use super::delivery::DiffKind;
 
-    let (candidates, diffs) = super::delivery::delivery_diffs(delivery, book)?;
+    let (candidates, diffs) = super::delivery::delivery_diffs_with_cache(delivery, book, cache)?;
     let mut out: Vec<String> = Vec::new();
     for d in &diffs {
         match d.kind {
@@ -2768,11 +3006,12 @@ pub struct BaselineDiffEntry {
 /// 为什么产物侧用 `BUILTIN_PRESETS` 而不是读盘：那张表有判据
 /// （`builtin_presets_match_dir`）保证与入库目录**一份不差**，编译进二进制
 /// 意味着"发布者看到的"与"用户二进制里带的"是同一份。
-#[tauri::command(async)]
-pub fn wb_baseline_diff() -> Result<Vec<BaselineDiffEntry>, AppError> {
-    traced("wb_baseline_diff", |_| {
+#[tauri::command]
+pub async fn wb_baseline_diff() -> Result<Vec<BaselineDiffEntry>, AppError> {
+    crate::ipc::traced_blocking("wb_baseline_diff", || {
         Ok(baseline_diff_against(&preset::generate::fixtures_dir()))
     })
+    .await
 }
 
 /// diff 的领域体：对哪份基线目录比对由调用方给 ——
@@ -2803,7 +3042,7 @@ fn baseline_diff_against(fixtures: &std::path::Path) -> Vec<BaselineDiffEntry> {
 /// `preset::generate::sync_baseline` —— **落点闸在它内部**
 /// （`check_baseline_target` 只认真 fixtures 目录或系统临时目录），src-tauri
 /// 不经手路径，也就没有绕过闸的口子。内容相同的自动跳过，返回真正写入的份数。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_sync_baseline() -> Result<usize, AppError> {
     traced("wb_sync_baseline", |_| {
         let n = preset::generate::sync_baseline(
@@ -3320,7 +3559,7 @@ mod tests {
     fn the_real_baseline_diff_reports_all_same() {
         let fixtures = preset::generate::fixtures_dir();
         let before: BTreeSet<String> = walk_shas(&fixtures);
-        let out = wb_baseline_diff().expect("diff");
+        let out = baseline_diff_against(&fixtures);
         assert_eq!(
             out.len(),
             preset::BUILTIN_PRESETS.len(),
@@ -4167,6 +4406,119 @@ mod tests {
     fn a_deleted_line_shows_only_a_removed() {
         let out = diff_lines("a\nb\nc", "a\nc");
         assert_eq!(kinds(&out), vec![("=", "a"), ("-", "b"), ("=", "c")]);
+    }
+
+    /// `catalog.json` 上万行、只改几行的真实场景：旧 O(n·m) LCS 会分配上亿格、卡秒级；
+    /// Myers + 唯一行锚点把代价压到近线性。这里钉住正确性、行号口径与「删在前增在后」。
+    #[test]
+    fn a_large_file_with_few_changes_diffuses_near_linearly() {
+        let n = 12_000usize;
+        let old: String = (0..n)
+            .map(|i| match i {
+                2 => "revision old\n".to_owned(),
+                3 => "publishedAt old\n".to_owned(),
+                _ => format!("line {i:05}\n"),
+            })
+            .collect();
+        let new: String = (0..n)
+            .map(|i| match i {
+                2 => "revision new\n".to_owned(),
+                3 => "publishedAt new\n".to_owned(),
+                _ => format!("line {i:05}\n"),
+            })
+            .collect();
+
+        let started = std::time::Instant::now();
+        let out = diff_lines(&old, &new);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "上万行只改两行不该退化成 O(n·m)"
+        );
+
+        let added = out.iter().filter(|l| l.kind == DiffLineKind::Added).count();
+        let removed = out
+            .iter()
+            .filter(|l| l.kind == DiffLineKind::Removed)
+            .count();
+        assert_eq!((added, removed), (2, 2));
+        assert_eq!(out.len(), n + 2, "两行替换 = 2 context 少、2 added 多");
+        // 变更块顺序：先 Removed 后 Added，且行号按各自版本连续
+        let changed: Vec<_> = out
+            .iter()
+            .filter(|l| l.kind != DiffLineKind::Context)
+            .collect();
+        assert_eq!(
+            changed
+                .iter()
+                .map(|l| (l.kind, l.no, l.text.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                (DiffLineKind::Removed, 3, "revision old"),
+                (DiffLineKind::Removed, 4, "publishedAt old"),
+                (DiffLineKind::Added, 3, "revision new"),
+                (DiffLineKind::Added, 4, "publishedAt new"),
+            ]
+        );
+        // 旧版行号（context + removed）逐行连续、去掉 added 后可逐字重建旧版
+        let mut old_no = 0usize;
+        let mut rebuilt_old = String::new();
+        for l in out.iter().filter(|l| l.kind != DiffLineKind::Added) {
+            old_no += 1;
+            assert_eq!(l.no, old_no, "旧版行号应逐行连续");
+            rebuilt_old.push_str(&l.text);
+            rebuilt_old.push('\n');
+        }
+        assert_eq!(rebuilt_old, old);
+        let mut new_no = 0usize;
+        let mut rebuilt_new = String::new();
+        for l in out.iter().filter(|l| l.kind != DiffLineKind::Removed) {
+            new_no += 1;
+            assert_eq!(l.no, new_no, "新版行号应逐行连续");
+            rebuilt_new.push_str(&l.text);
+            rebuilt_new.push('\n');
+        }
+        assert_eq!(rebuilt_new, new);
+    }
+
+    /// 重复行 + 增减混合： Myers 回溯产出的两侧重建必须逐字等于原输入，行号连续。
+    #[test]
+    fn diff_lines_reconstructs_both_sides_with_continuous_line_numbers() {
+        let old = "a\n}\n}\nb\n}\nc\n}\n}\nd\n";
+        let new = "a\n}\nb\nx\ny\n}\nc\n}\nd\n}\n";
+        let out = diff_lines(old, new);
+
+        let rebuilt_old: String = out
+            .iter()
+            .filter(|l| l.kind != DiffLineKind::Added)
+            .map(|l| format!("{}\n", l.text))
+            .collect();
+        let rebuilt_new: String = out
+            .iter()
+            .filter(|l| l.kind != DiffLineKind::Removed)
+            .map(|l| format!("{}\n", l.text))
+            .collect();
+        assert_eq!(rebuilt_old, old, "去掉 added 后必须逐字等于旧版");
+        assert_eq!(rebuilt_new, new, "去掉 removed 后必须逐字等于新版");
+
+        let mut old_no = 0usize;
+        let mut new_no = 0usize;
+        for l in &out {
+            match l.kind {
+                DiffLineKind::Context => {
+                    old_no += 1;
+                    new_no += 1;
+                    assert_eq!(l.no, old_no, "旧版行号连续");
+                }
+                DiffLineKind::Removed => {
+                    old_no += 1;
+                    assert_eq!(l.no, old_no, "旧版行号连续");
+                }
+                DiffLineKind::Added => {
+                    new_no += 1;
+                    assert_eq!(l.no, new_no, "新版行号连续");
+                }
+            }
+        }
     }
 
     #[test]

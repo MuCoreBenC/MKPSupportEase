@@ -96,6 +96,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::error::AppError;
+use crate::runtime::catalog::FileHashCache;
 use crate::workbench::domain::derive::{Book, VersionIdentity};
 use crate::workbench::domain::BuildState;
 use crate::workbench::presets::{Asset, AssetKind};
@@ -878,15 +879,19 @@ fn first_difference(old: &[u8], want: &[u8]) -> String {
 
 /// 从 `artifacts` 目录里的产物字节构造这一代目录。
 /// [`built_catalog`] 与候选集重算共用这一处，区别只在产物字节来自盘上还是候选集。
-fn catalog_from_artifacts(
+fn catalog_from_artifacts_with_cache(
     delivery_root: &Path,
     book: &Book<'_>,
     published_at: Option<&str>,
     identity: &PublishIdentity,
     artifacts: &Path,
+    cache: &FileHashCache,
 ) -> Result<crate::runtime::catalog::Catalog, AppError> {
-    let mut catalog =
-        crate::runtime::catalog::Catalog::build_from_presets_lenient(book.presets, artifacts);
+    let mut catalog = crate::runtime::catalog::Catalog::build_from_presets_lenient_with_cache(
+        book.presets,
+        artifacts,
+        Some(cache),
+    );
     let rules = crate::runtime::structure::RuleTable::load(&presets_root_of(delivery_root))?;
     catalog.apply_min_client(&rules);
     /* 正式交付面的空间身份由生成规则固定写出，不再由迁移/同步脚本手填。 */
@@ -914,7 +919,16 @@ fn catalog_from_artifacts(
 }
 
 /// 算一遍候选集。**不读时钟、不写交付目录**：同一份源连算两遍必须逐字节相同。
+#[cfg(test)]
 fn candidate_once(delivery_root: &Path, book: &Book<'_>) -> Result<Vec<Candidate>, AppError> {
+    candidate_once_with_cache(delivery_root, book, &FileHashCache::new())
+}
+
+fn candidate_once_with_cache(
+    delivery_root: &Path,
+    book: &Book<'_>,
+    cache: &FileHashCache,
+) -> Result<Vec<Candidate>, AppError> {
     let mut out: Vec<Candidate> = Vec::new();
 
     // 预设 TOML：渲染器的纯正文，不含写盘时刻。
@@ -950,12 +964,13 @@ fn candidate_once(delivery_root: &Path, book: &Book<'_>) -> Result<Vec<Candidate
     }
     let published = published_at_of(delivery_root);
     let identity = PublishIdentity::inherit_from(delivery_root);
-    let catalog_text = catalog_from_artifacts(
+    let catalog_text = catalog_from_artifacts_with_cache(
         delivery_root,
         book,
         published.as_deref(),
         &identity,
         tmp.path(),
+        cache,
     )?
     .to_pretty_json()?;
     out.push(Candidate {
@@ -971,8 +986,18 @@ fn candidate_once(delivery_root: &Path, book: &Book<'_>) -> Result<Vec<Candidate
 /// **确定性硬闸**：同一份源连算两次，路径与字节必须逐份一致。
 /// 不一致就地失败 —— 不继续比较，也不允许写盘。
 pub fn candidate_set(delivery_root: &Path, book: &Book<'_>) -> Result<Vec<Candidate>, AppError> {
-    let first = candidate_once(delivery_root, book)?;
-    let second = candidate_once(delivery_root, book)?;
+    candidate_set_with_cache(delivery_root, book, &FileHashCache::new())
+}
+
+/// 同 [`candidate_set`]，但两次确定性计算共享一次调用内的文件哈希缓存：
+/// 渲染与逐字节比较**一次不省**，只是第二遍不再重复读盘 / SHA256 同一批资产。
+pub(crate) fn candidate_set_with_cache(
+    delivery_root: &Path,
+    book: &Book<'_>,
+    cache: &FileHashCache,
+) -> Result<Vec<Candidate>, AppError> {
+    let first = candidate_once_with_cache(delivery_root, book, cache)?;
+    let second = candidate_once_with_cache(delivery_root, book, cache)?;
     if first.len() != second.len() {
         return Err(AppError::internal(format!(
             "候选集不稳定：两次算出的份数不同（{} / {}）",
@@ -997,7 +1022,15 @@ pub fn delivery_diffs(
     delivery_root: &Path,
     book: &Book<'_>,
 ) -> Result<(Vec<Candidate>, Vec<FileDiff>), AppError> {
-    let candidates = candidate_set(delivery_root, book)?;
+    delivery_diffs_with_cache(delivery_root, book, &FileHashCache::new())
+}
+
+pub(crate) fn delivery_diffs_with_cache(
+    delivery_root: &Path,
+    book: &Book<'_>,
+    cache: &FileHashCache,
+) -> Result<(Vec<Candidate>, Vec<FileDiff>), AppError> {
+    let candidates = candidate_set_with_cache(delivery_root, book, cache)?;
     let known: BTreeSet<&str> = candidates.iter().map(|c| c.rel.as_str()).collect();
     let mut diffs: Vec<FileDiff> = Vec::new();
 
@@ -1300,9 +1333,17 @@ fn stage_of(rel: &str) -> DeliveryStage {
 /// 我不知道这些其他的……还有什么文件需要生成的，我也想看到」；2026-10-19 起
 /// 页面只摆汇总，明细在模态框里看。
 pub fn delivery_status(delivery_root: &Path, book: &Book<'_>) -> Result<DeliveryStatus, AppError> {
-    let (_candidates, diffs) = delivery_diffs(delivery_root, book)?;
+    delivery_status_with_cache(delivery_root, book, &FileHashCache::new())
+}
+
+pub(crate) fn delivery_status_with_cache(
+    delivery_root: &Path,
+    book: &Book<'_>,
+    cache: &FileHashCache,
+) -> Result<DeliveryStatus, AppError> {
+    let (_candidates, diffs) = delivery_diffs_with_cache(delivery_root, book, cache)?;
     let groups = delivery_groups(&diffs);
-    let (manifest_stale, manifest_reasons) = manifest_diagnosis(delivery_root)?;
+    let (manifest_stale, manifest_reasons) = manifest_diagnosis_with_cache(delivery_root, cache)?;
 
     let catalog_path = delivery_root.join(NEW_CATALOG_FILE);
     let (catalog, catalog_error) = match std::fs::read(&catalog_path) {
@@ -1318,7 +1359,7 @@ pub fn delivery_status(delivery_root: &Path, book: &Book<'_>) -> Result<Delivery
         },
     };
     let drift: Vec<DeliveryDrift> = match catalog.as_ref() {
-        Some(c) => drift_of(c, delivery_root)
+        Some(c) => drift_of_with_cache(c, delivery_root, cache)
             .into_iter()
             .map(|(d, _)| d)
             .collect(),
@@ -1336,16 +1377,18 @@ pub fn delivery_status(delivery_root: &Path, book: &Book<'_>) -> Result<Delivery
 
     for d in &diffs {
         let path = delivery_root.join(&d.rel);
-        let bytes = match std::fs::read(&path) {
-            Ok(b) => Some(b),
+        /* 只要「在不在」与「字节数」，不必把整份文件再读一遍（目录里可能有数 MB 的 JSON）。
+         * `metadata` 直接给长度，语义与原先整读后的 `bytes.len()` 一致；读不出来按不存在处理。 */
+        let size = match std::fs::metadata(&path) {
+            Ok(m) => Some(m.len()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => {
                 return Err(AppError::io(format!("读不出 {}，交付状态判不了", d.rel))
                     .with_detail(e.to_string()));
             }
         };
-        let exist = bytes.is_some();
-        let size = bytes.as_ref().map_or(0, |b| b.len() as u64);
+        let exist = size.is_some();
+        let size = size.unwrap_or(0);
         let registered_size = catalog
             .as_ref()
             .and_then(|c| registered_entry(c, &d.rel))
@@ -1429,9 +1472,18 @@ fn mtime_of(path: &Path) -> Option<String> {
 ///
 /// 返回 `(结构化漂移, 人话消息)` 一一对应 —— 消息给 [`audit_catalog`]（预检那条待办），
 /// 结构给 [`delivery_status`]（生成页的提示）。判据只有这一处。
+#[cfg(test)]
 fn drift_of(
     catalog: &crate::runtime::catalog::Catalog,
     delivery_root: &Path,
+) -> Vec<(DeliveryDrift, String)> {
+    drift_of_with_cache(catalog, delivery_root, &FileHashCache::new())
+}
+
+fn drift_of_with_cache(
+    catalog: &crate::runtime::catalog::Catalog,
+    delivery_root: &Path,
+    cache: &FileHashCache,
 ) -> Vec<(DeliveryDrift, String)> {
     let mut out = Vec::new();
     for f in catalog.files.iter() {
@@ -1448,7 +1500,7 @@ fn drift_of(
             ));
             continue;
         };
-        let Ok(bytes) = std::fs::read(&on_disk) else {
+        let Ok((actual_sha, actual_size)) = cache.sha256_and_size(&on_disk) else {
             out.push((
                 DeliveryDrift {
                     path: f.path.clone(),
@@ -1465,29 +1517,27 @@ fn drift_of(
             continue;
         };
         if let Some(expected_sha) = f.expected_sha() {
-            if bytes.len() as u64 != size {
+            if actual_size != size {
                 out.push((
                     DeliveryDrift {
                         path: f.path.clone(),
                         registered_size: f.size,
-                        actual_size: Some(bytes.len() as u64),
+                        actual_size: Some(actual_size),
                         reason: DriftReason::Size,
                     },
                     format!(
                         "{}（目录记 {:?} 字节，实际 {} 字节）",
-                        f.path,
-                        f.size,
-                        bytes.len()
+                        f.path, f.size, actual_size
                     ),
                 ));
                 continue;
             }
-            if sha256_of(&bytes) != expected_sha {
+            if actual_sha != expected_sha {
                 out.push((
                     DeliveryDrift {
                         path: f.path.clone(),
                         registered_size: f.size,
-                        actual_size: Some(bytes.len() as u64),
+                        actual_size: Some(actual_size),
                         reason: DriftReason::Bytes,
                     },
                     format!("{}（大小相同，字节不同）", f.path),
@@ -1594,6 +1644,13 @@ pub enum ManifestDriftKind {
 /// 生成 / 普通保存改变了最终文件之后，这里能点名哪一条失效。重算 sha / size / 内容
 /// 一致性仍归发布定稿；这里一个字节都不写，也不改发布清单。
 pub fn manifest_drift(delivery_root: &Path) -> Result<Vec<ManifestDrift>, AppError> {
+    manifest_drift_with_cache(delivery_root, &FileHashCache::new())
+}
+
+pub(crate) fn manifest_drift_with_cache(
+    delivery_root: &Path,
+    cache: &FileHashCache,
+) -> Result<Vec<ManifestDrift>, AppError> {
     let path = delivery_root.join(MANIFEST_FILE);
     let raw = match std::fs::read(&path) {
         Ok(bytes) => bytes,
@@ -1635,13 +1692,13 @@ pub fn manifest_drift(delivery_root: &Path) -> Result<Vec<ManifestDrift>, AppErr
         } else {
             presets_root_of(delivery_root).join(rel)
         };
-        let kind = match std::fs::read(&full) {
+        let kind = match cache.sha256_and_size(&full) {
             Err(_) => ManifestDriftKind::Missing,
-            Ok(bytes) if bytes.len() as u64 != size => ManifestDriftKind::Size {
+            Ok((_, actual)) if actual != size => ManifestDriftKind::Size {
                 registered: size,
-                actual: bytes.len() as u64,
+                actual,
             },
-            Ok(bytes) if sha256_of(&bytes) != sha => ManifestDriftKind::Sha,
+            Ok((actual_sha, _)) if actual_sha != sha => ManifestDriftKind::Sha,
             /* 字节对得上，但目录里已经没有这一条 —— 定稿重写会把它去掉 */
             Ok(_) if registered.as_ref().is_some_and(|set| !set.contains(rel)) => {
                 ManifestDriftKind::Unlisted
@@ -1660,10 +1717,17 @@ pub fn manifest_drift(delivery_root: &Path) -> Result<Vec<ManifestDrift>, AppErr
 ///
 /// 清单还不存在时**不算失效**（首次发布前就是这个状态），照实说一句。
 pub fn manifest_diagnosis(delivery_root: &Path) -> Result<(bool, Vec<String>), AppError> {
+    manifest_diagnosis_with_cache(delivery_root, &FileHashCache::new())
+}
+
+pub(crate) fn manifest_diagnosis_with_cache(
+    delivery_root: &Path,
+    cache: &FileHashCache,
+) -> Result<(bool, Vec<String>), AppError> {
     if !delivery_root.join(MANIFEST_FILE).is_file() {
         return Ok((false, vec!["还没有发布清单，发布定稿后才有".to_owned()]));
     }
-    let drift = manifest_drift(delivery_root)?;
+    let drift = manifest_drift_with_cache(delivery_root, cache)?;
     let reasons = drift
         .iter()
         .map(|d| match d.kind {
@@ -1857,7 +1921,8 @@ pub fn generate_transaction(
     // 资产体检在写盘之前，与「生成不替发布补内容」同一道闸
     check_referenced_assets(asset_root, &referenced_assets(book))?;
     // 候选集自带连算两次的确定性硬闸；算不出来就不该动盘
-    let (candidates, diffs) = delivery_diffs(delivery_root, book)?;
+    let cache = FileHashCache::new();
+    let (candidates, diffs) = delivery_diffs_with_cache(delivery_root, book, &cache)?;
 
     let mut writes: Vec<(String, Vec<u8>)> = Vec::new();
     let mut unchanged: Vec<String> = Vec::new();
@@ -2089,6 +2154,16 @@ pub fn plan_publish(
     book: &Book<'_>,
     meta: &PublishMeta,
 ) -> Result<PublishPlan, AppError> {
+    plan_publish_with_cache(delivery_root, asset_root, book, meta, &FileHashCache::new())
+}
+
+pub(crate) fn plan_publish_with_cache(
+    delivery_root: &Path,
+    asset_root: &Path,
+    book: &Book<'_>,
+    meta: &PublishMeta,
+    cache: &FileHashCache,
+) -> Result<PublishPlan, AppError> {
     let identity = meta
         .identity
         .clone()
@@ -2125,18 +2200,20 @@ pub fn plan_publish(
         // 产物名由命名规则算出（机型 id + 版本 id），不再查上游 manifest
         let name = v.mkp_file.clone();
         let rel = format!("{MKP_PRESETS_DIR}/{name}");
-        let bytes = std::fs::read(delivery_root.join(&rel)).map_err(|e| {
-            AppError::not_found(format!("{} 的产物还没生成", v.name)).with_detail(format!(
-                "{} 不存在（{}）。先在生成视角里生成，再发布",
-                delivery_root.join(&rel).display(),
-                e
-            ))
-        })?;
+        let (sha, size) = cache
+            .sha256_and_size(&delivery_root.join(&rel))
+            .map_err(|e| {
+                AppError::not_found(format!("{} 的产物还没生成", v.name)).with_detail(format!(
+                    "{} 不存在（{}）。先在生成视角里生成，再发布",
+                    delivery_root.join(&rel).display(),
+                    e
+                ))
+            })?;
         assets.push(DistAsset {
             // 哈希**按发布出去的那份字节算**，不抄上游的 —— 抄了就等于声明
             // 一个我们没验证过的哈希
-            sha256: sha256_of(&bytes),
-            size: bytes.len() as u64,
+            sha256: sha,
+            size,
             // mkp 条目的 id 用产物名（唯一一处连接键，machine_catalog 的
             // mkpPresetAssetId 指向它）
             id: name.clone(),
@@ -2159,14 +2236,16 @@ pub fn plan_publish(
          * `delivery/` 里没有它的副本。这里算的 SHA / size 就是"客户端按
          * `baseUrl + assets/…` 取到的那份字节" —— 与 catalog 登记的期望值同源。
          */
-        let bytes = std::fs::read(asset_root.join(&a.path)).map_err(|e| {
-            AppError::not_found(format!("资产 {} 的文件不在载荷根", a.id))
-                .with_detail(format!("{}：{e}", asset_root.join(&a.path).display()))
-        })?;
+        let (sha, size) = cache
+            .sha256_and_size(&asset_root.join(&a.path))
+            .map_err(|e| {
+                AppError::not_found(format!("资产 {} 的文件不在载荷根", a.id))
+                    .with_detail(format!("{}：{e}", asset_root.join(&a.path).display()))
+            })?;
         let file_name = a.path.rsplit('/').next().unwrap_or(&a.path).to_owned();
         assets.push(DistAsset {
-            sha256: sha256_of(&bytes),
-            size: bytes.len() as u64,
+            sha256: sha,
+            size,
             id: a.id.clone(),
             resource_type: a.kind.key().to_owned(),
             machine_id: a.machine_id.clone().unwrap_or_default(),
@@ -2183,9 +2262,10 @@ pub fn plan_publish(
     // 就是对两个 revision 做比较——不再有第二种清单格式。
     // 宽松构建：没有产物的版本合法（交付集合本来就不含它）。产物目录给的就是
     // 交付根里那一格（`mkp/presets/`）——**与客户端落点同形**，不再有一层自己的坐标系。
-    let mut new_catalog = crate::runtime::catalog::Catalog::build_from_presets_lenient(
+    let mut new_catalog = crate::runtime::catalog::Catalog::build_from_presets_lenient_with_cache(
         book.presets,
         &delivery_root.join(MKP_PRESETS_DIR),
+        Some(cache),
     );
 
     /*
@@ -2655,12 +2735,29 @@ pub fn built_catalog(
     published_at: Option<&str>,
     identity: &PublishIdentity,
 ) -> Result<crate::runtime::catalog::Catalog, AppError> {
-    catalog_from_artifacts(
+    built_catalog_with_cache(
+        delivery_root,
+        book,
+        published_at,
+        identity,
+        &FileHashCache::new(),
+    )
+}
+
+pub(crate) fn built_catalog_with_cache(
+    delivery_root: &Path,
+    book: &Book<'_>,
+    published_at: Option<&str>,
+    identity: &PublishIdentity,
+    cache: &FileHashCache,
+) -> Result<crate::runtime::catalog::Catalog, AppError> {
+    catalog_from_artifacts_with_cache(
         delivery_root,
         book,
         published_at,
         identity,
         &delivery_root.join(MKP_PRESETS_DIR),
+        cache,
     )
 }
 
@@ -2676,6 +2773,14 @@ pub fn built_catalog(
 ///
 /// **只读**；修复动作是「在工作台生成一次」或重跑发布。
 pub fn audit_catalog(delivery_root: &Path, book: &Book<'_>) -> Result<(), String> {
+    audit_catalog_with_cache(delivery_root, book, &FileHashCache::new())
+}
+
+pub(crate) fn audit_catalog_with_cache(
+    delivery_root: &Path,
+    book: &Book<'_>,
+    cache: &FileHashCache,
+) -> Result<(), String> {
     let Ok(bytes) = std::fs::read(delivery_root.join(NEW_CATALOG_FILE)) else {
         return Ok(()); // 目录还没立起来（没发布过也没生成过）—— 没什么可对的
     };
@@ -2702,7 +2807,7 @@ pub fn audit_catalog(delivery_root: &Path, book: &Book<'_>) -> Result<(), String
     // ② **登记的每一条**：按 `发布根 + path` 定位（A 类在 presets/，B 类在 preset-data/production/delivery/）
     //    判据在 `drift_of` —— 生成页的漂移提示与这里同一条，不养第二套
     bad.extend(
-        drift_of(&catalog, delivery_root)
+        drift_of_with_cache(&catalog, delivery_root, cache)
             .into_iter()
             .map(|(_, m)| m),
     );

@@ -72,7 +72,7 @@ pub fn wb_tutorials_read() -> Result<TutorialsView, AppError> {
 }
 
 /// 整份替换：校验不通过一个字节都不写
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_tutorials_write(tutorials: Vec<Tutorial>) -> Result<TutorialsView, AppError> {
     traced("wb_tutorials_write", move |_| {
         with_ctx_mut(|ctx| write_in(ctx, tutorials))

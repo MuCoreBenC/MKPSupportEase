@@ -869,14 +869,14 @@ fn status_of(repo: &Path) -> PublishSnapshotStatus {
 
 /* ---------- 命令 ---------- */
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_publish_snapshot_status() -> Result<PublishSnapshotStatus, AppError> {
     crate::ipc::traced("wb_publish_snapshot_status", |_| {
         Ok(status_of(&crate::workbench::paths::repo_root()))
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_publish_snapshot_progress() -> Result<SnapshotApplyProgress, AppError> {
     crate::ipc::traced("wb_publish_snapshot_progress", |_| {
         Ok(progress_for_ui(&crate::workbench::paths::repo_root()))
@@ -884,7 +884,7 @@ pub fn wb_publish_snapshot_progress() -> Result<SnapshotApplyProgress, AppError>
 }
 
 /// 拍一份完整现场。已有快照时拒绝 —— 覆盖它等于把"模拟前"丢了。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_publish_snapshot_take() -> Result<PublishSnapshotStatus, AppError> {
     crate::ipc::traced("wb_publish_snapshot_take", |_| {
         let repo = crate::workbench::paths::repo_root();
@@ -948,7 +948,7 @@ pub fn wb_publish_snapshot_take() -> Result<PublishSnapshotStatus, AppError> {
 /// 编译要好几分钟，还改工作区；放在独立进程里有两个好处：工作台崩了它照样跑完，
 /// 进度写盘；工作台重启后读盘就知道走到哪一步。用 `cargo run` 起它（这个 bin 带
 /// workbench feature，默认构建编不到）——只在工作台开发期用。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_publish_snapshot_apply(
     version: Option<String>,
 ) -> Result<PublishSnapshotStatus, AppError> {
@@ -1023,7 +1023,7 @@ fn spawn_apply_child(repo: &Path, version: Option<&str>) -> Result<u32, AppError
 ///
 /// 用途：模拟发布成功、这一版就是要留下继续做，不需要回到旧状态 —— 把旧快照一丢，
 /// 再拍一份新的，基准就是现在这一版。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_publish_snapshot_discard() -> Result<PublishSnapshotStatus, AppError> {
     crate::ipc::traced("wb_publish_snapshot_discard", |_| {
         let repo = crate::workbench::paths::repo_root();
@@ -1037,7 +1037,7 @@ pub fn wb_publish_snapshot_discard() -> Result<PublishSnapshotStatus, AppError> 
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_publish_snapshot_restore() -> Result<PublishSnapshotStatus, AppError> {
     crate::ipc::traced("wb_publish_snapshot_restore", |_| {
         let repo = crate::workbench::paths::repo_root();

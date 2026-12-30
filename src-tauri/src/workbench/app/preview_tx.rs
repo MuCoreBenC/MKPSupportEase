@@ -238,7 +238,7 @@ fn plan_of(repo: &Path) -> Result<PreviewPlan, AppError> {
 }
 
 /// **交付前看一眼**（只读）：会不会阻断、会提交哪些文件。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_preview_preflight() -> Result<PreviewPlan, AppError> {
     crate::ipc::traced("wb_preview_preflight", |_| plan_of(&repo()))
 }
@@ -771,7 +771,7 @@ fn recovery_of(repo: &Path) -> Option<Recovery> {
 }
 
 /// **接着把上一趟走完**（幂等：只补缺的那几步）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_preview_recover() -> Result<PreviewReport, AppError> {
     crate::ipc::traced("wb_preview_recover", |_| recover(true))
 }
@@ -906,7 +906,7 @@ fn tail_line(repo: &Path) -> String {
 /// 结束（成功或失败）时把结论推一条 `PREVIEW_PROGRESS` 事件，界面据此解锁按钮；
 /// 期间界面靠 `wb_preview_progress` 轮询日志尾行 —— 构建要一两分钟，
 /// 同步 `invoke` 会让人对着转圈的鼠标等。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_preview_deliver(app: tauri::AppHandle) -> Result<(), AppError> {
     {
         let mut g = PROGRESS.lock().map_err(|_| AppError::io("进度锁坏了"))?;
@@ -974,7 +974,7 @@ pub fn wb_preview_deliver(app: tauri::AppHandle) -> Result<(), AppError> {
 }
 
 /// 当前交付进度（界面每 1.5 秒问一次；**不阻塞**，只读进程内那一份）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_preview_progress() -> Result<PreviewProgress, AppError> {
     Ok(read_progress())
 }

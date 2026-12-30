@@ -171,6 +171,48 @@ pub(crate) fn traced<T>(
     }
 }
 
+/// 工作台**重只读命令**的异步包装：把同步计算内核丢进 `spawn_blocking` 后台线程池，
+/// 不占 tokio async worker，更不占主线程（2026-12-30 生成页卡死根治）。
+///
+/// 与 [`traced`] 的分工：请求号 / 回执 / 日志这些 thread_local 状态留在**命令线程**
+/// 设置与还原，只有纯计算 `f` 在 blocking 线程上跑。因此 `f` 里不能依赖
+/// `CURRENT_COMMAND` / `current_req()` —— 只读命令（不记编辑事务）满足这一条，
+/// 写命令仍走 [`traced`]。
+#[cfg(feature = "workbench")]
+pub(crate) async fn traced_blocking<T>(
+    name: &'static str,
+    f: impl FnOnce() -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError>
+where
+    T: Send + 'static,
+{
+    let trace_id = new_trace_id();
+    let previous = crate::workbench::app::enter_command(name);
+    let req = crate::workbench::app::current_req().unwrap_or_default();
+    let out = tauri::async_runtime::spawn_blocking(f)
+        .await
+        .unwrap_or_else(|e| {
+            Err(AppError::internal("后台任务被取消").with_detail(format!("{name}：{e}")))
+        });
+    match &out {
+        Ok(_) => tracing::debug!("ok"),
+        Err(e) => {
+            tracing::warn!(
+                req = %req,
+                code = ?e.code,
+                message_code = ?e.message_code,
+                detail = ?e.detail,
+                "{}",
+                e.text()
+            );
+            emit_receipt(name, &req, false);
+        }
+    }
+    crate::workbench::app::remember_req(&req);
+    crate::workbench::app::leave_command(previous);
+    out.map_err(|e| e.text_err().with_trace(&trace_id))
+}
+
 #[cfg(not(feature = "workbench"))]
 fn traced_bare<T>(
     name: &'static str,
@@ -989,9 +1031,51 @@ pub fn copy_text(text: String) -> Result<(), AppError> {
     })
 }
 
+/// 原生窗口「真正从别处切回来」的事件名（前端 `src/api/index.ts` 的 `WINDOW_FOCUS_EVENT`）。
+///
+/// 拖动窗口时 WebView2 会给内容区发一串 `focus` 抖动，但原生窗口并没有失焦再获焦；
+/// 只有 Tauri `WindowEvent::Focused(true)` 才代表 OS 级的「切走又切回」。
+/// 前端据此重读盘，就不会「拖一下窗口又跑一遍检查」。
+pub const WINDOW_FOCUS_EVENT: &str = "window://focus-gained";
+
+/// 原生窗口焦点状态机：只有「先真失焦、再重新获焦」才算一次切回。
+///
+/// 首次拿到焦点（应用刚启动）不算切回，免得开窗就多跑一轮刷新；
+/// 拖窗那类内容区 focus 抖动根本到不了这里。
+#[derive(Default)]
+pub struct WindowFocusGate {
+    blurred: bool,
+}
+
+impl WindowFocusGate {
+    /// 收到 `WindowEvent::Focused(focused)`；返回 `true` 表示这次该 emit 切回事件。
+    pub fn on_focus(&mut self, focused: bool) -> bool {
+        if !focused {
+            self.blurred = true;
+            return false;
+        }
+        if self.blurred {
+            self.blurred = false;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_focus_gate_only_fires_after_a_real_blur() {
+        let mut gate = WindowFocusGate::default();
+        assert!(!gate.on_focus(true), "开窗首次获焦不算切回");
+        assert!(!gate.on_focus(true), "重复获焦不算");
+        assert!(!gate.on_focus(false), "失焦本身不发");
+        assert!(gate.on_focus(true), "真失焦后再获焦才算切回");
+        assert!(!gate.on_focus(true), "同一次切回只发一次");
+    }
 
     #[test]
     fn calib_models_have_six_entries() {

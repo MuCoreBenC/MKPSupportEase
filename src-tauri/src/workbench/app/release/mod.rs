@@ -1116,7 +1116,7 @@ pub fn wb_release_history(
 }
 
 /// 发版提示词（给 AI / 人复制的唯一一句话）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_release_prompt() -> Result<String, AppError> {
     Ok(
         "发布走一条命令：`npm run ship -- --what stable --confirm`\n\
@@ -1127,7 +1127,7 @@ pub fn wb_release_prompt() -> Result<String, AppError> {
 }
 
 /// 2.0 起工作台不再结束开发进程（那条闸随旧内核一起去掉了）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_release_kill_dev_watcher() -> Result<String, AppError> {
     Ok("发布改走命令行：在终端里停掉 dev 会话再跑 npm run ship".to_owned())
 }

@@ -41,8 +41,10 @@
 
 use postprocess::diag::messages;
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -833,6 +835,17 @@ impl Catalog {
     /// 每个机型版本都必须配齐产物，缺一份就失败 —— 宁可红着，不让目录里出现
     /// 「版本在、文件没有」这种静默的坑（那正是要收掉的旧账）。
     pub fn build_from_repo(repo_root: &Path) -> Result<Catalog, AppError> {
+        Self::build_from_repo_with_cache(repo_root, None)
+    }
+
+    /// 与 [`Self::build_from_repo`] 同一条构造路径，额外接受进程级共享缓存。
+    /// 引导图（即便随包侧 `FileHashes::None`）仍按真字节算 SHA 与 LQIP，
+    /// 传 `Some(&FileHashCache::new())` 可让预检等高频命令跨请求复用这 13 张图的编解码；
+    /// `None` 是无缓存原行为（CLI / 测试沿用）。输出字节完全一致。
+    pub(crate) fn build_from_repo_with_cache(
+        repo_root: &Path,
+        cache: Option<&FileHashCache>,
+    ) -> Result<Catalog, AppError> {
         let mut presets =
             crate::presetdata::Presets::load_from(&repo_root.join(REPO_PUBLISH_ROOT))?;
         // 资产载荷根（`presets/assets.toml` 里 `path` 的基准）。**只有构建期有仓库时才给得出** ——
@@ -855,7 +868,7 @@ impl Catalog {
          * 留 `None` —— 期望值归 OTA 目录。产物存在性由 `tests/builtin_presets_match_dir.rs`
          * 与工作台 `presets/rendered` 判据守着（旧 `gen-presets --check` 已退役）。
          */
-        let (catalog, missing) = Self::collect(&presets, &assets, FileHashes::None);
+        let (catalog, missing) = Self::collect(&presets, &assets, FileHashes::None, cache);
         if let Some(first) = missing.first() {
             return Err(AppError::not_found(messages::text(
                 "ui.runtime.catalog.380",
@@ -882,7 +895,8 @@ impl Catalog {
         presets: &crate::presetdata::Presets,
         artifacts_dir: &Path,
     ) -> Result<Catalog, AppError> {
-        let (catalog, missing) = Self::collect(presets, artifacts_dir, FileHashes::FromArtifacts);
+        let (catalog, missing) =
+            Self::collect(presets, artifacts_dir, FileHashes::FromArtifacts, None);
         if let Some(first) = missing.first() {
             return Err(AppError::not_found(messages::text(
                 "ui.runtime.catalog.381",
@@ -899,7 +913,17 @@ impl Catalog {
         presets: &crate::presetdata::Presets,
         artifacts_dir: &Path,
     ) -> Catalog {
-        let (catalog, _) = Self::collect(presets, artifacts_dir, FileHashes::FromArtifacts);
+        Self::build_from_presets_lenient_with_cache(presets, artifacts_dir, None)
+    }
+
+    /// 与 [`Self::build_from_presets_lenient`] 同一条构造路径，额外接受一次调用内的
+    /// 文件哈希缓存；`None` 就是无缓存的原行为（CLI / 测试沿用）。输出字节完全一致。
+    pub(crate) fn build_from_presets_lenient_with_cache(
+        presets: &crate::presetdata::Presets,
+        artifacts_dir: &Path,
+        cache: Option<&FileHashCache>,
+    ) -> Catalog {
+        let (catalog, _) = Self::collect(presets, artifacts_dir, FileHashes::FromArtifacts, cache);
         catalog.finalize()
     }
 
@@ -915,6 +939,7 @@ impl Catalog {
         presets: &crate::presetdata::Presets,
         artifacts_dir: &Path,
         hashes: FileHashes,
+        cache: Option<&FileHashCache>,
     ) -> (Catalog, Vec<String>) {
         // 品牌显示名：机型文件里写的是 id，给人看的是 brands.toml 里的名字（与 get_machines 同一条）
         let brands: std::collections::HashMap<&str, &str> = presets
@@ -970,7 +995,7 @@ impl Catalog {
 
             for v in &m.versions {
                 let file_name = crate::presetdata::mkp_file_name(&m.id, &v.id);
-                let (sha256, size) = match file_read(artifacts_dir, &file_name, hashes) {
+                let (sha256, size) = match file_read(artifacts_dir, &file_name, hashes, cache) {
                     Ok(hit) => hit,
                     Err(e) => {
                         missing.push(format!("{} / {}（{}）", m.id, v.id, e));
@@ -1023,12 +1048,12 @@ impl Catalog {
              * 发布目录，所以那条老口径一点不动。
              */
             let (sha256, size) = if asset.kind == crate::presetdata::AssetKind::Guide {
-                match std::fs::read(&full) {
-                    Ok(bytes) => {
-                        if let Some(url) = lqip_data_url(&bytes) {
+                match read_guide(&full, cache) {
+                    Ok((sha, len, lqip)) => {
+                        if let Some(url) = lqip {
                             asset_lqip.insert(asset.id.clone(), url);
                         }
-                        (Some(hex(&Sha256::digest(&bytes))), Some(bytes.len() as u64))
+                        (Some(sha), Some(len))
                     }
                     Err(_) => {
                         missing.push(::postprocess::diag::messages::text(
@@ -1041,8 +1066,8 @@ impl Catalog {
             } else {
                 match hashes {
                     // 发布侧：对载荷真字节算期望值
-                    FileHashes::FromArtifacts => match std::fs::read(&full) {
-                        Ok(bytes) => (Some(hex(&Sha256::digest(&bytes))), Some(bytes.len() as u64)),
+                    FileHashes::FromArtifacts => match read_hashed(&full, cache) {
+                        Ok((sha, len)) => (Some(sha), Some(len)),
                         Err(_) => {
                             missing.push(::postprocess::diag::messages::text(
                                 "ui.runtime.catalog.asset_payload_missing",
@@ -1301,6 +1326,150 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// 一级 stat 索引的一条：`路径 + mtime + size` 对应的内容 SHA。
+///
+/// 命中即直接返回，连读盘都跳过；mtime 或 size 任一不符就重读重算并替换。
+#[derive(Debug, Clone)]
+struct StatEntry {
+    mtime: Option<SystemTime>,
+    size: u64,
+    sha256: String,
+}
+
+/// 进程级内容寻址共享缓存（工作台档多条命令、多个 `spawn_blocking` 线程共用）。
+///
+/// 两级索引：
+/// - **stat 索引** `PathBuf → StatEntry`：先 `metadata` 核对 `mtime + size`，
+///   命中不读盘、不哈希；变了才重读重算并替换，绝不跨请求复用陈旧读盘结果。
+/// - **内容寻址索引** `sha256 → Arc<Option<String>>`（LQIP）：同一份内容无论多少路径
+///   引用、跨多少条命令，引导图解码 / 缩放 / WebP 编码只做一次。
+///
+/// 只存进程内存，不写盘；用 `Arc` + `Mutex` 满足 `Send + Sync`。
+/// 锁只在查表 / 插入时短暂持有，读盘与哈希都在锁外。
+#[derive(Debug, Default)]
+struct AssetCache {
+    entries: Mutex<HashMap<PathBuf, StatEntry>>,
+    lqip_by_sha: Mutex<HashMap<String, Arc<Option<String>>>>,
+}
+
+impl AssetCache {
+    fn stat(&self, path: &Path) -> Result<StatEntry, std::io::Error> {
+        let meta = std::fs::metadata(path)?;
+        let mtime = meta.modified().ok();
+        let size = meta.len();
+        if let Some(hit) = self
+            .entries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(path)
+        {
+            if hit.mtime == mtime && hit.size == size {
+                return Ok(hit.clone());
+            }
+        }
+        let bytes = std::fs::read(path)?;
+        let entry = StatEntry {
+            mtime,
+            size: bytes.len() as u64,
+            sha256: hex(&Sha256::digest(&bytes)),
+        };
+        self.entries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(path.to_path_buf(), entry.clone());
+        Ok(entry)
+    }
+
+    fn lqip(&self, path: &Path) -> Result<Option<String>, std::io::Error> {
+        let entry = self.stat(path)?;
+        if let Some(hit) = self
+            .lqip_by_sha
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&entry.sha256)
+        {
+            return Ok((**hit).clone());
+        }
+        // 内容寻址未命中：读盘算一次，按内容 sha256 归档。
+        let bytes = std::fs::read(path)?;
+        let result = Arc::new(lqip_data_url(&bytes));
+        let out = (*result).clone();
+        self.lqip_by_sha
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(entry.sha256.clone(), result);
+        Ok(out)
+    }
+}
+
+/// 进程级共享缓存的轻量句柄。
+///
+/// `new()` 绑定进程内唯一一份 [`AssetCache`]（[`OnceLock`] 懒初始化），
+/// 于是所有命令、所有工作线程共享同一份 stat 与内容寻址索引；
+/// 对外方法与 `Option<&FileHashCache>` 调用链保持不变，天然 `Send + Sync`。
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct FileHashCache;
+
+impl FileHashCache {
+    fn asset() -> &'static AssetCache {
+        static ASSET_CACHE: OnceLock<AssetCache> = OnceLock::new();
+        ASSET_CACHE.get_or_init(AssetCache::default)
+    }
+
+    #[cfg_attr(not(feature = "workbench"), allow(dead_code))]
+    pub(crate) fn new() -> Self {
+        Self
+    }
+
+    /// 读盘算 SHA256 与字节数；命中「路径 + mtime + size」则复用。
+    /// 任何读盘失败按原语义明确报错，不退化成「大概一致」。
+    pub(crate) fn sha256_and_size(&self, path: &Path) -> Result<(String, u64), std::io::Error> {
+        let e = Self::asset().stat(path)?;
+        Ok((e.sha256, e.size))
+    }
+
+    /// 引导图 LQIP：按内容 sha256 复用，同一份内容只解码 / 编码一次。
+    pub(crate) fn lqip(&self, path: &Path) -> Result<Option<String>, std::io::Error> {
+        Self::asset().lqip(path)
+    }
+}
+
+/// 读盘算 `(sha256, size)`；`cache` 为 `Some` 时命中「路径 + mtime + size」即复用。
+fn read_hashed(
+    path: &Path,
+    cache: Option<&FileHashCache>,
+) -> Result<(String, u64), std::io::Error> {
+    match cache {
+        Some(c) => c.sha256_and_size(path),
+        None => {
+            let bytes = std::fs::read(path)?;
+            Ok((hex(&Sha256::digest(&bytes)), bytes.len() as u64))
+        }
+    }
+}
+
+/// 引导图：一次拿到 `(sha256, size, lqip)`，三者都随同一份缓存复用。
+fn read_guide(
+    path: &Path,
+    cache: Option<&FileHashCache>,
+) -> Result<(String, u64, Option<String>), std::io::Error> {
+    match cache {
+        Some(c) => {
+            let (sha, size) = c.sha256_and_size(path)?;
+            let lqip = c.lqip(path)?;
+            Ok((sha, size, lqip))
+        }
+        None => {
+            let bytes = std::fs::read(path)?;
+            Ok((
+                hex(&Sha256::digest(&bytes)),
+                bytes.len() as u64,
+                lqip_data_url(&bytes),
+            ))
+        }
+    }
+}
+
 /// 从成品图生成一张 24px 级的 WebP 占位图（data URL）。
 ///
 /// 这一步只在构建期跑：图本体来自 `presets/assets/`，随机性为零，同一批字节必得同一串。
@@ -1404,10 +1573,11 @@ fn file_read(
     dir: &Path,
     file_name: &str,
     hashes: FileHashes,
+    cache: Option<&FileHashCache>,
 ) -> Result<(Option<String>, Option<u64>), String> {
     match hashes {
-        FileHashes::FromArtifacts => match std::fs::read(dir.join(file_name)) {
-            Ok(bytes) => Ok((Some(hex(&Sha256::digest(&bytes))), Some(bytes.len() as u64))),
+        FileHashes::FromArtifacts => match read_hashed(&dir.join(file_name), cache) {
+            Ok((sha, len)) => Ok((Some(sha), Some(len))),
             Err(_) => Err(file_name.to_owned()),
         },
         // 随包侧只确认存在性（不读字节）——期望值归 OTA 目录
@@ -1421,6 +1591,104 @@ fn file_read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_hash_cache_hits_and_invalidates_on_change() {
+        let dir = std::env::temp_dir().join(format!(
+            "mkpse_hash_cache_test_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("blob.bin");
+        let cache = AssetCache::default();
+
+        crate::fsx::atomic::atomic_write(&path, b"alpha").unwrap();
+        let e1 = cache.stat(&path).unwrap();
+        assert_eq!(e1.size, 5);
+        assert_eq!(e1.sha256, hex(&Sha256::digest(b"alpha")));
+        // 命中：同一份缓存再算一次结果一致（缓存条目应被复用）
+        let e1_again = cache.stat(&path).unwrap();
+        assert_eq!(
+            (e1_again.sha256.clone(), e1_again.size),
+            (e1.sha256.clone(), e1.size)
+        );
+        assert_eq!(cache.entries.lock().unwrap().len(), 1);
+
+        // 内容变了、字节数一样 ⇒ 靠 mtime 失效重算（等 1 秒保证 Windows mtime 变化）
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        crate::fsx::atomic::atomic_write(&path, b"beta!").unwrap();
+        let e2 = cache.stat(&path).unwrap();
+        assert_eq!(e2.size, 5);
+        assert_eq!(e2.sha256, hex(&Sha256::digest(b"beta!")));
+        assert_ne!(e2.sha256, e1.sha256, "变了的内容不能被旧缓存命中");
+        assert_eq!(cache.entries.lock().unwrap().len(), 1, "失效后替换而非堆积");
+
+        // 不存在的文件按原语义明确报错
+        assert!(cache.stat(&dir.join("missing.bin")).is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn file_hash_cache_handles_share_the_process_cache() {
+        let dir = std::env::temp_dir().join(format!(
+            "mkpse_shared_cache_test_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("shared.bin");
+        crate::fsx::atomic::atomic_write(&path, b"same-content").unwrap();
+
+        // 两条独立句柄必须命中同一进程级缓存：先写后改，第二条句柄立即看到新 sha
+        let a = FileHashCache::new();
+        let b = FileHashCache::new();
+        let (sha1, size1) = a.sha256_and_size(&path).unwrap();
+        assert_eq!(b.sha256_and_size(&path).unwrap(), (sha1.clone(), size1));
+
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        crate::fsx::atomic::atomic_write(&path, b"changed-content").unwrap();
+        let (sha2, size2) = b.sha256_and_size(&path).unwrap();
+        assert_ne!(sha2, sha1);
+        assert_eq!(a.sha256_and_size(&path).unwrap(), (sha2, size2));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lqip_is_reused_by_content_across_paths() {
+        let dir = std::env::temp_dir().join(format!(
+            "mkpse_lqip_cache_test_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 两份内容完全相同、路径不同的引导图（哪怕不是合法图片，LQIP 统一返回 None）
+        let p1 = dir.join("a.bin");
+        let p2 = dir.join("b.bin");
+        crate::fsx::atomic::atomic_write(&p1, b"identical bytes").unwrap();
+        crate::fsx::atomic::atomic_write(&p2, b"identical bytes").unwrap();
+
+        let cache = AssetCache::default();
+        assert_eq!(cache.lqip(&p1).unwrap(), cache.lqip(&p2).unwrap());
+        assert_eq!(
+            cache.lqip_by_sha.lock().unwrap().len(),
+            1,
+            "同一内容只应有一条 LQIP 条目"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn storage_policy_is_declared_by_kind() {

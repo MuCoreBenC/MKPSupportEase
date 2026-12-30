@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "c1f763537f0dc7ba",
+  "revision": "8e6b09eed2b57c5c",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -93,11 +93,16 @@
           "tagEn": "Old quick-release",
           "tagTw": "舊版快拆",
           "tagJa": "旧版クイックリリース",
-          "description": "暂时保留旧版预设文件，建议打印新版",
+          "description": "v3.2和之前的版本，暂时保留旧版预设文件，建议打印新版",
           "descriptionEn": "Old preset kept for now; the newer version is recommended",
           "descriptionTw": "暫時保留舊版預設檔，建議改用新版",
           "descriptionJa": "旧版プリセットを当面保持します。新しい版の使用を推奨します。",
-          "image": null
+          "image": null,
+          "staleTranslations": [
+            "descriptionEn",
+            "descriptionTw",
+            "descriptionJa"
+          ]
         },
         {
           "id": "FAST261111",
@@ -110,11 +115,16 @@
           "tagEn": "Newest",
           "tagTw": "最新",
           "tagJa": "最新",
-          "description": "v3.3.7的261111版，兼容260628版",
+          "description": "v3.3之后的261111版，兼容260628版",
           "descriptionEn": "261111 build of v3.3.7, compatible with 260628",
           "descriptionTw": "v3.3.7 的 261111 版，相容 260628 版",
           "descriptionJa": "v3.3.7 の 261111 版。260628 版と互換です。",
-          "image": null
+          "image": null,
+          "staleTranslations": [
+            "descriptionEn",
+            "descriptionTw",
+            "descriptionJa"
+          ]
         }
       ],
       "zones": []
@@ -205,11 +215,16 @@
           "tagEn": "Old quick-release",
           "tagTw": "舊版快拆",
           "tagJa": "旧版クイックリリース",
-          "description": "暂时保留旧版预设文件，建议打印新版",
+          "description": "v3.2和之前的版本，暂时保留旧版预设文件，建议打印新版",
           "descriptionEn": "Old preset kept for now; the newer version is recommended",
           "descriptionTw": "暫時保留舊版預設檔，建議改用新版",
           "descriptionJa": "旧版プリセットを当面保持します。新しい版の使用を推奨します。",
-          "image": null
+          "image": null,
+          "staleTranslations": [
+            "descriptionEn",
+            "descriptionTw",
+            "descriptionJa"
+          ]
         },
         {
           "id": "FAST261111",
@@ -222,11 +237,16 @@
           "tagEn": "Newest",
           "tagTw": "最新",
           "tagJa": "最新",
-          "description": "v3.3.7的261111，兼容260628版",
+          "description": "v3.3之后的261111，兼容260628版",
           "descriptionEn": "261111 build of v3.3.7, compatible with 260628",
           "descriptionTw": "v3.3.7 的 261111 版，相容 260628 版",
           "descriptionJa": "v3.3.7 の 261111 版。260628 版と互換です。",
-          "image": null
+          "image": null,
+          "staleTranslations": [
+            "descriptionEn",
+            "descriptionTw",
+            "descriptionJa"
+          ]
         }
       ],
       "zones": []

@@ -1108,7 +1108,7 @@ fn refresh_exit(cur: &mut DevSource) {
 /// **起之前先探端口**（[`conflicts_of`]）：被占着就如实拒绝，把那句人话（谁占着、
 /// PID 多少）交出去，界面据此摆出「停掉它」那颗按钮 —— 而不是硬起、让它撞死在那里、
 /// 只留一句"退出码 1"。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_dev_source_start() -> Result<DevSourceStatus, AppError> {
     crate::ipc::traced("wb_dev_source_start", |_| {
         let repo = crate::workbench::paths::repo_root();
@@ -1169,7 +1169,7 @@ pub fn wb_dev_source_start() -> Result<DevSourceStatus, AppError> {
 /// 这里只起服务、不碰客户端，所以收掉的也只是这一条。
 ///
 /// 没在跑时**幂等成功** —— 界面上的按钮不该因为"其实已经没了"而报错。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_dev_source_stop() -> Result<DevSourceStatus, AppError> {
     crate::ipc::traced("wb_dev_source_stop", |_| {
         let repo = crate::workbench::paths::repo_root();
@@ -1220,7 +1220,7 @@ pub fn wb_dev_source_stop() -> Result<DevSourceStatus, AppError> {
 ///
 /// 只接受**已经存在**的目录：路径是从后端 DTO 里带回来的那一串，界面没有理由
 /// 自己拼；真不存在时如实拒绝，而不是让 `open` 在系统里弹一句看不懂的话。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_open_path(path: String) -> Result<(), AppError> {
     crate::ipc::traced("wb_open_path", |_| {
         let p = PathBuf::from(&path);
@@ -1254,7 +1254,7 @@ pub fn wb_open_path(path: String) -> Result<(), AppError> {
 ///
 /// **幂等**：端口上没人了就直接说"不用停"，不报错（界面那颗按钮不该因为
 /// "其实已经没了"而炸）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_dev_source_clear_conflict(
     port: u16,
     pid: Option<u32>,
@@ -1315,7 +1315,7 @@ pub fn wb_dev_source_clear_conflict(
 
 /// 现在到底在不在跑。界面按它画按钮与状态那两行 —— **每次现问**，
 /// 所以"人在终端里 Ctrl+C 了"这件事也看得见。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_dev_source_status() -> Result<DevSourceStatus, AppError> {
     crate::ipc::traced("wb_dev_source_status", |_| {
         let repo = crate::workbench::paths::repo_root();

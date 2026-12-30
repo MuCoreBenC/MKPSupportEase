@@ -52,7 +52,7 @@ pub fn wb_dev_faults() -> Result<Vec<DevFault>, AppError> {
 }
 
 /// **装一档故障**：让客户端窗口里所有走这个方法的界面从此真的报这一条错。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_dev_fault_arm(id: String) -> Result<(), AppError> {
     crate::ipc::traced("wb_dev_fault_arm", |_| {
         let row = devfault::faults()
@@ -66,7 +66,7 @@ pub fn wb_dev_fault_arm(id: String) -> Result<(), AppError> {
 }
 
 /// **卸下故障**：客户端恢复正常。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_dev_fault_clear() -> Result<(), AppError> {
     crate::ipc::traced("wb_dev_fault_clear", |_| {
         to_client()?.send(&FromHook::DevFault { fault: None });

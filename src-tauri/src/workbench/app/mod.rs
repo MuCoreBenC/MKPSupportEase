@@ -426,7 +426,7 @@ pub mod words;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -1026,19 +1026,41 @@ impl Ctx {
 
 /// 上游快照。一个进程一个工作台窗口，所以放模块级。
 ///
-/// `Mutex<Option<_>>` 而不是 `OnceLock<Ctx>`：`wb_reload` 要能把它换掉
-static SESSION: OnceLock<Mutex<Option<Ctx>>> = OnceLock::new();
+/// `RwLock<Option<_>>` 而不是 `Mutex`：**只读命令（49 处）可以并行持读锁**，
+/// 不再被一条慢命令（摸盘 / 网络）堵在写锁后面整批排队 —— 那是 2026-12-30
+/// 生成页「连拖窗口都卡死」的直接原因之一。`wb_reload` 要能把它换掉，
+/// 所以仍是 `Option` 而不是 `OnceLock<Ctx>`。
+/// 写命令（含 `run_ctx` 的源戳 / 事务 / 未保存缓存刷新）走 [`with_ctx_mut`] 独占写锁。
+static SESSION: OnceLock<RwLock<Option<Ctx>>> = OnceLock::new();
 
-fn session() -> &'static Mutex<Option<Ctx>> {
-    SESSION.get_or_init(|| Mutex::new(None))
+fn session() -> &'static RwLock<Option<Ctx>> {
+    SESSION.get_or_init(|| RwLock::new(None))
 }
 
-/// 借出会话上下文，没有就现建一个。`pub(super)` 是给同层的 `build` 用的
+/// 借出会话上下文（**只读**），没有就现建一个。`pub(super)` 是给同层的 `build` 用的。
 ///
+/// 与 [`with_ctx_mut`] 的区别：只读命令不碰草稿 / 事务 / 源戳，所以**只拿读锁**，
+/// 多条只读命令可以并行；创建会话那一次（还没建好）才短暂升级到写锁。
 /// 锁中毒（上一次持锁时 panic 了）不当成致命错误：清掉重来。
-/// 代价是丢掉那一刻还没落盘的草稿 —— 但持锁时 panic 本来就意味着状态不可信
 pub(super) fn with_ctx<T>(f: impl FnOnce(&Ctx) -> Result<T, AppError>) -> Result<T, AppError> {
-    with_ctx_mut(|ctx| f(ctx))
+    {
+        let guard = session().read().unwrap_or_else(|e| e.into_inner());
+        if let Some(ctx) = guard.as_ref() {
+            return f(ctx);
+        }
+    }
+    // 会话还没建：拿写锁建一份，再放开锁走只读路径，避免读锁下改 SESSION
+    let mut guard = session().write().unwrap_or_else(|e| {
+        tracing::warn!("会话的锁中毒了，重建一份");
+        let mut g = e.into_inner();
+        *g = None;
+        g
+    });
+    if guard.is_none() {
+        *guard = Some(Ctx::open()?);
+    }
+    let ctx = guard.as_ref().expect("刚刚放进去的");
+    f(ctx)
 }
 
 /// 要改草稿的那几条命令走这个。**改完只动内存**，落盘交给懒写
@@ -1342,7 +1364,7 @@ pub(super) fn run_struct<T>(
 pub(super) fn with_ctx_mut<T>(
     f: impl FnOnce(&mut Ctx) -> Result<T, AppError>,
 ) -> Result<T, AppError> {
-    let mut guard = session().lock().unwrap_or_else(|e| {
+    let mut guard = session().write().unwrap_or_else(|e| {
         tracing::warn!("会话的锁中毒了，重建一份");
         let mut g = e.into_inner();
         *g = None;
@@ -1517,7 +1539,7 @@ pub(super) fn spawn_flusher() {
 
 /// 空闲落盘。**没停手就不写** —— 连着改 10 个值只在停手之后写一次
 fn flush_if_due() {
-    let Ok(mut guard) = session().lock() else {
+    let Ok(mut guard) = session().write() else {
         return;
     };
     let Some(ctx) = guard.as_mut() else { return };
@@ -1528,7 +1550,7 @@ fn flush_if_due() {
 
 /// 立刻落盘。窗口失焦 / 关闭前调，**不等那 2 秒**
 pub(super) fn flush_now() {
-    let Ok(mut guard) = session().lock() else {
+    let Ok(mut guard) = session().write() else {
         return;
     };
     if let Some(ctx) = guard.as_mut() {
@@ -1540,7 +1562,7 @@ pub(super) fn flush_now() {
 ///
 /// 与 [`super::close_confirmed`] 是同一条：先立"已确认"的牌子再 `app.exit` ——
 /// `app.exit(0)` 会再发一次 `ExitRequested`，凭那块牌子放行，不会再弹一遍。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_close_now(app: tauri::AppHandle) {
     super::close_confirmed(&app);
 }
@@ -1554,7 +1576,7 @@ pub fn wb_close_now(app: tauri::AppHandle) {
 /// `flush_now()` 之后再单独问一次，别嵌套。
 /// ★ 会话还没开（dev 首编译、前端还没起来）⇒ 算不脏：那种时候窗口必须关得掉。
 pub(super) fn session_dirty() -> bool {
-    let Ok(guard) = session().lock() else {
+    let Ok(guard) = session().read() else {
         return false;
     };
     guard.as_ref().is_some_and(|ctx| ctx.txn_state().dirty)
@@ -1562,7 +1584,7 @@ pub(super) fn session_dirty() -> bool {
 
 /// 丢掉会话，下一次调用会重读。**先落盘** —— 否则重读会把未保存的改动吃掉
 fn drop_ctx() {
-    if let Ok(mut g) = session().lock() {
+    if let Ok(mut g) = session().write() {
         if let Some(ctx) = g.as_mut() {
             ctx.flush();
         }
@@ -1709,7 +1731,7 @@ pub fn wb_boot() -> Result<Boot, AppError> {
 }
 
 /// 重读我们自己那份预设数据。改完 `presets/` 之后不用重启工作台
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_reload(discard_drafts: Option<bool>) -> Result<Boot, AppError> {
     /* **有未保存草稿时必须确认**（2026-11-01 作者定）。
      *
@@ -1824,11 +1846,12 @@ fn drafts_at_risk() -> DraftsAtRisk {
 /// 悄悄换掉定义会把那份草稿按旧定义存回去（`sectionId` / 弃用这些格尤其危险）。
 /// 界面拿它画一条提示 + 「重新加载」那颗按钮，动作仍然是人的。
 #[tauri::command]
-pub fn wb_presets_changed() -> Result<bool, AppError> {
-    traced("wb_presets_changed", |_| {
+pub async fn wb_presets_changed() -> Result<bool, AppError> {
+    crate::ipc::traced_blocking("wb_presets_changed", || {
         // 盯**真仓库**：影子树是我们自己的编辑态，不算"外部改过"
         with_ctx(|ctx| Ok(presets_source_stamp(&ctx.real_root) != ctx.source_stamp))
     })
+    .await
 }
 
 /// **这个二进制**的版本号（构建期 `CARGO_PKG_VERSION`，全仓唯一真值）。
@@ -2479,9 +2502,9 @@ pub fn wb_desk(
     })
 }
 
-#[tauri::command(async)]
-pub fn wb_trash() -> Result<Vec<TrashEntry>, AppError> {
-    traced("wb_trash", |_| with_ctx(|ctx| ctx.store.trash_entries()))
+#[tauri::command]
+pub async fn wb_trash() -> Result<Vec<TrashEntry>, AppError> {
+    crate::ipc::traced_blocking("wb_trash", || with_ctx(|ctx| ctx.store.trash_entries())).await
 }
 
 #[tauri::command(async)]
@@ -2489,7 +2512,7 @@ pub fn wb_ui() -> Result<Value, AppError> {
     traced("wb_ui", |_| with_ctx(|ctx| storage::read_ui(&ctx.store)))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_save_ui(ui: Value) -> Result<(), AppError> {
     traced("wb_save_ui", |_| {
         with_ctx(|ctx| storage::write_ui(&ctx.store, &ui))
@@ -3033,7 +3056,7 @@ pub enum Refresh {
 ///
 /// **不落盘** —— 改完内存就返回。快照由空闲落盘负责（§3）。
 /// 上一稿在这里做一次原子写，于是每敲一个值都有一次 fsync
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_apply_draft(
     label: String,
     patches: Vec<Patch>,
@@ -3204,7 +3227,7 @@ pub(super) fn apply_draft_in(
 ///   并从「未保存 N」里剔除 —— 同一笔里别的格子一个都不动。
 /// - 结构编辑（台账 `assets.toml` 这类没有 `setValue` 地址的）：它一笔就一格，
 ///   退这一笔就等于退这一行；只有它不是最近一笔时才要求人先撤最近那一笔。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_revert_field(
     level: Option<String>,
     owner: String,
@@ -3360,7 +3383,7 @@ pub(crate) fn copy_recipe(
     Ok(keys)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_copy_recipe(
     machine_id: String,
     template_version_id: String,
@@ -3431,7 +3454,7 @@ pub struct SaveResult {
     pub remap: BTreeMap<String, String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_save() -> Result<SaveResult, AppError> {
     traced("wb_save", |_| with_ctx_mut(save_in))
 }
@@ -3534,7 +3557,7 @@ pub(super) fn save_in(ctx: &mut Ctx) -> Result<SaveResult, AppError> {
     Ok(SaveResult { view, remap })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_discard() -> Result<BookView, AppError> {
     traced("wb_discard", |_| with_ctx_mut(discard_in))
 }
@@ -3721,7 +3744,7 @@ fn redo_top_of(ctx: &Ctx) -> Option<TopOp> {
 /// `scope` = 当前页面认的归属 token（`A1` / `A1:FAST261111` / `bundles`…）。
 /// 给了就**只撤属于它的一条**：栈顶不是它 ⇒ 一格都不动，回 `refused` 让界面说清楚。
 /// `None` / 空 = 不看作用域（命令行与老调用）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_txn_undo(scope: Option<Vec<String>>) -> Result<UndoOutcome, AppError> {
     traced("wb_txn_undo", |_| {
         with_ctx_mut(|ctx| undo_in(ctx, scope.as_deref()))
@@ -3835,7 +3858,7 @@ pub(super) fn undo_in(ctx: &mut Ctx, scope: Option<&[String]>) -> Result<UndoOut
 }
 
 /// 重做一条（`scope` 语义同 [`wb_txn_undo`]）
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_txn_redo(scope: Option<Vec<String>>) -> Result<UndoOutcome, AppError> {
     traced("wb_txn_redo", |_| {
         with_ctx_mut(|ctx| redo_in(ctx, scope.as_deref()))
@@ -3934,7 +3957,7 @@ pub(super) fn redo_in(ctx: &mut Ctx, scope: Option<&[String]>) -> Result<UndoOut
 /* ---------- 开窗 ---------- */
 
 /// 从客户端那一侧把工作台窗口叫起来
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_open(app: tauri::AppHandle) -> Result<(), AppError> {
     traced("wb_open", |_| super::open_window(&app))
 }
@@ -7568,37 +7591,44 @@ mod tests {
             sources.push('\n');
         }
 
+        /// 两种异步形态都不占主线程，等价放行：
+        /// ① `#[tauri::command(async)] pub fn <name>(` —— 同步体在 async runtime 线程上跑；
+        /// ② `#[tauri::command] pub async fn <name>(` —— 命令本体就是 async，可 await
+        ///    `spawn_blocking`（2026-12-30 生成页根治后重命令走这一形态）。
+        fn is_async_command(sources: &str, fn_name: &str) -> Option<bool> {
+            let async_fn = format!("pub async fn {fn_name}(");
+            let sync_fn = format!("pub fn {fn_name}(");
+            // 同名命令只有一个定义：`pub async fn` 出现即本体异步，直接放行
+            if sources.contains(&async_fn) {
+                return Some(true);
+            }
+            let at = sources.find(&sync_fn)?;
+            let head = &sources[..at];
+            let attr_at = head.rfind("#[tauri::command")?;
+            Some(sources[attr_at..at].contains("(async)"))
+        }
+
         let mut missing: Vec<&str> = Vec::new();
         for fn_name in READ {
-            // 找 `#[tauri::command...]` 紧跟着 `pub fn <fn_name>` 的那一处，看它带不带 (async)
-            let needle = format!("pub fn {fn_name}(");
-            let at = sources.find(&needle).unwrap_or_else(|| {
-                panic!("源码里找不到读命令 {fn_name} —— 单子过时了（改了名或删了？）")
-            });
-            // 往回退到最近的那个 #[tauri::command 属性
-            let head = &sources[..at];
-            let attr_at = head.rfind("#[tauri::command").expect("前面一定有属性");
-            let attr = &sources[attr_at..at];
-            if !attr.contains("(async)") {
-                missing.push(fn_name);
+            match is_async_command(&sources, fn_name) {
+                Some(true) => {}
+                Some(false) => missing.push(fn_name),
+                None => panic!("源码里找不到读命令 {fn_name} —— 单子过时了（改了名或删了？）"),
             }
         }
         assert!(
             missing.is_empty(),
-            "这些读命令还跑在主线程上（算多久界面就冻多久）—— 加 `#[tauri::command(async)]`：{missing:?}"
+            "这些读命令还跑在主线程上（算多久界面就冻多久）—— 改 `#[tauri::command(async)]` \
+             或 `pub async fn`：{missing:?}"
         );
 
         // 同样的扫描，对「碰网络 / 凭据盘」的命令再来一遍 —— 它们的主线程代价更重
         let mut missing_io: Vec<&str> = Vec::new();
         for fn_name in IO {
-            let needle = format!("pub fn {fn_name}(");
-            let at = sources.find(&needle).unwrap_or_else(|| {
-                panic!("源码里找不到命令 {fn_name} —— 单子过时了（改了名或删了？）")
-            });
-            let head = &sources[..at];
-            let attr_at = head.rfind("#[tauri::command").expect("前面一定有属性");
-            if !sources[attr_at..at].contains("(async)") {
-                missing_io.push(fn_name);
+            match is_async_command(&sources, fn_name) {
+                Some(true) => {}
+                Some(false) => missing_io.push(fn_name),
+                None => panic!("源码里找不到命令 {fn_name} —— 单子过时了（改了名或删了？）"),
             }
         }
         assert!(

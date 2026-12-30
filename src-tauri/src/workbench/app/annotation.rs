@@ -590,7 +590,7 @@ pub fn render_pool_from_disk(presets_root: &Path) -> Result<Vec<String>, AppErro
 /// 按**参考显示比例**（`display_scale`，与标注台当前缩放**无关**）把标注烘成成品图，
 /// **只回字节、一个盘都不写** —— 前端拿去做 `blob:` URL，在「客户视角」里预览。
 /// 这就是"拍照不存相册"。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_anno_render(
     asset_id: String,
     doc: AnnoDoc,
@@ -673,7 +673,7 @@ pub(super) fn b64(data: &[u8]) -> String {
 /// 没与人共用、或这份本来就只挂自己 ⇒ 原地更新。
 ///
 /// `updatedAt` 由这里盖章（前端不造时间）；坏值拒绝、不写下去。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_anno_write(
     asset_id: String,
     doc: AnnoDoc,
@@ -819,7 +819,7 @@ pub fn wb_anno_pool() -> Result<Vec<AnnoPoolEntry>, AppError> {
 }
 
 /// **换一份标注**：把这张图从旧那份里划掉、挂到 `anno_id` 那份上，并重烘它的成品图。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_anno_use(
     asset_id: String,
     anno_id: String,
@@ -890,7 +890,7 @@ pub fn wb_anno_use(
 }
 
 /// **给一份标注改名**（id 与文件名不动 —— 那是主键，改了引用就断）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_anno_rename(anno_id: String, name: String) -> Result<(), AppError> {
     traced("wb_anno_rename", |_| {
         with_ctx(|ctx| {
@@ -918,7 +918,7 @@ pub fn wb_anno_rename(anno_id: String, name: String) -> Result<(), AppError> {
 }
 
 /// **删掉一份没人用的标注**。还有人用就拒绝 —— 那会把某张图变成"没有标注"。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_anno_remove(anno_id: String) -> Result<(), AppError> {
     traced("wb_anno_remove", |_| {
         with_ctx(|ctx| {

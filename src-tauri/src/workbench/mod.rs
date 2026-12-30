@@ -310,8 +310,23 @@ pub fn open_window(app: &AppHandle) -> Result<(), AppError> {
     ★ **关闭这一支还要拦一道**（2026-12-05）：草稿不跨重启，所以「关掉 = 改动没了」。
     有没保存的改动就先 `prevent_close()` 并让前端弹「保存 / 放弃 / 取消」，别静默丢。 */
     let close_handle = app.clone();
+    let focus_app = app.clone();
+    let focus_gate = std::sync::Mutex::new(crate::ipc::WindowFocusGate::default());
     win.on_window_event(move |e| match e {
-        tauri::WindowEvent::Focused(false) => app::flush_now(),
+        tauri::WindowEvent::Focused(focused) => {
+            if !focused {
+                app::flush_now();
+            }
+            /* 真失焦后又切回 ⇒ 发原生焦点事件让前端重读盘；
+             * 拖动窗口只抖 WebView 内容 focus，到不了这里，就不会「拖一下又检查一遍」。 */
+            if focus_gate
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .on_focus(*focused)
+            {
+                let _ = focus_app.emit(crate::ipc::WINDOW_FOCUS_EVENT, ());
+            }
+        }
         /* 有没保存的改动 ⇒ 拦住，让前端问一句（没有就落空到 `_`，照常关） */
         tauri::WindowEvent::CloseRequested { api, .. } if guard_close(&close_handle) => {
             api.prevent_close();

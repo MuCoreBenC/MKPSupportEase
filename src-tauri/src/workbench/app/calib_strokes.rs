@@ -529,7 +529,7 @@ pub fn wb_calib_strokes_read() -> Result<CalibStrokesView, AppError> {
 }
 
 /// 整份替换：校验不通过一个字节都不写
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_calib_strokes_write(doc: CalibStrokesDoc) -> Result<CalibStrokesView, AppError> {
     traced("wb_calib_strokes_write", move |_| {
         with_ctx_mut(|ctx| write_in(ctx, doc))

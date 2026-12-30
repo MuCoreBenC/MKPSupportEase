@@ -242,7 +242,7 @@ fn slot_label_of(id: &str) -> &'static str {
 }
 
 /// 开发台能点哪些 —— 一组分好类的按钮，界面照它摆。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_dev_devsim_scenes() -> Result<Vec<DevScene>, AppError> {
     crate::ipc::traced("wb_dev_devsim_scenes", |_| Ok(scenes()))
 }
@@ -263,7 +263,7 @@ pub fn wb_dev_devsim_scenes() -> Result<Vec<DevScene>, AppError> {
 /// （两棵树的 `hook.port` 各写各的，谁也不看谁）。所以这里用
 /// [`paths::internal_root_headless`] —— 它按 `APP_IDENTIFIER` 算，与客户端 / 钩子 /
 /// 假钩子 CLI 是**同一棵**。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn wb_dev_trigger(scene: String) -> Result<(), AppError> {
     crate::ipc::traced("wb_dev_trigger", |_| {
         let Some(row) = scenes().into_iter().find(|r| r.id == scene) else {

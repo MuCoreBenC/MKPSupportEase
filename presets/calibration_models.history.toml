@@ -113,3 +113,37 @@ otaSha256 = "7d8ccb75af29b97ee754b9fd89889fda74d71ad5ae191e30fdaf523e06afed40"
 key = "rows[0].y"
 before = "14.0"
 after = "14.5"
+
+[[applies]]
+appliedAt = "2026-12-30 21:33:56"
+strokeCount = 0
+changedStrokeCount = 0
+changes = []
+walkChanges = []
+kind = "zGlue"
+ringChanges = []
+rectChanges = []
+
+[applies.source]
+draftPath = "presets/calib-strokes.toml"
+draftSha256 = "a867ced5a39814843af4fd9d8d5f1015f2c8722e8fc9f350cdbe7e23e8009834"
+assetId = "calibration-combined"
+plate = "#p3"
+profileId = "zoffset-ease2"
+
+[applies.target]
+formalPath = "presets/calibration_models.toml"
+previousSha256 = "7d8ccb75af29b97ee754b9fd89889fda74d71ad5ae191e30fdaf523e06afed40"
+sha256 = "aafc2e8cc2ab31722981be2355d469d9aee76e89156881290bcb15a306e145be"
+otaPath = "presets/assets/calibration/calibration_models.toml"
+otaSha256 = "aafc2e8cc2ab31722981be2355d469d9aee76e89156881290bcb15a306e145be"
+
+[[applies.zChanges]]
+key = "shiftX"
+before = "1.6"
+after = "1.8"
+
+[[applies.zChanges]]
+key = "rows[0].y"
+before = "14.5"
+after = "14.7"

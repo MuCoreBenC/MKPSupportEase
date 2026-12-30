@@ -33,6 +33,7 @@
 
 import { useMemo, useSyncExternalStore } from 'react'
 import { api } from '../../api'
+import { onWindowFocusGained } from '../../api/windowFocus'
 import type { SlicerApp } from '../../api/contract'
 import { STORAGE } from '../../api/storageKeys'
 import { useT, type StringKey, type Tr } from '../../i18n'
@@ -268,7 +269,7 @@ export function useSlicerState(): SlicerState {
 
 let systemApp: SlicerApp | null = null
 let systemSubscribers = 0
-let systemFocusWindow: Window | null = null
+let systemOffFocus: (() => void) | null = null
 let systemInflight: Promise<void> | null = null
 const systemListeners = new Set<() => void>()
 
@@ -314,8 +315,7 @@ function onSystemFocus(): void {
 function subscribeSystem(listener: () => void): () => void {
   systemListeners.add(listener)
   if (systemSubscribers === 0 && typeof window !== 'undefined') {
-    systemFocusWindow = window
-    window.addEventListener('focus', onSystemFocus)
+    systemOffFocus = onWindowFocusGained(onSystemFocus)
   }
   systemSubscribers += 1
   /* 每次新挂载都问一次：那个框每次打开都是新答案，系统关联可能刚在别处改过 */
@@ -323,9 +323,9 @@ function subscribeSystem(listener: () => void): () => void {
   return () => {
     systemListeners.delete(listener)
     systemSubscribers -= 1
-    if (systemSubscribers === 0 && systemFocusWindow !== null) {
-      systemFocusWindow.removeEventListener('focus', onSystemFocus)
-      systemFocusWindow = null
+    if (systemSubscribers === 0 && systemOffFocus !== null) {
+      systemOffFocus()
+      systemOffFocus = null
     }
   }
 }

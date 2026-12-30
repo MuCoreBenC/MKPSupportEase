@@ -245,7 +245,8 @@ pub(super) fn audit_with(ctx: &super::Ctx) -> Result<PublishAudit, AppError> {
     items.push(registered_paths_reachable(&ctx.presets, &delivery_root));
 
     /* ⑧ SHA / size 对真字节算且一致 */
-    items.push(catalog_sha_size(&delivery_root));
+    let cache = crate::runtime::catalog::FileHashCache::new();
+    items.push(catalog_sha_size_with_cache(&delivery_root, &cache));
 
     /* ⑨ 没有幽灵条目（空 path / 非法 path） */
     items.push(no_phantoms(&ctx.presets));
@@ -910,6 +911,16 @@ fn registered_paths_reachable(
 
 /// ⑧ 发布侧的期望值：每条都得有 sha256 / size，且对真字节
 fn catalog_sha_size(delivery_root: &std::path::Path) -> AuditItem {
+    catalog_sha_size_with_cache(
+        delivery_root,
+        &crate::runtime::catalog::FileHashCache::new(),
+    )
+}
+
+fn catalog_sha_size_with_cache(
+    delivery_root: &std::path::Path,
+    cache: &crate::runtime::catalog::FileHashCache,
+) -> AuditItem {
     let item = AuditItem::base(
         "catalog/sha-size",
         "SHA / 大小对真字节算且一致",
@@ -931,11 +942,13 @@ fn catalog_sha_size(delivery_root: &std::path::Path) -> AuditItem {
             bad.push(format!("{}（没登记 SHA / 大小）", f.path));
             continue;
         };
-        let Ok(got) = std::fs::read(delivery::catalog_file_on_disk(delivery_root, f)) else {
+        let Ok((got_sha, got_size)) =
+            cache.sha256_and_size(&delivery::catalog_file_on_disk(delivery_root, f))
+        else {
             bad.push(format!("{}（文件不在）", f.path));
             continue;
         };
-        if got.len() as u64 != want_size || delivery::sha256_of(&got) != want_sha {
+        if got_size != want_size || got_sha != want_sha {
             bad.push(format!("{}（字节与登记的不同）", f.path));
         }
     }

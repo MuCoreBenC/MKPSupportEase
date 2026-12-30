@@ -107,7 +107,7 @@ pub mod workbench;
 main 窗口，那段整个不编译，导入留着就是一条 unused import（CI 的 clippy 带
 `-D warnings`，警告即失败），所以它跟着同一道闸门走 */
 #[cfg(not(feature = "workbench"))]
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// 界面的入口（也是唯一入口）。
 ///
@@ -447,7 +447,19 @@ pub fn run(_boot: boot::Runtime) {
                 ② 尺寸变了（拉窗 / 进出全屏）—— 进出全屏 AppKit 可能整棵标题栏视图树
                 重建，按钮换新对象时要在它们身上重新钉约束（平时这些调用都是空转） */
                 let watcher = win.clone();
+                let focus_gate = std::sync::Mutex::new(crate::ipc::WindowFocusGate::default());
                 win.on_window_event(move |event| match event {
+                    /* 真失焦后又切回 ⇒ 发原生焦点事件；拖动窗口只抖内容区 focus，不发，
+                     * 前端据此重读盘就不会「拖一下又检查一遍」。 */
+                    tauri::WindowEvent::Focused(focused) => {
+                        if focus_gate
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .on_focus(*focused)
+                        {
+                            let _ = watcher.emit(crate::ipc::WINDOW_FOCUS_EVENT, ());
+                        }
+                    }
                     tauri::WindowEvent::ThemeChanged(_) => {
                         let pref = ipc::prefs::theme_pref(watcher.app_handle());
                         chrome::repaint_corner_fill(
