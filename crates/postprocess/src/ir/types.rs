@@ -717,6 +717,12 @@ pub struct SafetyIr {
     /// 由钩子在用户选择后写入，生成器与结果说明都读它。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x_calibration_precision: Option<f64>,
+    /// V6 粗略校准板是否顺便测 Z 偏移（二选一问句的回答）：
+    /// `Some(true)` = 测 Z（完整打完 + 中途插 Z 校准格子 + 擦料塔）；
+    /// `Some(false)` = 仅粗略 XY 校准（打到 0.6mm 截断，走正常结束流程）；
+    /// `None` = 未经此问句（非 V6 板 / 无人值守路径），既有行为不变。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v6_z_calibration: Option<bool>,
     pub is_calibration_mode: bool,
     /// **校准件按普通模型生成擦料塔**（2026-12-25）：这一趟是「中途插入」的一次性校准
     /// （`insertBeforeZ` 非空：`zoffset-ease` / `zoffset-ease2` / `xy-ease` / `xy-ring`）且开关

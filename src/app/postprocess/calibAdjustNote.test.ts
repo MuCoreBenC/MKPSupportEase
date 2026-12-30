@@ -17,10 +17,10 @@ describe('X 校准精度说明（说明页，不进信息页）', () => {
     expect(doneGroup).not.toContain('calibAdjust')
   })
 
-  it('X 校准精度问句有标题与按钮选项（通用 choices 路径）', () => {
+  it('V6 粗略校准 Z 偏移二选一问句有标题与按钮选项（通用 choices 路径）', () => {
     const modal = read('src/app/postprocess/PostProcessModal.tsx')
-    expect(modal).toContain("run.question.questionKind === 'x-calibration-precision'")
-    expect(modal).toContain('postproc.ask.xPrecisionTitle')
+    expect(modal).toContain("run.question.questionKind === 'v6-z-calibration'")
+    expect(modal).toContain('postproc.ask.v6ZCalibTitle')
   })
 
   it('说明页标题与中位锚点两行紧贴、不画中间分隔线（少占高度避免滚动）', () => {
@@ -43,13 +43,13 @@ describe('X 校准精度说明（说明页，不进信息页）', () => {
       expect(s).toContain("'postproc.calibAdjust.layoutValue'")
       expect(s).toContain("'postproc.calibAdjust.reserved'")
       expect(s).toContain("'postproc.choice.confirm'")
-      expect(s).toContain("'postproc.xPrecision.groupLabel'")
-      expect(s).toContain("'postproc.xPrecision.hint'")
+      expect(s).toContain("'postproc.v6ZCalib.groupLabel'")
+      expect(s).toContain("'postproc.v6ZCalib.hint'")
       expect(s).not.toContain('postproc.facts.calibAdjust')
     }
   })
 
-  it('X 校准精度问句：中间是说明页 radiogroup + 页脚终止/确认，支持键盘', () => {
+  it('V6 粗略校准 Z 二选一问句：中间是说明页 radiogroup + 页脚终止/确认，支持键盘', () => {
     const modal = read('src/app/postprocess/PostProcessModal.tsx')
     expect(modal).toContain("import XPrecisionChooser from './XPrecisionChooser'")
     expect(modal).toContain('isAskingPrecision')

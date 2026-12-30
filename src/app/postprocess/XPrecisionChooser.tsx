@@ -98,7 +98,7 @@ export default function XPrecisionChooser({
       <div
         className={s.grid}
         role="radiogroup"
-        aria-label={tr('postproc.xPrecision.groupLabel')}
+        aria-label={tr('postproc.v6ZCalib.groupLabel')}
         aria-describedby={hintId}
       >
         {choices.map((c, idx) => {
@@ -134,7 +134,7 @@ export default function XPrecisionChooser({
         })}
       </div>
       <p id={hintId} className={s.hint}>
-        {tr('postproc.xPrecision.hint')}
+        {tr('postproc.v6ZCalib.hint')}
       </p>
     </div>
   )

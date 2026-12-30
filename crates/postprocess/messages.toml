@@ -6126,88 +6126,54 @@ text_ja = "スパース層なしの衝突後、パージタワーを X{fromX} Y{
 params = ["fromX", "fromY", "toX", "toY", "moved"]
 
 
-["hook.x_calib_precision_question"]
-code = "Q_X_CALIB_PRECISION_001"
-text = "识别到 X 校准件。请选择本次校准精度：中间 0 点保持对齐，左右逐格按所选步距偏移。"
-text_en = "X calibration part detected. Choose the calibration precision: the middle cell stays aligned at zero and left/right cells step outward by the selected precision."
-text_zh_tw = "識別到 X 校準件。請選擇本次校準精度：中間 0 點保持對齊，左右逐格按所選步距偏移。"
-text_ja = "X キャリブレーション造形を検出しました。今回の精度を選択してください：中央は 0 点で固定し、左右は選んだ精度ずつずれます。"
+["hook.v6_z_calibration_question"]
+code = "Q_V6_Z_CALIB_001"
+text = "识别到 V6 粗略校准板。要顺便做一次 Z 偏移校准吗？"
+text_en = "V6 coarse calibration plate detected. Also run a Z-offset calibration?"
+text_zh_tw = "識別到 V6 粗略校準板。要順便做一次 Z 偏移校準嗎？"
+text_ja = "V6 粗キャリブレーション盤を検出しました。Z オフセット校正も一緒に行いますか？"
 params = []
-note = "第 7 盘 X 校准（xoffset-rect）开跑前的精度问句；四个选项见下方 choice_x_precision_*"
+note = "V6 粗略校准板开跑前的二选一问句；两个选项见下方 choice_v6_z_*"
 
-["hook.x_calib_precision_stopped"]
-code = "W_X_CALIB_PRECISION_001"
-text = "已停下（X 校准件没有选择精度）—— 原文件没有被改动"
-text_en = "Stopped (X calibration part, no precision chosen) — the original file was not changed"
-text_zh_tw = "已停下（X 校準件沒有選擇精度）—— 原檔案沒有被改動"
-text_ja = "停止しました（X キャリブレーション造形、精度が未選択）— 元ファイルは変更されていません"
-slicer = "X 校准件没有选择精度，按你的选择停下：原文件没有被改动"
-params = []
-
-["hook.choice_x_precision_02"]
-code = "Q_X_CALIB_PRECISION_002"
-text = "0.2 mm"
-text_en = "0.2 mm"
-text_zh_tw = "0.2 mm"
-text_ja = "0.2 mm"
-params = []
-note = "X 校准精度：0.2mm（最细；9 槽位，最右 1 格预留）"
-
-["hook.choice_x_precision_02_hint"]
-code = "Q_X_CALIB_PRECISION_003"
-text = "9 格 · 左右 ±0.2/±0.4/±0.6/±0.8 mm"
-text_en = "9 cells · ±0.2/±0.4/±0.6/±0.8 mm"
-text_zh_tw = "9 格 · 左右 ±0.2/±0.4/±0.6/±0.8 mm"
-text_ja = "9 マス · 左右 ±0.2/±0.4/±0.6/±0.8 mm"
+["hook.v6_z_calibration_stopped"]
+code = "W_V6_Z_CALIB_001"
+text = "已停下（没有选择是否顺便测 Z 偏移）—— 原文件没有被改动"
+text_en = "Stopped (no choice on Z-offset calibration) — the original file was not changed"
+text_zh_tw = "已停下（沒有選擇是否順便測 Z 偏移）—— 原檔案沒有被改動"
+text_ja = "停止しました（Z オフセット校正の選択なし）— 元ファイルは変更されていません"
+slicer = "没有选择是否顺便测 Z 偏移，按你的选择停下：原文件没有被改动"
 params = []
 
-["hook.choice_x_precision_05"]
-code = "Q_X_CALIB_PRECISION_004"
-text = "0.5 mm"
-text_en = "0.5 mm"
-text_zh_tw = "0.5 mm"
-text_ja = "0.5 mm"
+["hook.choice_v6_z_with"]
+code = "Q_V6_Z_CALIB_002"
+text = "顺便测 Z 偏移"
+text_en = "Also calibrate Z offset"
+text_zh_tw = "順便測 Z 偏移"
+text_ja = "Z オフセットも校正する"
 params = []
-note = "X 校准精度：0.5mm（9 槽位）"
+note = "顺便测 Z：开篇生成擦料塔、打完支撑面后切笔按齿位画 Z 校准格子、回塔擦嘴后续打剩余层"
 
-["hook.choice_x_precision_05_hint"]
-code = "Q_X_CALIB_PRECISION_005"
-text = "9 格 · 左右 ±0.5/±1/±1.5/±2 mm"
-text_en = "9 cells · ±0.5/±1/±1.5/±2 mm"
-text_zh_tw = "9 格 · 左右 ±0.5/±1/±1.5/±2 mm"
-text_ja = "9 マス · 左右 ±0.5/±1/±1.5/±2 mm"
-params = []
-
-["hook.choice_x_precision_10"]
-code = "Q_X_CALIB_PRECISION_006"
-text = "1.0 mm"
-text_en = "1.0 mm"
-text_zh_tw = "1.0 mm"
-text_ja = "1.0 mm"
-params = []
-note = "X 校准精度：1.0mm（9 槽位）"
-
-["hook.choice_x_precision_10_hint"]
-code = "Q_X_CALIB_PRECISION_007"
-text = "9 槽位 · 最右 1 格预留（实际 8 格）"
-text_en = "9 slots · rightmost reserved (8 glued)"
-text_zh_tw = "9 槽位 · 最右 1 格預留（實際 8 格）"
-text_ja = "9 枠 · 最右 1 枠予約（実際 8 マス）"
+["hook.choice_v6_z_with_hint"]
+code = "Q_V6_Z_CALIB_003"
+text = "生成擦料塔 · 打完支撑面后切笔画 +0.7…-0.6 格子 · 回塔擦嘴后续打"
+text_en = "Wipe tower · after the support surface, draw the +0.7…-0.6 grid · wipe on tower and resume"
+text_zh_tw = "生成擦料塔 · 打完支撐面後切筆畫 +0.7…-0.6 格子 · 回塔擦嘴後續打"
+text_ja = "ワイプタワーを生成 · サポート面後に +0.7…-0.6 マスを描画 · タワーで拭いて再開"
 params = []
 
-["hook.choice_x_precision_20"]
-code = "Q_X_CALIB_PRECISION_008"
-text = "2.0 mm"
-text_en = "2.0 mm"
-text_zh_tw = "2.0 mm"
-text_ja = "2.0 mm"
+["hook.choice_v6_z_xy_only"]
+code = "Q_V6_Z_CALIB_004"
+text = "仅粗略 XY 校准（不测 Z）"
+text_en = "Coarse XY calibration only (skip Z)"
+text_zh_tw = "僅粗略 XY 校準（不測 Z）"
+text_ja = "XY 粗校正のみ（Z はスキップ）"
 params = []
-note = "X 校准精度：2.0mm（7 槽位，最外 ±6mm）"
+note = "不测 Z：打到 0.6mm（第 3 层完成）即停止，走正常结束流程，不生成擦料塔"
 
-["hook.choice_x_precision_20_hint"]
-code = "Q_X_CALIB_PRECISION_009"
-text = "9 槽位 · 最右 1 格预留（实际 8 格）"
-text_en = "9 slots · rightmost reserved (8 glued)"
-text_zh_tw = "9 槽位 · 最右 1 格預留（實際 8 格）"
-text_ja = "9 枠 · 最右 1 枠予約（実際 8 マス）"
+["hook.choice_v6_z_xy_only_hint"]
+code = "Q_V6_Z_CALIB_005"
+text = "只打 0.6mm 板本体 · 不生成擦料塔 · 走正常结束流程"
+text_en = "Print only the 0.6 mm plate · no wipe tower · normal end sequence"
+text_zh_tw = "只打 0.6mm 板本體 · 不生成擦料塔 · 走正常結束流程"
+text_ja = "0.6 mm の板のみ · ワイプタワーなし · 通常の終了シーケンス"
 params = []

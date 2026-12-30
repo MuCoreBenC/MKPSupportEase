@@ -2055,7 +2055,7 @@ export default function PostProcessModal({
   const [debugFactsOpen, setDebugFactsOpen] = useState(true)
   const questionKind = run?.question?.questionKind
   const precisionQuestionKey =
-    run?.question?.questionKind === 'x-calibration-precision'
+    run?.question?.questionKind === 'v6-z-calibration'
       ? `${run.question.questionKind}|${run.question.deadlineUnixMs}`
       : ''
   const [precisionChoiceId, setPrecisionChoiceId] = useState<string | null>(null)
@@ -2196,9 +2196,9 @@ export default function PostProcessModal({
   /** **无稀疏层 / 统一事务碰撞那一问**：压缩档图示与问句共用同一份记录 */
   const isAskingCompact = showAsk && run.question !== null && txnCompactFacts != null
 
-  /** X 校准精度选择问句：中间摆专门的精度选择页（不是两栏事实），页脚给「终止 / 确认」 */
+  /** V6 粗略校准是否顺便测 Z 的二选一问句：中间摆选择页（不是两栏事实），页脚给「终止 / 确认」 */
   const isAskingPrecision =
-    showAsk && run.question !== null && run.question.questionKind === 'x-calibration-precision'
+    showAsk && run.question !== null && run.question.questionKind === 'v6-z-calibration'
 
   /** **无稀疏层碰撞失败**：记录里带着碰撞事实（与旧 `E_GCODE_COLLISION_001` 分开） */
   const isCompactFail =
@@ -2516,7 +2516,7 @@ export default function PostProcessModal({
         /* 只有校准那问用中性绿；调试那一趟是真动笔，绿卡会被读成"正常后处理" */
         tone={
           run.question.questionKind === 'calibration-mode' ||
-          run.question.questionKind === 'x-calibration-precision'
+          run.question.questionKind === 'v6-z-calibration'
             ? 'ask'
             : run.question.questionKind === 'material-notice'
               ? materialFacts?.notice === 'RaftMismatch' ? 'danger' : 'warn'
@@ -2528,8 +2528,8 @@ export default function PostProcessModal({
             ? 'postproc.ask.debugTitle'
             : run.question.questionKind === 'calibration-not-a-model'
               ? 'postproc.ask.calibNotModelTitle'
-              : run.question.questionKind === 'x-calibration-precision'
-                ? 'postproc.ask.xPrecisionTitle'
+              : run.question.questionKind === 'v6-z-calibration'
+                ? 'postproc.ask.v6ZCalibTitle'
                 : run.question.questionKind === 'calibration-mode'
                   ? 'postproc.ask.calibTitle'
                   : run.question.questionKind === 'material-notice'
@@ -2898,7 +2898,7 @@ export default function PostProcessModal({
             ) : null}
             {isAskingPrecision && (
               <span className={s.previewTag}>
-                {tr('postproc.xPrecision.selected', {
+                {tr('postproc.v6ZCalib.selected', {
                   label:
                     run.question?.choices?.find((c) => c.id === precisionChoiceId)?.label ?? '—',
                 })}

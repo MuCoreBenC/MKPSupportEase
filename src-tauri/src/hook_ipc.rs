@@ -218,8 +218,8 @@ pub const QKIND_NO_SPARSE_TOWER: &str = "no-sparse-tower";
 pub const QKIND_MATERIAL_NOTICE: &str = "material-notice";
 /// 调试那一问（2026-11-11）：开跑前选「这一趟测哪些动作」。
 pub const QKIND_DEBUG_PLAN: &str = "debug-plan";
-/// 第 7 盘 X 校准：选择本次校准精度（0.2 / 0.5 / 1.0 / 2.0 mm）。
-pub const QKIND_X_CALIBRATION_PRECISION: &str = "x-calibration-precision";
+/// V6 粗略校准板：是否顺便做一次 Z 偏移校准（二选一）。
+pub const QKIND_V6_Z_CALIBRATION: &str = "v6-z-calibration";
 /// 调试：只测落笔
 pub const CHOICE_DEBUG_MOUNT: &str = "debug-mount";
 /// 调试：只测收笔
@@ -239,11 +239,9 @@ pub const CHOICE_MODEL: &str = "model";
 pub const CHOICE_CALIB_PRINT: &str = "print";
 /// 校准那一问：直接校准（去掉打印件，只留校准路径）
 pub const CHOICE_CALIB_DIRECT: &str = "direct";
-/// X 校准精度选项：0.2 / 0.5 / 1.0 / 2.0 mm
-pub const CHOICE_X_PRECISION_02: &str = "0.2";
-pub const CHOICE_X_PRECISION_05: &str = "0.5";
-pub const CHOICE_X_PRECISION_10: &str = "1.0";
-pub const CHOICE_X_PRECISION_20: &str = "2.0";
+/// V6 粗略校准二选一：顺便测 Z 偏移 / 仅粗略 XY 校准（不测 Z）。
+pub const CHOICE_V6_Z_WITH: &str = "with-z";
+pub const CHOICE_V6_Z_XY_ONLY: &str = "xy-only";
 /// 非校准模型那一问：按普通模型继续这一趟（只改本趟，不改偏好）
 pub const CHOICE_FORCE_PRINT: &str = "force-print";
 

@@ -425,3 +425,44 @@ dxSign = 0
 dySign = 0
 minRatio = 0.0
 square = false
+
+# ---------------- V6 视觉粗校板 + 可选 Z 偏移格子（2026-12-30） ----------------
+# 新 4 盘多合一的 plate_4「校准模型-v6_plate.stl」：3MF bbox 115.8×82.36，
+# 切片挤出实测约 115.38×81.94。前 3 层（0.2/0.4/0.6）是 120×120×0.6 的 V6
+# 粗校板本体（拍照测 XY）；第 4~6 层（0.8/1.0/1.2）是上半区 Z 校准窗里的齿
+# （样板 X 92.23..163.77、Y 142.63..162.19，相对挤出包围盒左下角约 X 21.9..93.5、
+# Y 57.1..76.7）。
+# 后处理二选一：
+#   · 不测 Z ⇒ 打到 0.6mm（第 3 层完成）即截断，走正常结束流程；
+#   · 测 Z   ⇒ 开篇生成擦料塔、完整打完支撑面与齿、打完 0.8 支撑面后中途
+#     插入 Z 校准格子涂胶（每格高度 = insertBeforeZ + z_offset + glue.z_offset + offset），
+#     收笔上塔擦嘴后续打剩余层。
+# [models.glue] 坐标原点 = 模型挤出包围盒左下角，+X 向右、+Y 向上；两排各 7 格，
+# 上排 +0.7→+0.1、下排 0.0→-0.6（0.0 在左下角）。这些数是首版估值，作者实打后微调。
+[[models]]
+id = 'v6-rough'
+mode = ['ZOffset']
+asset = 'calibration-combined'
+footprintW = 115.38
+footprintH = 81.94
+tolerance = 0.5
+insertBeforeZ = 0.8
+noDwell = true
+
+[models.glue]
+squareW = 9.0
+squareH = 9.0
+shiftX = 22.0
+shiftY = 0.0
+rows = [
+    # 上排 7 格：+0.7 → +0.1（逐格 -0.1）
+    { x = 0.0, y = 67.5, spacing = 10.2, count = 7, offsets = [0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1] },
+    # 下排 7 格：0.0 → -0.6（0.0 在左下角）
+    { x = 0.0, y = 57.5, spacing = 10.2, count = 7, offsets = [0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6] },
+]
+
+[models.centroid]
+dxSign = 0
+dySign = 0
+minRatio = 0.0
+square = false

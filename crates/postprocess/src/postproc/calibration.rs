@@ -666,6 +666,32 @@ fn find_midprint_anchor(lines: &[String], limit: f64) -> Option<MidprintAnchor> 
     None
 }
 
+/// V6 粗略校准板「仅粗略 XY 校准（不测 Z）」的按层高截断：
+/// 保留到 `limit_z`（0.6mm，第 3 层完成）为止的模型行，删掉其后所有层
+/// （样板第 4~6 层的支撑面与齿），再无缝接上切片器原有的结束段
+/// （`; MACHINE_END_GCODE_START` / `; filament end gcode` 起），交给正常结束钩子收尾。
+///
+/// 判据只用层高语义（首个 `; Z_HEIGHT: > limit_z` 的 `; CHANGE_LAYER`），
+/// 不绑定 17385 这类行号；切不出边界时返回 `None`（调用方报错，绝不静默打完整模型）。
+/// V6 板本体厚度（3 层 × 0.2mm）：仅粗略 XY 校准时打到这里即停。
+pub(crate) const V6_ROUGH_XY_ONLY_Z: f64 = 0.6;
+
+pub(crate) fn truncate_v6_rough_after_z(content: &[String], limit_z: f64) -> Option<Vec<String>> {
+    let cut_from = find_midprint_anchor(content, limit_z)?.index;
+    let end_from = content
+        .iter()
+        .position(|l| {
+            let t = l.trim();
+            t.contains("MACHINE_END_GCODE_START")
+                || (t.contains(MARKER_FILAMENT_END) && !t.contains('='))
+        })
+        .filter(|idx| *idx > cut_from)?;
+    let mut out = Vec::with_capacity(cut_from + (content.len() - end_from));
+    out.extend_from_slice(&content[..cut_from]);
+    out.extend_from_slice(&content[end_from..]);
+    Some(out)
+}
+
 /// 估算校准块每一行执行完时累计花了多少秒（只看走位与 `G4 P<毫秒>` 停留）：
 /// 音乐（`M1006`）、回抽 / 补料等纯 E 行、温控 / 注释都不计 —— 判「值不值得降温」
 /// 看的是笔真正在走的时间，不是整块墙钟。
@@ -2008,6 +2034,53 @@ fn split_g_code(code_part: &str, upper: &str, digit: u8) -> (String, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// V6 粗略校准「不测 Z」按 0.6mm 层高截断：保留前 3 层、删掉支撑面与上层、
+    /// 无缝接回切片器结束段；判据按 `; Z_HEIGHT:` 语义，与具体行号无关。
+    #[test]
+    fn truncate_v6_rough_after_z_keeps_three_layers_and_end_sequence() {
+        let mut lines: Vec<String> = vec![
+            "; HEADER".into(),
+            "; CHANGE_LAYER".into(),
+            "; Z_HEIGHT: 0.2".into(),
+            "G1 X10 Y10 E1".into(),
+            "; CHANGE_LAYER".into(),
+            "; Z_HEIGHT: 0.4".into(),
+            "G1 X11 Y10 E1".into(),
+            "; CHANGE_LAYER".into(),
+            "; Z_HEIGHT: 0.6".into(),
+            "G1 X12 Y10 E1".into(),
+            "; CHANGE_LAYER".into(),
+            "; Z_HEIGHT: 0.8".into(),
+            "; FEATURE: Support interface".into(),
+            "G1 E.4 F1800".into(),
+            "; CHANGE_LAYER".into(),
+            "; Z_HEIGHT: 1.0".into(),
+            "G1 X99 Y165 E1".into(),
+            "; MACHINE_END_GCODE_START".into(),
+            "; filament end gcode".into(),
+            "G1 Z1.6 F900".into(),
+            "G1 X0 Y126 F18000".into(),
+            "M621 S255".into(),
+        ];
+        /* 在前面垫若干无关行，确认判据不依赖行号 */
+        let mut padded: Vec<String> = (0..137).map(|i| format!("; pad {i}")).collect();
+        padded.append(&mut lines);
+        let out = truncate_v6_rough_after_z(&padded, V6_ROUGH_XY_ONLY_Z).expect("应能截断");
+        assert!(out.contains(&"G1 X12 Y10 E1".to_string()));
+        assert!(!out.iter().any(|l| l.contains("Support interface")));
+        assert!(!out.iter().any(|l| l == "G1 E.4 F1800"));
+        assert!(!out.iter().any(|l| l.contains("Z_HEIGHT: 0.8")));
+        assert!(!out.iter().any(|l| l.contains("X99 Y165")));
+        assert!(out.contains(&"; MACHINE_END_GCODE_START".to_string()));
+        assert!(out.contains(&"M621 S255".to_string()));
+        let end_pos = out
+            .iter()
+            .position(|l| l.contains("MACHINE_END_GCODE_START"))
+            .unwrap();
+        let last_layer = out.iter().position(|l| l == "G1 X12 Y10 E1").unwrap();
+        assert!(last_layer < end_pos);
+    }
 
     /// 预估时长：按 G0/G1 位移 ÷ 模态 F，加 G4 P<毫秒>；音乐/温控/纯 E 行不计。
     /// 起点坐标未知：第一笔定 XY / 定 Z 的移动不计（块首那点位移忽略不计）。

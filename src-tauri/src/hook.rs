@@ -134,17 +134,13 @@ pub(crate) mod keys {
     pub const CHOICE_CALIB_PRINT_HINT: &str = "hook.choice_calib_print_hint";
     pub const CHOICE_CALIB_DIRECT: &str = "hook.choice_calib_direct";
     pub const CHOICE_CALIB_DIRECT_HINT: &str = "hook.choice_calib_direct_hint";
-    /// 第 7 盘 X 校准精度问句与四个选项
-    pub const X_CALIB_PRECISION_QUESTION: &str = "hook.x_calib_precision_question";
-    pub const X_CALIB_PRECISION_STOPPED: &str = "hook.x_calib_precision_stopped";
-    pub const CHOICE_X_PRECISION_02: &str = "hook.choice_x_precision_02";
-    pub const CHOICE_X_PRECISION_02_HINT: &str = "hook.choice_x_precision_02_hint";
-    pub const CHOICE_X_PRECISION_05: &str = "hook.choice_x_precision_05";
-    pub const CHOICE_X_PRECISION_05_HINT: &str = "hook.choice_x_precision_05_hint";
-    pub const CHOICE_X_PRECISION_10: &str = "hook.choice_x_precision_10";
-    pub const CHOICE_X_PRECISION_10_HINT: &str = "hook.choice_x_precision_10_hint";
-    pub const CHOICE_X_PRECISION_20: &str = "hook.choice_x_precision_20";
-    pub const CHOICE_X_PRECISION_20_HINT: &str = "hook.choice_x_precision_20_hint";
+    /// V6 粗略校准板是否顺便测 Z 偏移的二选一问句与两个选项
+    pub const V6_Z_CALIBRATION_QUESTION: &str = "hook.v6_z_calibration_question";
+    pub const V6_Z_CALIBRATION_STOPPED: &str = "hook.v6_z_calibration_stopped";
+    pub const CHOICE_V6_Z_WITH: &str = "hook.choice_v6_z_with";
+    pub const CHOICE_V6_Z_WITH_HINT: &str = "hook.choice_v6_z_with_hint";
+    pub const CHOICE_V6_Z_XY_ONLY: &str = "hook.choice_v6_z_xy_only";
+    pub const CHOICE_V6_Z_XY_ONLY_HINT: &str = "hook.choice_v6_z_xy_only_hint";
     pub const CHOICE_CALIB_FORCE_PRINT: &str = "hook.choice_calib_force_print";
     pub const CHOICE_CALIB_FORCE_PRINT_HINT: &str = "hook.choice_calib_force_print_hint";
     pub const CHOICE_CALIB_NOT_MODEL_STOP: &str = "hook.choice_calib_not_model_stop";
@@ -210,16 +206,12 @@ const ALL_KEYS: &[&str] = &[
     keys::CHOICE_CALIB_FORCE_PRINT,
     keys::CHOICE_CALIB_FORCE_PRINT_HINT,
     keys::CHOICE_CALIB_NOT_MODEL_STOP,
-    keys::X_CALIB_PRECISION_QUESTION,
-    keys::X_CALIB_PRECISION_STOPPED,
-    keys::CHOICE_X_PRECISION_02,
-    keys::CHOICE_X_PRECISION_02_HINT,
-    keys::CHOICE_X_PRECISION_05,
-    keys::CHOICE_X_PRECISION_05_HINT,
-    keys::CHOICE_X_PRECISION_10,
-    keys::CHOICE_X_PRECISION_10_HINT,
-    keys::CHOICE_X_PRECISION_20,
-    keys::CHOICE_X_PRECISION_20_HINT,
+    keys::V6_Z_CALIBRATION_QUESTION,
+    keys::V6_Z_CALIBRATION_STOPPED,
+    keys::CHOICE_V6_Z_WITH,
+    keys::CHOICE_V6_Z_WITH_HINT,
+    keys::CHOICE_V6_Z_XY_ONLY,
+    keys::CHOICE_V6_Z_XY_ONLY_HINT,
     keys::MATERIAL_QUESTION_MIXED,
     keys::MATERIAL_STOPPED,
     keys::CHOICE_MATERIAL_STOP,
@@ -1483,7 +1475,9 @@ pub fn run(
     /* 这一趟命中的档是不是「打印中途插校准」（`insertBeforeZ` 有值）：是就跳过
      * 先打印/直接校准那一问 —— `direct` 会把要校准的模型路径删光，这一档不适用。 */
     let mut midprint_calibration = false;
-    let calib_modes: Vec<calibration::Mode> = if ir.debug.is_some() {
+    /* 这一趟是否命中 V6 粗略校准板（v6-rough 档）：命中时弹「是否顺便测 Z」二选一。 */
+    let mut v6_rough_hit = false;
+    let mut calib_modes: Vec<calibration::Mode> = if ir.debug.is_some() {
         Vec::new()
     } else {
         let force = postproc_prefs
@@ -1587,6 +1581,11 @@ pub fn run(
                     });
                 matched.is_some_and(|p| p.inserts_midprint())
             });
+            v6_rough_hit = plates.iter().any(|p| p.profile_id == "v6-rough")
+                || size.is_some_and(|(w, h)| {
+                    postprocess::postproc::calib_models::find_profile_by_size(profiles, w, h)
+                        .is_some_and(|p| p.id == "v6-rough")
+                });
         }
         list
     };
@@ -1698,20 +1697,18 @@ pub fn run(
         }
     }
 
-    /* 第 7 盘 X 校准（xoffset-rect）精度选择：有界面时先问 0.2 / 0.5 / 1.0 / 2.0；
-     * 无界面（纯 CLI / 脚本）按档表默认 0.2 继续，不把无人值守路径卡死。
-     * 选择写入 IR：生成器据此覆盖槽位数/最右预留，结果说明页也读它。 */
-    if calib_modes.contains(&postprocess::postproc::calibration::Mode::XOffset) {
-        let chosen = if let Some(client) = ui.client() {
+    /* V6 粗略校准板：有界面时先问「是否顺便测 Z 偏移」二选一；
+     * 无界面（纯 CLI / 脚本）默认不测 Z（打到 0.6mm 截断），不把无人值守路径卡死。
+     * 选择写入 IR.safety.v6_z_calibration，管线据此走「截断」或「完整层 + Z 格子 + 塔」。 */
+    if v6_rough_hit && calib_modes.contains(&postprocess::postproc::calibration::Mode::ZOffset) {
+        let with_z = if let Some(client) = ui.client() {
             let mut asker = ChannelAsker { client };
-            let question = Reason::new(keys::X_CALIB_PRECISION_QUESTION).text();
-            match asker.ask_x_precision(&question) {
-                Some(id) => {
-                    postprocess::postproc::calib_models::x_calibration_layout_from_choice(&id)
-                        .map_or(0.2, |l| l.precision)
-                }
+            let question = Reason::new(keys::V6_Z_CALIBRATION_QUESTION).text();
+            match asker.ask_v6_z_calibration(&question) {
+                Some(id) if id == crate::hook_ipc::CHOICE_V6_Z_WITH => true,
+                Some(_) => false,
                 None => {
-                    let err = HookError::stopped(Reason::new(keys::X_CALIB_PRECISION_STOPPED));
+                    let err = HookError::stopped(Reason::new(keys::V6_Z_CALIBRATION_STOPPED));
                     let ff = FailureFacts::capture(
                         &ir,
                         &content,
@@ -1743,9 +1740,16 @@ pub fn run(
                 }
             }
         } else {
-            0.2
+            false
         };
-        ir.safety.x_calibration_precision = Some(chosen);
+        ir.safety.v6_z_calibration = Some(with_z);
+        if !with_z {
+            /* 不测 Z：清掉校准身份，管线按普通模型走（不插 Z 格子、不开擦料塔），
+             * 只由 ir.safety.v6_z_calibration = Some(false) 触发 0.6mm 层高截断。 */
+            calib_modes.clear();
+            calib_choice = None;
+            ir.safety.calibration_execution_mode.clear();
+        }
     }
 
     /*
@@ -3357,43 +3361,31 @@ impl ChannelAsker<'_> {
         (answer != CHOICE_STOP).then_some(answer)
     }
 
-    /// 第 7 盘 X 校准精度问句：四个选项 0.2 / 0.5 / 1.0 / 2.0 mm，超时/停止当没答。
-    fn ask_x_precision(&mut self, question: &str) -> Option<String> {
+    /// V6 粗略校准板二选一问句：是否顺便测 Z 偏移，默认「仅粗略 XY 校准」。超时/停止当没答。
+    fn ask_v6_z_calibration(&mut self, question: &str) -> Option<String> {
         use crate::hook_ipc::{
-            QuestionChoice, CHOICE_STOP, CHOICE_X_PRECISION_02, CHOICE_X_PRECISION_05,
-            CHOICE_X_PRECISION_10, CHOICE_X_PRECISION_20, QKIND_X_CALIBRATION_PRECISION,
+            QuestionChoice, CHOICE_STOP, CHOICE_V6_Z_WITH, CHOICE_V6_Z_XY_ONLY,
+            QKIND_V6_Z_CALIBRATION,
         };
         let choices = vec![
             QuestionChoice {
-                id: CHOICE_X_PRECISION_02.to_owned(),
-                label: Reason::new(keys::CHOICE_X_PRECISION_02).text(),
-                hint: Some(Reason::new(keys::CHOICE_X_PRECISION_02_HINT).text()),
+                id: CHOICE_V6_Z_WITH.to_owned(),
+                label: Reason::new(keys::CHOICE_V6_Z_WITH).text(),
+                hint: Some(Reason::new(keys::CHOICE_V6_Z_WITH_HINT).text()),
+                accent: false,
+            },
+            QuestionChoice {
+                id: CHOICE_V6_Z_XY_ONLY.to_owned(),
+                label: Reason::new(keys::CHOICE_V6_Z_XY_ONLY).text(),
+                hint: Some(Reason::new(keys::CHOICE_V6_Z_XY_ONLY_HINT).text()),
                 accent: true,
-            },
-            QuestionChoice {
-                id: CHOICE_X_PRECISION_05.to_owned(),
-                label: Reason::new(keys::CHOICE_X_PRECISION_05).text(),
-                hint: Some(Reason::new(keys::CHOICE_X_PRECISION_05_HINT).text()),
-                accent: false,
-            },
-            QuestionChoice {
-                id: CHOICE_X_PRECISION_10.to_owned(),
-                label: Reason::new(keys::CHOICE_X_PRECISION_10).text(),
-                hint: Some(Reason::new(keys::CHOICE_X_PRECISION_10_HINT).text()),
-                accent: false,
-            },
-            QuestionChoice {
-                id: CHOICE_X_PRECISION_20.to_owned(),
-                label: Reason::new(keys::CHOICE_X_PRECISION_20).text(),
-                hint: Some(Reason::new(keys::CHOICE_X_PRECISION_20_HINT).text()),
-                accent: false,
             },
         ];
         let answer = self.client.ask(
-            QKIND_X_CALIBRATION_PRECISION,
+            QKIND_V6_Z_CALIBRATION,
             question,
             choices,
-            CHOICE_STOP,
+            CHOICE_V6_Z_XY_ONLY,
         )?;
         (answer != CHOICE_STOP).then_some(answer)
     }

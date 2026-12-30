@@ -3856,6 +3856,64 @@ mod tests {
         );
     }
 
+    /// V6 粗略校准板（2026-12-30）：认档命中 `v6-rough`（115.38×81.94），
+    /// 两排各 7 格 = 14 格，上排 +0.7→+0.1、下排 0.0→-0.6（0.0 在左下角），
+    /// 每格 Z = insertBeforeZ(0.8) + offset，中途插在 Z_HEIGHT > 0.8 的层前。
+    #[test]
+    fn v6_rough_glue_emits_14_cells_with_0_at_bottom_left() {
+        crate::postproc::machine_dims::install_repo_tables_for_tests();
+        let ir = test_ir();
+        let bbox = BBox {
+            x_min: 70.31,
+            x_max: 70.31 + 115.38,
+            y_min: 85.5,
+            y_max: 85.5 + 81.94,
+        };
+        let profiles = model_profiles().expect("读不到档表");
+        assert!(matches!(
+            calib_models::find_profile(profiles, "ZOffset", 115.38, 81.94),
+            Some(ProfileMatch::Direct(p)) if p.id == "v6-rough"
+        ));
+        assert_eq!(insert_before_z_of("ZOffset", Some(&bbox)), Some(0.8));
+
+        let out = z_new("P1S", &ir, &bbox);
+        let mut heights: Vec<f64> = Vec::new();
+        let mut takeoff: Vec<(f64, f64)> = Vec::new();
+        let mut prev_xy: Option<(f64, f64)> = None;
+        for l in &out {
+            if let Some(rest) = l.strip_prefix("G1 X")
+                && let Some((x, y)) = rest.split_once(" Y")
+            {
+                let x = x.parse::<f64>().ok();
+                let y = y
+                    .split_whitespace()
+                    .next()
+                    .and_then(|v| v.parse::<f64>().ok());
+                if let (Some(x), Some(y)) = (x, y) {
+                    prev_xy = Some((x, y));
+                }
+            } else if let Some(z) = l.strip_prefix("G1 Z").and_then(|z| z.parse::<f64>().ok())
+                && z < 5.0
+            {
+                heights.push(z);
+                if let Some(xy) = prev_xy.take() {
+                    takeoff.push(xy);
+                }
+            }
+        }
+        let expected: Vec<f64> = [
+            0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6,
+        ]
+        .iter()
+        .map(|off| round3(0.8 + off))
+        .collect();
+        assert_eq!(heights, expected, "14 格高度须按标签 +0.7…-0.6 递减");
+        assert_eq!(takeoff.len(), 14, "应有 14 个落笔点");
+        assert!(takeoff[7].1 < takeoff[0].1, "下排 y 应低于上排");
+        assert!(takeoff[7].0 < takeoff[13].0, "0.0 应在下排最左（左下角）");
+        assert!(!out.iter().any(|l| l.starts_with("G4 P")), "V6 档无停留");
+    }
+
     /// EASE 档 `noDwell = true`：各轮之间不写 `G4` 停留（旧档照样按设置停留）。
     #[test]
     fn ease_profile_skips_the_dwell_g4_between_squares() {

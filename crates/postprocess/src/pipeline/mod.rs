@@ -704,7 +704,7 @@ fn run(
         source: e,
     })?;
     let input_sha256 = sha256_hex(raw.as_bytes());
-    let content: Vec<String> = raw
+    let mut content: Vec<String> = raw
         .lines()
         .map(|l| l.trim_end_matches('\r').to_string())
         .collect();
@@ -731,6 +731,21 @@ fn run(
             *ir
         }
     };
+
+    /* V6 粗略校准板「仅粗略 XY 校准（不测 Z）」：按 0.6mm 层高截断，
+     * 删掉第 4~6 层模型/支撑运动，直接接回切片器原有结束段。
+     * 放在 parse / support / pass1 之前，让后续所有步骤都只看到截断后的内容；
+     * 切不出边界时报错，绝不静默把完整模型打出来。 */
+    if ir.safety.v6_z_calibration == Some(false) {
+        content = crate::postproc::calibration::truncate_v6_rough_after_z(
+            &content,
+            crate::postproc::calibration::V6_ROUGH_XY_ONLY_Z,
+        )
+        .ok_or_else(|| PostprocError::Calibration {
+            message: "V6 粗略校准（不测 Z）：找不到 0.6mm 之后的层边界或结束段，无法按层高截断"
+                .to_string(),
+        })?;
+    }
 
     // ---- step 3: machine-detect —— 维度填充 + 禁区 ----
     checkpoint(cancel)?;
