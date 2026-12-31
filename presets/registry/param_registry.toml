@@ -3123,6 +3123,22 @@ machineMaxVariants = {  }
 pinned = false
 zeroSemantics = "NotApplicable"
 
+[params.machineVariants]
+A1 = true
+"A1:STANDARD" = true
+"A1:FAST260326" = true
+"A1:FAST261111" = true
+A1_MINI = true
+"A1_MINI:STANDARD" = true
+"A1_MINI:FAST260326" = true
+"A1_MINI:FAST261111" = true
+P1S = true
+"P1S:LITE" = true
+P2S = true
+"P2S:STANDARD" = true
+X1C = true
+"X1C:LITE" = true
+
 [[params]]
 key = "wiping.min_support_interface_enabled"
 configKey = "MinSupportInterfaceEnabled"

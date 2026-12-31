@@ -28,7 +28,7 @@
   "wiping.disk_stagger_swing_mode": "spiral",
   "wiping.fan_speed": 255.0,
   "wiping.fast_tower_mode": "fast",
-  "wiping.glue_contact_region_only": false,
+  "wiping.glue_contact_region_only": true,
   "wiping.glue_edge_enabled": true,
   "wiping.glue_edge_lift_height": 2.0,
   "wiping.glue_edge_lines": 1,

@@ -563,6 +563,20 @@ name = 'A1mini标准版1'
 path = 'guides/A1mini标准版1.frame.webp'
 variants = ['guides/A1mini标准版1.png']
 
+[[assets]]
+id = 'guide-a1'
+type = 'guide'
+name = 'A1快拆'
+path = 'guides/A1快拆.frame.webp'
+variants = ['guides/A1快拆.png']
+
+[[assets]]
+id = 'guide-a1mini-1-2'
+type = 'guide'
+name = 'A1mini快拆1'
+path = 'guides/A1mini快拆1.frame.webp'
+variants = ['guides/A1mini快拆1.png']
+
 [[groups]]
 id = 'open-with'
 name = '打开方式引导'
@@ -646,4 +660,18 @@ asset = 'guide-a1mini-2'
 
 [[groups.members]]
 asset = 'guide-a1mini-1'
+
+[[groups]]
+id = 'group-a1-2'
+name = 'A1'
+
+[[groups.members]]
+asset = 'guide-a1'
+
+[[groups]]
+id = 'group-a1mini-2'
+name = 'A1mini'
+
+[[groups.members]]
+asset = 'guide-a1mini-1-2'
 

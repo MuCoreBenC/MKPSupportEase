@@ -98,6 +98,24 @@
       "path": "assets/guides/A1mini标准版1.frame.webp",
       "slicer": null,
       "profile": null
+    },
+    {
+      "id": "guide-a1",
+      "type": "guide",
+      "machineId": null,
+      "name": "A1快拆",
+      "path": "assets/guides/A1快拆.frame.webp",
+      "slicer": null,
+      "profile": null
+    },
+    {
+      "id": "guide-a1mini-1-2",
+      "type": "guide",
+      "machineId": null,
+      "name": "A1mini快拆1",
+      "path": "assets/guides/A1mini快拆1.frame.webp",
+      "slicer": null,
+      "profile": null
     }
   ]
 }
