@@ -1,7 +1,7 @@
 {
   "manifestVersion": 3,
-  "channel": "stable",
-  "updated": "2026-12-31T08:59:35Z",
+  "channel": "production",
+  "updated": null,
   "minimumClient": "0.0.6",
   "version": "",
   "assets": [
@@ -378,19 +378,19 @@
       "id": "guide-a1mini-2",
       "resourceType": "guide",
       "machineId": "",
-      "fileName": "A1mini标准版2.png",
-      "relativePath": "assets/guides/A1mini标准版2.png",
-      "sha256": "820b73fa52c65f5b66e12ddd1b8c55cb9a971852f0bff308bcfcb99ae10ef66b",
-      "size": 44361
+      "fileName": "A1mini标准版2.frame.webp",
+      "relativePath": "assets/guides/A1mini标准版2.frame.webp",
+      "sha256": "a343a2685d9273ae4c4ecc9ed9b4584fd47377f253c6149df3ef20ae999bd2e6",
+      "size": 44550
     },
     {
       "id": "guide-a1mini-1",
       "resourceType": "guide",
       "machineId": "",
-      "fileName": "A1mini标准版1.png",
-      "relativePath": "assets/guides/A1mini标准版1.png",
-      "sha256": "c890423d1acaf830c9cdb01937e5d61ec27f12767a93b0af5ff205df845a9353",
-      "size": 171859
+      "fileName": "A1mini标准版1.frame.webp",
+      "relativePath": "assets/guides/A1mini标准版1.frame.webp",
+      "sha256": "ba1837d3105157147ac7627d9c4fa7d860c3a79caba01f94275a145b775cfba1",
+      "size": 223358
     }
   ]
 }

@@ -86,7 +86,7 @@
       "type": "guide",
       "machineId": null,
       "name": "A1mini标准版2",
-      "path": "assets/guides/A1mini标准版2.png",
+      "path": "assets/guides/A1mini标准版2.frame.webp",
       "slicer": null,
       "profile": null
     },
@@ -95,7 +95,7 @@
       "type": "guide",
       "machineId": null,
       "name": "A1mini标准版1",
-      "path": "assets/guides/A1mini标准版1.png",
+      "path": "assets/guides/A1mini标准版1.frame.webp",
       "slicer": null,
       "profile": null
     }

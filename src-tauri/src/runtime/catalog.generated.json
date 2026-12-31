@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "6c171b224d26be8d",
+  "revision": "3475e6d153251efb",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -130,10 +130,6 @@
           "descriptionTw": "v3.3.7 的 261111 版，相容 260628 版",
           "descriptionJa": "v3.3.7 の 261111 版。260628 版と互換です。",
           "descriptionUrl": "https://makerworld.com.cn/zh/models/3242177-zui-xin-gua-pei-zhu-que-feng-dao-kuai-chai-ban-mkp?from=search#profileId-3858613",
-          "descriptionImages": [
-            "guide-a1-1",
-            "guide-a1-2"
-          ],
           "image": null,
           "staleTranslations": [
             "descriptionEn",
@@ -267,10 +263,6 @@
           "descriptionTw": "v3.3.7 的 261111 版，相容 260628 版",
           "descriptionJa": "v3.3.7 の 261111 版。260628 版と互換です。",
           "descriptionUrl": "https://makerworld.com.cn/zh/models/3242177-zui-xin-gua-pei-zhu-que-feng-dao-kuai-chai-ban-mkp?from=search#profileId-3858613",
-          "descriptionImages": [
-            "guide-a1mini-1",
-            "guide-a1mini-2"
-          ],
           "image": null,
           "staleTranslations": [
             "descriptionEn",
@@ -950,15 +942,21 @@
       "id": "guide-a1mini-2",
       "type": "guide",
       "name": "A1mini标准版2",
-      "path": "guides/A1mini标准版2.png",
-      "delivery": "download"
+      "path": "guides/A1mini标准版2.frame.webp",
+      "delivery": "download",
+      "variants": [
+        "guides/A1mini标准版2.png"
+      ]
     },
     {
       "id": "guide-a1mini-1",
       "type": "guide",
       "name": "A1mini标准版1",
-      "path": "guides/A1mini标准版1.png",
-      "delivery": "download"
+      "path": "guides/A1mini标准版1.frame.webp",
+      "delivery": "download",
+      "variants": [
+        "guides/A1mini标准版1.png"
+      ]
     }
   ],
   "groups": [
@@ -1373,8 +1371,8 @@
   "assetLqip": {
     "guide-a1-1": "data:image/webp;base64,UklGRlQDAABXRUJQVlA4TEcDAAAvF0AEEM1VICICHggAENwGAID7u3x/+bXJMpLK15Y2KVOYggw2UtXBCgMAAFCADWYJAACQFoq2pRMGbW2rmGFIq2gsaartmmVNzpomuebbpvW9v7u7fjcDAPBAyAkAAAAAzv8+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADQPZBMAAAAA4Px3AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgPxHCJUgUA4Py/Y1uvAQgAARAAAADBBQAAAAAAAWAAA8ACADBAAAAAAABEAIN4MBfWpj81Ln38C/Hi4wrwf8ajy3/KHXEZ4W2Gjwwjzfj7PeMt4w3jHSPDSDO8DGOGjxHeEBfE1eJ1ivdpjn9SHPHviK1jfI6Ujlcc0xzeFO8Wr4grAOQJ8Qxpd5Lm0Jq0bbXNtBJtR+1gb5QGaR7iGfIEAChJCUpJSgHqmipNrU7l/pXfC++FqV2qSDWoHsUoQSlJAUoBaLgFFKfaVGFqfWp36qwKUopTjled2pqqTLVTlNIA4EmoK/zB9vg4vu56CEKKGEiQ02EIlu8oPBju0ABwy/ATq2P5b200doOSEKP0DYiQi0pA/LvAToyK5J8ttAcHgMApNlAYLQmUsATEwtAIx2CJlsi4v3PLJZxCd3V8wvpoQkBdwB4Py2h5vNPQgwsKe0eAcRQNUOjFhI5rkLEPMjgA4E4fvp2BfonKPVTxwzVBcY6WuyjdHcHNTgOFgO4gABDCeBIcv10DLVdD3fkwiuGh7xjEjoNsME5CwxDGEAwIDaEyGS+TBwRbjoiTxMhTklAsEiUDK5T0CFVcYk7GKi+S55cIEACBJEiSyev8jRNzj58EiakwwhO9wj2cCGKSmJJMUv73zPOIGAQQCcaDckpOi3Oi9uS1B3zXsmvsw+yy7wq7zZb7NtlxdjI7yY7nNOp0ORkPCc7jmO8cnwvMJeZa5n6mnVlhbvT5zecms+izmomvSTJPMvd85jNXmIvMHJ/HfHMegl/M1wq3WXqWPkufp3+ml9P30tVh+i96Lb1K30n/kr6YPkfP0tUHbpgvwa8kjLvNT4dFWB2WslkOi7KoFmXRLMq6ybpinbMIq8MiLGXzw7hLAgA=",
     "guide-a1-2": "data:image/webp;base64,UklGRmQDAABXRUJQVlA4TFgDAAAvF8AEEM1VICICHgjwGx0FAIDf/33btm3Y0G2bR4uCKgAgpIKS0w0AIAEAyW0AAABQBZprcbdOdQVA3B0A0JIo2lS529Xb99rb27Z93/v/e68CAOCBkCQgAAAAnP/chwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAStB0IOwwAAAHD+lxUFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQ2HsgBkiYKgAA5//N1T1sQAAIBAAAAAChBQAAABAAALBgAwBoAwEAAAAAAIAgwI93C9CdZpI4pflXqsc0Z2wIgDCA/664+fxfcaXtzuX5zvfeNv9/tBktRitjk9FitBnJfcY9RpuR3OXN5Zm4U3Vf5+lGvTSrr+f1uvWr9Gv0W/QN6036n9vWr6RfTl+nN+mywWuTfpOXOk+KexCqzpn3PjjPaT7tE+2DtY+tHbdmqjk0IZpV+2VtlDZJm9FWNKY5tBQPijMIQHBfBFsMOXkJP6ETg8Q3C0MsCD8RWkwSmjja4mtCE0FOEcEEAxBsAEOEFpwAAcW8IqwwiaWFIWxFdiJlkauoTOQseAsigL8QwhA2AOOn+RwD8z2WhSU3yjAQGAIQYxAwCEKCDY8AxxiFhtmoTQoWXlkUKkDMQGTHGqpLbdRQW8pQgwDkN2eXulgTYhIReAAJoYBzcmFcWi4e54c7KqWOU8OVLEyQTGIaDAwgYRAwDFbGhMyNQlUaqIw83FEy2iwHgAASQhSjeN/0452RfvTNwCzENz54zODDbrABEECMYEzNGOPQ4YeOcYi3WUQhFOYwBRAMAWIMAagQijgta4sSwEFGiiMLQOgHQAAJgymoeCuoSqsap+pTKQoUUxHFVESRKk05U04VKAYQgyISllQJyyk5SnpJa0kkJ3+T46SXdJKNyTOT5UmHBAUIKMPvjMucrbQLs/OzDfuHbc3OzC7OLrIt+4vto2xml86urq3YITvkYvgFZbkN+d7i6xEfu9s6YB2udTDr7ax91uFa+2u9XOvVrDdrvT6rO+sxSx6yHvDxlK8h35ZbxN8JP3t8PuG9q7k9s8fcYfY0d2b2mNvMLvMZ8wXzOXOL2cnsMKXD+x6fJ/xE/AGWa8BFc/w75tAcPodojiTgYrkC",
-    "guide-a1mini-1": "data:image/webp;base64,UklGRloCAABXRUJQVlA4TE4CAAAvFwAEEM1VICICHgiAFtwGAID3L3e5u+ribjnt0i5NUmKhDl3bqttgzNgaTBUAAAAAAAAAAAAUgo4qtKqNbKUFttROs+x60m5rkrtsSV0ut93P3d2/rJoAAHgg5AQAAAAA538LAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL0HQg4CAAAAcP73iQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAW2QZ46KYbNMLiDQFMJvxWdamqx8SHAEwgAJE9OrV84XP6AIQIGEMAArpcRW99utygcYuFBzAOMaSW3ezkNP8gE2BynmpaWHgQImBEAAjeGJznkIs0sWYIgQJ0nUrKUWPgBvgf0ms6Z28vZ6GSJgHEbXQTSZEWR53jVHKNGwKAUfmQ0vsYKwILWkJWhqfklc00AyPwcaiy3074EZdPHPxqC5hZIj0iZkmIi1toMHfNxMDjEUIclSlxkPLPhFVyzSaplOIYXI7eDBrU7RfOQiSYmohef5uWox+3GOHWbG38RXHL19ZstHgwg/FhmSKcIHeYzRdNbG0hG4dDY1P7l2YYw6KWKUSCEb3ohpcdk06GCMnPc+QpzpszD2AbZl6y8kiIZPOszTUPq/3BhiXH2rxi81A8Xi/YmtU2TQyeOECID4YWRUAIICGjoIw8TwCiOIvz7tqc9LSsZqbhGXAz36wBhifHGsqsTHpYEAAiohBYX9uzMWR0vkdzfqqDP3Os8nIpU5jEUCCAewJNlre8hkGzK8/uwmSsOO/PxpYaBgQwAg==",
-    "guide-a1mini-2": "data:image/webp;base64,UklGRkICAABXRUJQVlA4TDUCAAAvF0AEEM1VICICHghgF9sIAIDvfy+pLmnWNr31zp0x6/TKlgEAAAAAAAAAAAAAAAAAAAAAAAAAgN5Ze21u7tq1urutqa15SfPy/2lqAAA8kJYgKAAAgPN/f5VzAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAyI4HQhKEAAAAcP6zJQkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjPRa7K/n77P+774VyAYIAQjBSUMITGERlDAMFG30c/774W8zgxjyNLvYtJJx6Jr59rsp5IAYwAUaU+904zTfk10zXRZGLeZbLSH/1lMQuWYwYQoEIBS04x+Tpgp6QxZJYwF3aRb23QvrdWAAOOLA4PA6rG9OJAc8U99xmlBciwgJogKWMBBEi6rWer1+1QDqmSK1s5GFBz1KakEBrAJJqv+fxeuzFo+5JmyiFATZcTD/EiPh6UArFW8MJOjSS8CZwQHUaJmkQWtWEL8dPAp2kBXYhkcjiEgIrj0m299AjTTbt9spt8bYNTOwGBGXYwgBFQW7azmeeRzXoZS8CZaUDJdtLBRgNOiJQZY/2Y8ZKxHiZem1UCsvmnAwwHEODIWIzMGOUUWzZmUkxYIMt+YxAgDDihDShCGxz9aCM0aiMAAz6m9Oqy+qZheAMMQIEjAWoMFyjnlfX2X4UAI5CLb24cAWFA7aZDJ+1mtw0Z5wntHAXZGdcMrd8U4ITwuEnU7nKbUW4tanf5HAXQhLlMAFEBAA==",
+    "guide-a1mini-1": "data:image/webp;base64,UklGRkYDAABXRUJQVlA4TDoDAAAvF0AEEM1VICICHgiAFtwGAID37665XNstl3RbuiSzlBJnNrMoxbpmKRi2AQAAALApoJQ1NgwIBACghlUXWzMNW6FbdKa6Jtq7tDh61/5za5c2yY9/9/9lBwAAD4ScAAAAAOD8bwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACg90A2cgAAAADOP30AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAs/NADJfgRgAAzv8b0R0HwAEoAAAEKLAAAAAAAABkAKAFAAsAAAAAYIACQADAIBRwAHKvaeVPgZPMnwR/JTZAiIEDBAAYEABDysPlH+G/xKZxXuR9hSO8zPFKx+scSxxvOFY4Qou8a5wlNpGXNK/zvC2wh2eyq22Psadrf6R9gT00z1uaV5EXAHBCbBzR/3v0f6sfrb6n/oN+QB/QgY7oAWLjwAkwZDQONE5pZtpW2vfWcNo5zaS1WjPSXNqA5tMYjQNCCAAfl2hizXyMRnTAFg+GfMU22ujAAwJgiAAgcNBCLerP3zJiKPoQGxUT6MXPp/Y0woHfAAIEBrfZalaj+uglIjl54GQl2Uw1d0JuBBFgyrf4HLtxARYAHxj1qBcc4xIbXfiIIzFGRZAuMCxD5JqJQG8+SDVs+KCwo7kQRKHiZiSGO/ZhNGfjeOgbZ/GgYHSJYCA2focFChHqyGBk4NE2Ns4ao8FGlckGgUCEAn9cwsbFUBCHDAQBKTwbc4jHuTGMhevQ5D6mZaqZLIq5gtOcNn3cijwKIzMkAETcRnHy4kQjEYtMUis3JvJEJGNK0iInhPRalJYceUKeXskjBgEAjjBG7k1enhRX4hOzhV8lHXJMdIKJSFIrMyvFyezJXUt0IDAAfH49yuMbpSZUj6eeU1kre6pp1XJ1pDpVKVMPpwpTc1O5qfEp4NujPH4BlB+T2wafn5jBJlOfCdfs2tyZub2b7TWdmRIzynRn/ppZY1Yz15kbfJrcKD+UxyHXMh8lLiVG8I5RYWxq/JlxsDf0/bG/jS8zKjPeM94ySgxe4lLm45Ar5cF4Eu6YL4s1PGFZLHdWnzWwRWz1slyWxTphcYsVYL4Id8YT",
+    "guide-a1mini-2": "data:image/webp;base64,UklGRiADAABXRUJQVlA4TBQDAAAvF4AEEM1VICICHgjgGtwGAIDv/Zdkl1iSxlyFtFltG2TtZjUoYJSNKgUAQAGAdXIFAAAAbbHE2hQFigHaFQAAgOWK3NZqzzSRtO3d3f333rVJAAB4ICVLQAAAAOf/9hcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACIbjwQchgGAACA87/vBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAErFAzFAwlQBADj/b64TTcADQBAAAAAABAMAAABAAADA8gcAALUgAAAAAAAAEAIcXi2gSztJnLLczrR/GW4JWAgAA5gacR3wP+JK3My1x02e7d8d9v8Nm9FkpDZjmyFNxhZjK+Mb4zvDZmwz0k2eazwSNwbn6nr4ytPG56u1VSuq5dRH1bLqU+pzap1apT5UvacaT71LraTWqA1KvvBU5cHgDBBn48599vtnfOfuX0tH6STPk05lr/I+6SuvyAvl5cpr5YDUpOLOIDPcK84ACGFC9DoFREiECYmJ3ISaADE/8WqLt1u82WKeyCYSTkwICAGEGiIEBCdAEKEI00InkLAsFogaQYmAEBBEEIAxglEUCADjTpzohlsCxMiJgQQEYELBHAVTgBQGmZEMcQsZRsH4CABMMEy8NotjabO4aZjqKI38KBozisPAACEAYQApASAYKI/KUsHMKI0S6seCqY/no4hgjCIBMMYAGECEi/gj3eiW8/AegTAICQZxL7wAU0JcRS96xW3cl79xGUOBidBHDAQwjSEZWHixIbAhA0kQCQOYYDCd8jTTJl23rl2dm2Y6BS08DWumBXgkEK1oYovKVuyI7a39P1uzaW3KBjvDLrOL2c/YxCZaCADTMT8PfIvP0qzyWdas8rbCrNhWxZY1KzvLZ8WsWVsvbys/y2c98C0xP0xrfl0+Orzv8LbLbDF/2Tzb5u+ZJ2eezjybeWLzkLnHlP2ZR8wfzD3mDm8d3l0+NL/Mn8fnMa9tXloc8pPjgONpn6PN0eJI2xzS4mjzcsyrxyfzB2iuI776XB5vuIz1uUyM+NJcAQ==",
     "guide-bambu-advanced": "data:image/webp;base64,UklGRv4CAABXRUJQVlA4TPICAAAvF0ADEM1VICICHggAEtsAAIC7/+8nn0S7LqOTStfNNgMAAAAAAAAAAAAAAAAAAAAAAAAAAGpjxYB2rUnbVZusSZLP/307CgDAAzFaoxMAADj/79z3Nq0SUQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAjVXmv9xwMp2GJcAQA4/zP3bbbrW8AHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASts2yRsPpPAIbwAA4PzfB1CALgAABcAAAAAGBQQAAAAAVwCgAAAAAAADAAAGHAYAAAUA+C8ZjO/J79fP4OhXezocz0/1DFQkIACgoLIAnEEAWMu7X/gqsy/tzOc3flXzSG+er1/fPb3+dkInplPTj9VPqz1dOq0eN500fUmkx9Xpf/v5OPvt+tsvt6sfeEY8TN32l/d98f6/qtdnDU5/FURFpmJT7s7UeWTqct/USCqeVd7jv8Lnd8nzR/nmzuVG0JPU+yPFvFL2iK1gG5GkZyIz8WdFzUqQiZoVlYlTEmXibytye6S3H/FmRWTC4Lgi0q6Vaj3SagwBiU3SEU26NpqYNiRhFUYck3DCJJgEAUAIw2thggQTKAi6VbTytR1xgDNKBj8jyAhbCkpJIAAcvAUK/y7y8wv//mFBsBiGVKXdEuUrbDHhYQIXCCEEMICyCWjJ+63/8yf5+BQdF9aypUl0sMIkLAhGEADKlthuFAO0oICgtekJvS3qONXn5bQPggkNNmKZWIm1cSq2RS2Dhfi07IUBFfzfAJAAlDOyl5fs7a29HITiIQz9MESMWxVBqE5VyLFDoWpoEAAWxEA75cNzqqfX0OkxmIxoJ6wJGY8RjGTCZMQ2Y5LROi2jdVpG63TJ2G0GgAxyQXKACziUnC5Oo8fogfYQxwEHOVgHOP8kF8UBLojRfHL+c91/ugvdR91b3dt0Z/b+YWe6r2zsnene2f9N+yn1b+l+L91rbb9W9vp2ry97zXuvD3u9u9bMua7MnK+Zc83d7wN/",
     "guide-bambu-calib-mode": "data:image/webp;base64,UklGRigDAABXRUJQVlA4TBsDAAAvFwAEEM1VICICHgjQEhsJAID3Z2bSNJc2u82qAjgOAAAAAAAAAAAAAAAAAAAAAAAAAHcAwAEcgDtLbaVt00mTyf//p6cAAHggx11QAwAA5//7v7taXQ0LwQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADD0GBcdVf1Pg/EKIxtBADg/L/3p7lmLR3HAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAGDVblqTt80AM0/AEAADO/3nB8O8AAAAggOAAAAEAACAAAAAAAAAOMAAAgEAAAAAAgK8NDAHgsua75stTJUZkEAAFoAAUgBUFwAlUSSAAIv+9/jg+iE+imQZN9OLoxZf2dKA9TdFEO5qSJnpx+un5YG4zV+Z6cJ8ppjL1lFL+9Sj/epanAkUUokiLtTLF3JmL5QI3sAohTMyThlhF1knKSBimxGEkEivIihSECIgSgwILKJQIsZVkX3LoTVtN21/Z9eaNWNObt5Jdb9reNCQSECWmMGAhANRfwrKprqt2Xn3Mq/a6apbNdtnZZtms11257sr14PsLQDDgvwKgqs1t8z7/2tx3ze3P9r6pl121HqrHoVoP35Zd+XiIrycqACMY8PQwQvqYXQ5v+t3sMi0sbWfj5mQaJ+Nm8tieTOMwD4MGwFUFeEEAjBAQBbXI01k+XgzHi/NhcZkW/bTIu394WqT92XV/dtsvHtuZJABNCEQpACM4kKIEJ8aEcRuoRWghw5ATcxukDdrCtaAEoGAIgEWFCIVJYgpzIITCQYspCDQ4hCrgRRVDYFIIAIImRGgAfK/iXb5KBQrghVUGIweBgpHVpBix1+Hy7cfPp++/Xw5/d8XjAQp4UWQk2AC7o0dCLvj9VP//2F/u2svdel6F5xP1Ap6EwFpkUfZW9syeWPtiT+yR/av757jsz++P/XX+v7+/bjt1G5+vdbpe1sNBeSsv5an8UTmII5yFOTZzbBzG6T6Xczxdz7/z+/k83053up5hN5/cpr+Z58xLeE/83nlcmCvTxXTMjbHEDMyDsYFZUjK3lunGaa7jNCmZe0yvc+cx8gsA",
     "guide-bambu-devmode": "data:image/webp;base64,UklGRg4DAABXRUJQVlA4TAIDAAAvF0ADEM1VICICHgiAEtsKAID33t3lTlKrreu07TZjHQMAAAAAAAAAAAAAAAAAAAAAAAAAAGCa6tZZF+2A8H+btrnLvXspAADggRht4QkAAJz/d+77p4oBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKQ22z0eiFEThAgAwPl/75+9UiVwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFLtzjwPxDALUAQA4Py/HyCA3gIABIADAAA4CDAAAAAAeAEAAQAAAAAcAACwwCAAAFwAADuT+fjz/Pj+O/zvI9z+7b/P13iBSgQqSWALkIAQICTAQsq+NrVdvibhrP81/1zzMX/6XPz+1OPfXdM9NaUmmZpR86rpth6qxtQ9NaJGUnfUuGpGPa1aPP7q/f+33p5PvWw/B3xwvdXfn+/Vz/9T398fN7f7DM85Vo5OjskcSE4vckiOkaM4po6Vc5t1RnMd+/Vx4P71yD7ejp31ruQNEGcSrpXuunL2kq4TJlFCSYwJmIhJzxI0kayIFZOJmxV7rmTnip0VnRVCr5EkIvF7pd2Jr0jFVHQSQxzJiEiEQBsgWFHbkES1oSSqhQBomAAiCUlgAgMAWxoEhiBBkL1uRlnkrUEptlwhaJge5n2gYiB0DyyIhBZ9BOCKIJDI8aomyrWoMGJRexhoUIsTCQKNnqCACiCJOCMCFKDATOUTEgAJzTUCuOVDLBFHtAAQECIAgm4GtxI81san0RSAABJReDCwABJaXFSrPCIAV2gJQuIS/oc6cUokgBIWWWCFvYqusMha2Vw2Zx2LyQKLycLMMhuSDbF9F5sgmU28mAFexFAMMVrGxGQyBTOIKZIpGMe4ZFwNbaeLCe14fQWdjleK7drfg/4ctBvtxumGPqfN2hLN2qfoI31q+xwt2th21K7fd+/fT1f79Lant9391/3Ttr8Xfe70e+fcvfNVOfe3+1Y999u5m33u2rmr7lv2uUv7lt131X1L+y5z7sdxyzl3fXo39teXc3/s76M+AQ==",
@@ -10363,25 +10361,25 @@
     },
     {
       "kind": "guide",
-      "fileName": "A1mini标准版2.png",
-      "path": "assets/guides/A1mini标准版2.png",
-      "remotePath": "presets/assets/guides/A1mini标准版2.png",
+      "fileName": "A1mini标准版2.frame.webp",
+      "path": "assets/guides/A1mini标准版2.frame.webp",
+      "remotePath": "presets/assets/guides/A1mini标准版2.frame.webp",
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "820b73fa52c65f5b66e12ddd1b8c55cb9a971852f0bff308bcfcb99ae10ef66b",
-      "size": 44361
+      "sha256": "a343a2685d9273ae4c4ecc9ed9b4584fd47377f253c6149df3ef20ae999bd2e6",
+      "size": 44550
     },
     {
       "kind": "guide",
-      "fileName": "A1mini标准版1.png",
-      "path": "assets/guides/A1mini标准版1.png",
-      "remotePath": "presets/assets/guides/A1mini标准版1.png",
+      "fileName": "A1mini标准版1.frame.webp",
+      "path": "assets/guides/A1mini标准版1.frame.webp",
+      "remotePath": "presets/assets/guides/A1mini标准版1.frame.webp",
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "c890423d1acaf830c9cdb01937e5d61ec27f12767a93b0af5ff205df845a9353",
-      "size": 171859
+      "sha256": "ba1837d3105157147ac7627d9c4fa7d860c3a79caba01f94275a145b775cfba1",
+      "size": 223358
     }
   ],
   "generatedAtByFile": {

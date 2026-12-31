@@ -553,13 +553,15 @@ variants = ['guides/A1标准版1.png']
 id = 'guide-a1mini-2'
 type = 'guide'
 name = 'A1mini标准版2'
-path = 'guides/A1mini标准版2.png'
+path = 'guides/A1mini标准版2.frame.webp'
+variants = ['guides/A1mini标准版2.png']
 
 [[assets]]
 id = 'guide-a1mini-1'
 type = 'guide'
 name = 'A1mini标准版1'
-path = 'guides/A1mini标准版1.png'
+path = 'guides/A1mini标准版1.frame.webp'
+variants = ['guides/A1mini标准版1.png']
 
 [[groups]]
 id = 'open-with'
