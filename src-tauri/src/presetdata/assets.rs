@@ -1249,7 +1249,7 @@ impl Assets {
     /// 与 id 撞车同一类，早拦早好。
     ///
     /// 1. `id` 非空、**大小写不敏感唯一**（客户端按 id 认组）；
-    /// 2. `name` 非空（界面上要显示的就是它）；
+    /// 2. `name` 可以为空（界面兜底显示 id 或占位）；
     /// 3. 每个成员都指着真资产、同一组里不重复（**空组合法**：先建组、再拉图）；
     /// 4. **一张资产至多属于一个组**（归类只能有一个答案）。
     fn check_groups(&self) -> Result<(), AppError> {
@@ -1278,16 +1278,7 @@ impl Assets {
                     &[],
                 )));
             }
-            if g.name.trim().is_empty() {
-                return Err(AppError::corrupted(messages::text(
-                    "ui.presetdata.assets.186",
-                    &[("id", id)],
-                ))
-                .with_detail(::postprocess::diag::messages::text(
-                    "ui.presetdata.why.display_is_face",
-                    &[],
-                )));
-            }
+            /* 空组名是合法的（2026-12-31）：先建好一个组不命名、再往里拉图，界面兜底显示组 id */
             /* 空组是合法的：先建好一个组、再往里拉图，是正常的整理顺序 */
 
             for m in &g.members {

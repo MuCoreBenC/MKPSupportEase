@@ -61,6 +61,9 @@ export const MOCK_GUIDE_ASSETS = [
   { id: 'guide-bambu-devmode', path: 'guides/bambu-devmode.rendered.webp' },
   { id: 'guide-reslice-plate-menu-dark', path: 'guides/reslice-plate-menu-dark.compressed.webp' },
   { id: 'guide-reslice-plate-switch-dark', path: 'guides/reslice-plate-switch-dark.compressed.webp' },
+  { id: 'guide-bbs-support', path: 'guides/bbs-support-settings.frame.webp' },
+  { id: 'guide-bbs-support-material', path: 'guides/bbs-support-interface-material.frame.webp' },
+  { id: 'guide-bbs-glue-contact-region', path: 'guides/bbs-glue-contact-region.frame.webp' },
 ] as const
 
 /** 一张引导图在演示数据里的"版本"（`AssetState.sha256` 与目录条目共用这一个） */
@@ -136,6 +139,136 @@ export const MOCK_TUTORIALS = [
       { text: '把这一项改成该模型主体用的那一槽。' },
     ],
     pages: [],
+  },
+  {
+    id: 'support-guide',
+    name: '工艺页 · 支撑设置教程',
+    title: '支撑设置教程',
+    lead: '不需要导入 BBS 工艺预设，打开模型后在支撑设置里改下面这几项即可。',
+    note: '开启「仅涂模型接触区域」（MKP 软件里：参数页 → 涂胶）：只改下面这几项，顶部接触面层数 3 层。它能识别哪一层需要涂胶、哪一层不需要，层数多一点更好打印。\n关闭「仅涂模型接触区域」：顶部接触面层数 1 层，还要把「支撑/筏层界面」改成打印用的耗材（例如 1 PETG），并勾选「界面材料不用于主体」。',
+    profiles: [
+      {
+        id: '0.2',
+        label: '0.2 喷嘴',
+        sections: [
+          {
+            id: 'hybrid-tree',
+            label: '混合树',
+            items: [
+              { key: 'enable_support', kind: 'check', label: '开启支撑' },
+              { key: 'support_type', label: '类型', value: '树状(自动)' },
+              { key: 'support_style', label: '样式', value: '混合树' },
+              { key: 'support_threshold_angle', label: '阈值角度', value: '30°' },
+              { key: 'support_on_build_plate_only', kind: 'check', label: '仅在打印板生成' },
+              { key: 'support_remove_small_overhang', kind: 'check', label: '移除小悬空' },
+              {
+                key: 'support_interface_filament',
+                visible: false,
+                label: '支撑/筏层界面',
+                value: '1 PETG',
+                hint: '不开「仅涂模型接触区域」时，改成打印用的耗材（例：1 PETG）',
+              },
+              {
+                key: 'support_interface_not_for_body',
+                kind: 'check',
+                visible: false,
+                label: '界面材料不用于主体',
+                hint: '不开「仅涂模型接触区域」时勾选',
+              },
+              { key: 'support_top_z_distance', label: '顶部Z距离', value: '0 mm' },
+              { key: 'support_interface_top_layers', label: '顶部接触面层数', value: '3 层' },
+              { key: 'support_interface_spacing', label: '顶部接触面线距', value: '0 mm' },
+              { key: 'tree_support_tip_diameter', label: '尖端直径', value: '0.1 mm' },
+            ],
+          },
+          {
+            id: 'normal',
+            label: '普通支撑',
+            items: [
+              { key: 'enable_support', kind: 'check', label: '开启支撑' },
+              { key: 'support_type', label: '类型', value: '普通(自动)' },
+              { key: 'support_style', label: '样式', value: '网格' },
+              { key: 'support_threshold_angle', label: '阈值角度', value: '30°' },
+              { key: 'support_top_z_distance', label: '顶部Z距离', value: '0 mm' },
+              { key: 'support_interface_top_layers', label: '顶部接触面层数', value: '3 层' },
+              { key: 'support_interface_spacing', label: '顶部接触面线距', value: '0 mm' },
+            ],
+          },
+        ],
+      },
+      {
+        id: '0.4',
+        label: '0.4 喷嘴',
+        sections: [
+          {
+            id: 'hybrid-tree',
+            label: '混合树',
+            items: [
+              { key: 'enable_support', kind: 'check', label: '开启支撑' },
+              { key: 'support_type', label: '类型', value: '树状(自动)' },
+              { key: 'support_style', label: '样式', value: '混合树' },
+              { key: 'support_threshold_angle', label: '阈值角度', value: '30°' },
+              { key: 'support_on_build_plate_only', kind: 'check', label: '仅在打印板生成' },
+              { key: 'support_remove_small_overhang', kind: 'check', label: '移除小悬空' },
+              {
+                key: 'support_interface_filament',
+                visible: false,
+                label: '支撑/筏层界面',
+                value: '1 PETG',
+                hint: '不开「仅涂模型接触区域」时，改成打印用的耗材（例：1 PETG）',
+              },
+              {
+                key: 'support_interface_not_for_body',
+                kind: 'check',
+                visible: false,
+                label: '界面材料不用于主体',
+                hint: '不开「仅涂模型接触区域」时勾选',
+              },
+              { key: 'support_top_z_distance', label: '顶部Z距离', value: '0 mm' },
+              { key: 'support_interface_top_layers', label: '顶部接触面层数', value: '3 层' },
+              { key: 'support_interface_spacing', label: '顶部接触面线距', value: '0 mm' },
+              { key: 'tree_support_tip_diameter', label: '尖端直径', value: '0.1 mm' },
+            ],
+          },
+          {
+            id: 'normal',
+            label: '普通支撑',
+            items: [
+              { key: 'enable_support', kind: 'check', label: '开启支撑' },
+              { key: 'support_type', label: '类型', value: '普通(自动)' },
+              { key: 'support_style', label: '样式', value: '网格' },
+              { key: 'support_threshold_angle', label: '阈值角度', value: '30°' },
+              { key: 'support_top_z_distance', label: '顶部Z距离', value: '0 mm' },
+              { key: 'support_interface_top_layers', label: '顶部接触面层数', value: '3 层' },
+              { key: 'support_interface_spacing', label: '顶部接触面线距', value: '0 mm' },
+            ],
+          },
+        ],
+      },
+    ],
+    steps: [
+      { text: '打开 Bambu Studio 并载入模型，切到「工艺」→「支撑」，打开「高级」开关。' },
+      { text: '勾选「开启支撑」，类型选「树状(自动)」，样式选「混合树」，阈值角度填 30°。' },
+      { text: '勾选「仅在打印板生成」和「移除小悬空」。' },
+      { text: '在「树状支撑」里把「尖端直径」改成 0.1 mm。' },
+      { text: '在「高级」里把「顶部Z距离」改成 0 mm、「顶部接触面层数」改成 3 层、「顶部接触面线距」改成 0 mm。' },
+      { text: '其余参数不用改，直接回到预览重新切片。' },
+    ],
+    pages: [
+      {
+        asset: 'guide-bbs-support',
+        caption: '支撑设置面板：红字几项按上表改（截图以 0.2 喷嘴为例，0.4 喷嘴相同）',
+      },
+      {
+        asset: 'guide-bbs-support-material',
+        caption: '不开「仅涂模型接触区域」时：把支撑/筏层界面设成打印耗材，并勾选「界面材料不用于主体」',
+      },
+      {
+        asset: 'guide-bbs-glue-contact-region',
+        inline: true,
+        caption: '参数页 → 涂胶 → 仅涂模型接触区域',
+      },
+    ],
   },
 ] as const
 

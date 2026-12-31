@@ -953,7 +953,7 @@ export default function AnnotatePage() {
         used.add(x.a.id)
         return { a: x.a, role: x.role, no }
       })
-      out.push({ key: g.id, name: g.name, items })
+      out.push({ key: g.id, name: g.name.trim() !== '' ? g.name : g.id, items })
     }
 
     /* ② 剩下的没进组：仍按老口径把浅 / 深配上对，接在台账那几组后面 */
@@ -965,7 +965,8 @@ export default function AnnotatePage() {
     }
     for (const [key, items] of rest) {
       const name =
-        items.find((a) => a.groupName !== null)?.groupName ??
+        items.find((a) => a.groupName !== null && a.groupName.trim() !== '')?.groupName ??
+        items.find((a) => a.groupId !== null)?.groupId ??
         (items[0]?.display ?? key).replace(/[（(]\s*(浅色|深色)\s*[）)]\s*$/, '').trim()
       out.push({
         key,

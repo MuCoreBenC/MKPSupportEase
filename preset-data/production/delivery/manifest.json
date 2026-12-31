@@ -1,7 +1,7 @@
 {
   "manifestVersion": 3,
-  "channel": "stable",
-  "updated": "2026-12-31T10:15:24Z",
+  "channel": "production",
+  "updated": null,
   "minimumClient": "0.0.6",
   "version": "",
   "assets": [
@@ -409,6 +409,33 @@
       "relativePath": "assets/guides/A1mini快拆1.frame.webp",
       "sha256": "62911938e79a0c663c3df48837492b33d5836f9fa651965dc472fd890a796830",
       "size": 345766
+    },
+    {
+      "id": "bbs-support-settings.frame.webp",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bbs-support-settings.frame.webp",
+      "relativePath": "assets/guides/bbs-support-settings.frame.webp",
+      "sha256": "aca126969ae9e69b326c932b9e89fbdc39a09242861d33efe0b076fb3ccce56d",
+      "size": 125006
+    },
+    {
+      "id": "bbs-support-interface-material.frame.webp",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bbs-support-interface-material.frame.webp",
+      "relativePath": "assets/guides/bbs-support-interface-material.frame.webp",
+      "sha256": "2cd50090c9dc95f2ff1228cb24bfa9866cfa360e16d3b40d4e74fcd40a2c9868",
+      "size": 20372
+    },
+    {
+      "id": "bbs-glue-contact-region.frame.webp",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "bbs-glue-contact-region.frame.webp",
+      "relativePath": "assets/guides/bbs-glue-contact-region.frame.webp",
+      "sha256": "ee07118731ea89a8c12df351bd21b6c7a6b9b0e0121c270ac06f93b383314bb5",
+      "size": 98560
     }
   ]
 }

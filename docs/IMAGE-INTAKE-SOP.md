@@ -69,6 +69,9 @@
 | 2026-12-31 | `.scratch\5\IMG20261229135636.jpg`（原 `vision-calib-02-home-z.jpg` 同字节改名） | `guides/source/vision-calib-02.jpg` | `dec21e4897429f1f10dd3f50be24faee9524239d560dc3e0bb2b26319d56916c` |
 | 2026-12-31 | 原 `vision-calib-03-photo.jpg`（`.scratch\5` 无对应照片原件） | `guides/source/vision-calib-03.jpg` | `bb3bcb46aaebc797291c21508ba9394596f11bce7e2eb3b3e3eb47ff20c430ad` |
 | 2026-12-31 | `.scratch\5\image copy.png`（原 `vision-calib-04-pick.png` 同字节改名） | `guides/source/vision-calib-04.png` | `6da174c6a0d2f1ab6a746e9220a96a84174b447b99e5574a4de6caa2d59de997` |
+| 2026-12-31 | `C:\Users\WZY\Downloads\Snipaste_2026-12-31_18-46-56.png` | `guides/source/bbs-support-settings.png` | `3112754727b2274e6bdc2d3173df400d1eabf104e154e9ee84f5d85241271e8f` |
+| 2026-12-31 | `.scratch\image.png`（支撑耗材面板截图：支撑/筏层界面 = 1 PETG、界面材料不用于主体） | `guides/source/bbs-support-interface-material.png` | `741254e0759260a14d557a821aecddbcd783787480bff1ae3496bd7190514ae2` |
+| 2026-12-31 | `.scratch\image copy.png`（MKP 修改参数「涂胶」页：仅涂模型接触区域开关） | `guides/source/bbs-glue-contact-region.png` | `6d2d87a56c4a7cf1e52fdbb776ca23ac40ba413a3329767732efa381d921a166` |
 
 > 2026-12-31 归档时清掉了旧 `guides/source/vision-calib-01-slice.png`（1080×738，
 > 是 `.scratch/5/image.png`（1154×789）的缩小重存版，不是原图）。以后不许再发生。

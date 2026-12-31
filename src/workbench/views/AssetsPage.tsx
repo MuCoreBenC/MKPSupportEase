@@ -207,6 +207,8 @@ export default function AssetsPage({
   const [nozzle, setNozzle] = useState('')
   const [layer, setLayer] = useState('')
   const [q, setQ] = useState('')
+  /** 资产库排序：默认（台账/分组顺序）/ 按时间（新→旧，用文件 mtime）/ 按名称 */
+  const [sortBy, setSortBy] = useState<'default' | 'time' | 'name'>('default')
   /**
    * **分组轴**（2026-10-16）。三态挤在一个字符串里：`''` = 不过滤；
    * [`UNGROUPED`] = 只看没进组的（"一起拉进新建的组"那一步要用）；其它 = 组 id。
@@ -662,14 +664,33 @@ export default function AssetsPage({
       if (at === undefined) byGroup.set(a.groupId, [a])
       else at.push(a)
     }
+    const ordered = (arr: typeof listeds): typeof listeds => {
+      if (sortBy === 'default') return arr
+      const copy = [...arr]
+      if (sortBy === 'time') {
+        copy.sort(
+          (a, b) =>
+            (b.modified ?? 0) - (a.modified ?? 0) ||
+            a.display.localeCompare(b.display, 'zh-CN'),
+        )
+      } else {
+        copy.sort((a, b) => a.display.localeCompare(b.display, 'zh-CN'))
+      }
+      return copy
+    }
     const out: { key: string; name: string; no: number | null; items: typeof listeds }[] = []
     list.groups.forEach((grp, i) => {
       const items = byGroup.get(grp.id)
       if (items !== undefined && items.length > 0) {
-        out.push({ key: grp.id, name: grp.name, no: i + 1, items })
+        out.push({
+          key: grp.id,
+          name: grp.name.trim() !== '' ? grp.name : grp.id,
+          no: i + 1,
+          items: ordered(items),
+        })
       }
     })
-    if (loose.length > 0) out.push({ key: '', name: '未分组', no: null, items: loose })
+    if (loose.length > 0) out.push({ key: '', name: '未分组', no: null, items: ordered(loose) })
     return out
   })()
 
@@ -913,9 +934,23 @@ export default function AssetsPage({
                 { value: UNGROUPED, label: '未分组' },
                 ...list.groups.map((g) => ({
                   value: g.id,
-                  label: g.name,
+                  label: g.name.trim() !== '' ? g.name : g.id,
                   note: `${g.members.length} 张`,
                 })),
+              ]}
+            />
+          </div>
+          <div className={v.field}>
+            <span className={v.fieldLabel}>排序</span>
+            <SelectField
+              label="排序"
+              size="sm"
+              value={sortBy}
+              onChange={(x) => setSortBy(x as 'default' | 'time' | 'name')}
+              options={[
+                { value: 'default', label: '默认顺序' },
+                { value: 'time', label: '按时间（新→旧）' },
+                { value: 'name', label: '按名称' },
               ]}
             />
           </div>
@@ -1115,7 +1150,11 @@ export default function AssetsPage({
                   const thumb =
                     (a.kind === 'image' || a.kind === 'icon' || a.kind === 'guide') && a.present
                   const tip =
-                    `分组 ${a.groupName ?? '未分组'}` +
+                    `分组 ${
+                      a.groupName !== null && a.groupName.trim() !== ''
+                        ? a.groupName
+                        : a.groupId ?? '未分组'
+                    }` +
                     (a.machineId === null ? '' : ` · ${a.machineId}`) +
                     (a.buildState === null
                       ? ''

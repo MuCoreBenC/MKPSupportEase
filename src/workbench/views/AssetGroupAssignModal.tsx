@@ -114,7 +114,7 @@ export default function AssetGroupAssignModal({ open, count, groups, onClose, on
           </option>
           {groups.map((g) => (
             <option key={g.id} value={g.id}>
-              {g.name}（{g.members.length} 张）
+              {g.name.trim() !== '' ? g.name : g.id}（{g.members.length} 张）
             </option>
           ))}
         </select>

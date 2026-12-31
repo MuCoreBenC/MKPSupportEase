@@ -81,7 +81,9 @@ pub use registry::{
     UiComponent, ValueType,
 };
 pub use resolve::{no_overrides, Layers, Level, Origin, Overrides, ValueOrigin};
-pub use tutorials::{Tutorial, TutorialPage, TutorialStep, Tutorials};
+pub use tutorials::{
+    Tutorial, TutorialItem, TutorialPage, TutorialProfile, TutorialSection, TutorialStep, Tutorials,
+};
 
 /// **测试专用的**仓库预设根：`<repo>/presets`。
 ///

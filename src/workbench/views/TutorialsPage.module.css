@@ -293,6 +293,61 @@
   min-width: 0;
 }
 
+.itemFields {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.itemLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 104px;
+  gap: 6px;
+}
+
+.barRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.barRow .inp {
+  flex: 1 1 180px;
+  width: auto;
+}
+
+.barSel {
+  flex: 0 1 170px;
+  width: auto;
+}
+
+.barId {
+  flex: 0 1 170px;
+  width: auto;
+}
+
+.visWrap {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 5px;
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.visChk {
+  margin: 0;
+  accent-color: var(--accent, var(--w-primary));
+  cursor: pointer;
+}
+
 .pageFields {
   flex: 1 1 auto;
   display: flex;

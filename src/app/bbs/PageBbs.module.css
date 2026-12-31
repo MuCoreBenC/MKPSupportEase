@@ -15,6 +15,7 @@
   --bbs-btn-hover: #454545;
   --bbs-focus: #6a9fff;
 
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -33,30 +34,20 @@
   --bbs-focus: #00ae42;
 }
 
-.bar {
+/* 置顶/小窗两枚开关固定在右上角，不再占一行 */
+.gadgetsDock {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 2;
   display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--head-h);
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--bbs-line);
-  background: var(--bbs-panel);
-}
-
-.name {
-  flex: 1;
-  min-width: 80px;
-  overflow: hidden;
-  color: var(--bbs-label);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .body {
   display: flex;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   background: var(--bbs-panel);
 }
 

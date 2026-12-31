@@ -24,14 +24,40 @@ export interface TutorialPageView {
   /** 序号（1 起，与教程页脚「第 n 页，共 m 页」同一条） */
   no: number
   caption: string
+  /** 行内小缩略图（不进右侧图栏） */
+  inline: boolean
 }
 
-/** 摊成当前语言之后的教程（TutorialModal 只认这一份） */
+/** 「要改的项」一行（当前语言） */
+export interface TutorialItemView {
+  key: string
+  kind: 'text' | 'check'
+  label: string
+  value: string
+  hint?: string
+}
+
+/** 一个样式小节（混合树 / 普通支撑），当前语言 */
+export interface TutorialSectionView {
+  id: string
+  label: string
+  items: readonly TutorialItemView[]
+}
+
+/** 一个方案（下拉选项，如 0.2 喷嘴 / 0.4 喷嘴），当前语言 */
+export interface TutorialProfileView {
+  id: string
+  label: string
+  sections: readonly TutorialSectionView[]
+}
+
+/** 摊成当前语言之后的教程（TutorialModal 用标题/步骤/页；工艺页另用 profiles） */
 export interface TutorialViewDef {
   title: string
   lead: string
   steps: readonly { text: string; note?: string }[]
   note?: string
+  profiles?: readonly TutorialProfileView[]
   pages: readonly TutorialPageView[]
 }
 
@@ -76,15 +102,39 @@ export function localizeTutorial(t: CatalogTutorial, locale: Locale): TutorialVi
   const note = baseNote === undefined
     ? undefined
     : pickLang(locale, baseNote, { en: t.noteEn, ja: t.noteJa, tw: t.noteTw })
+  const profiles: TutorialProfileView[] = (t.profiles ?? []).map((pr) => ({
+    id: pr.id,
+    label: pickLang(locale, pr.label, { en: pr.labelEn, ja: pr.labelJa, tw: pr.labelTw }),
+    sections: (pr.sections ?? []).map((sc) => ({
+      id: sc.id,
+      label: pickLang(locale, sc.label, { en: sc.labelEn, ja: sc.labelJa, tw: sc.labelTw }),
+      items: (sc.items ?? [])
+        .filter((it) => it.visible !== false)
+        .map((it) => {
+          const hint = it.hint === undefined
+            ? undefined
+            : pickLang(locale, it.hint, { en: it.hintEn, ja: it.hintJa, tw: it.hintTw })
+          return {
+            key: it.key,
+            kind: it.kind === 'check' ? 'check' : 'text',
+            label: pickLang(locale, it.label, { en: it.labelEn, ja: it.labelJa, tw: it.labelTw }),
+            value: pickLang(locale, it.value ?? '', { en: it.valueEn, ja: it.valueJa, tw: it.valueTw }),
+            ...(hint !== undefined && hint.trim() !== '' ? { hint } : {}),
+          }
+        }),
+    })),
+  }))
   return {
     title: pickLang(locale, t.title, { en: t.titleEn, ja: t.titleJa, tw: t.titleTw }),
     lead: pickLang(locale, t.lead, { en: t.leadEn, ja: t.leadJa, tw: t.leadTw }),
     steps,
     ...(note !== undefined && note.trim() !== '' ? { note } : {}),
+    profiles,
     pages: t.pages.map((page, i) => ({
       page,
       no: i + 1,
       caption: tutorialPageCaption(page, locale),
+      inline: page.inline === true,
     })),
   }
 }

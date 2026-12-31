@@ -305,3 +305,479 @@ caption = '导入照片后等识别出校准板，点放大预览、手选笔尖
 captionEn = 'After importing, wait for the plate to be detected, open the enlarged preview, pick the tip position, then measure and save the offset'
 captionJa = '読み込み後にプレート認識を待ち、拡大プレビューでペン先位置を指定してオフセットを測定・保存'
 captionTw = '匯入照片後等辨識出校準板，點放大預覽、手選筆尖位置，再測量並儲存偏移'
+
+[[tutorials]]
+id = 'support-guide'
+name = '工艺页 · 支撑设置教程'
+title = '支撑设置教程'
+titleEn = 'Support settings guide'
+titleJa = 'サポート設定ガイド'
+titleTw = '支撐設定教學'
+lead = '不需要导入 BBS 工艺预设，打开模型后在支撑设置里改下面这几项即可。'
+leadEn = 'No BBS process preset needed. Open your model in Bambu Studio and change these support settings.'
+leadJa = 'BBS の工程プリセットは不要です。モデルを開き、サポート設定で下の項目を変えるだけです。'
+leadTw = '不需要匯入 BBS 工藝預設，開啟模型後在支撐設定裡改下面這幾項即可。'
+note = "开启「仅涂模型接触区域」（MKP 软件里：参数页 → 涂胶）：只改下面这几项，顶部接触面层数 3 层。它能识别哪一层需要涂胶、哪一层不需要，层数多一点更好打印。\n关闭「仅涂模型接触区域」：顶部接触面层数 1 层，还要把「支撑/筏层界面」改成打印用的耗材（例如 1 PETG），并勾选「界面材料不用于主体」。"
+noteEn = "Enable “Glue only at model contact” (in MKP: Parameters → Glue): change only the items below; set Top interface layers to 3. It can tell which layer needs glue and which doesn't, so more layers print more easily.\nDisable “Glue only at model contact”: Top interface layers can only be 1; also set Support/raft interface to the print filament (e.g. 1 PETG) and check Interface filament not used for body."
+noteJa = "「モデル接触領域のみに塗布」をオン（MKP：パラメータ → 塗布）：下の項目だけを変更し、トップインターフェース層数を 3 層にします。接着剤を塗る層と塗らない層を識別できるため、層数を増やすほど印刷しやすくなります。\n「モデル接触領域のみに塗布」をオフ：トップインターフェース層数は 1 層で、さらに「サポート/ラフト界面」を印刷用フィラメント（例：1 PETG）にして「界面フィラメントを本体に使わない」にチェックを入れます。"
+noteTw = "開啟「僅在模型接觸區域塗膠」（MKP 軟體裡：參數頁 → 塗膠）：只改下面這幾項，頂部接觸面層數 3 層。它能識別哪一層需要塗膠、哪一層不需要，層數多一點更好列印。\n關閉「僅在模型接觸區域塗膠」：頂部接觸面層數 1 層，還要把「支撐/筏層界面」設成列印用的耗材（例如 1 PETG），並勾選「介面材料不用於主體」。"
+
+[[tutorials.profiles]]
+id = '0.2'
+label = '0.2 喷嘴'
+labelEn = '0.2 nozzle'
+labelJa = '0.2 ノズル'
+labelTw = '0.2 噴嘴'
+
+[[tutorials.profiles.sections]]
+id = 'hybrid-tree'
+label = '混合树'
+labelEn = 'Hybrid tree'
+labelJa = 'ハイブリッドツリー'
+labelTw = '混合樹'
+
+[[tutorials.profiles.sections.items]]
+key = 'enable_support'
+kind = 'check'
+label = '开启支撑'
+labelEn = 'Enable support'
+labelJa = 'サポートを有効化'
+labelTw = '開啟支撐'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_type'
+label = '类型'
+labelEn = 'Type'
+labelJa = 'タイプ'
+labelTw = '類型'
+value = '树状(自动)'
+valueEn = 'Tree (auto)'
+valueJa = 'ツリー(自動)'
+valueTw = '樹狀(自動)'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_style'
+label = '样式'
+labelEn = 'Style'
+labelJa = 'スタイル'
+labelTw = '樣式'
+value = '混合树'
+valueEn = 'Hybrid tree'
+valueJa = 'ハイブリッドツリー'
+valueTw = '混合樹'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_threshold_angle'
+label = '阈值角度'
+labelEn = 'Threshold angle'
+labelJa = 'しきい値角度'
+labelTw = '閾值角度'
+value = '30°'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_on_build_plate_only'
+kind = 'check'
+label = '仅在打印板生成'
+labelEn = 'On build plate only'
+labelJa = 'ビルドプレート上のみ'
+labelTw = '僅在列印板生成'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_remove_small_overhang'
+kind = 'check'
+label = '移除小悬空'
+labelEn = 'Remove small overhangs'
+labelJa = '小さなオーバーハングを削除'
+labelTw = '移除小懸空'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_filament'
+visible = false
+label = '支撑/筏层界面'
+labelEn = 'Support/raft interface'
+labelJa = 'サポート/ラフト界面'
+labelTw = '支撐/筏層界面'
+value = '1 PETG'
+hint = '不开「仅涂模型接触区域」时，改成打印用的耗材（例：1 PETG）'
+hintEn = 'Without Glue only at model contact, set this to the print filament (e.g. 1 PETG).'
+hintJa = '「モデル接触領域のみに塗布」をオフにする場合、印刷用フィラメントへ変更します（例：1 PETG）。'
+hintTw = '不開「僅在模型接觸區域塗膠」時，改成列印用的耗材（例：1 PETG）。'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_not_for_body'
+kind = 'check'
+visible = false
+label = '界面材料不用于主体'
+labelEn = 'Interface filament not used for body'
+labelJa = '界面フィラメントを本体に使わない'
+labelTw = '介面材料不用於主體'
+hint = '不开「仅涂模型接触区域」时勾选'
+hintEn = 'Check this without Glue only at model contact.'
+hintJa = '「モデル接触領域のみに塗布」をオフにする場合はチェックします。'
+hintTw = '不開「僅在模型接觸區域塗膠」時勾選'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_top_z_distance'
+label = '顶部Z距离'
+labelEn = 'Top Z distance'
+labelJa = 'トップZ距離'
+labelTw = '頂部Z距離'
+value = '0 mm'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_top_layers'
+label = '顶部接触面层数'
+labelEn = 'Top interface layers'
+labelJa = 'トップインターフェース層数'
+labelTw = '頂部接觸面層數'
+value = '3 层'
+valueEn = '3 layers'
+valueJa = '3 層'
+valueTw = '3 層'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_spacing'
+label = '顶部接触面线距'
+labelEn = 'Top interface spacing'
+labelJa = 'トップインターフェース間隔'
+labelTw = '頂部接觸面線距'
+value = '0 mm'
+
+[[tutorials.profiles.sections.items]]
+key = 'tree_support_tip_diameter'
+label = '尖端直径'
+labelEn = 'Tip diameter'
+labelJa = '先端直径'
+labelTw = '尖端直徑'
+value = '0.1 mm'
+
+[[tutorials.profiles.sections]]
+id = 'normal'
+label = '普通支撑'
+labelEn = 'Normal support'
+labelJa = 'ノーマルサポート'
+labelTw = '普通支撐'
+
+[[tutorials.profiles.sections.items]]
+key = 'enable_support'
+kind = 'check'
+label = '开启支撑'
+labelEn = 'Enable support'
+labelJa = 'サポートを有効化'
+labelTw = '開啟支撐'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_type'
+label = '类型'
+labelEn = 'Type'
+labelJa = 'タイプ'
+labelTw = '類型'
+value = '普通(自动)'
+valueEn = 'Normal (auto)'
+valueJa = 'ノーマル(自動)'
+valueTw = '普通(自動)'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_style'
+label = '样式'
+labelEn = 'Style'
+labelJa = 'スタイル'
+labelTw = '樣式'
+value = '网格'
+valueEn = 'Grid'
+valueJa = 'グリッド'
+valueTw = '網格'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_threshold_angle'
+label = '阈值角度'
+labelEn = 'Threshold angle'
+labelJa = 'しきい値角度'
+labelTw = '閾值角度'
+value = '30°'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_top_z_distance'
+label = '顶部Z距离'
+labelEn = 'Top Z distance'
+labelJa = 'トップZ距離'
+labelTw = '頂部Z距離'
+value = '0 mm'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_top_layers'
+label = '顶部接触面层数'
+labelEn = 'Top interface layers'
+labelJa = 'トップインターフェース層数'
+labelTw = '頂部接觸面層數'
+value = '3 层'
+valueEn = '3 layers'
+valueJa = '3 層'
+valueTw = '3 層'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_spacing'
+label = '顶部接触面线距'
+labelEn = 'Top interface spacing'
+labelJa = 'トップインターフェース間隔'
+labelTw = '頂部接觸面線距'
+value = '0 mm'
+
+[[tutorials.profiles]]
+id = '0.4'
+label = '0.4 喷嘴'
+labelEn = '0.4 nozzle'
+labelJa = '0.4 ノズル'
+labelTw = '0.4 噴嘴'
+
+[[tutorials.profiles.sections]]
+id = 'hybrid-tree'
+label = '混合树'
+labelEn = 'Hybrid tree'
+labelJa = 'ハイブリッドツリー'
+labelTw = '混合樹'
+
+[[tutorials.profiles.sections.items]]
+key = 'enable_support'
+kind = 'check'
+label = '开启支撑'
+labelEn = 'Enable support'
+labelJa = 'サポートを有効化'
+labelTw = '開啟支撐'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_type'
+label = '类型'
+labelEn = 'Type'
+labelJa = 'タイプ'
+labelTw = '類型'
+value = '树状(自动)'
+valueEn = 'Tree (auto)'
+valueJa = 'ツリー(自動)'
+valueTw = '樹狀(自動)'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_style'
+label = '样式'
+labelEn = 'Style'
+labelJa = 'スタイル'
+labelTw = '樣式'
+value = '混合树'
+valueEn = 'Hybrid tree'
+valueJa = 'ハイブリッドツリー'
+valueTw = '混合樹'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_threshold_angle'
+label = '阈值角度'
+labelEn = 'Threshold angle'
+labelJa = 'しきい値角度'
+labelTw = '閾值角度'
+value = '30°'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_on_build_plate_only'
+kind = 'check'
+label = '仅在打印板生成'
+labelEn = 'On build plate only'
+labelJa = 'ビルドプレート上のみ'
+labelTw = '僅在列印板生成'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_remove_small_overhang'
+kind = 'check'
+label = '移除小悬空'
+labelEn = 'Remove small overhangs'
+labelJa = '小さなオーバーハングを削除'
+labelTw = '移除小懸空'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_filament'
+visible = false
+label = '支撑/筏层界面'
+labelEn = 'Support/raft interface'
+labelJa = 'サポート/ラフト界面'
+labelTw = '支撐/筏層界面'
+value = '1 PETG'
+hint = '不开「仅涂模型接触区域」时，改成打印用的耗材（例：1 PETG）'
+hintEn = 'Without Glue only at model contact, set this to the print filament (e.g. 1 PETG).'
+hintJa = '「モデル接触領域のみに塗布」をオフにする場合、印刷用フィラメントへ変更します（例：1 PETG）。'
+hintTw = '不開「僅在模型接觸區域塗膠」時，改成列印用的耗材（例：1 PETG）。'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_not_for_body'
+kind = 'check'
+visible = false
+label = '界面材料不用于主体'
+labelEn = 'Interface filament not used for body'
+labelJa = '界面フィラメントを本体に使わない'
+labelTw = '介面材料不用於主體'
+hint = '不开「仅涂模型接触区域」时勾选'
+hintEn = 'Check this without Glue only at model contact.'
+hintJa = '「モデル接触領域のみに塗布」をオフにする場合はチェックします。'
+hintTw = '不開「僅在模型接觸區域塗膠」時勾選'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_top_z_distance'
+label = '顶部Z距离'
+labelEn = 'Top Z distance'
+labelJa = 'トップZ距離'
+labelTw = '頂部Z距離'
+value = '0 mm'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_top_layers'
+label = '顶部接触面层数'
+labelEn = 'Top interface layers'
+labelJa = 'トップインターフェース層数'
+labelTw = '頂部接觸面層數'
+value = '3 层'
+valueEn = '3 layers'
+valueJa = '3 層'
+valueTw = '3 層'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_spacing'
+label = '顶部接触面线距'
+labelEn = 'Top interface spacing'
+labelJa = 'トップインターフェース間隔'
+labelTw = '頂部接觸面線距'
+value = '0 mm'
+
+[[tutorials.profiles.sections.items]]
+key = 'tree_support_tip_diameter'
+label = '尖端直径'
+labelEn = 'Tip diameter'
+labelJa = '先端直径'
+labelTw = '尖端直徑'
+value = '0.1 mm'
+
+[[tutorials.profiles.sections]]
+id = 'normal'
+label = '普通支撑'
+labelEn = 'Normal support'
+labelJa = 'ノーマルサポート'
+labelTw = '普通支撐'
+
+[[tutorials.profiles.sections.items]]
+key = 'enable_support'
+kind = 'check'
+label = '开启支撑'
+labelEn = 'Enable support'
+labelJa = 'サポートを有効化'
+labelTw = '開啟支撐'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_type'
+label = '类型'
+labelEn = 'Type'
+labelJa = 'タイプ'
+labelTw = '類型'
+value = '普通(自动)'
+valueEn = 'Normal (auto)'
+valueJa = 'ノーマル(自動)'
+valueTw = '普通(自動)'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_style'
+label = '样式'
+labelEn = 'Style'
+labelJa = 'スタイル'
+labelTw = '樣式'
+value = '网格'
+valueEn = 'Grid'
+valueJa = 'グリッド'
+valueTw = '網格'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_threshold_angle'
+label = '阈值角度'
+labelEn = 'Threshold angle'
+labelJa = 'しきい値角度'
+labelTw = '閾值角度'
+value = '30°'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_top_z_distance'
+label = '顶部Z距离'
+labelEn = 'Top Z distance'
+labelJa = 'トップZ距離'
+labelTw = '頂部Z距離'
+value = '0 mm'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_top_layers'
+label = '顶部接触面层数'
+labelEn = 'Top interface layers'
+labelJa = 'トップインターフェース層数'
+labelTw = '頂部接觸面層數'
+value = '3 层'
+valueEn = '3 layers'
+valueJa = '3 層'
+valueTw = '3 層'
+
+[[tutorials.profiles.sections.items]]
+key = 'support_interface_spacing'
+label = '顶部接触面线距'
+labelEn = 'Top interface spacing'
+labelJa = 'トップインターフェース間隔'
+labelTw = '頂部接觸面線距'
+value = '0 mm'
+
+[[tutorials.steps]]
+text = '打开 Bambu Studio 并载入模型，切到「工艺」→「支撑」，打开「高级」开关。'
+textEn = 'Open your model in Bambu Studio, switch to Process → Support, and turn on Advanced.'
+textJa = 'Bambu Studio でモデルを開き、「工程」→「サポート」に切り替えて「詳細」をオンにします。'
+textTw = '開啟 Bambu Studio 並載入模型，切到「工藝」→「支撐」，打開「進階」開關。'
+
+[[tutorials.steps]]
+text = '勾选「开启支撑」，类型选「树状(自动)」，样式选「混合树」，阈值角度填 30°。'
+textEn = 'Check Enable support; set Type to Tree (auto), Style to Hybrid tree, and Threshold angle to 30°.'
+textJa = '「サポートを有効化」をチェックし、タイプを「ツリー(自動)」、スタイルを「ハイブリッドツリー」、しきい値角度を 30° にします。'
+textTw = '勾選「開啟支撐」，類型選「樹狀(自動)」，樣式選「混合樹」，閾值角度填 30°。'
+
+[[tutorials.steps]]
+text = '勾选「仅在打印板生成」和「移除小悬空」。'
+textEn = 'Check On build plate only and Remove small overhangs.'
+textJa = '「ビルドプレート上のみ」と「小さなオーバーハングを削除」にチェックを入れます。'
+textTw = '勾選「僅在列印板生成」和「移除小懸空」。'
+
+[[tutorials.steps]]
+text = '在「树状支撑」里把「尖端直径」改成 0.1 mm。'
+textEn = 'Under Tree support, set Tip diameter to 0.1 mm.'
+textJa = '「ツリーサポート」の「先端直径」を 0.1 mm にします。'
+textTw = '在「樹狀支撐」裡把「尖端直徑」改成 0.1 mm。'
+
+[[tutorials.steps]]
+text = '在「高级」里把「顶部Z距离」改成 0 mm、「顶部接触面层数」改成 3 层、「顶部接触面线距」改成 0 mm。'
+textEn = 'Under Advanced, set Top Z distance to 0 mm, Top interface layers to 3, and Top interface spacing to 0 mm.'
+textJa = '「詳細」で「トップZ距離」を 0 mm、「トップインターフェース層数」を 3 層、「トップインターフェース間隔」を 0 mm にします。'
+textTw = '在「進階」裡把「頂部Z距離」改成 0 mm、「頂部接觸面層數」改成 3 層、「頂部接觸面線距」改成 0 mm。'
+
+[[tutorials.steps]]
+text = '其余参数不用改，直接回到预览重新切片。'
+textEn = 'Leave other settings as they are, then go back and reslice.'
+textJa = 'ほかのパラメータは変更せず、プレビューに戻って再スライスします。'
+textTw = '其餘參數不用改，直接回到預覽重新切片。'
+
+[[tutorials.pages]]
+asset = 'guide-bbs-support'
+caption = '支撑设置面板：红字几项按上表改（截图以 0.2 喷嘴为例，0.4 喷嘴相同）'
+captionEn = 'Support settings panel: change the items in red as listed above (0.2 nozzle screenshot; the 0.4 nozzle steps are the same)'
+captionJa = 'サポート設定パネル：赤字の項目を上表どおり変更します（スクリーンショットは 0.2 ノズルの例、0.4 ノズルも同じ手順です）'
+captionTw = '支撐設定面板：紅字幾項按上表改（截圖以 0.2 噴嘴為例，0.4 噴嘴相同）'
+
+[[tutorials.pages]]
+asset = 'guide-bbs-support-material'
+caption = '不开「仅涂模型接触区域」时：把支撑/筏层界面设成打印耗材，并勾选「界面材料不用于主体」'
+captionEn = 'Without Glue only at model contact: set Support/raft interface to the print filament and check Interface filament not used for body'
+captionJa = '「モデル接触領域のみに塗布」をオフにする場合：サポート/ラフト界面を印刷用フィラメントにし、「界面フィラメントを本体に使わない」にチェックを入れます'
+captionTw = '不開「僅在模型接觸區域塗膠」時：把支撐/筏層界面設成列印耗材，並勾選「介面材料不用於主體」'
+
+[[tutorials.pages]]
+asset = 'guide-bbs-glue-contact-region'
+inline = true
+caption = '参数页 → 涂胶 → 仅涂模型接触区域'
+captionEn = 'Parameters → Glue → Glue only at model contact'
+captionJa = 'パラメータ → 塗布 → モデル接触領域のみに塗布'
+captionTw = '參數頁 → 塗膠 → 僅在模型接觸區域塗膠'

@@ -28,6 +28,7 @@ import type { GotoFocus } from '../c14/types'
 import c from '../c14.module.css'
 import s from './TutorialsPage.module.css'
 import TutorialPreviewModal from './TutorialPreviewModal'
+import TutorialProfilesEditor from './TutorialProfilesEditor'
 
 interface Props {
   onGoto: (view: string, focus?: GotoFocus) => void
@@ -245,6 +246,7 @@ export default function TutorialsPage({ onGoto }: Props) {
                   <span className={s.itemName}>{t.name || t.id}</span>
                   <span className={s.itemMeta}>
                     {t.id} · {t.steps.length} 步 · {t.pages.length} 页
+                    {(t.profiles?.length ?? 0) > 0 ? ` · ${t.profiles?.length} 方案` : ''}
                   </span>
                 </span>
               </button>
@@ -362,11 +364,12 @@ export default function TutorialsPage({ onGoto }: Props) {
                     />
                   </label>
                   <label className={s.field}>
-                    <span className={s.label}>结尾补充（可选）</span>
-                    <input
-                      className={s.inp}
+                    <span className={s.label}>结尾补充 / 工艺页说明（可选，可换行）</span>
+                    <textarea
+                      className={s.ta}
+                      rows={3}
                       value={getText(cur, 'note', lang)}
-                      placeholder={lang === 'zh' ? '步骤之后的一句补充' : '留空回落中文'}
+                      placeholder={lang === 'zh' ? '步骤之后的一句补充；工艺页可按回车分段' : '留空回落中文'}
                       onChange={(e) =>
                         patchCur((t) => withText(t, 'note', lang, e.currentTarget.value))
                       }
@@ -472,6 +475,8 @@ export default function TutorialsPage({ onGoto }: Props) {
                   </button>
                 </section>
 
+                <TutorialProfilesEditor key={cur.id} tutorial={cur} lang={lang} patch={patchCur} />
+
                 <section className={s.card}>
                   <header className={s.cardHead}>
                     <h2 className={s.cardTitle}>图片页</h2>
@@ -550,6 +555,30 @@ export default function TutorialsPage({ onGoto }: Props) {
                                 }))
                               }
                             />
+                            <label
+                              className={s.visWrap}
+                              title="勾上=工艺页放在文字行内做小缩略图；不勾=右侧参考图"
+                            >
+                              <input
+                                type="checkbox"
+                                className={s.visChk}
+                                checked={page.inline === true}
+                                onChange={(e) => {
+                                  const on = e.currentTarget.checked
+                                  patchCur((t) => ({
+                                    ...t,
+                                    pages: t.pages.map((p, j) => {
+                                      if (j !== i) return p
+                                      if (on) return { ...p, inline: true }
+                                      const next = { ...p }
+                                      delete next.inline
+                                      return next
+                                    }),
+                                  }))
+                                }}
+                              />
+                              <span>行内小图</span>
+                            </label>
                           </div>
                           <div className={s.rowOps}>
                             <button

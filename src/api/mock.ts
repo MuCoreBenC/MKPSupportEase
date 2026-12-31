@@ -10,6 +10,7 @@ import { t } from '../i18n'
 import { shiftedCompactFacts } from '../app/report/towerTxn'
 import { NotImplementedError } from './errors'
 import type {
+  CatalogTutorial,
   CompactTowerCollisionFacts,
   CompactTowerRecord,
   MaterialFacts,
@@ -4222,7 +4223,23 @@ export const mockApi: MkpApi = {
           ],
         },
       ],
-      tutorials: MOCK_TUTORIALS.map((t) => ({ ...t, steps: [...t.steps], pages: [...t.pages] })),
+      tutorials: MOCK_TUTORIALS.map((t): CatalogTutorial => {
+        if ('profiles' in t) {
+          return {
+            ...t,
+            steps: [...t.steps],
+            pages: [...t.pages],
+            profiles: t.profiles.map((p) => ({
+              ...p,
+              sections: p.sections.map((sc) => ({
+                ...sc,
+                items: sc.items.map((x) => ({ ...x })),
+              })),
+            })),
+          }
+        }
+        return { ...t, steps: [...t.steps], pages: [...t.pages] }
+      }),
       plates: allPlates(),
     }
   },

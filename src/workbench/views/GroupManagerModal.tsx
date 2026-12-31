@@ -379,7 +379,9 @@ export default function GroupManagerModal({
                     setConfirmDel(false)
                   }}
                 >
-                  <span className={s.rowName}>{grp.name}</span>
+                  <span className={s.rowName}>
+                    {grp.name.trim() !== '' ? grp.name : grp.id}
+                  </span>
                   <span className={s.rowMeta}>{grp.members.length} 张</span>
                 </button>
                 <button
@@ -414,7 +416,7 @@ export default function GroupManagerModal({
             <input
               className={s.inp}
               value={draftName}
-              placeholder="例：「改 .3mf 默认打开方式」引导图"
+              placeholder="可留空（界面兜底显示组 id）"
               onChange={(e) => {
                 setDraftName(e.target.value)
                 if (isNew && draftId === '') setDraftId(suggestId(e.target.value))
@@ -641,7 +643,7 @@ export default function GroupManagerModal({
             <button
               type="button"
               className={`${s.btn} ${s.btnPrimary}`}
-              disabled={busy || draftName.trim() === '' || draftId.trim() === ''}
+              disabled={busy || draftId.trim() === ''}
               onClick={() => void save()}
             >
               {busy ? '正在写…' : isNew ? '建立这一组' : '保存这一组'}

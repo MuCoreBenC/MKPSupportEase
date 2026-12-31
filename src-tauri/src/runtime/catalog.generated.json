@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "0f6910acf75b3583",
+  "revision": "97a4caf925c3dadd",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -983,6 +983,36 @@
       "variants": [
         "guides/A1mini快拆1.png"
       ]
+    },
+    {
+      "id": "guide-bbs-support",
+      "type": "guide",
+      "name": "工艺页 · 支撑设置参考图",
+      "path": "guides/bbs-support-settings.frame.webp",
+      "delivery": "bundled",
+      "variants": [
+        "guides/bbs-support-settings.compressed.webp"
+      ]
+    },
+    {
+      "id": "guide-bbs-support-material",
+      "type": "guide",
+      "name": "工艺页 · 支撑界面耗材参考图",
+      "path": "guides/bbs-support-interface-material.frame.webp",
+      "delivery": "bundled",
+      "variants": [
+        "guides/bbs-support-interface-material.compressed.webp"
+      ]
+    },
+    {
+      "id": "guide-bbs-glue-contact-region",
+      "type": "guide",
+      "name": "工艺页 · 仅涂模型接触区域位置图",
+      "path": "guides/bbs-glue-contact-region.frame.webp",
+      "delivery": "bundled",
+      "variants": [
+        "guides/bbs-glue-contact-region.compressed.webp"
+      ]
     }
   ],
   "groups": [
@@ -1410,6 +1440,534 @@
           "captionTw": "匯入照片後等辨識出校準板，點放大預覽、手選筆尖位置，再測量並儲存偏移"
         }
       ]
+    },
+    {
+      "id": "support-guide",
+      "name": "工艺页 · 支撑设置教程",
+      "title": "支撑设置教程",
+      "titleEn": "Support settings guide",
+      "titleJa": "サポート設定ガイド",
+      "titleTw": "支撐設定教學",
+      "lead": "不需要导入 BBS 工艺预设，打开模型后在支撑设置里改下面这几项即可。",
+      "leadEn": "No BBS process preset needed. Open your model in Bambu Studio and change these support settings.",
+      "leadJa": "BBS の工程プリセットは不要です。モデルを開き、サポート設定で下の項目を変えるだけです。",
+      "leadTw": "不需要匯入 BBS 工藝預設，開啟模型後在支撐設定裡改下面這幾項即可。",
+      "note": "开启「仅涂模型接触区域」（MKP 软件里：参数页 → 涂胶）：只改下面这几项，顶部接触面层数 3 层。它能识别哪一层需要涂胶、哪一层不需要，层数多一点更好打印。\n关闭「仅涂模型接触区域」：顶部接触面层数 1 层，还要把「支撑/筏层界面」改成打印用的耗材（例如 1 PETG），并勾选「界面材料不用于主体」。",
+      "noteEn": "Enable “Glue only at model contact” (in MKP: Parameters → Glue): change only the items below; set Top interface layers to 3. It can tell which layer needs glue and which doesn't, so more layers print more easily.\nDisable “Glue only at model contact”: Top interface layers can only be 1; also set Support/raft interface to the print filament (e.g. 1 PETG) and check Interface filament not used for body.",
+      "noteJa": "「モデル接触領域のみに塗布」をオン（MKP：パラメータ → 塗布）：下の項目だけを変更し、トップインターフェース層数を 3 層にします。接着剤を塗る層と塗らない層を識別できるため、層数を増やすほど印刷しやすくなります。\n「モデル接触領域のみに塗布」をオフ：トップインターフェース層数は 1 層で、さらに「サポート/ラフト界面」を印刷用フィラメント（例：1 PETG）にして「界面フィラメントを本体に使わない」にチェックを入れます。",
+      "noteTw": "開啟「僅在模型接觸區域塗膠」（MKP 軟體裡：參數頁 → 塗膠）：只改下面這幾項，頂部接觸面層數 3 層。它能識別哪一層需要塗膠、哪一層不需要，層數多一點更好列印。\n關閉「僅在模型接觸區域塗膠」：頂部接觸面層數 1 層，還要把「支撐/筏層界面」設成列印用的耗材（例如 1 PETG），並勾選「介面材料不用於主體」。",
+      "profiles": [
+        {
+          "id": "0.2",
+          "label": "0.2 喷嘴",
+          "labelEn": "0.2 nozzle",
+          "labelJa": "0.2 ノズル",
+          "labelTw": "0.2 噴嘴",
+          "sections": [
+            {
+              "id": "hybrid-tree",
+              "label": "混合树",
+              "labelEn": "Hybrid tree",
+              "labelJa": "ハイブリッドツリー",
+              "labelTw": "混合樹",
+              "items": [
+                {
+                  "key": "enable_support",
+                  "kind": "check",
+                  "visible": true,
+                  "label": "开启支撑",
+                  "labelEn": "Enable support",
+                  "labelJa": "サポートを有効化",
+                  "labelTw": "開啟支撐"
+                },
+                {
+                  "key": "support_type",
+                  "visible": true,
+                  "label": "类型",
+                  "labelEn": "Type",
+                  "labelJa": "タイプ",
+                  "labelTw": "類型",
+                  "value": "树状(自动)",
+                  "valueEn": "Tree (auto)",
+                  "valueJa": "ツリー(自動)",
+                  "valueTw": "樹狀(自動)"
+                },
+                {
+                  "key": "support_style",
+                  "visible": true,
+                  "label": "样式",
+                  "labelEn": "Style",
+                  "labelJa": "スタイル",
+                  "labelTw": "樣式",
+                  "value": "混合树",
+                  "valueEn": "Hybrid tree",
+                  "valueJa": "ハイブリッドツリー",
+                  "valueTw": "混合樹"
+                },
+                {
+                  "key": "support_threshold_angle",
+                  "visible": true,
+                  "label": "阈值角度",
+                  "labelEn": "Threshold angle",
+                  "labelJa": "しきい値角度",
+                  "labelTw": "閾值角度",
+                  "value": "30°"
+                },
+                {
+                  "key": "support_on_build_plate_only",
+                  "kind": "check",
+                  "visible": true,
+                  "label": "仅在打印板生成",
+                  "labelEn": "On build plate only",
+                  "labelJa": "ビルドプレート上のみ",
+                  "labelTw": "僅在列印板生成"
+                },
+                {
+                  "key": "support_remove_small_overhang",
+                  "kind": "check",
+                  "visible": true,
+                  "label": "移除小悬空",
+                  "labelEn": "Remove small overhangs",
+                  "labelJa": "小さなオーバーハングを削除",
+                  "labelTw": "移除小懸空"
+                },
+                {
+                  "key": "support_interface_filament",
+                  "visible": false,
+                  "label": "支撑/筏层界面",
+                  "labelEn": "Support/raft interface",
+                  "labelJa": "サポート/ラフト界面",
+                  "labelTw": "支撐/筏層界面",
+                  "value": "1 PETG",
+                  "hint": "不开「仅涂模型接触区域」时，改成打印用的耗材（例：1 PETG）",
+                  "hintEn": "Without Glue only at model contact, set this to the print filament (e.g. 1 PETG).",
+                  "hintJa": "「モデル接触領域のみに塗布」をオフにする場合、印刷用フィラメントへ変更します（例：1 PETG）。",
+                  "hintTw": "不開「僅在模型接觸區域塗膠」時，改成列印用的耗材（例：1 PETG）。"
+                },
+                {
+                  "key": "support_interface_not_for_body",
+                  "kind": "check",
+                  "visible": false,
+                  "label": "界面材料不用于主体",
+                  "labelEn": "Interface filament not used for body",
+                  "labelJa": "界面フィラメントを本体に使わない",
+                  "labelTw": "介面材料不用於主體",
+                  "hint": "不开「仅涂模型接触区域」时勾选",
+                  "hintEn": "Check this without Glue only at model contact.",
+                  "hintJa": "「モデル接触領域のみに塗布」をオフにする場合はチェックします。",
+                  "hintTw": "不開「僅在模型接觸區域塗膠」時勾選"
+                },
+                {
+                  "key": "support_top_z_distance",
+                  "visible": true,
+                  "label": "顶部Z距离",
+                  "labelEn": "Top Z distance",
+                  "labelJa": "トップZ距離",
+                  "labelTw": "頂部Z距離",
+                  "value": "0 mm"
+                },
+                {
+                  "key": "support_interface_top_layers",
+                  "visible": true,
+                  "label": "顶部接触面层数",
+                  "labelEn": "Top interface layers",
+                  "labelJa": "トップインターフェース層数",
+                  "labelTw": "頂部接觸面層數",
+                  "value": "3 层",
+                  "valueEn": "3 layers",
+                  "valueJa": "3 層",
+                  "valueTw": "3 層"
+                },
+                {
+                  "key": "support_interface_spacing",
+                  "visible": true,
+                  "label": "顶部接触面线距",
+                  "labelEn": "Top interface spacing",
+                  "labelJa": "トップインターフェース間隔",
+                  "labelTw": "頂部接觸面線距",
+                  "value": "0 mm"
+                },
+                {
+                  "key": "tree_support_tip_diameter",
+                  "visible": true,
+                  "label": "尖端直径",
+                  "labelEn": "Tip diameter",
+                  "labelJa": "先端直径",
+                  "labelTw": "尖端直徑",
+                  "value": "0.1 mm"
+                }
+              ]
+            },
+            {
+              "id": "normal",
+              "label": "普通支撑",
+              "labelEn": "Normal support",
+              "labelJa": "ノーマルサポート",
+              "labelTw": "普通支撐",
+              "items": [
+                {
+                  "key": "enable_support",
+                  "kind": "check",
+                  "visible": true,
+                  "label": "开启支撑",
+                  "labelEn": "Enable support",
+                  "labelJa": "サポートを有効化",
+                  "labelTw": "開啟支撐"
+                },
+                {
+                  "key": "support_type",
+                  "visible": true,
+                  "label": "类型",
+                  "labelEn": "Type",
+                  "labelJa": "タイプ",
+                  "labelTw": "類型",
+                  "value": "普通(自动)",
+                  "valueEn": "Normal (auto)",
+                  "valueJa": "ノーマル(自動)",
+                  "valueTw": "普通(自動)"
+                },
+                {
+                  "key": "support_style",
+                  "visible": true,
+                  "label": "样式",
+                  "labelEn": "Style",
+                  "labelJa": "スタイル",
+                  "labelTw": "樣式",
+                  "value": "网格",
+                  "valueEn": "Grid",
+                  "valueJa": "グリッド",
+                  "valueTw": "網格"
+                },
+                {
+                  "key": "support_threshold_angle",
+                  "visible": true,
+                  "label": "阈值角度",
+                  "labelEn": "Threshold angle",
+                  "labelJa": "しきい値角度",
+                  "labelTw": "閾值角度",
+                  "value": "30°"
+                },
+                {
+                  "key": "support_top_z_distance",
+                  "visible": true,
+                  "label": "顶部Z距离",
+                  "labelEn": "Top Z distance",
+                  "labelJa": "トップZ距離",
+                  "labelTw": "頂部Z距離",
+                  "value": "0 mm"
+                },
+                {
+                  "key": "support_interface_top_layers",
+                  "visible": true,
+                  "label": "顶部接触面层数",
+                  "labelEn": "Top interface layers",
+                  "labelJa": "トップインターフェース層数",
+                  "labelTw": "頂部接觸面層數",
+                  "value": "3 层",
+                  "valueEn": "3 layers",
+                  "valueJa": "3 層",
+                  "valueTw": "3 層"
+                },
+                {
+                  "key": "support_interface_spacing",
+                  "visible": true,
+                  "label": "顶部接触面线距",
+                  "labelEn": "Top interface spacing",
+                  "labelJa": "トップインターフェース間隔",
+                  "labelTw": "頂部接觸面線距",
+                  "value": "0 mm"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "0.4",
+          "label": "0.4 喷嘴",
+          "labelEn": "0.4 nozzle",
+          "labelJa": "0.4 ノズル",
+          "labelTw": "0.4 噴嘴",
+          "sections": [
+            {
+              "id": "hybrid-tree",
+              "label": "混合树",
+              "labelEn": "Hybrid tree",
+              "labelJa": "ハイブリッドツリー",
+              "labelTw": "混合樹",
+              "items": [
+                {
+                  "key": "enable_support",
+                  "kind": "check",
+                  "visible": true,
+                  "label": "开启支撑",
+                  "labelEn": "Enable support",
+                  "labelJa": "サポートを有効化",
+                  "labelTw": "開啟支撐"
+                },
+                {
+                  "key": "support_type",
+                  "visible": true,
+                  "label": "类型",
+                  "labelEn": "Type",
+                  "labelJa": "タイプ",
+                  "labelTw": "類型",
+                  "value": "树状(自动)",
+                  "valueEn": "Tree (auto)",
+                  "valueJa": "ツリー(自動)",
+                  "valueTw": "樹狀(自動)"
+                },
+                {
+                  "key": "support_style",
+                  "visible": true,
+                  "label": "样式",
+                  "labelEn": "Style",
+                  "labelJa": "スタイル",
+                  "labelTw": "樣式",
+                  "value": "混合树",
+                  "valueEn": "Hybrid tree",
+                  "valueJa": "ハイブリッドツリー",
+                  "valueTw": "混合樹"
+                },
+                {
+                  "key": "support_threshold_angle",
+                  "visible": true,
+                  "label": "阈值角度",
+                  "labelEn": "Threshold angle",
+                  "labelJa": "しきい値角度",
+                  "labelTw": "閾值角度",
+                  "value": "30°"
+                },
+                {
+                  "key": "support_on_build_plate_only",
+                  "kind": "check",
+                  "visible": true,
+                  "label": "仅在打印板生成",
+                  "labelEn": "On build plate only",
+                  "labelJa": "ビルドプレート上のみ",
+                  "labelTw": "僅在列印板生成"
+                },
+                {
+                  "key": "support_remove_small_overhang",
+                  "kind": "check",
+                  "visible": true,
+                  "label": "移除小悬空",
+                  "labelEn": "Remove small overhangs",
+                  "labelJa": "小さなオーバーハングを削除",
+                  "labelTw": "移除小懸空"
+                },
+                {
+                  "key": "support_interface_filament",
+                  "visible": false,
+                  "label": "支撑/筏层界面",
+                  "labelEn": "Support/raft interface",
+                  "labelJa": "サポート/ラフト界面",
+                  "labelTw": "支撐/筏層界面",
+                  "value": "1 PETG",
+                  "hint": "不开「仅涂模型接触区域」时，改成打印用的耗材（例：1 PETG）",
+                  "hintEn": "Without Glue only at model contact, set this to the print filament (e.g. 1 PETG).",
+                  "hintJa": "「モデル接触領域のみに塗布」をオフにする場合、印刷用フィラメントへ変更します（例：1 PETG）。",
+                  "hintTw": "不開「僅在模型接觸區域塗膠」時，改成列印用的耗材（例：1 PETG）。"
+                },
+                {
+                  "key": "support_interface_not_for_body",
+                  "kind": "check",
+                  "visible": false,
+                  "label": "界面材料不用于主体",
+                  "labelEn": "Interface filament not used for body",
+                  "labelJa": "界面フィラメントを本体に使わない",
+                  "labelTw": "介面材料不用於主體",
+                  "hint": "不开「仅涂模型接触区域」时勾选",
+                  "hintEn": "Check this without Glue only at model contact.",
+                  "hintJa": "「モデル接触領域のみに塗布」をオフにする場合はチェックします。",
+                  "hintTw": "不開「僅在模型接觸區域塗膠」時勾選"
+                },
+                {
+                  "key": "support_top_z_distance",
+                  "visible": true,
+                  "label": "顶部Z距离",
+                  "labelEn": "Top Z distance",
+                  "labelJa": "トップZ距離",
+                  "labelTw": "頂部Z距離",
+                  "value": "0 mm"
+                },
+                {
+                  "key": "support_interface_top_layers",
+                  "visible": true,
+                  "label": "顶部接触面层数",
+                  "labelEn": "Top interface layers",
+                  "labelJa": "トップインターフェース層数",
+                  "labelTw": "頂部接觸面層數",
+                  "value": "3 层",
+                  "valueEn": "3 layers",
+                  "valueJa": "3 層",
+                  "valueTw": "3 層"
+                },
+                {
+                  "key": "support_interface_spacing",
+                  "visible": true,
+                  "label": "顶部接触面线距",
+                  "labelEn": "Top interface spacing",
+                  "labelJa": "トップインターフェース間隔",
+                  "labelTw": "頂部接觸面線距",
+                  "value": "0 mm"
+                },
+                {
+                  "key": "tree_support_tip_diameter",
+                  "visible": true,
+                  "label": "尖端直径",
+                  "labelEn": "Tip diameter",
+                  "labelJa": "先端直径",
+                  "labelTw": "尖端直徑",
+                  "value": "0.1 mm"
+                }
+              ]
+            },
+            {
+              "id": "normal",
+              "label": "普通支撑",
+              "labelEn": "Normal support",
+              "labelJa": "ノーマルサポート",
+              "labelTw": "普通支撐",
+              "items": [
+                {
+                  "key": "enable_support",
+                  "kind": "check",
+                  "visible": true,
+                  "label": "开启支撑",
+                  "labelEn": "Enable support",
+                  "labelJa": "サポートを有効化",
+                  "labelTw": "開啟支撐"
+                },
+                {
+                  "key": "support_type",
+                  "visible": true,
+                  "label": "类型",
+                  "labelEn": "Type",
+                  "labelJa": "タイプ",
+                  "labelTw": "類型",
+                  "value": "普通(自动)",
+                  "valueEn": "Normal (auto)",
+                  "valueJa": "ノーマル(自動)",
+                  "valueTw": "普通(自動)"
+                },
+                {
+                  "key": "support_style",
+                  "visible": true,
+                  "label": "样式",
+                  "labelEn": "Style",
+                  "labelJa": "スタイル",
+                  "labelTw": "樣式",
+                  "value": "网格",
+                  "valueEn": "Grid",
+                  "valueJa": "グリッド",
+                  "valueTw": "網格"
+                },
+                {
+                  "key": "support_threshold_angle",
+                  "visible": true,
+                  "label": "阈值角度",
+                  "labelEn": "Threshold angle",
+                  "labelJa": "しきい値角度",
+                  "labelTw": "閾值角度",
+                  "value": "30°"
+                },
+                {
+                  "key": "support_top_z_distance",
+                  "visible": true,
+                  "label": "顶部Z距离",
+                  "labelEn": "Top Z distance",
+                  "labelJa": "トップZ距離",
+                  "labelTw": "頂部Z距離",
+                  "value": "0 mm"
+                },
+                {
+                  "key": "support_interface_top_layers",
+                  "visible": true,
+                  "label": "顶部接触面层数",
+                  "labelEn": "Top interface layers",
+                  "labelJa": "トップインターフェース層数",
+                  "labelTw": "頂部接觸面層數",
+                  "value": "3 层",
+                  "valueEn": "3 layers",
+                  "valueJa": "3 層",
+                  "valueTw": "3 層"
+                },
+                {
+                  "key": "support_interface_spacing",
+                  "visible": true,
+                  "label": "顶部接触面线距",
+                  "labelEn": "Top interface spacing",
+                  "labelJa": "トップインターフェース間隔",
+                  "labelTw": "頂部接觸面線距",
+                  "value": "0 mm"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "text": "打开 Bambu Studio 并载入模型，切到「工艺」→「支撑」，打开「高级」开关。",
+          "textEn": "Open your model in Bambu Studio, switch to Process → Support, and turn on Advanced.",
+          "textJa": "Bambu Studio でモデルを開き、「工程」→「サポート」に切り替えて「詳細」をオンにします。",
+          "textTw": "開啟 Bambu Studio 並載入模型，切到「工藝」→「支撐」，打開「進階」開關。"
+        },
+        {
+          "text": "勾选「开启支撑」，类型选「树状(自动)」，样式选「混合树」，阈值角度填 30°。",
+          "textEn": "Check Enable support; set Type to Tree (auto), Style to Hybrid tree, and Threshold angle to 30°.",
+          "textJa": "「サポートを有効化」をチェックし、タイプを「ツリー(自動)」、スタイルを「ハイブリッドツリー」、しきい値角度を 30° にします。",
+          "textTw": "勾選「開啟支撐」，類型選「樹狀(自動)」，樣式選「混合樹」，閾值角度填 30°。"
+        },
+        {
+          "text": "勾选「仅在打印板生成」和「移除小悬空」。",
+          "textEn": "Check On build plate only and Remove small overhangs.",
+          "textJa": "「ビルドプレート上のみ」と「小さなオーバーハングを削除」にチェックを入れます。",
+          "textTw": "勾選「僅在列印板生成」和「移除小懸空」。"
+        },
+        {
+          "text": "在「树状支撑」里把「尖端直径」改成 0.1 mm。",
+          "textEn": "Under Tree support, set Tip diameter to 0.1 mm.",
+          "textJa": "「ツリーサポート」の「先端直径」を 0.1 mm にします。",
+          "textTw": "在「樹狀支撐」裡把「尖端直徑」改成 0.1 mm。"
+        },
+        {
+          "text": "在「高级」里把「顶部Z距离」改成 0 mm、「顶部接触面层数」改成 3 层、「顶部接触面线距」改成 0 mm。",
+          "textEn": "Under Advanced, set Top Z distance to 0 mm, Top interface layers to 3, and Top interface spacing to 0 mm.",
+          "textJa": "「詳細」で「トップZ距離」を 0 mm、「トップインターフェース層数」を 3 層、「トップインターフェース間隔」を 0 mm にします。",
+          "textTw": "在「進階」裡把「頂部Z距離」改成 0 mm、「頂部接觸面層數」改成 3 層、「頂部接觸面線距」改成 0 mm。"
+        },
+        {
+          "text": "其余参数不用改，直接回到预览重新切片。",
+          "textEn": "Leave other settings as they are, then go back and reslice.",
+          "textJa": "ほかのパラメータは変更せず、プレビューに戻って再スライスします。",
+          "textTw": "其餘參數不用改，直接回到預覽重新切片。"
+        }
+      ],
+      "pages": [
+        {
+          "asset": "guide-bbs-support",
+          "caption": "支撑设置面板：红字几项按上表改（截图以 0.2 喷嘴为例，0.4 喷嘴相同）",
+          "captionEn": "Support settings panel: change the items in red as listed above (0.2 nozzle screenshot; the 0.4 nozzle steps are the same)",
+          "captionJa": "サポート設定パネル：赤字の項目を上表どおり変更します（スクリーンショットは 0.2 ノズルの例、0.4 ノズルも同じ手順です）",
+          "captionTw": "支撐設定面板：紅字幾項按上表改（截圖以 0.2 噴嘴為例，0.4 噴嘴相同）"
+        },
+        {
+          "asset": "guide-bbs-support-material",
+          "caption": "不开「仅涂模型接触区域」时：把支撑/筏层界面设成打印耗材，并勾选「界面材料不用于主体」",
+          "captionEn": "Without Glue only at model contact: set Support/raft interface to the print filament and check Interface filament not used for body",
+          "captionJa": "「モデル接触領域のみに塗布」をオフにする場合：サポート/ラフト界面を印刷用フィラメントにし、「界面フィラメントを本体に使わない」にチェックを入れます",
+          "captionTw": "不開「僅在模型接觸區域塗膠」時：把支撐/筏層界面設成列印耗材，並勾選「介面材料不用於主體」"
+        },
+        {
+          "asset": "guide-bbs-glue-contact-region",
+          "caption": "参数页 → 涂胶 → 仅涂模型接触区域",
+          "captionEn": "Parameters → Glue → Glue only at model contact",
+          "captionJa": "パラメータ → 塗布 → モデル接触領域のみに塗布",
+          "captionTw": "參數頁 → 塗膠 → 僅在模型接觸區域塗膠",
+          "inline": true
+        }
+      ]
     }
   ],
   "assetLqip": {
@@ -1424,6 +1982,9 @@
     "guide-bambu-devmode": "data:image/webp;base64,UklGRg4DAABXRUJQVlA4TAIDAAAvF0ADEM1VICICHgiAEtsKAID33t3lTlKrreu07TZjHQMAAAAAAAAAAAAAAAAAAAAAAAAAAGCa6tZZF+2A8H+btrnLvXspAADggRht4QkAAJz/d+77p4oBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKQ22z0eiFEThAgAwPl/75+9UiVwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFLtzjwPxDALUAQA4Py/HyCA3gIABIADAAA4CDAAAAAAeAEAAQAAAAAcAACwwCAAAFwAADuT+fjz/Pj+O/zvI9z+7b/P13iBSgQqSWALkIAQICTAQsq+NrVdvibhrP81/1zzMX/6XPz+1OPfXdM9NaUmmZpR86rpth6qxtQ9NaJGUnfUuGpGPa1aPP7q/f+33p5PvWw/B3xwvdXfn+/Vz/9T398fN7f7DM85Vo5OjskcSE4vckiOkaM4po6Vc5t1RnMd+/Vx4P71yD7ejp31ruQNEGcSrpXuunL2kq4TJlFCSYwJmIhJzxI0kayIFZOJmxV7rmTnip0VnRVCr5EkIvF7pd2Jr0jFVHQSQxzJiEiEQBsgWFHbkES1oSSqhQBomAAiCUlgAgMAWxoEhiBBkL1uRlnkrUEptlwhaJge5n2gYiB0DyyIhBZ9BOCKIJDI8aomyrWoMGJRexhoUIsTCQKNnqCACiCJOCMCFKDATOUTEgAJzTUCuOVDLBFHtAAQECIAgm4GtxI81san0RSAABJReDCwABJaXFSrPCIAV2gJQuIS/oc6cUokgBIWWWCFvYqusMha2Vw2Zx2LyQKLycLMMhuSDbF9F5sgmU28mAFexFAMMVrGxGQyBTOIKZIpGMe4ZFwNbaeLCe14fQWdjleK7drfg/4ctBvtxumGPqfN2hLN2qfoI31q+xwt2th21K7fd+/fT1f79Lant9391/3Ttr8Xfe70e+fcvfNVOfe3+1Y999u5m33u2rmr7lv2uUv7lt131X1L+y5z7sdxyzl3fXo39teXc3/s76M+AQ==",
     "guide-bambu-menu": "data:image/webp;base64,UklGRtoDAABXRUJQVlA4TM4DAAAvFwAEEM1VICICHghgE90GAIDv7t295ulrZQYEA5BsrEuS9o0CAAAAAAAAAAAAAAAAAAAAAABgk2hHN7M22dqsaZr3Xu7u3r1391/TMQAAD8QwiJICAOD8v39m3iaqtrvLBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGyck6yycEXte78HArtFKQIAcP7fd+5rUiwZ+wAACxNIAQAAAAAAAAAAAAAAAAAAAAAAAIYlkQAWzG7Iksr07vk9EAMeuhEAgPP//iingFlTAAAAgAEAAMAAGBbAkAEAeQoAAAAAFAQUAAAAGIA8AMBwc55xfwLBQhHNHxnODAECRApQAF5AECA0QIBIMVv558tB8p8hBM6DjZfzU799PvX75albvNy6FVu32ZY22WwXyzZd1c6XbbKWNpujjdfSpmtp07G08bx4n4yLt4HxInBmiCjD07tTv5692z6ma34WY/ZipBczfTbTx5N+Numfpv3jpH8Y1Uej+vtRfZTqcThGH47xOUp9DFKvEk8MQSF9OG1Szzf1+vt2fdlcby5P1339e11r+XOt2+ta17/Wuvr9s65u+3r9d1fn/2b9cp91cZ91ft/qYv++XN3Pl8X9fF13PndyIiQKtpPJn4r09kP641ecvN6W/OVQxOW+iMtDyb4/lNPLfem/3JU3r4ci325KU4o6KKYpoSmyKaIJq7XtICQgAkGHnKn69CfWX57j9vwU94/HuH86xsPXYzx8+x1/nh9j/fwS9v3/4AzBSFQkDMkQJfIqI44AxEC22I2p+vju+fxm+/CmfHxVPr3aPfyzO5/sPp/UH/6y2ydGsopQQhX7hpw4ASKBC0xKlyLm4ngtemuRrgFzCEM8TY5NPr9IG96WHI3trWmwSkScAAeCIJIoG+LRPqVSHFHA047m2dv1IR0bkDgi3TcoAIgYAA4UIeoiQy7wQQgoQOGpPQZ9XOpaBJxO9efQi5hAAfiHAYkmCHQcnIAERMGi3XfK/1dchyAc2KHQIGANwAGCQ9bwzDpmPUyDNDHdINuQbUltpDKyYzYhnyU3Te5DhpCAV8RMJI8iD7pQUEENDRGlJCiFLMKQH4phiiIKIAkkIFJzuGaPFruT1TRLcamwdFm2WZDlsXyzvCwtax+WkqWPrFr2rd5L7B4HgJAe349yX8jtxtx+6O2njJUeq2YsZfySMdfj2hzfZFy1x217LNtjKeMuc/ue3r6atzvz3so3IQGEo8WXkofC1JhGZrR6RiNzj6kwtUwl08i0Mo1Mg6ll1vJo8EU4ABFI4Bf4Af7+F/gBfoEEAA==",
     "guide-bambu-script": "data:image/webp;base64,UklGRjADAABXRUJQVlA4TCQDAAAvF0ADEM1VICICHggAEtsAAIC7T/7Tz3ezrqWTNq3AAAAAAAAAAAAAAAAAAAAAAAAAAAAAaqZjgM1mS9d2WZv6JPf/l64UAIAHctwEqQIAcP6/b2b3rtXBS6UkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAISLqMfe3M7fA0HZgSMAADj/N5N00+KKUgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALiyqn/zxwMxbMIUAQA4/+ftQoJu7Q4AQIAgAEDgFhFkAAAAADALACwAAAAEIAAAgICJOIEAJIDAP1/e3K/7h7/zmBw6+DZQmU+Exdy28GKYYIIiAMAZA0CGf9+Lydf/X5Are7n/7p6fn9vGa3Y97x6v36fit/ryf/XFXn2xdy9u6cWkF6Evo56HPot6FvX/jHo/i57nTf/m3Q/z7uNSHk3p9rSty+rlta/eXo3fH8283lr09NfMdm/jPtskahNu5ym3y5QO6ePj0Hy+d83H+wb+PXeqzX1E1+15bM3D1J5m6r5StxXXCEokIjmqnEEb0W0kLUe3EV1Orymao5ujlhm53qL6TFyOABGCJYx0c8TOmQ7xCCChFIcQ4pIQ4pMwRYQIpBeUs0AQALAomUgEljATZVDCQIlj4jDbH1TQe6EKg7K0LAUNWihAAMASeTS5l2gvMAreLpBgCDAq5CJPy8RAYEKQBBbQpyQmMWABhOsWCuq+qYSeUMKvgy9pSxwE4ksCMHjCAKC1TLsTAiABARDqzul8sNviThOtgz1PtJgraWFD3ks+yCc7BSHBCQ9vZG3YEw8c4NEA5NiSsTmwCSv8bDgjEqbitjCCMdyLIcTCCQsH2MJRNEDAAHD7c/5R3x/N/isaVXT7FY2rxNgVhTJRGVSCilEKZUoVd5cvFUl1KJLqUCTlShW6C+C4Hdv35VjVqlUvWvXqZbtWmL06vVyxIFmM1QMWYmFYgHVh2rhYgA2Kahb/0MxXGPs/HZl9d+z52zR/GrPU8wuzlHllo2cpc6s/2uS7bXrv9nqpR5/3ctoVo+wer6vGWo9nezy5xkqNKyt1WqnxYp8rvAE=",
+    "guide-bbs-glue-contact-region": "data:image/webp;base64,UklGRkoDAABXRUJQVlA4TD0DAAAvF4AEEM1VICICHghgE6QKAIDvn5mZjQvQc/euXnevcwEQAAAARIB2AwAAgM5VAADACwAAALoAOAABAOCxbfQCULe7ezPz//P2KgAADwQsh44AAOD8Zzb91csBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGiTVP8+DwQDCY4AAOD8k7n/KwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAN3txAMxYIJiAQA4/+8XOp4AkB0ADoDgAAAAAAAAATAAALAAAgCAARAAAMAJADkAYAWY7UWp+dPC1wS+z/BnkP4pQAHAf4iouMOCAiiARIBIG/4/ye9f+TO4ncbDeXvM21r01CLWIlMLpqYiU69ua56pl7c176lFW1Pe1iJWuWiP03gwuI20aWE3wP0PnUYyHUv5baU/sTK3clqUeVVmRZlVZWblxMrEpmOZ9st9g7uYNgwoGLImriM3flYxsuiHFqMiDi3GFjKWGFdxVMUvikNzIMiwQAAJJzJlABArAEYCsAUErBBHxAFxwgJFgAEAARAD3wlIJ6YjJhEd7CU64c5O7PC9EIAACKLYafZVf766dYT15dcVPkf4fElch19Ht6++XdfmfdTvI/wWQILAvfj748/PZl/vZ232tTk/8nF+Pr6r3Zdfh9+H35ffh9/X9lx+H/5cfC8gAAFBQMCQgGLCgBIKKElIegJWuDFIIQAQIFYMECiggQIaWOKASxSAAgIAAqAEigCEACQl9HiE5x9+PtTzj74e9HjQ9VDX4wu6BhRAAlGl7PWw85X9vez8Z+bLzH9mftj5cvO1a/8/zHzp14tKSAASBErGuEJWckP2MfRDqkRj9FSDxqASl3iIEggAQSBISSkRkkP23GUfIbnLmDJAckoWCAAQEpgkaSBtGKZ3UO9A70hMYwe9g9NAGioNCgkngQlIgE7er869rFmrmrWq6dWwvwy7vJR9txrTq7I/1/SqZi3HrK967+ANEORV2vUeznfYbpy2xLbItOtM+7yIbcG0ZWjL2G6x/ZFzadcArxieb3RZu6dV7fzIb16584M7f/lg88qdZc2e/tklhifLJ8CjkVsNSy3LtzUsjdwCPFg+AA==",
+    "guide-bbs-support": "data:image/webp;base64,UklGRi4DAABXRUJQVlA4TCIDAAAvFwAEEM1VICICHghgF9wGAIDve+9uydLYLksHAAAAAAMKAMwAxmzRrpJLmmZDGAAAAEAxAAAAAKDXdACQy2xJAVDApL17977/EgMAwAMxaoIbAQA4/+/90720LQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAouDTZmeeBlMVAjAAAnP+bsK4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKCoS74HchyDqQIAcP6//17wnsMNAAAAAAAAAkAAABkIAzsCAAAAAAEAABYCAAAIwC0ABPC+i2oJ4vjT5V+n+4u9cGKACQABEAYcxX7i2PO/4Yekx+md3X+839On39/++f2/n9Mv6Daij6qP6F/Uz+ljuk3oh0uezrg/4eSIZVE/xMN8erz+/Np8TptZy6PNoi2qfaMtql1Zu6Bd0nLahGZjmn3l8T0PGZVEbFd3J+00XKcOf37Og+uc+2v11dyarVdPs3pKfUvNqN2ovaiDqEPqgPqac8b5DbXPyXEnNiAE1LMkS7qp9Hbl5a345yus4qIwCtcKH7dgrbgqjkIroJCAAC2IQzr4hc9L0iWtuJbwutmfpSawqBLvE2wBIbFIDGhBwAYcXIcbiDHR1+d5HREQnDT7qA8CABEAATCwAUOnGv5dU88oqPDv6p/pgOCMv67k32BQgPEwAjgqic1eqqCAjrufFx0PBAz4mHiNAgCJpoFgQCuEQ/WKeyU9YSG8IQTAJE0jABoIVwgDjjQpfAE4cd//aB0NVLTRM/GZeEDhAcIAHECIFEnaHoApiRMhQmDjTpITFQEgALABAwEbQGwMdUQEMAHwBRAsIEIi4CysAGILYJNU3B7sY7fe2q1dN1xL1jpWGatkrVklaxPrD+tvrC1rw1q/7yr//11Lrr9ZOz4qbiSR/cjnz3pZ3j1/P12mXMaMSY0ZI2fkMXLGgvGDsWRMGRMb02nMHt8lj8uc5xteHvmMbLFrvrZ6v29vd8frLdMK5l3Ngtmuav5i3jML5i2zmDNXq1nwuuJty3vNl9iA+I18B26B4/+GI3C0IY6QjsARuIlv8QsA",
+    "guide-bbs-support-material": "data:image/webp;base64,UklGRigCAABXRUJQVlA4TBwCAAAvF8ABEM1VICICHghgF9QAAIDv37vq7o5IgAMCNLgOAAgAAAAADF5wdhkZAABgAAAAAAAA6rpV3aYbAADFGNu8ve5/f10DAIAHUqADBQAAcP7v1251HekAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCoE6b274HYrgDBQAAcP7ff9vV6QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFNX2ngcCe8RWAABw/l+61QUwYwAUAgAAAAA8AADgAQAAAABFWgAYAAAwAADAAHBBAUBhAND/MuQ55e+B/z4PAUpGAcA/AcANDIIjvxfeKz6K+5DXiCVOMZwiTnGfIiEmxC0lkhAJkRLthBizDHjdcQc3xezTupHmB/cucQmukod4hLcBrpIjeQ8P8WtEC2iKGdyICRgFOqXwl0ItG1MLWxoJEFyhaWbxe26++8K2hWt/XFtgFAACYGASTMQoGm/d1l03l859QbVwAQERAKyw/y9y/KC2sH3DbeH6Qs4NMIkgGDBiQA/ODHsMmWOKv0P8O2Xa0Fe2fkRn1CDupfP7Le/zUb8OBY+HaLuE7SlXpxhx9gCDGA06cdbpqEf6x0g/zPR6qPep9pl61VXqKqiyzKper6r2u3a3szblqLIcVV6Pvo70gv7G8cnJyHAt+S7Yc1mfyFy2R8mcnJOZTk3qkLNIZvud2fPKWUidnRedvWlSsz6zb/n+cQE=",
     "guide-open-with-dark": "data:image/webp;base64,UklGRnoDAABXRUJQVlA4TG4DAAAvE8AFEM1VICICHggMFxsHAIDv30uWXJqkvXXHxtbNAFhv25gNAAAAAAAAAAAAAAAAAAAAAAAA2xgAju06tt7lrtvlJU2Tvv+lSQAA8ECKgiA3AADO//3Zm3SPJK1CAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFACCKoXe5m7/R5IURDkBgDA+b8/e7fphSNQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKBARAsNl52Z74EYcDERAACc//dfc8cAACBg8AQwDQAAAAAAAAAgAAAAD0DQAIwAAAgA4A4iDlEYVURavYQAEETAjAZAgQm8oXjgISTqeGuTbbud+1nmnd2cLqNL6XwanU+1S3WZ0sbaCDUEgCCqaNO8/rlXH1+/8md/8qfbZ/7SmT+keT12vszO79L8XvM6zW/TvE7zq1g9jgYqCC+nn+DsPPnWxo9zEXhP0eVMYaQzTQkpjhRqMpqCSD7SRZK2AXPhB8JrVJzq8//j+83t+RXkd8TXjzjLiEXEkphVNMR9xI6whMZX2HwLtVJBAGEmUiUaz0ooUSfxQNwRO8ISLeEI3xEPsBHaVsIM9GjcJr4NitSN+hu28EWiARAo2tK2NAlwUlhsi8UBLY7ocFQK0GsgSAucXMKVOGGgEEylgEFaBovWRckgABMNYNAECsywRAoBGCPASOFUhQamCMBYWmCQlnlurjTY4V/QFhijwElDuJaXf/96+vFP/vVyfkz5MWX3JT8u+TFlx2V2XJJjSo5Lcp+CR2kCnDRhntvy33+Lr5eLtawey2otq7W9WMvztT1Z22It2XOb36dobdLSADzFjdi/P9jfT93LKUiYxHEedB7MPETzkM0hvQy6Hf6/HJo5aEIK6MO15J/f7PdWjLhp/en2aw5X+03/c7+7vt7d/bgp97v2MqBAT6Kdh+s/T7dvv1QjylCOoRY1rCqDr9AGaRGkgF5abuRT/noU8/6G/W5/PdXXk9sCIKR4gRQETYEP6JV3J5cq49+OcX40xphsY3QyNozjhvNe/zu5KG8ABaYDh9+n/nuz/tpsfpz6K+k3Tb/p6IeNbDay3jb9gQNMUDw8lVPN7l62BUMhQ1lD1QxVDUPVDFWz3ctOOcETiocJ7nBU9sqf8jtR/pQ9HOEOExQABV7wgBtc4TKBK9zgAS8oAA==",
     "guide-open-with-light": "data:image/webp;base64,UklGRooDAABXRUJQVlA4TH0DAAAvE8AFEM1VICICHgjwG+UEAIDf/3t779y7t8vttCWzYgHrHbKqCgAAAAAALRABSMTWHbQxAQAAAAAAMGeiLJ0t0C4pOVfv9rW77nvf7//u3Q4AgAdSoAQpAABw/u/P3M7ZXUmXAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQCCAgFDN3s413wMxXIJVAQA4/+/M7JtNi54AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBE6Eq5szO/B2KgBjUAAHD+33tKAAAEJAB+syMAAAAAAAAAAAIALQDoBwAAANgGAIAAMFAc2wYOWNmulyAAIQCTEiEARpEMYA6U5wGQAlSIiNWGbLdqnlN7SHMPrcyQMtxlKFOGLZ432EashACEkJQ3w+bZc/adp5/Tfnz1w+O7v5+7H0jv0N/S9+i79A5d25xesl9nA1IINWHZZP30rN2T3p+2819r1dFSWku1e7Rt2gPaY9ojmj7k6T67JuuApRAESMMq7rXA/SWtt/jRXrNfWn4nf5EjMiKvkXUyJkhOWJAVSAIAgZS5xH8EKmpRUY+KJrFCJEREBIQQhkgQE0KCAAoSU0VKE4rVjLWMNayiiQoAFYSIIARQLiGChtAASwggAGYEUBroOMOB8FCiBK7m+IsBLDwEgGAGqAAoCckALAawIIDFkiFRAsSoZHgQADEDFAlQMor/32RGlNSTZIbMwAzMjRmYW8EZEMAMUfJzGX58uPz8dPHzZ3hMoz5lx1PWn7I+jfrN9sn2m+3Tvz5Nxw0CKN1jGX8/2N9fv8dyPpbzsX17bP3H9nPcBmP7M5ZsLNl9ujwXAlGAQmoxL5fp23++DQ6+EFwaLF2+dOOlu2iNbZ1ph/r1UG0HATKAwo9t+vWQ/E2NUq7jxoxb18OdddjcTpvbcHsd1vfTynaK1yFsHRSgQEbQusb7u+XbpVqa5VC12qoaKg6VSCVULapqmQoDKQUKUAgAKfWovF6V3y5mGyr7qbqfTGkIRYYSyABIkQcgIDw1ZPpc6+O0tuuHSxuPahtPSo29qLHHqF+iRu0xao/rCR9DJk8RpMh/n8u71F9zeMPLK44vOO5wnNvh5TmHNr3PhfyTAkXmCdNXzh95/8SrHvPW5a3s8qpd3s84T5jIDAoAM7mRyfHj+HZ8OT7nHF+Ob8cPmcgNzEABZvJH7uR3AbmTPzADCgA=",
     "guide-reslice-plate-menu-dark": "data:image/webp;base64,UklGRmYEAABXRUJQVlA4TFoEAAAvF4AEEM1VICICHgjQEuQGAID3Z2Z3suuyTXJppInmKkVVoQUkCgAFAAAAAAAAAAAAAAAAAAAAAMB12+YaSCWy2Wva5vZ2Z2bm/2kLAAAeCGwWGwkAwPl//7yXNkl6BUuPBcACAAAAAAAAAAAAAAAAAAAAAAAAAABwAM4Ci90eewfpJc3M74HALsGNAACc//e/mZndbFxoAQUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABFQdtGe3dpMtnM+z2QAiRQEQCA838TdJwAkL8ADgCBAwAAAAAAAWAAAGABBAAAAyAAAEAIgDgAsALs75JiJwl+7YT/7Hn8VdV+KwIVqMxLfIiEQIAB8A8CGQCwAQj8H/CLF/8U3DbSw4J4XFh5fjgv3z/z06+3/Pj7PV9vMxeKPLXyzOQJ5BHKU5Qn5Xy5zXyzjnxbznePR158fOfFx8/j88f+oItboBuVuitqvTdqF7P5srveB+YysCyjjjrmFeM8Y7yqGEepsWtGZUaFxo40VG9Do1G1emnm7TJbtnvb6x2JG9hCYQMRhXGIWL8eg98ixp9L0FBilooPpbgsxfuqceYax9R4oRbH0eOgL7FHjWro4S8HbmrBQyERRMhkU2Vo8nvaPOYfnEWBGcGCWlYDi5SINUqJBSViAFWy3//obUdlBEhCEZyCpDXfN+lfwBHitov77rGsIwQnvd2Z/wNVEgHgr5LoY6JMwAAUMIIKcCvCqXK98q2ItsC0bdPUEx9Dcf+h7n+F5+SRSRgFJ4kCACQAGYKx1IZq4eHlZH3dPI0Njws6d9SEhWmsutvJj9uT7nzQq+rpfrrLGzdiUBkAEG0QCEDKks0JLmRsEgQRki20Yhq7aamGW7edujGP/PPE5YmvVaKQEAACGhib3R+MJyVTQmlTNsESwhJB2AGR0suVXB5sXuj6RTFI7EACyIJ5wQGdSYeUESrEIqVhDGCwJSaJHbIwf4pi3VEfZLxBv5AYRAk2gCykMKSnS+FOEgcLPQ0tbYUgMMhaw/z0qtGH8p7UCu5BGogkIAPJAAqxKcFhLBkTrkQKAgpwgBwilkJqZSx1TrM9NYlnZZVNAZQBAxCQLAkhq7nUmdKtiCboKNpDR9PspWV/aft87v1Sz8t9mNlzu/dNN+XWEgBgAICA3YAGnMzSSfZhOFtzrovzGZ0+Oebg2MpjlIeaD8tHMo8xp4TmaW1pJYAQIPzD6CPaV8FXlrbAJryBd4Q9SHtD7rBed3E/b/v5te3neWf7dd767//NOa8ccfXL+pF6+QFg+B7g7RY/3+PqyVp7Vk/WGldP1p1cN3LdBLXqqnaq1c6t2rlWO7dqp1pfpqircK1a1mqI51+htyS+Bb5GeL0nnzo8ezx7cj6Q8w7PDs9bPK/J+R3Pr+eY7Y9lLq/rzMvrMpfXdbZTm1eR85tyrjpPf+RXhi/AEfwZ4T3hlWDlCCviFWFFvDwsby8Py4XWfy+Wk1YO+D2JT8AB",
@@ -10463,6 +11024,39 @@
       "versionId": "",
       "sha256": "62911938e79a0c663c3df48837492b33d5836f9fa651965dc472fd890a796830",
       "size": 345766
+    },
+    {
+      "kind": "guide",
+      "fileName": "bbs-support-settings.frame.webp",
+      "path": "assets/guides/bbs-support-settings.frame.webp",
+      "remotePath": "presets/assets/guides/bbs-support-settings.frame.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "aca126969ae9e69b326c932b9e89fbdc39a09242861d33efe0b076fb3ccce56d",
+      "size": 125006
+    },
+    {
+      "kind": "guide",
+      "fileName": "bbs-support-interface-material.frame.webp",
+      "path": "assets/guides/bbs-support-interface-material.frame.webp",
+      "remotePath": "presets/assets/guides/bbs-support-interface-material.frame.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "2cd50090c9dc95f2ff1228cb24bfa9866cfa360e16d3b40d4e74fcd40a2c9868",
+      "size": 20372
+    },
+    {
+      "kind": "guide",
+      "fileName": "bbs-glue-contact-region.frame.webp",
+      "path": "assets/guides/bbs-glue-contact-region.frame.webp",
+      "remotePath": "presets/assets/guides/bbs-glue-contact-region.frame.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "ee07118731ea89a8c12df351bd21b6c7a6b9b0e0121c270ac06f93b383314bb5",
+      "size": 98560
     }
   ],
   "generatedAtByFile": {

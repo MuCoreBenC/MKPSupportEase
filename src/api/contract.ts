@@ -3070,6 +3070,8 @@ export interface CatalogTutorialPage {
   asset: string
   /** 对应第几步（1 起，指向 `steps`）；缺省 = 这页没有对应步骤 */
   step?: number
+  /** 行内小缩略图（工艺页放在文字段落里）；不写 = 常规图 */
+  inline?: boolean
   caption: string
   captionEn?: string
   captionJa?: string
@@ -3088,9 +3090,51 @@ export interface CatalogTutorialStep {
   noteTw?: string
 }
 
-/** 一扇模态框图片教程（`presets/tutorials.toml` 的一条） */
+/** 「要改的项」一行（`presets/tutorials.toml` 的 `[[tutorials.items]]`） */
+export interface CatalogTutorialItem {
+  /** 字段键（沿用 BBS 工艺预设键名，如 `support_style`） */
+  key: string
+  /** 渲染类型：`text`（默认）/ `check`（自绘复选框，不看 value） */
+  kind?: string
+  /** 工作台显隐开关；缺省 = 显示 */
+  visible?: boolean
+  label: string
+  labelEn?: string
+  labelJa?: string
+  labelTw?: string
+  value?: string
+  valueEn?: string
+  valueJa?: string
+  valueTw?: string
+  hint?: string
+  hintEn?: string
+  hintJa?: string
+  hintTw?: string
+}
+
+/** 一个「支撑样式」小节（混合树 / 普通支撑）：小标题 + 参数行 */
+export interface CatalogTutorialSection {
+  id: string
+  label: string
+  labelEn?: string
+  labelJa?: string
+  labelTw?: string
+  items?: CatalogTutorialItem[]
+}
+
+/** 一个「方案」（下拉选项，如 0.2 喷嘴 / 0.4 喷嘴）：下含多套样式小节 */
+export interface CatalogTutorialProfile {
+  id: string
+  label: string
+  labelEn?: string
+  labelJa?: string
+  labelTw?: string
+  sections?: CatalogTutorialSection[]
+}
+
+/** 一扇模态框图片教程（`presets/tutorials.toml` 的一条）；工艺页也走这条 OTA 链路 */
 export interface CatalogTutorial {
-  /** 客户端按 id 取（`postproc` / `material`） */
+  /** 客户端按 id 取（`postproc` / `material` / `support-guide`） */
   id: string
   /** 工作台里显示的名字（不进弹窗标题） */
   name: string
@@ -3108,6 +3152,8 @@ export interface CatalogTutorial {
   noteEn?: string
   noteJa?: string
   noteTw?: string
+  /** 多方案（工艺页下拉）与各方案的样式小节/参数行；旧目录没有就是空 */
+  profiles?: CatalogTutorialProfile[]
   steps: CatalogTutorialStep[]
   pages: CatalogTutorialPage[]
 }

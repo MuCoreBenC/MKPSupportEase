@@ -2726,6 +2726,8 @@ export interface AssetView {
    * `path` 是**当前选用的那张**；这里只留档，切换只是把两者对调，不动任何文件。
    */
   variants: string[]
+  /** 资产文件的实际修改时间（毫秒时间戳，`modified` 在后端按文件 mtime 算） */
+  modified?: number | null
   /**
    * **校准身份状态**（2026-10-19）。只有模型类、且台账声明了预期或文件里真带标记时才有；
    * 图 / 图标 / 切片器预设一律 `null`。
@@ -2915,6 +2917,8 @@ export interface TutorialPage {
   asset: string
   /** 对应第几步（1 起，指向 steps）；缺省 = 没有对应步骤 */
   step?: number
+  /** 行内小缩略图（工艺页放在文字段落里）；缺省 = 常规图 */
+  inline?: boolean
   caption: string
   captionEn?: string
   captionJa?: string
@@ -2933,7 +2937,46 @@ export interface TutorialStep {
   noteTw?: string
 }
 
-/** `presetdata::tutorials::Tutorial` —— 一扇模态框图片教程（四语文案） */
+/** `presetdata::tutorials::TutorialItem` —— 「要改的项」一行（工艺页用） */
+export interface TutorialItem {
+  key: string
+  kind?: string
+  visible?: boolean
+  label: string
+  labelEn?: string
+  labelJa?: string
+  labelTw?: string
+  value?: string
+  valueEn?: string
+  valueJa?: string
+  valueTw?: string
+  hint?: string
+  hintEn?: string
+  hintJa?: string
+  hintTw?: string
+}
+
+/** `presetdata::tutorials::TutorialSection` —— 一个样式小节（混合树 / 普通支撑） */
+export interface TutorialSection {
+  id: string
+  label: string
+  labelEn?: string
+  labelJa?: string
+  labelTw?: string
+  items: TutorialItem[]
+}
+
+/** `presetdata::tutorials::TutorialProfile` —— 一个方案（下拉选项，如 0.2 / 0.4 喷嘴） */
+export interface TutorialProfile {
+  id: string
+  label: string
+  labelEn?: string
+  labelJa?: string
+  labelTw?: string
+  sections: TutorialSection[]
+}
+
+/** `presetdata::tutorials::Tutorial` —— 一扇模态框图片教程（四语文案）；工艺页也走这条 */
 export interface Tutorial {
   id: string
   /** 工作台里显示的名字 */
@@ -2952,6 +2995,7 @@ export interface Tutorial {
   noteEn?: string
   noteJa?: string
   noteTw?: string
+  profiles?: TutorialProfile[]
   steps: TutorialStep[]
   pages: TutorialPage[]
 }

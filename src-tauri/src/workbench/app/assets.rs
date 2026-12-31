@@ -109,6 +109,9 @@ pub struct AssetView {
     /// **同族的其它版本**（2026-12-02）：加投影 / 标注派生出来的那几张，
     /// 相对资产根。`path` 是当前选用的那张；切换只是对调，不动文件。
     pub variants: Vec<String>,
+    /// 资产文件的实际修改时间（毫秒时间戳；文件不在 / 读不到为 `None`）。
+    /// 资产库「按时间排序」用它（`pending_in` 的 `PendingImage::modified` 同一口径）。
+    pub modified: Option<u64>,
     /// **校准身份状态**（2026-10-19）。只有 `type = 'model'` 且有 `calibration` 预期、
     /// 或文件里确实带标记时才有；其余资产（图 / 图标 / 切片器预设…）恒 `null`。
     ///
@@ -472,6 +475,7 @@ fn list_of(
         identity_of_all.insert(a.id.to_lowercase(), idt);
     }
 
+    let assets_root = paths::assets_root().ok();
     let assets = presets
         .assets
         .items()
@@ -513,6 +517,17 @@ fn list_of(
                 Some(book.build_state(&uid))
             } else {
                 None
+            };
+            /* 资产文件修改时间：给资产库「按时间排序」用；读不到就是 None（不编） */
+            let modified = if a.kind == AssetKind::MkPreset || a.path.trim().is_empty() {
+                None
+            } else {
+                assets_root
+                    .as_ref()
+                    .and_then(|root| std::fs::metadata(root.join(&a.path)).ok())
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
             };
             AssetView {
                 id: a.id.clone(),
@@ -561,6 +576,7 @@ fn list_of(
                     .map(|m| m.role.clone())
                     .filter(|r| !r.trim().is_empty()),
                 variants: a.variants.clone(),
+                modified,
                 calibration: calibration_status_of(presets, a),
             }
         })

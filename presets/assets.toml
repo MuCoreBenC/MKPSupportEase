@@ -577,6 +577,36 @@ name = 'A1mini快拆1'
 path = 'guides/A1mini快拆1.frame.webp'
 variants = ['guides/A1mini快拆1.png']
 
+# ---- 工艺页支撑设置教程（2026-12-31） ----
+#
+# 工艺页里教用户手动改支撑参数用的参考图：原图在 guides/source/，
+# 成品由 guide-frame 加圆角与投影（`.frame.webp` 无损、`.compressed.webp` 备用）。
+# 这三张随包（bundled）：本地与 dev 直接 `/assets/<path>` 显示，不等云端下载。
+
+[[assets]]
+id = 'guide-bbs-support'
+type = 'guide'
+name = '工艺页 · 支撑设置参考图'
+path = 'guides/bbs-support-settings.frame.webp'
+variants = ['guides/bbs-support-settings.compressed.webp']
+delivery = 'bundled'
+
+[[assets]]
+id = 'guide-bbs-support-material'
+type = 'guide'
+name = '工艺页 · 支撑界面耗材参考图'
+path = 'guides/bbs-support-interface-material.frame.webp'
+variants = ['guides/bbs-support-interface-material.compressed.webp']
+delivery = 'bundled'
+
+[[assets]]
+id = 'guide-bbs-glue-contact-region'
+type = 'guide'
+name = '工艺页 · 仅涂模型接触区域位置图'
+path = 'guides/bbs-glue-contact-region.frame.webp'
+variants = ['guides/bbs-glue-contact-region.compressed.webp']
+delivery = 'bundled'
+
 [[groups]]
 id = 'open-with'
 name = '打开方式引导'
