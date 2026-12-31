@@ -1902,7 +1902,7 @@ export const zhTW: Record<StringKey, string> = {
   'presets.table.detail.key.remark': '備註',
   'presets.table.detail.key.description': '描述',
   'presets.table.detail.key.modelUrl': '模型網址',
-  'presets.table.detail.key.descriptionImages': '描述圖片',
+  'presets.table.detail.key.descriptionImages': '圖片',
   'presets.table.detail.key.machine': '機型',
   'presets.table.detail.key.variant': '版本',
   'presets.table.detail.remarkEmpty': '留空則不顯示副標題',

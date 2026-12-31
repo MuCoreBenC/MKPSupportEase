@@ -1937,7 +1937,7 @@ export const zhCN = {
   'presets.table.detail.key.remark': '备注',
   'presets.table.detail.key.description': '描述',
   'presets.table.detail.key.modelUrl': '模型地址',
-  'presets.table.detail.key.descriptionImages': '描述图片',
+  'presets.table.detail.key.descriptionImages': '图片',
   'presets.table.detail.key.machine': '机型',
   'presets.table.detail.key.variant': '版本',
   'presets.table.detail.remarkEmpty': '留空则不显示副标题',
