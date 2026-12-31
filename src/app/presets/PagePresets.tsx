@@ -2409,7 +2409,10 @@ export default function PagePresets({ density, onOpenSettings, pending }: Props)
             isMainCopy(f) &&
             entry !== undefined &&
             entry.cloudSource === fileName &&
-            f.basedOn !== 'current'
+            /* 跨分支 / 跨源的那份（basedOn = elsewhere）不是当前这条线：选中它只会被
+               后端跨分支闸拒（「没有可用的云端更新」），跳过它 */
+            f.basedOn !== 'current' &&
+            f.basedOn !== 'elsewhere'
           )
         }) ?? null
       if (behind === null) {
