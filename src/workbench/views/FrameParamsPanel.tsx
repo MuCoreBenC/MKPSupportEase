@@ -10,11 +10,14 @@
  *
  * 形状那一组：四边**各占一格**。"自由画布"打开时四边互不影响（画布跟着留白长大）；
  * 关掉则画布锁成原图尺寸，上下两格退化成"余量怎么分"的比值。
+ *
+ * 版式（2026-12-31）：一格两行 —— 上面是「标签 / 数值框」，下面是滑块；
+ * 两列并排，整组高度砍半，右栏不用一路往下滚才能看全。
  */
 import type { FrameParams } from '../api'
 import s from './FrameModal.module.css'
 
-/** 一格输入：标签 + 滑块 + 数字 + 单位 */
+/** 一格输入：标签 + 数字 + 滑块 */
 interface Field {
   key: keyof FrameParams
   label: string
@@ -45,7 +48,7 @@ const GROUPS: ReadonlyArray<{ title: string; hint: string; fields: readonly Fiel
   },
   {
     title: '接触阴影',
-    hint: '贴着边缘的那一层，决定边缘立不立得住',
+    hint: '贴边的那层，决定边缘立不立得住',
     fields: [
       { key: 'blur', label: '模糊', unit: '', min: 0, max: 160, step: 1 },
       { key: 'offsetY', label: '向下偏移', unit: 'px', min: -300, max: 300, step: 1 },
@@ -54,7 +57,7 @@ const GROUPS: ReadonlyArray<{ title: string; hint: string; fields: readonly Fiel
   },
   {
     title: '环境光',
-    hint: '大而淡的那一层，决定"离地多高"',
+    hint: '大而淡的那层，决定"离地多高"',
     fields: [
       { key: 'blurAmbient', label: '模糊', unit: '', min: 0, max: 200, step: 1 },
       { key: 'offsetAmbientY', label: '向下偏移', unit: 'px', min: -400, max: 400, step: 1 },
@@ -115,43 +118,48 @@ export default function FrameParamsPanel({ value, onChange, disabled = false }: 
               自由画布
             </label>
           )}
-          {g.fields.map((f) => (
-            <div key={f.key} className={s.paramRow}>
-              <span className={s.paramLabel}>{f.label}</span>
-              <input
-                className={s.slider}
-                type="range"
-                min={f.min}
-                max={f.max}
-                step={f.step}
-                value={shown(f)}
-                disabled={disabled}
-                onChange={(e) => change(f, e.target.value)}
-                aria-label={f.label}
-              />
-              <span className={s.inputWrap}>
+          <div className={s.grid2}>
+            {g.fields.map((f) => (
+              <div key={f.key} className={s.field}>
+                <div className={s.fieldHead}>
+                  <span className={s.fieldLabel}>{f.label}</span>
+                  <span className={s.num}>
+                    <input
+                      className={s.numInput}
+                      type="number"
+                      min={f.min}
+                      max={f.max}
+                      step={f.step}
+                      value={shown(f)}
+                      disabled={disabled}
+                      aria-label={f.label}
+                      onChange={(e) => change(f, e.target.value)}
+                      /*
+                       * 失焦时把显示拉回规范写法：`048.1` → `48.1`。
+                       * 直接写 DOM 是刻意的 —— 值没变的话 React 不会重渲染，文本会一直停在 `048.1`。
+                       */
+                      onBlur={(e) => {
+                        const canon = String(shown(f))
+                        if (e.currentTarget.value !== canon) e.currentTarget.value = canon
+                      }}
+                    />
+                    {f.unit && <span className={s.unit}>{f.unit}</span>}
+                  </span>
+                </div>
                 <input
-                  className={s.input}
-                  type="number"
+                  className={s.slider}
+                  type="range"
                   min={f.min}
                   max={f.max}
                   step={f.step}
                   value={shown(f)}
                   disabled={disabled}
                   onChange={(e) => change(f, e.target.value)}
-                  /*
-                   * 失焦时把显示拉回规范写法：`048.1` → `48.1`。
-                   * 直接写 DOM 是刻意的 —— 值没变的话 React 不会重渲染，文本会一直停在 `048.1`。
-                   */
-                  onBlur={(e) => {
-                    const canon = String(shown(f))
-                    if (e.currentTarget.value !== canon) e.currentTarget.value = canon
-                  }}
+                  aria-label={`${f.label}滑块`}
                 />
-                {f.unit && <span className={s.unit}>{f.unit}</span>}
-              </span>
-            </div>
-          ))}
+              </div>
+            ))}
+          </div>
         </section>
       ))}
     </div>

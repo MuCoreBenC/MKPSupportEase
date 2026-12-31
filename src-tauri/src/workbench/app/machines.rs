@@ -60,6 +60,10 @@ pub struct VersionView {
     pub description_en: Option<String>,
     pub description_tw: Option<String>,
     pub description_ja: Option<String>,
+    /// **模型地址**（http(s) URL）。可空
+    pub description_url: Option<String>,
+    /// **描述图片**（资产库 assetId 列表）。空数组 = 没配图
+    pub description_images: Vec<String>,
     /// **备注**（客户端副标题）。可空
     pub remark: Option<String>,
     /// **这一版专属的外观图**（资产 id）。`None` = 回落机型图（`Machine::image`）——
@@ -652,6 +656,8 @@ fn version_field_text(
         VersionField::DescriptionEn => v.description_en.clone().unwrap_or_default(),
         VersionField::DescriptionTw => v.description_tw.clone().unwrap_or_default(),
         VersionField::DescriptionJa => v.description_ja.clone().unwrap_or_default(),
+        VersionField::DescriptionUrl => v.description_url.clone().unwrap_or_default(),
+        VersionField::DescriptionImages => v.description_images.join(", "),
         VersionField::Remark => v.remark.clone().unwrap_or_default(),
         VersionField::Image => v.image.clone().unwrap_or_default(),
     };
@@ -859,6 +865,8 @@ fn list_of(p: &Presets) -> MachineList {
                             description_en: v.description_en.clone(),
                             description_tw: v.description_tw.clone(),
                             description_ja: v.description_ja.clone(),
+                            description_url: v.description_url.clone(),
+                            description_images: v.description_images.clone(),
                             remark: v.remark.clone(),
                             image: v.image.clone(),
                             has_recipe: p.registry.version_has_variants(&uid),

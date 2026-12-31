@@ -513,28 +513,27 @@ id = 'guide-vision-calib-01'
 type = 'guide'
 name = '视觉粗校准 · 切片软件粗略校准盘'
 path = 'guides/vision-calib-01.compressed.webp'
-variants = ['guides/vision-calib-01.rendered.frame.webp']
+variants = ['guides/vision-calib-01.frame.webp']
 
 [[assets]]
 id = 'guide-vision-calib-02'
 type = 'guide'
 name = '视觉粗校准 · 打印机 XYZ 居中与 Z 降低'
 path = 'guides/vision-calib-02.compressed.webp'
-variants = ['guides/vision-calib-02.rendered.frame.webp']
+variants = ['guides/vision-calib-02.compressed.frame.webp', 'guides/source/vision-calib-02.compressed.webp', 'guides/source/vision-calib-02.jpg']
 
 [[assets]]
 id = 'guide-vision-calib-03'
 type = 'guide'
 name = '视觉粗校准 · 校准板与笔尖实物照'
 path = 'guides/vision-calib-03.compressed.webp'
-variants = ['guides/vision-calib-03.rendered.frame.webp']
+variants = ['guides/vision-calib-03.frame.webp']
 
 [[assets]]
 id = 'guide-vision-calib-04'
 type = 'guide'
 name = '视觉粗校准 · 导入照片并点选笔尖'
-path = 'guides/vision-calib-04.compressed.webp'
-variants = ['guides/vision-calib-04.rendered.frame.webp']
+path = 'guides/vision-calib-04.frame.webp'
 
 [[groups]]
 id = 'open-with'

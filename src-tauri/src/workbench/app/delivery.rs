@@ -413,6 +413,16 @@ pub fn referenced_assets(book: &Book<'_>) -> Vec<Asset> {
         if let Some(id) = m.icon.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             used.insert(id.to_lowercase());
         }
+        // 版本描述里引用的图片也在资产库里登记，必须进可达集，
+        // 否则交付目录里没有它的字节，客户端按 assetId 取不到缩略图
+        for v in &m.versions {
+            for id in &v.description_images {
+                let id = id.trim();
+                if !id.is_empty() {
+                    used.insert(id.to_lowercase());
+                }
+            }
+        }
     }
     // 停用机型的套餐一起停用 —— 它引用的资产也就不再可达
     for b in book.presets.delivery_bundles() {

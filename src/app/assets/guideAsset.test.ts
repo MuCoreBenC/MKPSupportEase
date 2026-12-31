@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { CatalogAsset, RuntimeCatalogFile } from '../../api/contract'
-import { buildGuideIndex, guideImageSourceOf } from './guideAsset'
+import { buildGuideIndex, descriptionImageSourceOf, guideImageSourceOf } from './guideAsset'
 
 const asset = (over: Partial<CatalogAsset> = {}): CatalogAsset => ({
   id: 'guide-a',
@@ -59,5 +59,32 @@ describe('guideImageSourceOf', () => {
       'guide-a',
     )
     expect(got).toBe('/assets/guides/a.webp')
+  })
+})
+
+describe('descriptionImageSourceOf', () => {
+  it('资产库里的 image 类 bundled 资产走本地直链', () => {
+    const got = descriptionImageSourceOf(
+      buildGuideIndex([asset({ id: 'a1-image', type: 'image', delivery: 'bundled', path: 'printers/a1.webp' })], [], {}),
+      'a1-image',
+    )
+    expect(got).toBe('/assets/printers/a1.webp')
+  })
+
+  it('云端 guide 资产按 files[] 的 SHA 取图', () => {
+    const got = descriptionImageSourceOf(buildGuideIndex([asset()], [file()], {}), 'guide-a')
+    expect(got).toEqual({
+      cloud: true,
+      assetId: 'guide-a',
+      sha256: 'a'.repeat(64),
+      fileName: 'a.webp',
+      lqip: null,
+    })
+  })
+
+  it('不是 image / guide 类或查不到就不出图', () => {
+    const index = buildGuideIndex([asset({ type: 'model' })], [file()], {})
+    expect(descriptionImageSourceOf(index, 'guide-a')).toBeNull()
+    expect(descriptionImageSourceOf(index, 'missing')).toBeNull()
   })
 })

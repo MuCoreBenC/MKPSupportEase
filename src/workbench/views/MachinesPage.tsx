@@ -25,7 +25,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { isAppError, wb } from '../api'
+import { assetUrl, isAppError, wb } from '../api'
 import type {
   AppError,
   AssetList,
@@ -54,6 +54,7 @@ import { fieldState, machineFieldLabels, placeholderText } from '../c14/labels'
 import { toasts } from '../c14/toast'
 import { useScope } from '../scopeState'
 import { useSplitRail } from '../c14/SplitRail'
+import DescriptionField from './DescriptionField'
 import MachineDimensionsModal from './MachineDimensionsModal'
 import ZoneEditorModal from './ZoneEditorModal'
 import type { GotoFocus } from '../c14/types'
@@ -235,6 +236,8 @@ export default function MachinesPage({
   const [iconOpen, setIconOpen] = useState(false)
   /** 版本专属外观图（第三刀：图位分层 品牌 → 机型 → 版本，版本缺则回落机型） */
   const [verImgOpen, setVerImgOpen] = useState(false)
+  /** 描述图片多选弹窗 */
+  const [descImgOpen, setDescImgOpen] = useState(false)
   const [editVOpen, setEditVOpen] = useState<string | null>(null)
   const [evName, setEvName] = useState('')
   const [evTag, setEvTag] = useState('')
@@ -705,6 +708,7 @@ export default function MachinesPage({
   /** 这一格能对上一条品牌吗（对得上才给「看品牌」那颗按钮） */
   const brandOf = (id: string) => list.brands.find((b) => b.id.toLowerCase() === id.trim().toLowerCase())
   const imageOptions = assets.assets.filter((a) => a.kind === 'image')
+  const descImageOptions = assets.assets.filter((a) => a.kind === 'image' || a.kind === 'guide')
   const iconOptions = assets.assets.filter((a) => a.kind === 'icon')
   const assetById = (id: string | null) =>
     id ? (assets.assets.find((a) => a.id === id) ?? null) : null
@@ -1697,21 +1701,72 @@ export default function MachinesPage({
 
                   <span className={s.kvKey}>描述</span>
                   <span className={s.kvVal}>
+                    <DescriptionField
+                      value={picked.description ?? ''}
+                      label="描述"
+                      onSave={(next) => void saveVersion(picked.id, 'description', next === '' ? null : next)}
+                    />
+                    <span className={s.cardNote}>点击展开多行，可拉长</span>
+                  </span>
+
+                  <span className={s.kvKey}>模型地址</span>
+                  <span className={s.kvVal}>
                     <input
                       className={s.inp}
-                      defaultValue={picked.description ?? ''}
-                      key={`vdesc-${picked.id}-${picked.description ?? ''}`}
-                      aria-label="描述"
-                      placeholder="可空"
+                      defaultValue={picked.descriptionUrl ?? ''}
+                      key={`vdescurl-${picked.id}-${picked.descriptionUrl ?? ''}`}
+                      aria-label="模型地址"
+                      placeholder="https://… 可空"
                       onBlur={(e) => {
-                        const next = e.target.value.trim()
-                        if (next !== (picked.description ?? ''))
-                          void saveVersion(picked.id, 'description', next === '' ? null : next)
+                        const el = e.currentTarget
+                        const next = el.value.trim()
+                        if (next === (picked.descriptionUrl ?? '')) return
+                        if (next && !/^https?:\/\//i.test(next)) {
+                          toasts.push('模型地址只支持 http:// 或 https:// 开头的链接')
+                          el.value = picked.descriptionUrl ?? ''
+                          return
+                        }
+                        void saveVersion(picked.id, 'descriptionUrl', next === '' ? null : next)
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
                       }}
                     />
+                    <span className={s.cardNote}>客户端显示为蓝色链接，点击用默认浏览器打开</span>
+                  </span>
+
+                  <span className={s.kvKey}>描述图片</span>
+                  <span className={s.kvVal}>
+                    <span className={s.descThumbs}>
+                      {picked.descriptionImages.map((id) => {
+                        const a = assetById(id)
+                        return a?.present ? (
+                          <img
+                            key={id}
+                            className={s.descThumb}
+                            src={assetUrl(a.url)}
+                            alt={a.display}
+                            data-tip={a.display}
+                          />
+                        ) : (
+                          <span
+                            key={id}
+                            className={s.assetThumbPh}
+                            data-tip={`资产 ${id} 的文件还没搬进资产库`}
+                          >
+                            缺图
+                          </span>
+                        )
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      className={`${s.btn} ${s.btnSm}`}
+                      onClick={() => setDescImgOpen(true)}
+                    >
+                      {picked.descriptionImages.length ? '更换图片…' : '选择图片…'}
+                    </button>
+                    <span className={s.cardNote}>0 张或多张，客户端显示小缩略图，点击可放大</span>
                   </span>
 
                   {/* 其他语言的入口。详情卡只留中文打底的三格，
@@ -2234,6 +2289,21 @@ export default function MachinesPage({
           }}
         />
       )}
+      {picked !== undefined && (
+        <AssetPicker
+          open={descImgOpen}
+          multiple
+          title={`选择描述图片 · ${m.id} / ${picked.id}`}
+          options={descImageOptions}
+          values={picked.descriptionImages}
+          onCancel={() => setDescImgOpen(false)}
+          onPickMany={(next) => {
+            void saveVersion(picked.id, 'descriptionImages', JSON.stringify(next))
+            toasts.push(next.length ? `这一版的描述图片设为 ${next.length} 张` : '已清空描述图片')
+            setDescImgOpen(false)
+          }}
+        />
+      )}
       <AssetPicker
         open={iconOpen}
         title={`选择图标 · ${m.id}`}
@@ -2493,11 +2563,12 @@ export default function MachinesPage({
             onChange={(e) => setEvTag(e.target.value)}
           />
           <span className={s.kvKey}>描述</span>
-          <input
-            className={s.inp}
+          <textarea
+            className={s.descArea}
+            rows={3}
             value={evDesc}
             aria-label="描述"
-            placeholder="可空"
+            placeholder="可空，支持多行"
             onChange={(e) => setEvDesc(e.target.value)}
           />
         </label>

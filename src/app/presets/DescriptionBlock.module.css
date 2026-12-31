@@ -1,0 +1,110 @@
+/*
+ * 详情卡左列的版本描述区：与 `PresetTable.module.css` 的 `.dRow / .dKey / .dVal`
+ * 同一套键宽与对齐，只额外约束描述行数、链接蓝色态与缩略图尺寸。
+ */
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+
+.key {
+  flex: none;
+  width: 104px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.val {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+/* 描述正文固定最多两行，悬停看全文，不因长文本撑高详情卡 */
+.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* 蓝色可点链接（与客户端绿色主色区分，语义上就是「点开外链」） */
+.link {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  color: #1668dc;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: rgb(22 104 220 / 40%);
+  text-underline-offset: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link:hover {
+  color: #0b57d0;
+  text-decoration-color: currentcolor;
+}
+
+.thumbs {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.thumbBtn {
+  display: inline-flex;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: zoom-in;
+  background: var(--surface-solid);
+  transition: transform 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.thumbBtn:hover {
+  transform: translateY(-1px);
+  border-color: #1668dc;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+}
+
+.thumb {
+  display: block;
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+}
+
+.zoomImg {
+  display: block;
+  width: auto;
+  max-width: min(88vw, 1080px);
+  max-height: min(calc(100vh - 150px), 820px);
+  object-fit: contain;
+}
+
+.zoomWait {
+  color: #fff;
+  font-size: 14px;
+}

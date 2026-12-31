@@ -1079,12 +1079,15 @@ pub fn commit(
 ) -> Result<CommitReport, AppError> {
     let a = snapshot(real)?;
     let b = snapshot(shadow)?;
-    let changes = diff(&a, &b, shadow)?;
+    /* 两侧各读各的根：`diff` 只用一根（给撤销栈用，两份快照同根），
+    而这里 before 在真源、after 在影子 —— 影子删掉的二进制（`Entry::Stamp`）
+    在真源里才有，从影子去读 before 就会报「读不出改动文件」（2026-12-31 实发）。 */
+    let changes = changed_files(&a, &b, real, shadow)?;
 
     let mut report = CommitReport::default();
     let mut undo: Vec<(String, Option<Vec<u8>>)> = Vec::new();
 
-    for (rel, _before, after) in &changes {
+    for (rel, _state, _before, after) in &changes {
         safe_rel(rel)?;
         let target = real.join(rel);
         let original = std::fs::read(&target).ok();
@@ -1723,6 +1726,40 @@ mod tests {
             trash.join("2026-10-31T00-00-00/bundles.toml").is_file(),
             "删除的文件必须进回收站留底"
         );
+    }
+
+    #[test]
+    fn commit_handles_binaries_on_both_sides() {
+        let (_d, real, shadow, trash) = setup();
+        let old = b"\x89PNG\r\n\x1a\nold-bytes";
+        let new = b"\x89PNG\r\n\x1a\nnew-bytes";
+        let write_bin = |path: &Path, bytes: &[u8]| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        };
+        write_bin(&real.join("assets/guides/old.png"), old);
+        mirror(&real, &shadow).unwrap();
+        /* 影子删掉旧图（二进制）、新加一张（二进制） */
+        std::fs::remove_file(shadow.join("assets/guides/old.png")).unwrap();
+        write_bin(&shadow.join("assets/guides/new.png"), new);
+
+        let report = commit(&real, &shadow, &trash, "t").unwrap();
+        assert_eq!(
+            report.written, 1,
+            "影子新加的图要写进真源：{:?}",
+            report.files
+        );
+        assert_eq!(
+            report.deleted, 1,
+            "影子删掉的二进制要进回收站：{:?}",
+            report.files
+        );
+        assert_eq!(
+            std::fs::read(real.join("assets/guides/new.png")).unwrap(),
+            new
+        );
+        assert!(!real.join("assets/guides/old.png").exists());
+        assert!(trash.join("t/assets/guides/old.png").is_file());
     }
 
     #[test]

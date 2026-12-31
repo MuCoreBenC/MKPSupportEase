@@ -1284,6 +1284,7 @@ function assetListOf(
       // 显示名一律真名：MKP 预设 = 版本名、切片器 = 文件名（与后端同一口径）
       display: displayOfAsset(a),
       name: a.name, path: a.path, url: `/assets/${a.path}`, slicer: a.slicer, profile: a.profile,
+      variants: [],
       // 产物名（只 MKP 预设）—— 与真机同一条规则现算，不写死字面量
       productName:
         a.kind === 'mkPreset' ? presetFileNameOf(mockMachineIdOf(a.id), 'STANDARD') : '',
@@ -1329,6 +1330,123 @@ function assetListOf(
     total: all.length,
     optionalCount: all.filter((a) => a.identity === 'optional').length,
     archiveCount: all.filter((a) => a.identity === 'archiveOnly').length,
+  }
+}
+
+/** 演示用的同族列表：真实同族靠文件名约定现算，这里给几份能点开的真图当样例 */
+interface MockFamilyRow {
+  rel: string
+  url: string
+  tag: string
+  width: number
+  height: number
+  bytes: number
+  format: string
+  modified: number
+}
+
+const MOCK_FAMILY_EXTRA: Record<string, { rel: string; tag: string; w: number; h: number }[]> = {
+  'guide-open-with-light': [{ rel: 'guides/source/open-with-light.png', tag: '原图', w: 1600, h: 940 }],
+  'guide-open-with-dark': [{ rel: 'guides/source/open-with-dark.png', tag: '原图', w: 1600, h: 940 }],
+  'a1-image': [{ rel: 'printers/a1mini.webp', tag: '派生', w: 1000, h: 700 }],
+}
+
+function mockFamilyRow(rel: string, tag: string, w: number, h: number): MockFamilyRow {
+  const ext = rel.includes('.') ? (rel.split('.').pop() ?? '').toLowerCase() : ''
+  return {
+    rel,
+    url: `/assets/${rel}`,
+    tag,
+    width: w,
+    height: h,
+    bytes: Math.round(w * h * 0.08),
+    format: ext === 'jpeg' ? 'jpg' : ext,
+    modified: 1767000000000,
+  }
+}
+
+function mockAssetFamily(assetId: string): MockFamilyRow[] {
+  const a = ASSETS.find((x) => x.id === assetId)
+  if (!a || !a.path) return []
+  const baseW = a.path.endsWith('.svg') ? 512 : 1200
+  const baseH = a.path.endsWith('.svg') ? 512 : 800
+  const cur = mockFamilyRow(a.path, '当前', baseW, baseH)
+  const extras = MOCK_FAMILY_EXTRA[assetId] ?? []
+  const orig = extras.filter((e) => e.tag === '原图').map((e) => mockFamilyRow(e.rel, e.tag, e.w, e.h))
+  const derived = extras
+    .filter((e) => e.tag !== '原图')
+    .map((e) => mockFamilyRow(e.rel, e.tag, e.w, e.h))
+  return [...orig, cur, ...derived]
+}
+
+/** 加投影预览的演示图：画布上画一个带柔和阴影的圆角块（仅浏览器桩用） */
+function mockFramePreview(
+  src: MockFamilyRow,
+  params: Record<string, number | boolean>,
+): { image: string; layout: Record<string, number> } {
+  const num = (k: string, d: number): number =>
+    typeof params[k] === 'number' ? (params[k] as number) : d
+  const free = params.freeCanvas !== false
+  const sw = src.width
+  const sh = src.height
+  const left = Math.round(sw * num('insetX', 0.07))
+  const right = Math.round(sw * num('insetRight', 0.07))
+  const top = Math.round(sh * num('insetTop', 0.04))
+  const bottom = Math.round(sh * num('insetBottom', 0.13))
+  const cw = free ? sw + left + right : sw
+  const ch = free ? sh + top + bottom : sh
+  const cwPx = Math.max(120, Math.min(420, cw))
+  const chPx = Math.max(80, Math.min(300, Math.round((cwPx * ch) / Math.max(1, cw))))
+  let image = ''
+  if (typeof document !== 'undefined') {
+    const cv = document.createElement('canvas')
+    cv.width = cwPx
+    cv.height = chPx
+    const ctx = cv.getContext('2d')
+    if (ctx) {
+      const l = free ? Math.round(cwPx * (left / cw)) : 0
+      const t = free ? Math.round(chPx * (top / ch)) : 0
+      const r = free ? Math.round(cwPx * (right / cw)) : 0
+      const b = free ? Math.round(chPx * (bottom / ch)) : 0
+      const x = l
+      const y = t
+      const w = cwPx - l - r
+      const h = chPx - t - b
+      const rad = Math.max(0, Math.min(48, num('radius', 12) * (cwPx / Math.max(1, cw))))
+      ctx.save()
+      ctx.beginPath()
+      ctx.roundRect(x, y, w, h, rad)
+      ctx.shadowColor = `rgba(0,0,0,${Math.min(0.6, num('alpha', 0.34) + num('alphaAmbient', 0.2))})`
+      ctx.shadowBlur = Math.min(40, num('blur', 12) + num('blurAmbient', 40) * 0.25)
+      ctx.shadowOffsetY = num('offsetY', 4) + num('offsetAmbientY', 18) * 0.25
+      ctx.fillStyle = src.rel.includes('light') ? '#e8eef5' : '#dfe7ef'
+      ctx.fill()
+      ctx.restore()
+      ctx.fillStyle = 'rgba(60, 90, 130, 0.14)'
+      ctx.font = '12px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(src.rel.split('/').pop() ?? src.rel, cwPx / 2, chPx / 2)
+    }
+    image = cv.toDataURL('image/png').split(',')[1] ?? ''
+  }
+  return {
+    image,
+    layout: {
+      width: cw,
+      height: ch,
+      srcWidth: sw,
+      srcHeight: sh,
+      contentWidth: sw,
+      contentHeight: sh,
+      left,
+      right,
+      top,
+      bottom,
+      scale: 1,
+      radius: num('radius', 12),
+      smooth: num('smooth', 0.5),
+    },
   }
 }
 
@@ -2948,6 +3066,25 @@ export function installMockBackend() {
         const at = GROUPS.findIndex((g) => g.id.toLowerCase() === id)
         if (at < 0) return Promise.reject({ code: 'NOT_FOUND', message: `没有分组 ${args?.id}`, traceId: 'mock' })
         GROUPS.splice(at, 1)
+        return Promise.resolve(assetListOf(null, null, null, null, null, null, null, null))
+      }
+      /* 「加投影」与同族列表：浏览器演示桩（真实像素处理在 Rust 侧，这里只出占位图） */
+      case 'wb_asset_family': {
+        const assetId = String(args?.assetId ?? '')
+        return Promise.resolve(mockAssetFamily(assetId))
+      }
+      case 'wb_frame_preview': {
+        const assetId = String(args?.assetId ?? '')
+        const params = (args?.params ?? {}) as Record<string, number | boolean>
+        const sourceRel = (args?.sourceRel as string | undefined) ?? ''
+        const src = mockAssetFamily(assetId).find((e) => e.rel === sourceRel) ?? mockAssetFamily(assetId)[0]
+        if (!src) return Promise.reject({ code: 'NOT_FOUND', message: `没有资产 ${assetId}`, traceId: 'mock' })
+        return Promise.resolve(mockFramePreview(src, params))
+      }
+      case 'wb_frame_apply': {
+        const assetId = String(args?.assetId ?? '')
+        const a = ASSETS.find((x) => x.id === assetId)
+        if (!a) return Promise.reject({ code: 'NOT_FOUND', message: `没有资产 ${assetId}`, traceId: 'mock' })
         return Promise.resolve(assetListOf(null, null, null, null, null, null, null, null))
       }
       /* 「图片教程」：桩只记内存里的整份条目，不校验、不落盘 */

@@ -345,11 +345,16 @@ pub fn run(_boot: boot::Runtime) {
                     runtime::app_state::apply_lang(
                         runtime::app_state::locale(&root).ok().flatten(),
                     );
-                    /* 原生菜单在语言落地之后建（跟随系统语言那档才有意义） */
-                    if let Err(e) = app_menu::install(&handle) {
-                        tracing::warn!("应用菜单没装上：{e}");
+                    /* 原生菜单只有 macOS 需要（关于 / 隐藏 / 隐藏其他 / 退出才是那套习惯）；
+                    Windows / Linux 上它会变成窗口左上角一排「SupportEase」菜单栏，界面里
+                    没有它的位置 —— 这两个平台不装菜单。 */
+                    #[cfg(target_os = "macos")]
+                    {
+                        if let Err(e) = app_menu::install(&handle) {
+                            tracing::warn!("应用菜单没装上：{e}");
+                        }
+                        handle.on_menu_event(app_menu::on_menu_event);
                     }
-                    handle.on_menu_event(app_menu::on_menu_event);
                     match fsx::paths::user_root(&handle) {
                         Ok(user) => tracing::info!(root = %user.display(), "用户数据根就位"),
                         Err(e) => tracing::warn!("用户数据根建不出来：{e}"),

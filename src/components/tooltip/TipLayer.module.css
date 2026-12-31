@@ -38,7 +38,7 @@
   font-size: var(--fs-label);
   font-weight: 400;
   line-height: 1.55;
-  white-space: normal;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
   /* 不吃鼠标：否则一进入就离开触发元素，气泡会闪 */
   pointer-events: none;

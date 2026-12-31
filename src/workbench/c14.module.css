@@ -5443,6 +5443,81 @@
   border-color: var(--danger);
 }
 
+/* 版本描述：默认一行省略，点击展开为可拉长的多行输入框 */
+.descLine {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  cursor: text;
+  text-align: left;
+  background: var(--surface-solid);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+}
+
+.descLine:hover {
+  border-color: var(--accent);
+}
+
+.descLineText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-body);
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.descLineEmpty,
+.descLineHint {
+  font-size: var(--fs-label);
+  color: var(--text-3);
+}
+
+.descLineHint {
+  flex: none;
+}
+
+.descArea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 64px;
+  padding: 6px 8px;
+  resize: vertical;
+  font-family: inherit;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--text-1);
+  background: var(--surface-solid);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.descThumbs {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.descThumb {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  background: var(--surface-solid);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
 /* ---------- 档位收口 ---------- */
 
 

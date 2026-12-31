@@ -85,6 +85,14 @@ pub struct MachineVersion {
     /// 日文说明。空 = 回落 `description`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description_ja: Option<String>,
+    /// **模型地址**（http(s) URL）。工作台版本描述区录入，客户端详情卡显示为可点击蓝色链接。
+    /// 没写就不出键。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description_url: Option<String>,
+    /// **描述图片**（资产库 assetId 列表）。图片字节仍由 `assets.toml` + `assets/**` 管理，
+    /// 这里只存引用；空数组不落键。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub description_images: Vec<String>,
     /// **备注**（客户端副标题用它）。可空；清空 = 删键。
     ///
     /// 2026-10-07 作者定：客户端预设列表的副标题不要路径、改显示这一句 ——
@@ -644,6 +652,10 @@ pub enum VersionField {
     DescriptionTw,
     /// 日文说明。可空
     DescriptionJa,
+    /// **模型地址**（http(s) URL）。可空
+    DescriptionUrl,
+    /// **描述图片**（资产 id 数组，工作台以 JSON 数组字符串提交）。可空
+    DescriptionImages,
     /// **备注**（客户端副标题）。可空
     Remark,
     /// 这一版专属的外观图（资产 id）。空 = 回落机型图 —— 允许清空
@@ -667,6 +679,8 @@ impl VersionField {
             Self::DescriptionEn => "descriptionEn",
             Self::DescriptionTw => "descriptionTw",
             Self::DescriptionJa => "descriptionJa",
+            Self::DescriptionUrl => "descriptionUrl",
+            Self::DescriptionImages => "descriptionImages",
             Self::Remark => "remark",
         }
     }
@@ -1002,6 +1016,8 @@ impl Machine {
                 description_en: None,
                 description_tw: None,
                 description_ja: None,
+                description_url: None,
+                description_images: Vec::new(),
                 // 空壳版本：备注空着（副标题回落路径）、不带图（回落机型图）
                 remark: None,
                 image: None,
@@ -1201,6 +1217,40 @@ impl Machine {
                 )],
             )));
         }
+        /* 模型地址只收 http(s)：前端点击后用系统默认浏览器打开，别把任意 scheme 落进源 TOML */
+        if field == VersionField::DescriptionUrl {
+            if let Some(s) = val {
+                if !s.starts_with("http://") && !s.starts_with("https://") {
+                    return Err(AppError::invalid_argument(
+                        "模型地址只支持 http:// 或 https:// 开头的链接",
+                    ));
+                }
+            }
+        }
+        /* 描述图片是 assetId 数组：工作台以 JSON 数组字符串提交，先校验形状再写 TOML */
+        let image_ids: Vec<String> = if field == VersionField::DescriptionImages {
+            match val {
+                Some(s) => {
+                    let parsed: Vec<String> = serde_json::from_str(s).map_err(|e| {
+                        AppError::invalid_argument(format!("描述图片须是资产 id 数组：{e}"))
+                    })?;
+                    parsed
+                        .into_iter()
+                        .map(|id| id.trim().to_owned())
+                        .filter(|id| !id.is_empty())
+                        .collect()
+                }
+                None => Vec::new(),
+            }
+        } else {
+            Vec::new()
+        };
+        let after_text = match field {
+            VersionField::DescriptionImages => {
+                (!image_ids.is_empty()).then(|| image_ids.join(", "))
+            }
+            _ => val.map(str::to_owned),
+        };
 
         let file = self.file.display().to_string();
         let arr = self
@@ -1219,10 +1269,22 @@ impl Machine {
                 &[("file", &file.to_string())],
             ))
         })?;
-        match val {
-            Some(s) => t[field.key()] = literal_str(s),
-            None => {
+        if field == VersionField::DescriptionImages {
+            if image_ids.is_empty() {
                 t.remove(field.key());
+            } else {
+                let mut images = toml_edit::Array::new();
+                for id in &image_ids {
+                    images.push(id.as_str());
+                }
+                t[field.key()] = toml_edit::value(images);
+            }
+        } else {
+            match val {
+                Some(s) => t[field.key()] = literal_str(s),
+                None => {
+                    t.remove(field.key());
+                }
             }
         }
 
@@ -1242,6 +1304,10 @@ impl Machine {
             VersionField::DescriptionEn => v.description_en.clone(),
             VersionField::DescriptionTw => v.description_tw.clone(),
             VersionField::DescriptionJa => v.description_ja.clone(),
+            VersionField::DescriptionUrl => v.description_url.clone(),
+            VersionField::DescriptionImages => {
+                (!v.description_images.is_empty()).then(|| v.description_images.join(", "))
+            }
             VersionField::Remark => v.remark.clone(),
             VersionField::Image => v.image.clone(),
         };
@@ -1262,6 +1328,8 @@ impl Machine {
             VersionField::DescriptionEn => v.description_en = owned,
             VersionField::DescriptionTw => v.description_tw = owned,
             VersionField::DescriptionJa => v.description_ja = owned,
+            VersionField::DescriptionUrl => v.description_url = owned,
+            VersionField::DescriptionImages => v.description_images = image_ids,
             VersionField::Remark => v.remark = owned,
             VersionField::Image => v.image = owned,
         }
@@ -1302,7 +1370,7 @@ impl Machine {
             &format!("{}/{}", self.id, version),
             field.key(),
             was.as_deref(),
-            val,
+            after_text.as_deref(),
         );
         Ok(())
     }
@@ -2072,6 +2140,17 @@ fn load_machines(dir: &Path) -> Result<Vec<Machine>, AppError> {
                             description_en: g("descriptionEn"),
                             description_tw: g("descriptionTw"),
                             description_ja: g("descriptionJa"),
+                            description_url: g("descriptionUrl"),
+                            description_images: t
+                                .get("descriptionImages")
+                                .and_then(|v| v.as_array())
+                                .map(|a| {
+                                    a.iter()
+                                        .filter_map(|v| v.as_str().map(str::to_owned))
+                                        .filter(|s| !s.is_empty())
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
                             remark: g("remark"),
                             image: g("image"),
                             /* 译文欠账（2026-11-14）：缺键 = 一册都不欠 */
@@ -3521,6 +3600,77 @@ mod tests {
 
         // 可选的那几格**可以**清空 —— 对照组，证明上面拦的是"必填"不是"全部"
         m.set_field(MachineField::Icon, None).expect("图标可以清空");
+    }
+
+    /// 描述区的两个新字段：地址只收 http(s)，图片按资产 id 数组落盘、重读与清空
+    #[test]
+    fn description_url_and_images_round_trip() {
+        let Some((root, _c)) = catalog() else {
+            eprintln!("没定位到 <repo>/presets，这条检查未执行（不是通过）");
+            return;
+        };
+        let (tmp, mut c) = copy_of(&root);
+        let v0 = c.machine("A1").unwrap().versions[0].id.clone();
+
+        let m = c.machine_mut("A1").unwrap();
+        assert!(
+            m.set_version_field(
+                &v0,
+                VersionField::DescriptionUrl,
+                Some("ftp://example.com/model")
+            )
+            .is_err(),
+            "非 http(s) 地址不该落盘"
+        );
+        m.set_version_field(
+            &v0,
+            VersionField::DescriptionUrl,
+            Some("https://example.com/model"),
+        )
+        .expect("https 地址可写");
+        let ids = vec!["a1-image".to_owned(), "a1-icon".to_owned()];
+        m.set_version_field(
+            &v0,
+            VersionField::DescriptionImages,
+            Some(&serde_json::to_string(&ids).unwrap()),
+        )
+        .expect("图片数组可写");
+        c.write_machine("A1").expect("写回");
+
+        let mut c2 = Catalog::load_from(tmp.path()).expect("重读");
+        let v = c2
+            .machine("A1")
+            .unwrap()
+            .versions
+            .iter()
+            .find(|v| v.id == v0)
+            .unwrap();
+        assert_eq!(
+            v.description_url.as_deref(),
+            Some("https://example.com/model")
+        );
+        assert_eq!(v.description_images, ids);
+
+        let m = c2.machine_mut("A1").unwrap();
+        m.set_version_field(&v0, VersionField::DescriptionUrl, None)
+            .expect("地址可清空");
+        m.set_version_field(&v0, VersionField::DescriptionImages, Some("[]"))
+            .expect("图片可清空");
+        c2.write_machine("A1").expect("写回");
+
+        let c3 = Catalog::load_from(tmp.path()).expect("再重读");
+        let v = c3
+            .machine("A1")
+            .unwrap()
+            .versions
+            .iter()
+            .find(|v| v.id == v0)
+            .unwrap();
+        assert!(v.description_url.is_none());
+        assert!(v.description_images.is_empty());
+        let text = c3.machine("A1").unwrap().to_toml();
+        assert!(!text.contains("descriptionUrl"), "清空应删键：\n{text}");
+        assert!(!text.contains("descriptionImages"), "清空应删键：\n{text}");
     }
 
     /// 删除的**形状**：`one_edit_only` 的插入段必须为空。

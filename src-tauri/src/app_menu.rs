@@ -1,8 +1,11 @@
-//! 原生应用菜单：只留「关于 / 隐藏 / 退出」那几项，且跟随界面语言。
+//! 原生应用菜单（**仅 macOS**）：只留「关于 / 隐藏 / 退出」那几项，且跟随界面语言。
 //!
 //! Tauri 默认会在 macOS 生成一整排 File / Edit / View / Window / Help —— 那是英文的，
 //! 和我们的深色界面也不搭。这里显式建一份精简菜单盖掉它。文案取自后端已落地的
 //! `messages::lang()`（与 `apply_lang` 同一处），于是「跟随系统」在菜单这里也成立。
+//!
+//! Windows / Linux 不装这份菜单（`lib.rs` 按平台门控）：在那边它不是系统菜单栏，
+//! 而是贴在窗口左上角的一条「SupportEase」菜单，既碍眼又不顺平台习惯。
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::AppHandle;

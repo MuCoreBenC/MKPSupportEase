@@ -22,7 +22,7 @@ presets/assets/                  ← 唯一源（入库）
 │   ├── open-with-light.rendered.webp     ← 成品（界面实际用这个）
 │   ├── open-with-dark.rendered.webp
 │   ├── open-with.anno.json               ← 标注源稿（工作台标注台读写）
-│   └── source/                           ← 原图
+│   └── source/                           ← 原图档案（<干名>.<原扩展名>，原字节；见 IMAGE-INTAKE-SOP.md）
 ├── printers/
 │   └── a1.webp / p1s.webp / …
 └── brands/
@@ -163,3 +163,13 @@ bambu-menu.rendered.webp        →  bambu-menu
 
 - 弹窗底部：已经加过投影的那张会多一颗「用回原图」，一点就把台账指回同族里上一张。
 - 详情卡「同族」那一行：点任意文件名即可切过去。两处都不搬文件、不重新渲染。
+
+## 8. 原图档案（收图 SOP，2026-12-31）
+
+用户给的任何图片，**先原样复制进 `presets/assets/guides/source/`、改好名，再谈加工**：
+文件名 `<干名>.<原始扩展名>`、字节与原件逐字节一致（SHA256 相同）、不裁剪不缩放不转码，
+也不加圆角 / 阴影。完整步骤、归档台账与禁止项见
+[`docs/IMAGE-INTAKE-SOP.md`](IMAGE-INTAKE-SOP.md)。
+
+同族按干名在 `source/` 里找 `<干名>.png|jpg|jpeg|webp` 作「原图」；原图那份永远留在原地。
+`guides/source/` 里出现加工后的图（或被改过字节的原图）就是做错了。

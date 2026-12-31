@@ -27,16 +27,33 @@ interface Props {
   title: string
   /** 候选清单。调用方按 kind 过滤好（机型图给 image，图标给 icon） */
   options: AssetView[]
-  /** 当前值：资产 id。null = 还没配 */
-  value: string | null
+  /** 当前值：资产 id。null = 还没配（单选模式） */
+  value?: string | null
+  /** 多选模式的当前已选清单 */
+  values?: string[]
+  /** 一次挑多张（描述图片用）；确认走 `onPickMany` */
+  multiple?: boolean
   onCancel: () => void
-  /** null = 清空这一格（可选字段空着是正常状态） */
-  onPick: (next: string | null) => void
+  /** null = 清空这一格（可选字段空着是正常状态）。`multiple` 模式可不传 */
+  onPick?: (next: string | null) => void
+  /** `multiple` 模式的确认回调，按勾选顺序给 assetId */
+  onPickMany?: (next: string[]) => void
 }
 
-export default function AssetPicker({ open, title, options, value, onCancel, onPick }: Props) {
+export default function AssetPicker({
+  open,
+  title,
+  options,
+  value = null,
+  values = [],
+  multiple = false,
+  onCancel,
+  onPick,
+  onPickMany,
+}: Props) {
   /* 文件还没搬进资产库的候选 —— 照样列出来（`present: false` 是状态，不是错误） */
   const [picked, setPicked] = useState<string | null>(value)
+  const [selected, setSelected] = useState<string[]>(values)
   /* 预览图的实际像素。null = 还没加载出来 */
   const [pixels, setPixels] = useState<string | null>(null)
   const [broken, setBroken] = useState(false)
@@ -45,15 +62,18 @@ export default function AssetPicker({ open, title, options, value, onCancel, onP
   useEffect(() => {
     if (!open) return
     setPicked(value)
-  }, [open, value])
+    setSelected(values)
+  }, [open, value, values])
+
+  const previewId = multiple ? selected[selected.length - 1] ?? null : picked
 
   /* 换了一张，尺寸与「坏没坏」都要重新算 */
   useEffect(() => {
     setPixels(null)
     setBroken(false)
-  }, [picked])
+  }, [previewId])
 
-  const pickedView = options.find((a) => a.id === picked) ?? null
+  const pickedView = options.find((a) => a.id === previewId) ?? null
 
   return (
     <ModalC14
@@ -68,8 +88,8 @@ export default function AssetPicker({ open, title, options, value, onCancel, onP
           <button
             type="button"
             className={`${s.btn} ${s.btnSm}`}
-            onClick={() => onPick(null)}
-            title="这个位置不配（可选字段空着是正常状态）"
+            onClick={() => (multiple ? setSelected([]) : onPick?.(null))}
+            title={multiple ? '清空已勾选的图片' : '这个位置不配（可选字段空着是正常状态）'}
           >
             清空
           </button>
@@ -80,24 +100,34 @@ export default function AssetPicker({ open, title, options, value, onCancel, onP
           <button
             type="button"
             className={`${s.btn} ${s.btnPrimary}`}
-            disabled={!picked}
-            onClick={() => onPick(picked)}
+            disabled={multiple ? selected.length === 0 : !picked}
+            onClick={() =>
+              multiple ? onPickMany?.(selected) : onPick?.(picked)
+            }
           >
-            选择
+            {multiple ? `选好了${selected.length ? `（${selected.length}）` : ''}` : '选择'}
           </button>
         </>
       }
     >
       <div className={s.pickGrid}>
         <div className={s.imgGrid}>
-          {options.map((a) => (
+          {options.map((a) => {
+            const on = multiple ? selected.includes(a.id) : a.id === picked
+            return (
             <button
               key={a.id}
               type="button"
-              className={`${s.imgCell} ${a.id === picked ? s.imgCellOn : ''}`}
-              aria-pressed={a.id === picked}
+              className={`${s.imgCell} ${on ? s.imgCellOn : ''}`}
+              aria-pressed={on}
               data-tip={a.present ? a.display : `${a.display} —— 文件还没搬进资产库`}
-              onClick={() => setPicked(a.id)}
+              onClick={() =>
+                multiple
+                  ? setSelected((prev) =>
+                      prev.includes(a.id) ? prev.filter((id) => id !== a.id) : [...prev, a.id],
+                    )
+                  : setPicked(a.id)
+              }
             >
               {a.present ? (
                 <img src={assetUrl(a.url)} alt={a.display} loading="lazy" />
@@ -106,7 +136,8 @@ export default function AssetPicker({ open, title, options, value, onCancel, onP
               )}
               <span className={`${s.imgName} ${s.mono}`}>{a.display}</span>
             </button>
-          ))}
+            )
+          })}
         </div>
         {!options.length && (
           <p className={s.note} style={{ marginTop: 0 }}>
@@ -133,10 +164,11 @@ export default function AssetPicker({ open, title, options, value, onCancel, onP
             </span>
           )
         ) : (
-          <span className={s.pickPh}>在上面挑一张</span>
+          <span className={s.pickPh}>{multiple ? '在上面点选一张或多张' : '在上面挑一张'}</span>
         )}
       </div>
       <div className={s.pickMeta}>
+        {multiple && <span>已选 {selected.length} 张</span>}
         <span>
           资产 <code className={s.mono}>{pickedView?.id ?? '—'}</code>
         </span>

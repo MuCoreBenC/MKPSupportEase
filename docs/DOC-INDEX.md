@@ -210,3 +210,7 @@
 
 - [`docs/CALIBRATION-MODEL-SOP.md`](CALIBRATION-MODEL-SOP.md)：新 3MF / STL / G-code → 工作台原型 → 后处理接入 → 正式应用 的标准步骤、第 7 盘实例与坑。
 - 只读检查工具：`npm run calib:inspect -- --3mf ... --stl ... --gcode ...`（`scripts/calib-inspect.mjs`，不写盘、不联网）。
+
+## 9. 图片原图档案与收图 SOP（2026-12-31 新增）
+
+- [`docs/IMAGE-INTAKE-SOP.md`](IMAGE-INTAKE-SOP.md)：用户给的图片先原样复制进 `presets/assets/guides/source/<干名>.<原扩展名>`、核对 SHA256、登记归档台账，再做派生；原图档案不裁不缩不转码不加阴影。

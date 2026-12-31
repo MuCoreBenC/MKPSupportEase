@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "8e6b09eed2b57c5c",
+  "revision": "9dbbb746d77f44dd",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -76,11 +76,17 @@
           "tagEn": "Classic",
           "tagTw": "經典",
           "tagJa": "クラシック",
-          "description": "官方模型，适合多数用户",
+          "description": "官方模型，适合多数用户，链接是旧的，群里0403新的",
           "descriptionEn": "Official profile, suits most users",
           "descriptionTw": "官方模型，適合大多數使用者",
           "descriptionJa": "公式モデル。多くのユーザーに適しています。",
-          "image": null
+          "descriptionUrl": "https://makerworld.com.cn/zh/models/1835632-mkpsupport-mkpv2-for-a1mini?from=search#profileId-2030236",
+          "image": null,
+          "staleTranslations": [
+            "descriptionEn",
+            "descriptionTw",
+            "descriptionJa"
+          ]
         },
         {
           "id": "FAST260326",
@@ -119,6 +125,7 @@
           "descriptionEn": "261111 build of v3.3.7, compatible with 260628",
           "descriptionTw": "v3.3.7 的 261111 版，相容 260628 版",
           "descriptionJa": "v3.3.7 の 261111 版。260628 版と互換です。",
+          "descriptionUrl": "https://makerworld.com.cn/zh/models/3242177-zui-xin-gua-pei-zhu-que-feng-dao-kuai-chai-ban-mkp?from=search#profileId-3858613",
           "image": null,
           "staleTranslations": [
             "descriptionEn",
@@ -198,11 +205,17 @@
           "tagEn": "Classic",
           "tagTw": "經典",
           "tagJa": "クラシック",
-          "description": "官方模型，适合多数用户",
+          "description": "官方模型，适合多数用户，链接是旧的，群里0403新的",
           "descriptionEn": "Official profile, suits most users",
           "descriptionTw": "官方模型，適合大多數使用者",
           "descriptionJa": "公式モデル。多くのユーザーに適しています。",
-          "image": null
+          "descriptionUrl": "https://makerworld.com.cn/zh/models/1835632-mkpsupport-mkpv2-for-a1mini?from=search#profileId-2030236",
+          "image": null,
+          "staleTranslations": [
+            "descriptionEn",
+            "descriptionTw",
+            "descriptionJa"
+          ]
         },
         {
           "id": "FAST260326",
@@ -241,6 +254,7 @@
           "descriptionEn": "261111 build of v3.3.7, compatible with 260628",
           "descriptionTw": "v3.3.7 的 261111 版，相容 260628 版",
           "descriptionJa": "v3.3.7 の 261111 版。260628 版と互換です。",
+          "descriptionUrl": "https://makerworld.com.cn/zh/models/3242177-zui-xin-gua-pei-zhu-que-feng-dao-kuai-chai-ban-mkp?from=search#profileId-3858613",
           "image": null,
           "staleTranslations": [
             "descriptionEn",
@@ -864,7 +878,7 @@
       "path": "guides/vision-calib-01.compressed.webp",
       "delivery": "download",
       "variants": [
-        "guides/vision-calib-01.rendered.frame.webp"
+        "guides/vision-calib-01.frame.webp"
       ]
     },
     {
@@ -874,7 +888,9 @@
       "path": "guides/vision-calib-02.compressed.webp",
       "delivery": "download",
       "variants": [
-        "guides/vision-calib-02.rendered.frame.webp"
+        "guides/vision-calib-02.compressed.frame.webp",
+        "guides/source/vision-calib-02.compressed.webp",
+        "guides/source/vision-calib-02.jpg"
       ]
     },
     {
@@ -884,18 +900,15 @@
       "path": "guides/vision-calib-03.compressed.webp",
       "delivery": "download",
       "variants": [
-        "guides/vision-calib-03.rendered.frame.webp"
+        "guides/vision-calib-03.frame.webp"
       ]
     },
     {
       "id": "guide-vision-calib-04",
       "type": "guide",
       "name": "视觉粗校准 · 导入照片并点选笔尖",
-      "path": "guides/vision-calib-04.compressed.webp",
-      "delivery": "download",
-      "variants": [
-        "guides/vision-calib-04.rendered.frame.webp"
-      ]
+      "path": "guides/vision-calib-04.frame.webp",
+      "delivery": "download"
     }
   ],
   "groups": [
@@ -1275,10 +1288,10 @@
     "guide-open-with-light": "data:image/webp;base64,UklGRooDAABXRUJQVlA4TH0DAAAvE8AFEM1VICICHgjwG+UEAIDf/3t779y7t8vttCWzYgHrHbKqCgAAAAAALRABSMTWHbQxAQAAAAAAMGeiLJ0t0C4pOVfv9rW77nvf7//u3Q4AgAdSoAQpAABw/u/P3M7ZXUmXAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQCCAgFDN3s413wMxXIJVAQA4/+/M7JtNi54AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBE6Eq5szO/B2KgBjUAAHD+33tKAAAEJAB+syMAAAAAAAAAAAIALQDoBwAAANgGAIAAMFAc2wYOWNmulyAAIQCTEiEARpEMYA6U5wGQAlSIiNWGbLdqnlN7SHMPrcyQMtxlKFOGLZ432EashACEkJQ3w+bZc/adp5/Tfnz1w+O7v5+7H0jv0N/S9+i79A5d25xesl9nA1IINWHZZP30rN2T3p+2819r1dFSWku1e7Rt2gPaY9ojmj7k6T67JuuApRAESMMq7rXA/SWtt/jRXrNfWn4nf5EjMiKvkXUyJkhOWJAVSAIAgZS5xH8EKmpRUY+KJrFCJEREBIQQhkgQE0KCAAoSU0VKE4rVjLWMNayiiQoAFYSIIARQLiGChtAASwggAGYEUBroOMOB8FCiBK7m+IsBLDwEgGAGqAAoCckALAawIIDFkiFRAsSoZHgQADEDFAlQMor/32RGlNSTZIbMwAzMjRmYW8EZEMAMUfJzGX58uPz8dPHzZ3hMoz5lx1PWn7I+jfrN9sn2m+3Tvz5Nxw0CKN1jGX8/2N9fv8dyPpbzsX17bP3H9nPcBmP7M5ZsLNl9ujwXAlGAQmoxL5fp23++DQ6+EFwaLF2+dOOlu2iNbZ1ph/r1UG0HATKAwo9t+vWQ/E2NUq7jxoxb18OdddjcTpvbcHsd1vfTynaK1yFsHRSgQEbQusb7u+XbpVqa5VC12qoaKg6VSCVULapqmQoDKQUKUAgAKfWovF6V3y5mGyr7qbqfTGkIRYYSyABIkQcgIDw1ZPpc6+O0tuuHSxuPahtPSo29qLHHqF+iRu0xao/rCR9DJk8RpMh/n8u71F9zeMPLK44vOO5wnNvh5TmHNr3PhfyTAkXmCdNXzh95/8SrHvPW5a3s8qpd3s84T5jIDAoAM7mRyfHj+HZ8OT7nHF+Ob8cPmcgNzEABZvJH7uR3AbmTPzADCgA=",
     "guide-reslice-plate-menu-dark": "data:image/webp;base64,UklGRmYEAABXRUJQVlA4TFoEAAAvF4AEEM1VICICHgjQEuQGAID3Z2Z3suuyTXJppInmKkVVoQUkCgAFAAAAAAAAAAAAAAAAAAAAAMB12+YaSCWy2Wva5vZ2Z2bm/2kLAAAeCGwWGwkAwPl//7yXNkl6BUuPBcACAAAAAAAAAAAAAAAAAAAAAAAAAABwAM4Ci90eewfpJc3M74HALsGNAACc//e/mZndbFxoAQUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABFQdtGe3dpMtnM+z2QAiRQEQCA838TdJwAkL8ADgCBAwAAAAAAAWAAAGABBAAAAyAAAEAIgDgAsALs75JiJwl+7YT/7Hn8VdV+KwIVqMxLfIiEQIAB8A8CGQCwAQj8H/CLF/8U3DbSw4J4XFh5fjgv3z/z06+3/Pj7PV9vMxeKPLXyzOQJ5BHKU5Qn5Xy5zXyzjnxbznePR158fOfFx8/j88f+oItboBuVuitqvTdqF7P5srveB+YysCyjjjrmFeM8Y7yqGEepsWtGZUaFxo40VG9Do1G1emnm7TJbtnvb6x2JG9hCYQMRhXGIWL8eg98ixp9L0FBilooPpbgsxfuqceYax9R4oRbH0eOgL7FHjWro4S8HbmrBQyERRMhkU2Vo8nvaPOYfnEWBGcGCWlYDi5SINUqJBSViAFWy3//obUdlBEhCEZyCpDXfN+lfwBHitov77rGsIwQnvd2Z/wNVEgHgr5LoY6JMwAAUMIIKcCvCqXK98q2ItsC0bdPUEx9Dcf+h7n+F5+SRSRgFJ4kCACQAGYKx1IZq4eHlZH3dPI0Njws6d9SEhWmsutvJj9uT7nzQq+rpfrrLGzdiUBkAEG0QCEDKks0JLmRsEgQRki20Yhq7aamGW7edujGP/PPE5YmvVaKQEAACGhib3R+MJyVTQmlTNsESwhJB2AGR0suVXB5sXuj6RTFI7EACyIJ5wQGdSYeUESrEIqVhDGCwJSaJHbIwf4pi3VEfZLxBv5AYRAk2gCykMKSnS+FOEgcLPQ0tbYUgMMhaw/z0qtGH8p7UCu5BGogkIAPJAAqxKcFhLBkTrkQKAgpwgBwilkJqZSx1TrM9NYlnZZVNAZQBAxCQLAkhq7nUmdKtiCboKNpDR9PspWV/aft87v1Sz8t9mNlzu/dNN+XWEgBgAICA3YAGnMzSSfZhOFtzrovzGZ0+Oebg2MpjlIeaD8tHMo8xp4TmaW1pJYAQIPzD6CPaV8FXlrbAJryBd4Q9SHtD7rBed3E/b/v5te3neWf7dd767//NOa8ccfXL+pF6+QFg+B7g7RY/3+PqyVp7Vk/WGldP1p1cN3LdBLXqqnaq1c6t2rlWO7dqp1pfpqircK1a1mqI51+htyS+Bb5GeL0nnzo8ezx7cj6Q8w7PDs9bPK/J+R3Pr+eY7Y9lLq/rzMvrMpfXdbZTm1eR85tyrjpPf+RXhi/AEfwZ4T3hlWDlCCviFWFFvDwsby8Py4XWfy+Wk1YO+D2JT8AB",
     "guide-reslice-plate-switch-dark": "data:image/webp;base64,UklGRuoDAABXRUJQVlA4TN0DAAAvF4AEEM1VICICHghgE90GAIDv/+9eXt+6NW3SqY21a6sUA8MGhgEFDAAAAAAAAAAAAAAAAAAAAACAJ4NOKslLpUmbvLu7//4/7QAA4IEYrcFSAACc/3f+mald1tKLXhQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUASRgFgAZNabezwQFAXaCQCA8z/nPm+VtfYrAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADDUJSg/f/u8UAMlPA2AADO/3uBjikAKgdgAAgYAAAAAAAoAB4AAByAAgDAASgAAKAoAGUA4BRwfxaRci8Jvw5Wf477/y/P+ZsdaGJhjRToEuC/5rxDk/aDRibL/1t9BP5jPB3Fy4V5vah5eZE///7Oux9v+ev3e16fV341eV7yinlZ84vJK+b1g/zx71/e/XrPPz/f8vefX/n9/yO/mdeTzMXhCTzx5XM1n1+886zjuX/+1Fa3lxZfn1uzn+10bDdztNvraLcz7bzTPs/RPuVog9u3Rvcfrbrd2uHr1/NoP8/j8aUpz9xOaNLgmZGDsBndp+eYfv8e3ZfXoOOIQSfOZuKsxMeZ+DBGXaPOhLx8iaf7Lebffsbz55eQ46QMFBppYNRww0HZDz7wYA40MAIEBqBGlxBoBgCEAEBAES2FjBSVJYrcQt+VEidu4nrx5wd33tEsADUAEsAbgw94QddAJBmZYpUtbJdqX/T44N/+4rc/0vtDLPpoF4UoRxDAHoGv3hV1gainAFVQZZDkpf7pyezrq3/3m8Xzk+WmxwV7DF6gECoAyBUECfC46HUJQQwC5ESXBGQpfjzlp9PhQp04EIhBEg0ARuDANwfnne+F1nBSAQUKUiloUIDhxBpCAwyAEikgAajEIABPeBt10FBNg8I3ADS5yJRhZWxgQwJKJdAGBcDUSsfavBzCB+UjaV8vW7ZBgtLkQESiAqtqbWQBUFNIGwA1AKb6UjJ2o92FMNKBBg48cOGCyhoUjRx1DcHei5/F7w80C6AgldFYZSyjq2IWlYqx1qxnlrKOhxq1GpUalzq9tmw81bAVHwdEAAMCKqCAbSVuabtgh7KX3Iu2Nxe7utp121y2lJ25Ddw1i9dRGkMjAtJP4TW3Q3WUsBSLtKAlWBGrD2uLFdKSsATrVXBIPIquih9AweMFX1O9z+zo7Fh2R2fH0o7OjofsuE/jPo7JarRptHa0uUa7dry2ucYk1/uTvooeivsOnzP7Nkfv1DvbF7Y/qM/Vp+p/bZ/YbpNsb13dWo/+Nklv6/RZcAe26pbxLZqCaRlznzUjZmwzalrEDHHGMveB05K+BTdgAwA=",
-    "guide-vision-calib-01": "data:image/webp;base64,UklGRkwDAABXRUJQVlA4TD8DAAAvFwAEEM1VICICHgiAFtwGAID3/uXueidbc6eRNIZZZe1MYRaNmNWYdu02NgyAZctIAQBwMUAAMACgQFmmacokzZLGrLQWg9XYtpC7a1Bdu21Jm+Tu3r8EAAA8kLYgSgEAgPM/d9rQAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAVQL95HkhbFBoAAMD5n9umAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgvafB3KgxDUDAHD+vxfGJwBqBwDAFwAAAwAAEAAOABwgAAAAAAAAAACMBzDAHAQQAILJ1T8vRf7N8P82XyJ7AgLAEQI4gp4/OKFzGYIA4AQGh799vn/yK/Fxg1OG8xr9JT1N95/T+St6Vj1LX3tOz9Bf0NP0UYae5jzHSeID2AXYX+YQ5RjmU6dxjcZDNIl2Yq39nHbxeZr2+7TYPS1Cm6LpNJ3PEEeVg8ge2AFcnBNdwiUChEyIW7iEPfHhLgp3UXh9Y/N9x0HF6QQjZCJAIOERQ8IFYISYgAIKWz6O0mZv2PgdX39u2++fjZPa6ECEChEIgC9gAioILby/vN00Rgch3MSVEE7+4HDsjHd3vow+FHABAIQAQHuUx8aob6wBJo6Vk8fxDHcwVRh65jtKozi+jQEEIDjh16a4qd4x7wxAoWBa4rhUIrEUq00MDDSO8WkUxsE4HwACg4YYFAA44S9+mENcYIgeoIhAeAGbAIJGBQLAEdNluSyehEMYhAFaKG22Rm1UR/ViDncw6CVhHsR8KABwAoMWqVgus1AGwJVjNMcePt+x0C8y5vAolk6ulyAwABxBAGhImJWyAB0AEsf8H91C0JGKp5E0UUgAjJECCim1Kn7U/VPdq4pRAkUqqpKpa9TD1GrV1SqpCimgkAL4RLlsHi+Pp8dirHCtZNbdrBlbqq3gtm7ZenKsZNZkFrA8lsfT4+WyEQVw2GxudX4qpF8mdyz3yX+kdEqHZH9vyv8n25MNskzyCunX+bG5OWx9Hk0yz8Vg5BgGI8fw8xnrjN2MyvdnvHld43WGwcgxuMHIMQxGnkuT7PMg3l3uR1xNpsUcm8wO86zmydc1rZom02KOTeYR1y534g0A",
-    "guide-vision-calib-02": "data:image/webp;base64,UklGRhoFAABXRUJQVlA4TA4FAAAvF4AEEM1VICICHggAECQFAICZmZndvZu9vT37XSr3Jy8p+ofKo1cUJEh6IgAAAAAAAAAAAIIiIXrh1NU7FbyOgrvq2//vrtu73d2dnd3dnZkDAAB4IIA7bCYAAOf/vSRJk27d/u3g4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACcO1jXrE2XvPeeBwKUxTgCAHD+781Mspuf7W7XXQvnHA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOBA26Npd5Psz888D8QACVcEAOD8vw06RwDIWwAHQIADAAAAAEAAMAAAMAAEAIABEAAAcCAAcgBgBdifeGInMemXl7Y/l6f5L6L8LQGIO5kFT8UF/YqySs25+I2hQmqiUczOi1JC24vjhZgwIWb6/sH+71j5n5Aee2l+uf94f330+Ij92xTPy3c8KffYL3M8Lbe4d7nH7vUWd5Yp9m5T7C732Jla3Epb3M019kqNB6XGw1zjcVnjWX68Xgv5YgCPAHjALp9s3557I247+3C73ft5dfg85X4OxjCn+ziD12V+//d7Hv79O0f//8zf9To59xPDpqk28z2mqMPNEt5Mh2cCPEHgAUAUQQ065cEXHsd4lOG3Msb7OMZ1HH49jeX6NILXZSzW5xG8TyP6HAc/u1GNbpgSo7IYC7ZRqVOACqRAGqRIcgdTdR/44HMbzfZiYxttbqN2PXL3onMUXnXeZjY2c7Ga7u68r+uCrJwaIbUIAASYAIAiEB4CRz7CRMKUg2DQQ0gHJVKpSCWlBg1Dvw6PoIexyLgxQQ/UAYEAgjUESJI8UZklmOGvpzlTfeyc2jhbQ1tKvFtOIQlBslHdcPQqI4sEOJAOkCMIgibIAIpRw+TDZAPoKaw1Zt9ZPTXP5B7JPkGpgULsK81GZTecnCZSBClBRQAgGgS4Yx4D2ozawTjE2xtkkEVIfcVjQpALtXE6aJCAEUilptQoMggJTggygCKABkAC6g4bYJKGJEsEWcJt4v37h33eGbZhmppd4uT+lTCPIfKGKxWg0kA7gBBooAElJPWGTonNDQlJOwBuZ7Ube/vkfr846YH6BElqR4UjDickZOKUASYQBJxAEkAAIWhQcqixsamCpEFyD/Hj2dmfX6rfV/acqpiKCKamTt85XRCbgihUyJB8hf8CUgEQUYgFwUKKDYgkFlcnh/II/vxklwJGs5hDkg0BUAeIJHWUWeIGNVKbqjYlTABNMMgwQGBreKOoLi5qcUUXE7pIbJmyw8I+XrzTqOZJ7V/Yk4U9n7KzoJakZrZ1X1cd2iACACJGDTM2qS2nI91+smk7i3s7/rOdya/9nDzb8e/bWc718LyeKC9ndlnO/HI/Ik+nDvMxaDsd1G65hjgBAAigyh9bu2sTuLZDvbZC3f342L1p3d3rst3nvO2f+3bmeZ+f592/fu6t2/995faxr9/f9o37297O0745Ldel2C4LvJDxBwKk4X7G3efoGN+PWqmEo4CwoLKoqojbC4RHrZAVmkpTq2ZYqxXnYmkuGpaqaatCVH73en+e6t1xfv8z+s9aca+B+1Ti400b3l63kgftkIPzkMPW57Ad8+un5NH6lMP1R47e1/z5Kfltu+bh+yU/ra/58fWag9dLvq3nfPk55Yv3OV/V09tkdB81cFfgKQ3fsfIrUq5IbcVqa52IrVRscYmVjlicfQm1xTlWMrq1jrlf8ehWyLFW4itkX5H4V2n8VuAB",
-    "guide-vision-calib-03": "data:image/webp;base64,UklGRl4EAABXRUJQVlA4TFIEAAAvF4AEEM1VICICHgiAFhsHAID//n//J2nbtut1m82G2cBst9kw2DCGgYG5wdgGDAwDAAAAAAAAAAAAAJt1u95Nd3e9TpNc0rbXSy9tmiTJT//vAQAAHghaDGsHAMD5n3OT1v42AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADvte1PrgeCtkQ3AgBw/ue+dOYntQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAts1v5h4PpAAJVAQA4PzfBJ0jAOIvgANAwAEAAAAAQABYAAAMAAEAgAEIAAA4CIA4ALAC7E9U2kkKv1r45zb8TeE3FTugWlBggQbQIAWsYaAMrIWquJBEViWJZfmYkX9r+M/w9gY8vKCPT+l8ZOcbOt/b+cHOz3R+p/Mbne+856v5O7945lc6P9G5h/NjO/fofBvmyzqfwOPd+sDhFuCGwZ0o90281ODCcRg4LBw1HR06Wu2I0zE6/49i3KMqYwdGmw5LRgNHBS+olzbet+SOwY0mEmM8ErHYlPCb6DdxXMKBiE2giU4T99YjjE6MSjglFibOmwhJkE3UiZsYDJBqI1aBM8s+NBoaBP2Bg6ETlCFLPe54/b5U98Ox46fjh9ENesIzZKEbOVAGKTYoppZqTgQzlkNBNAsWIAECABERwdDFPIJZ06PsedjH8W/WYNZlsAGg2DjYqBLFYNUKrUJlUSBSlAOf2AdujotRwah5NFdnwG7MRIIU0ERJZB1xH5RQAYL7a+y+gxc5SsUQ/Gpcf3FngYBEReIcyAQWtAFAF3JFuoYGmBLUrY2HKx6s4I1IhFGEru14/juevaOzoIEWJMpTUbABBBABgEXCEqqFasR0KIzCxn5xiIo9dou6KlSNQMQsIweMYzkqiRSACgAirkyLqyjlzvpzHr15HI0xYKRDq/Pj9KzBWUqZFLcqqaqHkQ8aASKACBAUUSuJZqMm8zg6Pw5+/rh/37yft+H/H91/t99/PvyjJkfJQAT1qcqQGGKKGAQAoOIKU0xRC4aM40/jvNXPm3Xc5HFczgpHLVRhCGWmuAUGAVtiMMQBhkZtLm2kbcQWaZvaTdvtnG56usJpwzaXZqFRGwdNaqvagCgiACqGIWxvhRyMR+gR8XB7AA/qMe3BcEAOhyPo4fQIzsH2qHKUaYAmEAQQAfCN+I56Rbxiu9FuxA1mK7PLZktmrzs7JxtwU9hbBlvDlp2raq4a3jX5hkqRr2znNViP5/m7avK7yn93+c8u977KuXYNv1cdfr+r+/lX+59XDb5XOc9V3rNr/K7y313Oc5V77/KfXdP76zne86rgS5fPZM/L9FlP43uld+107yvt68rRvfP/9cyT65l/P8/sfZ7Z/7zy9Hql/d3p3jv9a6V/rzy7dnrPSv9ZOXn2U7LmRZFPAj+KfJTNm2zWVcGsorOKZuWdle+sbM/Km1U0q2CW3Fmys7ayWbKzyp1VNm+qfBD4AQ==",
-    "guide-vision-calib-04": "data:image/webp;base64,UklGRuADAABXRUJQVlA4TNQDAAAvF8AEEM1VICICHghgF+MGAIDvT5KX1+QlSXOZstoZg4IBHTAGK1AwAAAAAAAAAAAAAAAAYAB0Y6CK2Yx1OxdMz/KSuyaX5O79L7ftBgDggcBusa0AAJz/9597bpesTTsMwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwbk2XJy9tkt7fAzHcYe0AADj/7zTtbvsMBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADbepOc3wMxQKMaAAA4/0+wDAKA3g8DAAgAAAAAAAAQAPQDAADgHUABAAAAADBIAAYAuB4wFe4S+PLxE+Fk8G0A8IeBwDI4YADAFHLsBYDxP+J3jz/CXuCU4pzhkmImmDbGVJg2xkyomWJmmDbFTDCnGDPGReHs40TYM3Z7HHw7nmE5xzJzRowR20gwbIwRkRFiWImhMDKMGRk5RoElxxLiCBwYOwCBUAmNVAlVFCgRgYIEUnEKBdiCeAIF5CIDBRIIAJZVqDWzb+O68LaIdQm3TbSWEue0C9obb++8XWt5q+WK9trt0u05LQYHABO1EHubPaZ0+Qrnl1i+3OXlvMIFqYhoudpLtVdaLnJ6QZsTc7U5kQEBYGLRlcNDd6m7S/v+0fW/tP3HLg9NxH22uywfkh8RhUu2H26Dmxq3ySpiECwAh10pj3XoDqfhcLJjHUyUMeJ3xK/S+rIN2jZMP4mHmBY53WX7XGgUMAyAf2H2LjuVqCxPYyPKV4V2eeaiSuuybbINagACwBECEeGVVub2sf+6OU+L4bU4Ln1dVFlknUwBcIwcjkKokaIprPpt6Laqn+5z0zrI0oLSnAjAX3DAAA6CEjlOCCl8iiWKQ/FcqEH7wXsVqAAO3qupdYnXST2n8DkF6+KvSzAvwVTcvwHj0F1Pq+9bfb1hvIjx4I4X736S8+ZtG2AiI9cl//ffdDr9k0x/qfkl51cwTf5tc27NjLH7gX4juG1ybOF9k9Mk/k/uvsEAJmM6dCu9dXq05jiaVM1xNKvaRLVRtd1KP6p6S3Wv6hbdo4fWbQAKgGWx7a7Wl5/W55/SHz9l6/NTerirPn6qGZ7anJ7aDE9tTk+tT0+th7tsN9w1HO862brOprfDx2wyAKAN3m3Uput4Wl1HVm9n6jqyqiOreqauIw91PVLXkXWOXOfIdR65bXmarZ9js7HzJqeB9w73lXMrnVgilhZlS0ylE2VLHJYWdon4jvimIz59/o73X3/iy+W59THurHoDH4NHj2uH9T8t1lbWJsdaHa61LXU15AF8gAJerNpYlUCyKo8AyUggJ5YENuAFFA=="
+    "guide-vision-calib-01": "data:image/webp;base64,UklGRmoDAABXRUJQVlA4TF0DAAAvF0AEEM1VICICHghgF9wGAIDv3bvcrslEiqRbygywZEQ3tiKWgmqUdXdaYxsAWHVGCwAAkjEArACA5FbLWqUT7dB1Y7HRhsnETDHZSvOyS9f07t7/LhkAADyQtiBKAQCA8z9v2hYBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMgGzL8eCEkAIgAAwPnP9QkCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIDEtx6IYQ+uCgDA+T9vKmhxAZAAAAAAAABCAwDgAAAANACABiwAAAQAAAAAAAJAVn8XQTn6EkTnOs4/nWtgyKAAhcAACAoIGTx+e/z3+WVcTHD3mNMznpYZw6eMFcZqjTXG2v2P1RrPaywzRis8PeKU4o5xoXGZ4v4+D0/oD3m06Rbdplv0Bbq1dav6wq0v/r996daXqtv00OZxkT7PwwT3GpcgxJXHDbjVaSpC02lKS/tT7YO1nbTm522Dv6fFnlqMZtB0mgK3ATfgCgQA8cgZ8UmERAkngjRILdlJ9t5n3vze2f650jyLmxhEMSJJQIgAoQYDUWKQ0+RzspXUk7bFIwH5/XXk4PuXimWDHCYBiRITOoBQwxjM6MWnqJSt+PZEIjNmx10ZH745KV/xNvaiAw4THAADGwN8QbXUogm3mMjK3Jge82csZGAiKB2po/JkP05BYMAAutHAkRGQhoYcbERhQGVHYVwNzcCcRSv2ox0+GBAMqVFAFgYIQB9H8S5+RCfapVV6kKASKelxe1wbHAQAYSIz5nALCYGR6OJjeV02sR0H5mRDiCM3ipv8uAIOQDEQOK6P4pgxk9ABXMQvfC8/4YLLpMyOB2emxjg4gBGBT6Wn7k0Vp25YmSmaopRPBdSY6uaUNTVzVmnqEgUoBkARBTBKoziVmJqaKq7KTV2m2JRGJVMFyt4qt1WMYlQIEAUQ5fEj+BRswYdg99gX7OS278zOsRO1k/fbee3psx1n99mCrQQfgi349PghSnI+5m2dlxLPJaYqM0vMl8yKzcbM1tls32++z3xl8wWzzByWeF7n5Zg3yZn46/K+y6vDCqssh6U2ZtW3dbitxvtcm69jOVpV1shh7fLa5Z34AyTnc75dvlyO0V+OPseA49/Z4XL87/J1zrfkDAAA",
+    "guide-vision-calib-02": "data:image/webp;base64,UklGRiQFAABXRUJQVlA4TBgFAAAvF4AEEM1VICICHggAECQFAICZ2Zndvd272/37fvNf9wXBX5X4JBERUQp9RQkAIQQAAIACgAAPAEASKT1XkaTcd325P/t/25/7vdu7vZnZ3d2dmQ8AAPBAgHIYSwAAzv/NTNJ2m93t/m/PnQ8OAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgE93t2nbJE1mPBCgJUYOAIDzf///n2SySS56t1VKUQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKA7uuu3V7t5uN5mZ+c8DKUCiGwEAOP83XS2gAA5HABQYAAAAoAAAAGA/IAAACBgAAABAAABsUAAAhkBUHYACxNlE4GtV2h/Hlb+AOCQUaionZSvpLCKijILldjoaZCIzx0oiTGEWJgJkoTcyDP/H0O9I5Z/J8X7uev3c+PN2efB8q0ffp3o8neteuNTTcK3n4VK3vi519e+/uvvzWg9/ftXGv9e6Pp3r0rjX5bHWtWuuO1Ou+9etnoStnoX9csPXzyrxHRHeXJ9Pq/32cdGQN4vl7Yq8YkgNmkGzlKlLI445mb+lP/9I//U92fqUtmquUORJi3SzpLt7njBk08WHx3HCwJsiEmBI1YjKHHtleZmWcYRpHO3jMN5ty+gsy9h9r6M7H0dn/jq2X89jd59HUNIIazdEszFtPvby8DIvHqUhMpOQAAAoRSQEHeu8bUO0j0OMtimMzxwLyxRWnKIep1j4HGLx3Udj8Wh8PI5HC+/wWCoenlkQH0EcVUEK8F8QMYFA1c7Z287JMHVq2blZ6UXgppAZVA0pxkyidigrG62YqoHbBeyoAoEB0AAAAFHKwHvBLzQcoEdqvxLNjb02ZK3K0lAWsTNMXFGNPE1qHQllCyGhwgFmQAAI0AwAQBilEDOGTAVJobI3taNpxKaxBdgEdaYwYeRg7CIvak4GAjQGwSQZFAEwANVpKQGHyzdFIi0tFW5UMqVCmQPcYHkl+wRNBVIFVBRNJCo4gJEYMEyJJABA4dyzksMVYCOrBOusAEKuD2Q5Ee0GW+Wmop6Je3XYqVCACsyhYhPUgLMoCRRAGSQQlJTWkdE3RAJmgSg481/e72/e+8SSwhAgStyZydCJ2M3gmBpgpBEpkAABEABAAkzk+KLuMuGJS8iFeOjRsQemnjMWylWlEFaySiAV4KlyNbEpAZoY/VORAxBIJ6ggGI1gFblXbDC5N9njKPr/E35+ofeCdYp1wtDgtsZtJBVS0KyJOQRlKoyUASBBADoAqFJQpAvpJFQPmJUpriKQO9i/ubhXpYO4F6OBQi84hYIIW3XaHla50AmgAVFhmNIJELhL4eZD2eOp7eGDe3DjDu9tB7fYB6Ft2pU9Hcr2b2337m0fXrbN3L4ltW1Z1tCswg0kggDdRM3UMjWeC6arNF+VoaKPbPIs4u+MXjNw2eDLnTbewXBDrmdu+OD2n1b8rimZ4xvCACGU4Zk0/0lKutfVusW11zj3muzdco8+Mz761P3ai+HWx/p7Ny//++z9o9en915/vPfR+elPX+g/uyV7Ayc9asM9Pv1HGp7c9PdzHq6v4nLejMvxZh+PrSPNT0eaX/Y0v2/D/BEP88NrnVtxnb/2cf7c5vltXefXuM7253m+f7/M18vT3IzL8XJ+OV78Hs8f9/HKTH8F8ByrPv5U/9qpfutVW/1q68g/fQ1Kvw5yWv4xrSClFZZuDdK0/GNeR/20rP4+r78prW7pVzf1t9+l/wqbPYThCQ==",
+    "guide-vision-calib-03": "data:image/webp;base64,UklGRlYEAABXRUJQVlA4TEkEAAAvF4AEEM1VICICHgiAFiQFAID3/vz/Z2a3u61WEkRFrE2uiELKpRRScY7qAAEJAAAAAAAAAAAAAIXk1HW3V7dtd7u7187eNrMze7c7e9vM/P///xsAAPBAQIIYSQAAzr+qZ5L98w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/LpNNsm0BwK2xAYCAHD+87bZpHV3AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADqkv43HkiBDqgKAMD5n7seP7gCQQAAAAAAAAACEwAAABgAMABAAEYAAOABAAAAAA+NoD+oz6+bAEHgwuGBwB+DQQmKgCCAIiA0QGA1UAgAAk1ooKAK+Cfgr4H/AOHBYx1fVnDUcNzX8ULHGh0b7fiAw27Y8ZYZ79vxro51GGswXuN4RccTHHfbca2+ePAIEAB3Pjxdx+e69qtpv2n7A+yPaH+W9jfY1zt9JU+/+Pr21Tz9pfbn2B/T/pT2Ve13bK+FXpfns/BE4A6Axssc7jVmqcl8kVHJWHJaU9BEyVxzmidnoznGLDAl5AxSQhpIjlmt97ReANhCoj/RnQhj7Ev7GtomtF3SUmk+tFpXe3i9W/k5WoO0b6TtkdZktX5psolqwzc0hAEApDEOoowgxGAm/k6iP43uME4wZIxLTVx+dogmghCtQTRHY3drNGZjfzS6Q8OoEAAQEArHECAtxiBRU2qiRmIGChCDjjgalcwx2SoZiqJe1FKBygwDjDCBQTlRAGkp6nxx5QnTJUf2F/jUwMJFqTqhIhQQGaGAAQCgUE+c3su/Lhg4otK4sQ637mXpwZyaRHHBn7h3xu3vsrSggQxklAfSQARgAQazWFRWF5Zylal58ZNoVqJLnagSflEpCKKKj8rmOE4JAGDhIKY8R4khoj9jfH/V9qadLD+MLCXnT2f/aW/DEUzxVNnhjSJjgAJgwUBAgANEFM4abrW3/2z93Ho/t+DPrf3va/Pvbes1+nvFo0zgR8uzShmuRQQAixURJCDKiUgKU2bK2ceZ/VZ+Pfj+X7b9JHMcDyUDWrmRZzEKFYAFCqYsDWgoV8uN5drybFWcOjday7H8tFxbTIvSoqGolgaaQIEVAIuCWS7DtcVt8VgeLaaFWk4ojylHCqEYFKfFtLgtxFKkoEAABgiAgvqN9QPlHcuGxQbYBrapu+ja87X2rGuP19qnzVawdbNN2brZxcrOVrZo3sXKh1l8QymAX9Hcwnu/Buc5D89zds5rtj/XbB2f2fz9zMbvZ355/5kf//+bn99/Z+P9ma3Pex4c1+we1+wc1/x9vOfB8Z7d45qD7/mad90AfgFKNZ/p87om9/E2uveKrr3Ca6/we6zhtdfg3Kt3nqt9Xuvwe62j61zhd6/RtVd8Hyu+jjW69kqu10ru11t6r6uCT4ACAPBjypcuZ6Ga81+So8qxqjmKHF2Obo4ux+rmWANfAD8AAAA=",
+    "guide-vision-calib-04": "data:image/webp;base64,UklGRtQDAABXRUJQVlA4TMcDAAAvF8AEEM1VICICHghgF+MGAIDvf0mSlybJS3u929TGbMOBlWIYUIbBAAYAAAAAAAAAAAAAAAAAdMwwoGbW7dSUXXtJrrlekiTJ/2fb3QAAPBDDLboNAIDz//7z7n1d6mUd2AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWJZK02RbI8nxQAyXUFkAAM7/O03tLcsCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAN6r28z5PZDDJ6wZAIDz//2v+ITbYBAAAAAAAABAwBkAAADQAYA3AMAAMgAAYAAAAAAAcQgabB/Lk6CIveKV+McUsEMNAgMYGSDg/8AD/AGKN8P7hLNh/o2ZYpgJUw6ZRk3DlIgZMiPOmnfFGwB2xNHlZNqYMBI1IoaEjIgxRm2EjLCNSEbMEMOQiKE5EUewIwrsbQ7H8fKEPqMn0eNUN3Qx0mN6FD2WHtGT6FP6jD6lz+iHvHgciD1RAAFK31TPrv7ZzXmmBY9uutMC2oR2ottctzPaabq96m7zTnvZaU9pCeVBgQAIOqxHi7+m+N9b+u9T/uUpfX3KvqcCqcdJvUjqja4PVr2vt97Wt95ZdW7Va13PpUIQGIBwyhCa0FYZUvoqzVKGRFn8XtpiicuKbbVnwmBRXC1kaXaFEgzgT1clX3fZt8PD60f5+qPc/ejGpipuRnxfWIx2uzR0u8XlXD6vy6cZVxUVgH84cApX4RSBMnTUsGo6qeZ0WfSyepZHHX1Ny9HSal0AdqgDEDRiJ/RY8nX58vK62KbV7lW+TNZs/px4bUOCBAHYRVAJt4KLZfHzdbnbluvt6+tsD1XCpXmjUQLYB+E0B938hFfhVPgJChysDoJ1R3XhbFgBRtWh7y34mg5uk3+b3NvifC3u/9CXjfMx0Gko3w93fy7F+4d12tnngzodnPPg3oI6IIDRekRyuR1/3iaft6Pzf+bjn/D60JeHd5rsY1OH1h9ofhc64B7DP7bguOiPybt+WfeFOgChDnS0zyhRtbSdcFUUQSqcCkeGqgykIltSk0ZStjTd2g4GUgDhlG5s1t+vZG9X8rcr2Y/frN+u5PszUmyfbPZnZLOdKfZniu3MZjtT7c+0uyPJ9c30fMe5NzQAE+a3St2zOVY6xxrTMdZqjpWObaVzrHSMJekcKx1jpXOsbGwrH2Otl21tYm1ZNXfmFy3g2XO75+Omc/nFtvc6tf1g+zbH9vHn33bx6++yXPePnhvHEwCPjq+az5rr/oprmboWc1zv1/2zqfrieAACnuAHfP+X41vAD3gCAA=="
   },
   "bundles": [
     {
@@ -10194,8 +10207,8 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "ed86d3013001e4716b381eaa38ae422408c8921c37bb37d8a7c278e7feee17d3",
-      "size": 76762
+      "sha256": "7916a627aea7f257b4d230be008dfdda7eed7acf1444790dc193678a513edc45",
+      "size": 111696
     },
     {
       "kind": "guide",
@@ -10205,8 +10218,8 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "985967edbd3a56d17c8e2f35bf00f2342b38607059ffc56e5daf54963375ecae",
-      "size": 100524
+      "sha256": "fb3a8ed8764a3c7eb9c15a39c429b3ddcfe34b132d88ee30dc13e3dc469494e0",
+      "size": 185546
     },
     {
       "kind": "guide",
@@ -10216,19 +10229,19 @@
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "f6e62f4475ff68221b0f20ff9a0bb85e85459888db8bfc4052145176094ff760",
-      "size": 122206
+      "sha256": "fa2d6e6cacfcda7c6315fe491f8d1662acb30199eacb481bcc2c1dca499c7b00",
+      "size": 136982
     },
     {
       "kind": "guide",
-      "fileName": "vision-calib-04.compressed.webp",
-      "path": "assets/guides/vision-calib-04.compressed.webp",
-      "remotePath": "presets/assets/guides/vision-calib-04.compressed.webp",
+      "fileName": "vision-calib-04.frame.webp",
+      "path": "assets/guides/vision-calib-04.frame.webp",
+      "remotePath": "presets/assets/guides/vision-calib-04.frame.webp",
       "remoteRoot": "repo",
       "machineId": "",
       "versionId": "",
-      "sha256": "614ec0cc051de804d00ee6f9f22d441078e920860d1eee1118e38da998daa75c",
-      "size": 60552
+      "sha256": "5b5410e94ee329ba96447cf9c424284585f685d55c0e77225a6a465b577b79d5",
+      "size": 421536
     }
   ],
   "generatedAtByFile": {
@@ -10574,6 +10587,11 @@
         "required": false
       },
       {
+        "path": "machines[*].versions[*].descriptionUrl",
+        "shape": "string",
+        "required": false
+      },
+      {
         "path": "machines[*].versions[*].id",
         "shape": "string",
         "required": true
@@ -10606,6 +10624,11 @@
       {
         "path": "machines[*].versions[*].recommendedBundle",
         "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].staleTranslations",
+        "shape": "array",
         "required": false
       },
       {

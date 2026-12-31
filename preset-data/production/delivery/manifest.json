@@ -326,8 +326,8 @@
       "machineId": "",
       "fileName": "vision-calib-01.compressed.webp",
       "relativePath": "assets/guides/vision-calib-01.compressed.webp",
-      "sha256": "ed86d3013001e4716b381eaa38ae422408c8921c37bb37d8a7c278e7feee17d3",
-      "size": 76762
+      "sha256": "7916a627aea7f257b4d230be008dfdda7eed7acf1444790dc193678a513edc45",
+      "size": 111696
     },
     {
       "id": "guide-vision-calib-02",
@@ -335,8 +335,8 @@
       "machineId": "",
       "fileName": "vision-calib-02.compressed.webp",
       "relativePath": "assets/guides/vision-calib-02.compressed.webp",
-      "sha256": "985967edbd3a56d17c8e2f35bf00f2342b38607059ffc56e5daf54963375ecae",
-      "size": 100524
+      "sha256": "fb3a8ed8764a3c7eb9c15a39c429b3ddcfe34b132d88ee30dc13e3dc469494e0",
+      "size": 185546
     },
     {
       "id": "guide-vision-calib-03",
@@ -344,17 +344,17 @@
       "machineId": "",
       "fileName": "vision-calib-03.compressed.webp",
       "relativePath": "assets/guides/vision-calib-03.compressed.webp",
-      "sha256": "f6e62f4475ff68221b0f20ff9a0bb85e85459888db8bfc4052145176094ff760",
-      "size": 122206
+      "sha256": "fa2d6e6cacfcda7c6315fe491f8d1662acb30199eacb481bcc2c1dca499c7b00",
+      "size": 136982
     },
     {
       "id": "guide-vision-calib-04",
       "resourceType": "guide",
       "machineId": "",
-      "fileName": "vision-calib-04.compressed.webp",
-      "relativePath": "assets/guides/vision-calib-04.compressed.webp",
-      "sha256": "614ec0cc051de804d00ee6f9f22d441078e920860d1eee1118e38da998daa75c",
-      "size": 60552
+      "fileName": "vision-calib-04.frame.webp",
+      "relativePath": "assets/guides/vision-calib-04.frame.webp",
+      "sha256": "5b5410e94ee329ba96447cf9c424284585f685d55c0e77225a6a465b577b79d5",
+      "size": 421536
     }
   ]
 }

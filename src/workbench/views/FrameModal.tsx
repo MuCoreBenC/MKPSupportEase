@@ -9,9 +9,14 @@
  * 把选中的那张图**缩小一点、四周留白、切圆角、垫一层柔和阴影**，产出一张**新图**。
  * 画布尺寸与原图一致 —— 客户端那边所有 `max-width` / 宽高比都不用动。
  *
+ * # 源可以是同族里的任意一张（2026-12-31）
+ *
+ * 弹窗里直接挑「源图」：原图 / 当前 / 各个派生件都在下拉里，选哪张就以它当底图，
+ * 产出 `<源干名>.frame.<ext>` 并设为当前选用 —— 不必先去「同族 · 压缩」点一次「用」。
+ *
  * # 什么时候渲（作者 2026-12-02：「它一直在这闪，一直闪」）
  *
- * **只在两处渲**：打开弹窗一次、点「预览」一次。改参数不渲。
+ * **只在三处渲**：打开弹窗 / 换源一次、点「预览」一次、套预设一次。改参数不渲。
  *
  * 上一版每帧都渲，根因不是依赖数组写错一个名字，而是**回调是内联箭头函数**：
  * 父组件每次重渲染都给它一个新身份 ⇒ effect 重跑 ⇒ `setPreview` ⇒ 再重渲染 ⇒ 死循环。
@@ -32,7 +37,7 @@ import {
   isAppError,
   wb,
 } from '../api'
-import type { AssetView, FrameLayout, FrameParams, FrameProgress } from '../api'
+import type { AssetView, FamilyEntry, FrameLayout, FrameParams, FrameProgress } from '../api'
 import ImageZoom from '../components/ImageZoom'
 import ModalC14 from '../c14/ModalC14'
 import FrameLab from './FrameLab'
@@ -59,6 +64,25 @@ interface Props {
 
 type Plate = 'light' | 'dark' | 'grid' | 'none'
 
+/** 产出文件名（与后端 `frame_rel_path` 同一口径；只用来在界面上说清落点） */
+function frameOutputRel(rel: string): string {
+  const slash = rel.lastIndexOf('/')
+  let dir = slash >= 0 ? rel.slice(0, slash) : ''
+  const file = slash >= 0 ? rel.slice(slash + 1) : rel
+  if (dir === 'source') dir = ''
+  else if (dir.endsWith('/source')) dir = dir.slice(0, -'/source'.length)
+  const dot = file.lastIndexOf('.')
+  const stem = dot > 0 ? file.slice(0, dot) : file
+  const name = stem.endsWith('.frame') ? `${stem}.2.webp` : `${stem}.frame.webp`
+  return dir === '' ? name : `${dir}/${name}`
+}
+
+/** 下拉里的短标签：去掉目录只留文件名，避免一行太长 */
+function shortRel(rel: string): string {
+  const i = rel.lastIndexOf('/')
+  return i >= 0 ? rel.slice(i + 1) : rel
+}
+
 export default function FrameModal({
   open,
   asset,
@@ -82,8 +106,14 @@ export default function FrameModal({
   const [zoom, setZoom] = useState<'original' | 'frame' | null>(null)
   /** 调参台（红框那颗「调试」）开着没有 */
   const [lab, setLab] = useState(false)
+  /** 同族成员（源下拉）与当前选中的源 */
+  const [family, setFamily] = useState<FamilyEntry[]>([])
+  const [sourceRel, setSourceRel] = useState('')
+  const sourceRef = useRef('')
+  /** 渲染序号：换源 / 打开时旧请求晚到就丢掉，别把新图盖回旧图 */
+  const renderSeq = useRef(0)
   /**
-   * 这张图已经按默认族自动套过一次。
+   * 这张图（按"资产 + 源"）已经按默认族自动套过一次。
    *
    * 只在新图第一次出结果时套，而且**只套一次** —— 之后改参数、套预设都不许再被
    * 默认族盖回去（否则「改了一下参数，它又变回去了」）。
@@ -98,13 +128,15 @@ export default function FrameModal({
   const dirty = shown !== null && JSON.stringify(shown) !== JSON.stringify(params)
 
   const render = useCallback(
-    (id: string, p: FrameParams) => {
+    (id: string, p: FrameParams, src: string) => {
       if (id === '') return
+      const seq = ++renderSeq.current
       setBusy(true)
       setProg(null)
       void (async () => {
         try {
-          const out = await wb.framePreview(id, p)
+          const out = await wb.framePreview(id, p, undefined, src === '' ? undefined : src)
+          if (seq !== renderSeq.current) return
           setPreview(`data:image/webp;base64,${out.image}`)
           setLayout(out.layout)
           setShown(p)
@@ -112,15 +144,17 @@ export default function FrameModal({
            * 这张图第一次出结果：按族把四边/圆角换成它该有的数，再渲一版。
            * 直接用第一次回来的原图尺寸算，省一次"先渲错、再渲对"的等待。
            */
-          if (autoApplied.current !== id) {
-            autoApplied.current = id
+          const key = `${id}|${src}`
+          if (autoApplied.current !== key) {
+            autoApplied.current = key
             const f = familyById(DEFAULT_FAMILY_ID)
             if (f !== undefined) {
               const auto = {
                 ...p,
                 ...paramsFromFamily(f, out.layout.srcWidth, out.layout.srcHeight, p.freeCanvas),
               }
-              const again = await wb.framePreview(id, auto)
+              const again = await wb.framePreview(id, auto, undefined, src === '' ? undefined : src)
+              if (seq !== renderSeq.current) return
               setPreview(`data:image/webp;base64,${again.image}`)
               setLayout(again.layout)
               setShown(auto)
@@ -128,10 +162,14 @@ export default function FrameModal({
             }
           }
         } catch (e) {
-          errRef.current(isAppError(e) ? e.message : String(e))
+          if (seq === renderSeq.current) {
+            errRef.current(isAppError(e) ? e.message : String(e))
+          }
         } finally {
-          setBusy(false)
-          setProg(null)
+          if (seq === renderSeq.current) {
+            setBusy(false)
+            setProg(null)
+          }
         }
       })()
     },
@@ -155,16 +193,32 @@ export default function FrameModal({
     }
   }, [open])
 
-  /* 打开（或换了一条资产）⇒ 参数复位 + 渲一次。**只有这两个依赖** */
+  /* 打开（或换了一条资产）⇒ 参数复位 + 拉同族 + 按当前选用那张渲一次。**只有这两个依赖** */
+  const startRel = asset?.path ?? ''
   useEffect(() => {
     if (!open || assetId === '') return
+    let alive = true
+    const start = startRel.trim()
+    sourceRef.current = start
+    setSourceRel(start)
+    setFamily([])
     setParams(FRAME_PARAMS_DEFAULT)
     setPreview(null)
     setLayout(null)
     setShown(null)
     setPlate('light')
-    render(assetId, FRAME_PARAMS_DEFAULT)
-  }, [open, assetId, render])
+    autoApplied.current = ''
+    void wb
+      .assetFamily(assetId)
+      .then((f) => {
+        if (alive) setFamily(f)
+      })
+      .catch(() => undefined)
+    render(assetId, FRAME_PARAMS_DEFAULT, start)
+    return () => {
+      alive = false
+    }
+  }, [open, assetId, startRel, render])
 
   /*
    * 套一组预设值：先把「这张图已自动套过」钉住，再立刻渲一版。
@@ -172,9 +226,9 @@ export default function FrameModal({
    */
   const applyPart = (part: Partial<FrameParams>) => {
     const next = { ...params, ...part }
-    autoApplied.current = assetId
+    autoApplied.current = `${assetId}|${sourceRef.current}`
     setParams(next)
-    render(assetId, next)
+    render(assetId, next, sourceRef.current)
   }
 
   const applyShape = (shape: FrameShape) => applyPart(shape)
@@ -182,13 +236,23 @@ export default function FrameModal({
   const applyCombo = (shape: FrameShape, shadow: FrameShadow) =>
     applyPart({ ...shape, ...shadow })
 
+  /** 换源：以新源为底重新来一遍（复位参数、按新尺寸重新套默认族） */
+  const selectSource = (rel: string) => {
+    if (rel === sourceRef.current) return
+    sourceRef.current = rel
+    setSourceRel(rel)
+    autoApplied.current = ''
+    setParams(FRAME_PARAMS_DEFAULT)
+    render(assetId, FRAME_PARAMS_DEFAULT, rel)
+  }
+
   const apply = () => {
     if (assetId === '' || busy || shown === null) return
     setBusy(true)
     setProg(null)
     void (async () => {
       try {
-        await wb.frameApply(assetId, shown)
+        await wb.frameApply(assetId, shown, sourceRef.current === '' ? undefined : sourceRef.current)
         onApplied()
         onClose()
       } catch (e) {
@@ -200,12 +264,34 @@ export default function FrameModal({
     })()
   }
 
+  const sourceEntry = family.find((e) => e.rel === sourceRel)
+  const fallbackEntry: FamilyEntry | null =
+    asset === null
+      ? null
+      : {
+          rel: asset.path,
+          url: asset.url,
+          tag: '当前',
+          width: layout?.srcWidth ?? 0,
+          height: layout?.srcHeight ?? 0,
+          bytes: 0,
+          format: '',
+          modified: 0,
+        }
+  const activeSource = sourceEntry ?? fallbackEntry
+  const sourceUrl = activeSource === null ? '' : assetUrl(activeSource.url)
+  const sourceLabel =
+    activeSource === null
+      ? '未选择'
+      : `${activeSource.tag} · ${activeSource.width}×${activeSource.height}`
+
   return (
     <ModalC14
       open={open}
-      size="lg"
+      size="xl"
       title="加投影"
       subtitle={asset?.display ?? ''}
+      bodyScroll={false}
       onClose={onClose}
       headerExtra={
         <button
@@ -239,7 +325,7 @@ export default function FrameModal({
           <button
             type="button"
             className={s.btn}
-            onClick={() => render(assetId, params)}
+            onClick={() => render(assetId, params, sourceRef.current)}
             disabled={busy}
           >
             {busy ? '正在生成…' : '预览'}
@@ -257,34 +343,59 @@ export default function FrameModal({
       }
     >
       <div className={s.wrap}>
-        <div className={s.compare}>
-          {/* 底色对两块**同时**生效 —— 不然"原图 vs 加投影"比的就不是同一件事 */}
-          <div className={s.plateRow}>
-            <span className={s.paramLabel}>对照底色</span>
-            <div className={s.seg}>
-              {(['light', 'dark', 'grid'] as const).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  className={s.segBtn}
-                  data-on={plate === p ? 'yes' : 'no'}
-                  onClick={() => setPlate(p)}
-                >
-                  {p === 'light' ? '白' : p === 'dark' ? '深' : '格'}
-                </button>
-              ))}
+        <div className={s.left}>
+          {/* 顶栏：源图 + 对照底色 */}
+          <div className={s.toolbar}>
+            <label className={s.sourcePick}>
+              <span className={s.barLabel}>同族源图</span>
+              <select
+                className={s.sourceSelect}
+                value={sourceRel}
+                disabled={busy || family.length === 0}
+                onChange={(e) => selectSource(e.currentTarget.value)}
+                title="选同族里的哪一张来加投影（原图 / 当前 / 各派生件）"
+              >
+                {family.length === 0 && (
+                  <option value={sourceRel}>{shortRel(sourceRel)}</option>
+                )}
+                {family.map((e) => (
+                  <option key={e.rel} value={e.rel}>
+                    [{e.tag}] {shortRel(e.rel)}（{e.width}×{e.height}）
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className={s.platePick}>
+              <span className={s.barLabel}>对照底色</span>
+              <div className={s.seg}>
+                {(['light', 'dark', 'grid'] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    className={s.segBtn}
+                    data-on={plate === p ? 'yes' : 'no'}
+                    onClick={() => setPlate(p)}
+                  >
+                    {p === 'light' ? '白' : p === 'dark' ? '深' : '格'}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
+
+          {/* 底色对两块**同时**生效 —— 不然"源图 vs 加投影"比的就不是同一件事 */}
           <div className={s.previews}>
             <figure className={`${s.slot} ${plate === 'dark' ? s.dark : plate === 'grid' ? s.grid : s.light}`}>
               <button type="button" className={s.canvas} onClick={() => setZoom('original')} title="点开看大图">
-                {asset !== null ? (
-                  <img src={assetUrl(asset.url)} alt="原图" className={s.img} />
+                {activeSource !== null ? (
+                  <img src={sourceUrl} alt="源图" className={s.img} />
                 ) : (
                   <span className={s.loading}>—</span>
                 )}
               </button>
-              <figcaption className={s.cap}>原图（截图像素，未处理）</figcaption>
+              <figcaption className={s.cap}>
+                源图（{sourceLabel}，未处理）
+              </figcaption>
             </figure>
             <figure className={`${s.slot} ${plate === 'dark' ? s.dark : plate === 'grid' ? s.grid : s.light}`}>
               <button type="button" className={s.canvas} onClick={() => setZoom('frame')} title="点开看大图">
@@ -313,9 +424,14 @@ export default function FrameModal({
               </figcaption>
             </figure>
           </div>
+
+          <p className={s.note}>
+            产出新文件 <code>{frameOutputRel(sourceRel || startRel)}</code>
+            ，设为当前选用；源图与其它同族文件原地保留。
+          </p>
         </div>
 
-        <div className={s.side}>
+        <aside className={s.side}>
           <FramePresetPanel
             params={params}
             targetW={layout === null ? 0 : layout.srcWidth}
@@ -327,12 +443,7 @@ export default function FrameModal({
           />
 
           <FrameParamsPanel value={params} onChange={setParams} />
-
-          <p className={s.note}>
-            产出的是新文件（<code>{(asset?.path ?? '').replace(/\.([^.]+)$/, '.frame.$1')}</code>
-            ），原图与标注源稿原地保留。
-          </p>
-        </div>
+        </aside>
       </div>
 
       {asset !== null && (
@@ -345,7 +456,7 @@ export default function FrameModal({
             setParams(p)
             setLab(false)
             /* 带着这套参数立刻出一张 —— 否则回到弹窗还停在旧图上，等于白调 */
-            render(assetId, p)
+            render(assetId, p, sourceRef.current)
           }}
           onError={(t) => errRef.current(t)}
         />
@@ -353,8 +464,8 @@ export default function FrameModal({
 
       <ImageZoom
         open={zoom !== null}
-        src={zoom === 'original' ? (asset === null ? '' : assetUrl(asset.url)) : (preview ?? '')}
-        alt={zoom === 'original' ? '原图' : '加投影预览'}
+        src={zoom === 'original' ? sourceUrl : (preview ?? '')}
+        alt={zoom === 'original' ? '源图' : '加投影预览'}
         plate={plate}
         onPlate={() => setPlate(plate === 'light' ? 'dark' : plate === 'dark' ? 'grid' : 'light')}
         plateText={plate === 'light' ? '白底' : plate === 'dark' ? '深底' : '棋盘格'}

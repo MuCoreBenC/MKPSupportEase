@@ -1,46 +1,47 @@
-/* 同族选择台 + 压缩弹窗共用的一套样式（2026-12-04）。颜色走工作台 token。 */
+/* 同族选择台 + 压缩弹窗（2026-12-31 与加投影弹窗统一：小圆角、扁平控件、--w-* token） */
 
 .wrap {
   display: grid;
   /* 左宽右窄：族员表要摆「文件 / 时间 / 尺寸体积」，右边只是大图 + 参数 */
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
   gap: 16px;
   /*
    * **定高用 px 夹一下 vh**：纯 vh 会跟着窗口一起变 —— 拖窗口边缘时大图每一帧都重新
    * 采样（作者：「改变软件的宽度比较卡」）。窗口高过 620 之后这块尺寸就不再动。
    */
-  height: min(620px, 86vh);
-  min-height: 320px;
+  height: min(660px, 82vh);
+  min-height: 340px;
   overflow: hidden;
 }
 
-@media (width <= 860px) {
+@media (width <= 900px) {
   .wrap {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
   }
 }
 
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--w-fs-sm);
+  font-size: 11.5px;
 }
 
 .thThumb {
-  width: 76px;
+  width: 72px;
 }
 
 .thTag {
-  width: 56px;
+  width: 52px;
 }
 
 .thTime {
-  width: 84px;
+  width: 82px;
 }
 
 .thOps {
-  width: 92px;
+  width: 88px;
   text-align: right;
 }
 
@@ -49,7 +50,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--w-line);
 }
@@ -58,11 +59,11 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--w-fs-sm);
+  font-size: 11.5px;
 }
 
 .count {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--w-t3);
   font-variant-numeric: tabular-nums;
 }
@@ -70,7 +71,7 @@
 /* 时间列：等宽数字，一起读才不晃 */
 .time {
   color: var(--w-t2);
-  font-size: 11px;
+  font-size: 10.5px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -88,26 +89,26 @@
 }
 
 .row:hover {
-  background: var(--w-hover, rgba(47, 107, 255, 0.06));
+  background: var(--w-hover);
 }
 
 .row[data-on='yes'] {
-  background: rgba(47, 107, 255, 0.1);
-  outline: 1px solid #2f6bff;
+  background: var(--w-primary-soft);
+  outline: 1px solid var(--w-primary);
   outline-offset: -1px;
 }
 
 .row td {
-  padding: 6px 8px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--w-line);
   vertical-align: middle;
 }
 
 .thumb {
-  width: 64px;
-  height: 40px;
+  width: 60px;
+  height: 38px;
   object-fit: cover;
-  border-radius: 4px;
+  border-radius: 3px;
   background: repeating-conic-gradient(#e9eaec 0% 25%, #fff 0% 50%) 50% / 12px 12px;
   display: block;
 }
@@ -116,23 +117,23 @@
 .rel {
   color: var(--w-t1);
   font-family: var(--w-font-mono, ui-monospace, Menlo, monospace);
-  font-size: 12px;
+  font-size: 11.5px;
   word-break: break-all;
 }
 
 .tag {
   display: inline-block;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10.5px;
   border: 1px solid var(--w-line);
   color: var(--w-t2);
   white-space: nowrap;
 }
 
 .tag[data-tag='当前'] {
-  border-color: #2f6bff;
-  color: #2f6bff;
+  border-color: var(--w-primary);
+  color: var(--w-primary);
 }
 
 .tag[data-tag='原图'] {
@@ -146,7 +147,7 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--w-t3);
   font-variant-numeric: tabular-nums;
 }
@@ -155,8 +156,9 @@
 .preview {
   /* 本身是个按钮（点开看大图）：按钮默认长相全部抹掉 */
   width: 100%;
-  padding: 12px;
-  border: 0;
+  padding: 10px;
+  border: 1px solid var(--w-line);
+  border-radius: 4px;
   cursor: zoom-in;
   display: flex;
   /* 图在上、这行数字在下 */
@@ -166,14 +168,13 @@
   justify-content: center;
   /* 透明就是透明：衬棋盘格，别用实色把 PNG 的透明区盖成白/灰 */
   background: repeating-conic-gradient(#e9eaec 0% 25%, #fff 0% 50%) 50% / 12px 12px;
-  border-radius: 8px;
-  min-height: 180px;
+  min-height: 160px;
   min-width: 0;
 }
 
 /* 图下面那行：这张图自己的尺寸与体积 */
 .cap {
-  font-size: var(--w-fs-sm);
+  font-size: 11px;
   color: var(--w-t2);
   font-variant-numeric: tabular-nums;
 }
@@ -185,12 +186,12 @@
  */
 .big {
   max-width: 100%;
-  max-height: 220px;
+  max-height: 200px;
   display: block;
 }
 
 .hint {
-  font-size: var(--w-fs-sm);
+  font-size: 11px;
   color: var(--w-t3);
 }
 
@@ -214,7 +215,18 @@
 
 .side {
   overflow: hidden;
+  padding-left: 14px;
   padding-right: 4px;
+  border-left: 1px solid var(--w-line);
+}
+
+@media (width <= 900px) {
+  .side {
+    padding-left: 4px;
+    border-left: 0;
+    border-top: 1px solid var(--w-line);
+    padding-top: 12px;
+  }
 }
 
 /* 滚动时别把大图/输入框压扁 */
@@ -230,7 +242,7 @@
 }
 
 .ops .btn + .btn {
-  margin-left: 6px;
+  margin-left: 4px;
 }
 
 /* ---- 压缩弹窗 ---- */
@@ -239,11 +251,12 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  padding-right: 2px;
 }
 
 /* 两格一行：格式 / 尺寸这种短选项不必各占一行（省下来的高度给参数看得见） */
@@ -257,11 +270,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  font-size: var(--w-fs-sm);
+  gap: 10px;
+  font-size: 11.5px;
+  min-width: 0;
 }
 
 .label {
+  flex: none;
   color: var(--w-t2);
 }
 
@@ -270,24 +285,28 @@
   align-items: center;
   gap: 4px;
   border: 1px solid var(--w-line);
-  border-radius: 8px;
-  padding: 0 8px;
-  height: 28px;
-  background: var(--w-surface);
+  border-radius: 4px;
+  padding: 0 6px;
+  height: 26px;
+  min-width: 0;
+  background: var(--w-card);
+  color: var(--w-t1);
+  font-size: 11.5px;
 }
 
 .input {
-  width: 72px;
+  width: 64px;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--w-t1);
-  font-size: var(--w-fs-sm);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
 .unit {
-  font-size: var(--w-fs-sm);
+  font-size: 10.5px;
   color: var(--w-t3);
 }
 
@@ -295,7 +314,7 @@
 .ro {
   color: var(--w-t1);
   font-family: var(--w-font-mono, ui-monospace, Menlo, monospace);
-  font-size: 12px;
+  font-size: 11.5px;
   text-align: right;
   word-break: break-all;
   max-width: 70%;
@@ -309,28 +328,33 @@
 
 .btn,
 .btnPrimary {
-  height: 30px;
-  padding: 0 14px;
-  border-radius: 8px;
-  font-size: var(--w-fs-sm);
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 4px;
+  font-size: 12px;
   cursor: pointer;
   border: 1px solid var(--w-line);
-  background: var(--w-surface);
+  background: var(--w-card);
   color: var(--w-t1);
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--w-line-strong);
+  background: var(--w-hover);
 }
 
 .btn:disabled,
 .btnPrimary:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.5;
 }
 
 .btnPrimary {
-  background: #2f6bff;
-  border-color: #2f6bff;
+  background: var(--w-primary);
+  border-color: var(--w-primary);
   color: #fff;
 }
 
 .btnPrimary:hover:not(:disabled) {
-  background: #1f55d6;
+  filter: brightness(0.94);
 }

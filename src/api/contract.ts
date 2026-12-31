@@ -1245,6 +1245,10 @@ export interface MachineVersion {
   descriptionTw?: string | null
   /** 日文说明。空 = 回落 `description` */
   descriptionJa?: string | null
+  /** **模型地址**（http(s) URL）。客户端详情卡描述区显示为蓝色可点链接 */
+  descriptionUrl?: string | null
+  /** **描述图片**（资产库 assetId 列表）。空 = 没配图 */
+  descriptionImages?: string[]
   /**
    * **备注**（2026-10-07）：客户端预设列表的**副标题**用它 —— 不再显示
    * 「下载区 mkp · 路径」那种位置文案。可空（工作台可以不写；没写副标题就空着）。

@@ -2262,6 +2262,10 @@ export interface VersionView {
   descriptionEn: string | null
   descriptionTw: string | null
   descriptionJa: string | null
+  /** **模型地址**（http(s) URL）。可空 */
+  descriptionUrl: string | null
+  /** **描述图片**（资产库 assetId 列表）。空数组 = 没配图 */
+  descriptionImages: string[]
   /**
    * **备注**（2026-10-07）：客户端预设列表的**副标题**显示的就是这一句。
    * `null` = 没写（客户端回落路径文本）。可空 —— 客户端「副标题不要位置文案」的正文。
@@ -3442,6 +3446,8 @@ export type VersionField =
   | 'descriptionEn'
   | 'descriptionTw'
   | 'descriptionJa'
+  | 'descriptionUrl'
+  | 'descriptionImages'
   | 'remark'
   | 'image'
 
@@ -3872,9 +3878,10 @@ export const wb = {
   /**
    * **加投影的预览**：后端算出带圆角 / 留白 / 阴影的那张图，回 base64 + 几何。
    * 一个盘都不写 —— 与标注台「拍照不存相册」同一档。
+   * `sourceRel` 指定同族里的某一张当底图（空/省略 = 当前选用那张）。
    */
-  framePreview: (assetId: string, params: FrameParams, maxDim?: number) =>
-    invoke<FramePreview>('wb_frame_preview', { assetId, params, maxDim }),
+  framePreview: (assetId: string, params: FrameParams, maxDim?: number, sourceRel?: string) =>
+    invoke<FramePreview>('wb_frame_preview', { assetId, params, maxDim, sourceRel }),
 
   /** **这一族里有哪几张、各多大**（族员按文件名约定现算，不写台账） */
   assetFamily: (assetId: string) => invoke<FamilyEntry[]>('wb_asset_family', { assetId }),
@@ -3895,16 +3902,20 @@ export const wb = {
   framePreviewBytes: (data: string, params: FrameParams, maxDim?: number) =>
     invoke<FramePreview>('wb_frame_preview_bytes', { data, params, maxDim }),
 
-  /** **量留白**（台账里那条资产）：回四边像素与三个比例，不写盘 */
-  frameMeasure: (assetId: string) => invoke<FrameMeasure>('wb_frame_measure', { assetId }),
+  /** **量留白**（台账里那条资产）：回四边像素与三个比例，不写盘；`sourceRel` 选同族某张 */
+  frameMeasure: (assetId: string, sourceRel?: string) =>
+    invoke<FrameMeasure>('wb_frame_measure', { assetId, sourceRel }),
 
   /** **量留白**（任意字节，调参台用） */
   frameMeasureBytes: (data: string) =>
     invoke<FrameMeasure>('wb_frame_measure_bytes', { data }),
 
-  /** **加投影并采用**：写 `<干名>.frame.webp`，旧图进同族，`path` 指向新图 */
-  frameApply: (assetId: string, params: FrameParams) =>
-    invoke<AssetList>('wb_frame_apply', { assetId, params }),
+  /**
+   * **加投影并采用**：基于同族里选定的源图写 `<源干名>.frame.webp`，旧当前图进同族，
+   * `path` 指向新图；`sourceRel` 空/省略 = 当前选用那张。
+   */
+  frameApply: (assetId: string, params: FrameParams, sourceRel?: string) =>
+    invoke<AssetList>('wb_frame_apply', { assetId, params, sourceRel }),
 
   /** **切换同族里当前选用的那张**：只改台账那一格，文件一个都不动 */
   setAssetVariant: (assetId: string, rel: string) =>

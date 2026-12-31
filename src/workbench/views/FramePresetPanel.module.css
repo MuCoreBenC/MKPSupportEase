@@ -1,13 +1,14 @@
-/* 预设区块（见 FramePresetPanel.tsx）：三页签 + 常驻列表 + 保存行，全部走 --w-* token */
+/*
+ * 预设区块（FramePresetPanel）：三页签 + 常驻列表 + 保存行。
+ * 2026-12-31 重排：去掉卡片外框与蓝块页签，改成工作台里常见的"标题 + 下划线页签 + 紧凑行"。
+ */
 
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--w-line);
-  border-radius: 10px;
-  background: var(--w-surface);
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--w-line);
 }
 
 .head {
@@ -19,35 +20,36 @@
 
 .title {
   margin: 0;
-  font-size: var(--w-fs-sm);
+  font-size: 12px;
   font-weight: 600;
   color: var(--w-t1);
 }
 
 .tabs {
   display: inline-flex;
-  border: 1px solid var(--w-line);
-  border-radius: 8px;
-  overflow: hidden;
+  align-items: center;
+  gap: 2px;
 }
 
 .tab {
   height: 26px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
+  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--w-t2);
-  font-size: var(--w-fs-sm);
+  font-size: 11.5px;
   cursor: pointer;
 }
 
-.tab + .tab {
-  border-left: 1px solid var(--w-line);
+.tab:hover {
+  color: var(--w-t1);
 }
 
 .tab[data-on='yes'] {
-  background: #2f6bff;
-  color: #fff;
+  color: var(--w-t1);
+  font-weight: 600;
+  border-bottom-color: var(--w-primary);
 }
 
 .list {
@@ -56,20 +58,21 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-height: 220px;
+  gap: 1px;
+  max-height: 148px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .group {
   padding: 6px 2px 2px;
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--w-t3);
 }
 
 .empty {
   padding: 4px 2px;
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--w-t3);
 }
 
@@ -77,11 +80,15 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: 7px;
+  border-radius: 3px;
+}
+
+.row:hover {
+  background: var(--w-hover);
 }
 
 .row[data-on='yes'] {
-  background: rgba(47, 107, 255, 0.16);
+  background: var(--w-primary-soft);
 }
 
 .pick {
@@ -91,19 +98,15 @@
   grid-template-columns: 14px minmax(0, auto) minmax(0, 1fr);
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 6px;
+  height: 24px;
+  padding: 0 5px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 3px;
   background: transparent;
   color: var(--w-t2);
-  font-size: var(--w-fs-sm);
+  font-size: 11.5px;
   text-align: left;
   cursor: pointer;
-}
-
-.pick:hover:not(:disabled) {
-  background: rgba(47, 107, 255, 0.1);
 }
 
 .pick:disabled {
@@ -113,8 +116,8 @@
 
 .check {
   width: 14px;
-  color: #2f6bff;
-  font-size: 12px;
+  color: var(--w-primary);
+  font-size: 11px;
   text-align: center;
 }
 
@@ -131,55 +134,56 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--w-t3);
   font-variant-numeric: tabular-nums;
 }
 
 .del {
   flex: 0 0 auto;
-  width: 20px;
-  height: 22px;
+  width: 18px;
+  height: 20px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 3px;
   background: transparent;
   color: var(--w-t3);
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1;
   cursor: pointer;
 }
 
 .del:hover {
-  color: #e5484d;
-  background: rgba(229, 72, 77, 0.12);
+  color: var(--danger, #c8453c);
+  background: var(--danger-soft, rgba(200, 69, 60, 0.1));
 }
 
 .state {
   margin: 0;
-  font-size: 11px;
-  color: #c2410c;
+  font-size: 10.5px;
+  color: var(--warn, #c2790b);
 }
 
 .saveRow {
   display: flex;
   gap: 6px;
+  margin-top: 2px;
 }
 
 .nameInput {
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
-  padding: 0 8px;
+  height: 26px;
+  padding: 0 7px;
   border: 1px solid var(--w-line);
-  border-radius: 8px;
-  background: var(--w-surface);
+  border-radius: 4px;
+  background: var(--w-card);
   color: var(--w-t1);
-  font-size: var(--w-fs-sm);
+  font-size: 11.5px;
   outline: none;
 }
 
 .nameInput:focus {
-  border-color: #2f6bff;
+  border-color: var(--w-primary);
 }
 
 .nameInput::placeholder {
@@ -187,18 +191,20 @@
 }
 
 .save {
-  height: 28px;
-  padding: 0 12px;
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
   border: 1px solid var(--w-line);
-  border-radius: 8px;
-  background: var(--w-surface);
+  border-radius: 4px;
+  background: var(--w-card);
   color: var(--w-t1);
-  font-size: var(--w-fs-sm);
+  font-size: 11.5px;
   cursor: pointer;
 }
 
 .save:hover:not(:disabled) {
-  border-color: #2f6bff;
+  border-color: var(--w-line-strong);
+  background: var(--w-hover);
 }
 
 .save:disabled {

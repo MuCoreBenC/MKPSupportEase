@@ -2494,6 +2494,8 @@ export interface PresetCloudRow extends PresetRowBase {
   localLocate?: LocateTarget | null
 
   scope: 'cloud'
+  /** 这一行对应的版本 id（MKP 档用来查工作台写的版本描述；切片器档为空串） */
+  versionIds?: string[]
   /**
    * 云端表上的东西：云端仓库的文件（切片器档），或者**目录登记的交付预设**（MKP 档）。
    * 用户自己的文件云端根本没有。
@@ -4413,6 +4415,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         machineId: p.machineId,
         machineText: names.get(p.machineId) ?? p.machineId,
         versions: [versionName(p.machineId, p.versionId)],
+        versionIds: [p.versionId],
         /* 喷嘴 / 层高：切片器 profile 才有（按 fileName 从 `getPresetFiles` 对过来的） */
         nozzle: p.nozzle,
         layerHeight: p.layerHeight,

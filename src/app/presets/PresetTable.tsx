@@ -114,7 +114,7 @@
  */
 
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ContextMenuApi } from '../../components/menu'
 /* 可输入 + 可选的组合框（机型 / 预设类型与「关联云端预设」同一件） */
 import ComboField, { type ComboOption } from './ComboField'
@@ -135,6 +135,11 @@ import type { Machine } from '../../api'
 import { longStatText, shortStatText } from '../store/package'
 /* 详情卡双列的中线自适应（量出来的，见那个文件的头注释） */
 import { fitSplitWhenResized } from './splitFit'
+/* 左列留白里的版本描述区（描述 + 蓝色模型地址 + 描述图片缩略图） */
+import DescriptionBlock from './DescriptionBlock'
+import { descriptionDataOf } from './descriptionData'
+import { buildGuideIndex } from '../assets/guideAsset'
+import { useCatalog } from '../home/useCatalog'
 import {
   hasLocalCompatSituation,
   localVersionLabelOf,
@@ -664,6 +669,12 @@ export default function PresetTable({
   /* 这一个布尔决定表头有几列、每行画哪几格。两处都读它，不许各判一次 */
   const mkp = kind === 'mkp'
   const tr = useT()
+  /* 描述图片的寻址索引（资产台账 + 目录文件 + LQIP），跨页缓存，一次建好 */
+  const cat = useCatalog()
+  const descIndex = useMemo(
+    () => buildGuideIndex(cat.assets, cat.catalogFiles, cat.assetLqip),
+    [cat.assets, cat.catalogFiles, cat.assetLqip],
+  )
   /*
    * 多选那一路的量：`select === null` = 没在多选。表头那颗框的半选态与
    * 「全选 / 取消全选」都从这两份集合算 —— 只算一次，散在各行里各判一遍会算歪。
@@ -2232,6 +2243,14 @@ export default function PresetTable({
                               )}
                             </div>
                           </section>
+
+                            {/* 左列留白：工作台写的版本描述 / 模型地址 / 描述图片；三样都空则不渲染 */}
+                            {mkp && (
+                              <DescriptionBlock
+                                data={descriptionDataOf(machines, row.machineId, row.versionIds)}
+                                index={descIndex}
+                              />
+                            )}
 
                           </div>
 

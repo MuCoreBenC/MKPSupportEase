@@ -65,10 +65,12 @@ tag = '经典'
 tagEn = 'Classic'
 tagTw = '經典'
 tagJa = 'クラシック'
-description = '官方模型，适合多数用户'
+description = '官方模型，适合多数用户，链接是旧的，群里0403新的'
 descriptionEn = 'Official profile, suits most users'
 descriptionTw = '官方模型，適合大多數使用者'
 descriptionJa = '公式モデル。多くのユーザーに適しています。'
+staleTranslations = ["descriptionEn", "descriptionTw", "descriptionJa"]
+descriptionUrl = 'https://makerworld.com.cn/zh/models/1835632-mkpsupport-mkpv2-for-a1mini?from=search#profileId-2030236'
 
 [[versions]]
 id = 'FAST260326'
@@ -103,3 +105,4 @@ descriptionEn = '261111 build of v3.3.7, compatible with 260628'
 descriptionTw = 'v3.3.7 的 261111 版，相容 260628 版'
 descriptionJa = 'v3.3.7 の 261111 版。260628 版と互換です。'
 staleTranslations = ["descriptionEn", "descriptionTw", "descriptionJa"]
+descriptionUrl = 'https://makerworld.com.cn/zh/models/3242177-zui-xin-gua-pei-zhu-que-feng-dao-kuai-chai-ban-mkp?from=search#profileId-3858613'

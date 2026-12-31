@@ -1006,6 +1006,7 @@ pub fn wb_frame_preview(
     asset_id: String,
     params: super::frame::FrameParams,
     max_dim: Option<u32>,
+    source_rel: Option<String>,
 ) -> Result<super::frame::FramePreview, AppError> {
     use tauri::Emitter as _;
     let cap = max_dim
@@ -1020,26 +1021,27 @@ pub fn wb_frame_preview(
     traced("wb_frame_preview", |_| {
         /* 台账那一段只借一下（读完就放锁）—— 渲染要几百毫秒，攥着全局锁会把
         界面上那些 800ms 一次的轮询一起堵住，看着就像"点了没反应" */
-        let (root, rel) = with_ctx(|ctx| {
+        let (root, rel, variants) = with_ctx(|ctx| {
             let root = ctx
                 .presets
                 .assets
                 .asset_root()
                 .ok_or_else(|| AppError::io("这一侧没有资产载荷根，读不到图"))?
                 .to_path_buf();
-            let rel = {
+            let (rel, variants) = {
                 let asset = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
                     AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
                 })?;
-                asset.path.trim().to_string()
+                (asset.path.trim().to_string(), asset.variants.clone())
             };
-            Ok((root, rel))
+            Ok((root, rel, variants))
         })?;
         if rel.is_empty() {
             return Err(AppError::invalid_argument("这条资产没有文件，加不了投影"));
         }
-        let src = std::fs::read(root.join(&rel))
-            .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+        let (src_path, _) = frame_source(&root, &rel, &variants, &source_rel.unwrap_or_default())?;
+        let src = std::fs::read(&src_path)
+            .map_err(|e| AppError::io("源图读不到").with_detail(e.to_string()))?;
         report("decode", 0.06);
         let img = image::load_from_memory(&src)
             .map_err(|e| {
@@ -1122,28 +1124,32 @@ pub fn wb_frame_measure_bytes(data: String) -> Result<super::frame::FrameMeasure
 /// **量留白（台账里的资产）**：与 [`wb_frame_measure_bytes`] 同一把尺子，
 /// 只是图从台账的资产根读。
 #[tauri::command(async)]
-pub fn wb_frame_measure(asset_id: String) -> Result<super::frame::FrameMeasure, AppError> {
+pub fn wb_frame_measure(
+    asset_id: String,
+    source_rel: Option<String>,
+) -> Result<super::frame::FrameMeasure, AppError> {
     traced("wb_frame_measure", |_| {
-        let (root, rel) = with_ctx(|ctx| {
+        let (root, rel, variants) = with_ctx(|ctx| {
             let root = ctx
                 .presets
                 .assets
                 .asset_root()
                 .ok_or_else(|| AppError::io("这一侧没有资产载荷根，读不到图"))?
                 .to_path_buf();
-            let rel = {
+            let (rel, variants) = {
                 let asset = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
                     AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
                 })?;
-                asset.path.trim().to_string()
+                (asset.path.trim().to_string(), asset.variants.clone())
             };
-            Ok((root, rel))
+            Ok((root, rel, variants))
         })?;
         if rel.is_empty() {
             return Err(AppError::invalid_argument("这条资产没有文件，量不了留白"));
         }
-        let src = std::fs::read(root.join(&rel))
-            .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+        let (src_path, _) = frame_source(&root, &rel, &variants, &source_rel.unwrap_or_default())?;
+        let src = std::fs::read(&src_path)
+            .map_err(|e| AppError::io("源图读不到").with_detail(e.to_string()))?;
         let img = image::load_from_memory(&src)
             .map_err(|e| {
                 AppError::invalid_argument("原图解不出来（只认 PNG / WebP 这类）")
@@ -1162,6 +1168,7 @@ pub fn wb_frame_apply(
     app: tauri::AppHandle,
     asset_id: String,
     params: super::frame::FrameParams,
+    source_rel: Option<String>,
 ) -> Result<AssetList, AppError> {
     use tauri::Emitter as _;
     let report = |step: &'static str, fraction: f32| {
@@ -1181,17 +1188,19 @@ pub fn wb_frame_apply(
                     .asset_root()
                     .ok_or_else(|| AppError::io("这一侧没有资产载荷根，写不了图"))?
                     .to_path_buf();
-                let rel = {
+                let (rel, variants) = {
                     let asset = ctx.presets.assets.get(&asset_id).ok_or_else(|| {
                         AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
                     })?;
-                    asset.path.trim().to_string()
+                    (asset.path.trim().to_string(), asset.variants.clone())
                 };
                 if rel.is_empty() {
                     return Err(AppError::invalid_argument("这条资产没有文件，加不了投影"));
                 }
-                let src = std::fs::read(root.join(&rel))
-                    .map_err(|e| AppError::io("原图读不到").with_detail(e.to_string()))?;
+                let (src_path, src_rel) =
+                    frame_source(&root, &rel, &variants, &source_rel.unwrap_or_default())?;
+                let src = std::fs::read(&src_path)
+                    .map_err(|e| AppError::io("源图读不到").with_detail(e.to_string()))?;
                 report("decode", 0.06);
                 let img = image::load_from_memory(&src)
                     .map_err(|e| {
@@ -1208,7 +1217,7 @@ pub fn wb_frame_apply(
                 );
                 report("encode", 0.96);
                 let bytes = super::frame::encode_webp(&out)?;
-                let new_rel = super::frame::frame_rel_path(&rel);
+                let new_rel = super::frame::frame_rel_path(&src_rel);
                 let dst = root.join(&new_rel);
                 if let Some(dir) = dst.parent() {
                     std::fs::create_dir_all(dir)
@@ -1216,6 +1225,7 @@ pub fn wb_frame_apply(
                 }
                 crate::fsx::atomic::atomic_write(&dst, &bytes)
                     .map_err(|e| AppError::io("新图写不进去").with_detail(e.to_string()))?;
+                mirror_asset_to_shadow(ctx, &new_rel, Some(&bytes))?;
                 ctx.presets.adopt_asset_path(&asset_id, &new_rel)?;
                 report("done", 1.0);
                 list_now(ctx)
@@ -1467,8 +1477,84 @@ fn encode_with_target(
     }))
 }
 
-/// 这一族里要压的那张：给了 `src_rel` 就用它；空的时候 `source/<干名>.png` 优先，
-/// 退回当前那张（预览与落盘走同一处，免得"看到的"和"写下去的"不是同一张）
+/// **资产字节改动要同时镜像进影子树**。
+///
+/// 加投影 / 压缩 / 删派生件写的是真仓库的资产根（工作台预览 `/assets/*` 读的就是它），
+/// 但「保存」比的是真源 ↔ 影子（`txn::commit`）。只写真源、影子没有这份字节时，
+/// 保存会把真源独有的文件当成「影子删除」——读影子读不到，直接报「读不出改动文件」。
+/// 所以每次写 / 删真源资产文件后，把影子里的同一路径跟着写 / 删。
+fn mirror_asset_to_shadow(
+    ctx: &super::Ctx,
+    rel: &str,
+    bytes: Option<&[u8]>,
+) -> Result<(), AppError> {
+    let path = ctx.shadow_root.join("assets").join(rel);
+    match bytes {
+        Some(b) => {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)
+                    .map_err(|e| AppError::io("影子目录建不出来").with_detail(e.to_string()))?;
+            }
+            crate::fsx::atomic::atomic_write(&path, b)
+        }
+        None => match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(AppError::io("影子里的旧图删不掉").with_detail(e.to_string())),
+        },
+    }
+}
+
+/// **原图档案（`source/`）里同干名的实际文件**：完全同名（`<干名>.<ext>`）最优先，
+/// 再按 png → jpg → jpeg → webp 的次序。
+///
+/// 档案名约定 `<干名>.<原扩展名>`，干名与成品共用（[`crate::presetdata::assets::base_stem`]）；
+/// 这里不猜后缀，扫目录里干名对得上的那几个。
+fn source_archive_rels(root: &std::path::Path, dir: &str, stem: &str) -> Vec<String> {
+    let rel_dir = if dir.is_empty() {
+        super::render::SOURCE_SUBDIR.to_owned()
+    } else {
+        format!("{dir}/{}", super::render::SOURCE_SUBDIR)
+    };
+    let abs = root.join(&rel_dir);
+    let mut found: Vec<(u8, u8, String)> = Vec::new();
+    let Ok(rd) = std::fs::read_dir(&abs) else {
+        return Vec::new();
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let ext = p
+            .extension()
+            .map(|x| x.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let rank = match ext.as_str() {
+            "png" => 0,
+            "jpg" => 1,
+            "jpeg" => 2,
+            "webp" => 3,
+            _ => continue,
+        };
+        let fstem = name.rsplit_once('.').map(|(a, _)| a).unwrap_or(&name);
+        if crate::presetdata::assets::base_stem(fstem) != stem {
+            continue;
+        }
+        let exact = u8::from(fstem != stem);
+        found.push((exact, rank, format!("{rel_dir}/{name}")));
+    }
+    found.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    found.into_iter().map(|(_, _, r)| r).collect()
+}
+
+/// 这一族里要压的那张：给了 `src_rel` 就用它；空的时候原图档案（`source/<干名>.<原扩展名>`）
+/// 优先，退回当前那张（预览与落盘走同一处，免得"看到的"和"写下去的"不是同一张）
 fn resolve_source(root: &std::path::Path, cur_rel: &str, src_rel: &str) -> std::path::PathBuf {
     let pick = src_rel.trim();
     if !pick.is_empty() {
@@ -1480,13 +1566,14 @@ fn resolve_source(root: &std::path::Path, cur_rel: &str, src_rel: &str) -> std::
         .map(|x| x.to_string_lossy().into_owned())
         .unwrap_or_default();
     let stem = crate::presetdata::assets::base_stem(&stem).to_owned();
-    let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-    let original = root.join(&dir).join("source").join(format!("{stem}.png"));
-    if original.is_file() {
-        original
-    } else {
-        root.join(cur_rel)
+    let dir = p
+        .parent()
+        .map(|d| d.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    if let Some(rel) = source_archive_rels(root, &dir, &stem).into_iter().next() {
+        return root.join(rel);
     }
+    root.join(cur_rel)
 }
 
 /// 压缩预览的结果：图 + 实际像素 + 实际体积（前端拿它显示"压完多大"）
@@ -1590,6 +1677,97 @@ pub struct FamilyEntry {
     pub measure: FrameMeasure,
 }
 
+/// 这一族的成员清单（相对资产根的路径）：原图 + 当前 + 已知留档 + 同目录同干名扫描。
+struct FamilyMembers {
+    rels: Vec<String>,
+    originals: Vec<String>,
+}
+
+/// 现算这一族有哪些文件（不读台账，只按文件名约定）。
+fn family_members(root: &std::path::Path, rel: &str, variants: &[String]) -> FamilyMembers {
+    let stem = {
+        let file_stem = std::path::Path::new(rel)
+            .file_stem()
+            .map(|x| x.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        crate::presetdata::assets::base_stem(&file_stem).to_owned()
+    };
+    let dir = std::path::Path::new(rel)
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    let originals = source_archive_rels(root, &dir, &stem);
+
+    /* 原图 + 当前 + 已知留档；同族里其它的（比如手放的 .jpg）按目录再扫一遍 */
+    let mut rels: Vec<String> = originals.iter().take(1).cloned().collect();
+    rels.push(rel.to_string());
+    rels.extend(variants.iter().cloned());
+    let abs_dir = if dir.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(&dir)
+    };
+    if let Ok(rd) = std::fs::read_dir(&abs_dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let p = e.path();
+            if p.is_dir() {
+                continue;
+            }
+            let ext = p
+                .extension()
+                .map(|x| x.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            if !matches!(ext.as_str(), "png" | "webp" | "jpg" | "jpeg" | "gif") {
+                continue;
+            }
+            let fstem = name.rsplit_once('.').map(|(a, _)| a).unwrap_or(&name);
+            if crate::presetdata::assets::base_stem(fstem) != stem {
+                continue;
+            }
+            let cand = if dir.is_empty() {
+                name.clone()
+            } else {
+                format!("{dir}/{name}")
+            };
+            if !rels.contains(&cand) {
+                rels.push(cand);
+            }
+        }
+    }
+    FamilyMembers { rels, originals }
+}
+
+/// 加投影 / 量留白的源解析：`src_rel` 为空用当前 `path`，非空必须是这一族里的某一张。
+fn frame_source(
+    root: &std::path::Path,
+    rel: &str,
+    variants: &[String],
+    src_rel: &str,
+) -> Result<(std::path::PathBuf, String), AppError> {
+    let pick = src_rel.trim();
+    let picked = if pick.is_empty() {
+        rel.trim().to_string()
+    } else {
+        let members = family_members(root, rel, variants);
+        match members.rels.iter().find(|r| r.as_str() == pick) {
+            Some(r) => r.clone(),
+            None => {
+                return Err(AppError::invalid_argument(
+                    "所选源图不在这个资产的同族里，换一张",
+                ))
+            }
+        }
+    };
+    let abs = root.join(&picked);
+    if !abs.is_file() {
+        return Err(AppError::invalid_argument(
+            "所选源图不在盘上，换一张或先重建派生件",
+        ));
+    }
+    Ok((abs, picked))
+}
+
 /// **这一族里有哪几张、各多大**。族员按文件名约定现算，不写台账。
 #[tauri::command(async)]
 pub fn wb_asset_family(asset_id: String) -> Result<Vec<FamilyEntry>, AppError> {
@@ -1610,63 +1788,10 @@ pub fn wb_asset_family(asset_id: String) -> Result<Vec<FamilyEntry>, AppError> {
             if rel.is_empty() {
                 return Ok(Vec::new());
             }
-            let stem = {
-                let file_stem = std::path::Path::new(&rel)
-                    .file_stem()
-                    .map(|x| x.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                crate::presetdata::assets::base_stem(&file_stem).to_owned()
-            };
-            let dir = std::path::Path::new(&rel)
-                .parent()
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
-            let original = if dir.is_empty() {
-                format!("source/{stem}.png")
-            } else {
-                format!("{dir}/source/{stem}.png")
-            };
-
-            /* 原图 + 当前 + 已知留档；同族里其它的（比如手放的 .jpg）按目录再扫一遍 */
-            let mut list: Vec<String> = vec![original.clone(), rel.clone()];
-            list.extend(variants);
-            let abs_dir = if dir.is_empty() {
-                root.clone()
-            } else {
-                root.join(&dir)
-            };
-            if let Ok(rd) = std::fs::read_dir(&abs_dir) {
-                for e in rd.flatten() {
-                    let name = e.file_name().to_string_lossy().into_owned();
-                    let p = e.path();
-                    if p.is_dir() {
-                        continue;
-                    }
-                    let ext = p
-                        .extension()
-                        .map(|x| x.to_string_lossy().to_lowercase())
-                        .unwrap_or_default();
-                    if !matches!(ext.as_str(), "png" | "webp" | "jpg" | "jpeg" | "gif") {
-                        continue;
-                    }
-                    let fstem = name.rsplit_once('.').map(|(a, _)| a).unwrap_or(&name);
-                    if crate::presetdata::assets::base_stem(fstem) != stem {
-                        continue;
-                    }
-                    let cand = if dir.is_empty() {
-                        name.clone()
-                    } else {
-                        format!("{dir}/{name}")
-                    };
-                    if !list.contains(&cand) {
-                        list.push(cand);
-                    }
-                }
-            }
-
+            let members = family_members(&root, &rel, &variants);
             let mut out: Vec<FamilyEntry> = Vec::new();
             let mut seen: Vec<String> = Vec::new();
-            for r in list {
+            for r in members.rels {
                 let p = root.join(&r);
                 if !p.is_file() {
                     continue;
@@ -1680,7 +1805,7 @@ pub fn wb_asset_family(asset_id: String) -> Result<Vec<FamilyEntry>, AppError> {
                 seen.push(key);
                 let tag = if r == rel {
                     "当前"
-                } else if r == original {
+                } else if members.originals.contains(&r) {
                     "原图"
                 } else {
                     "派生"
@@ -1774,6 +1899,7 @@ pub fn wb_asset_compress(
                 }
                 crate::fsx::atomic::atomic_write(&dst, &bytes)
                     .map_err(|e| AppError::io("压缩图写不进去").with_detail(e.to_string()))?;
+                mirror_asset_to_shadow(ctx, &new_rel, Some(&bytes))?;
                 if use_after {
                     ctx.presets.adopt_asset_path(&asset_id, &new_rel)?;
                 } else {
@@ -1818,6 +1944,7 @@ pub fn wb_asset_variant_delete(asset_id: String, rel: String) -> Result<AssetLis
                     std::fs::remove_file(&p)
                         .map_err(|e| AppError::io("文件删不掉").with_detail(e.to_string()))?;
                 }
+                mirror_asset_to_shadow(ctx, &target, None)?;
                 ctx.presets.drop_asset_variant(&asset_id, &target)?;
                 list_now(ctx)
             },
@@ -3734,5 +3861,132 @@ mod group_change_tests {
         assert_eq!(fresh[0].before, None);
         assert_eq!(fresh[0].after.as_deref(), Some("3 张"));
         assert_eq!(fresh[0].why, "structural");
+    }
+
+    /// **原图档案按干名找，不认死 `.png`**：`guides/source/x.jpg` 也要被同族 / 压缩优先认作原图。
+    #[test]
+    fn the_source_archive_finds_the_original_whatever_extension() {
+        let dir = tempfile::tempdir().expect("临时目录");
+        let src = dir.path().join("guides").join("source");
+        std::fs::create_dir_all(&src).expect("建目录");
+        crate::fsx::atomic::atomic_write(&src.join("x.jpg"), b"not-an-image").expect("写原图");
+        crate::fsx::atomic::atomic_write(&src.join("y.png"), b"not-an-image").expect("写原图");
+        crate::fsx::atomic::atomic_write(&src.join("x.compressed.png"), b"not-an-image")
+            .expect("写压缩源稿");
+
+        assert_eq!(
+            source_archive_rels(dir.path(), "guides", "x"),
+            vec![
+                "guides/source/x.jpg".to_owned(),
+                "guides/source/x.compressed.png".to_owned(),
+            ]
+        );
+        assert_eq!(
+            source_archive_rels(dir.path(), "guides", "y"),
+            vec!["guides/source/y.png".to_owned()]
+        );
+        /* 压缩 / 设源时：不给 src_rel 就落到档案里那份 jpg，而不是退回成品 */
+        assert_eq!(
+            resolve_source(dir.path(), "guides/x.compressed.webp", ""),
+            dir.path().join("guides").join("source").join("x.jpg")
+        );
+        /* 档案里没有这份原图才退回当前那张 */
+        assert_eq!(
+            resolve_source(dir.path(), "guides/z.compressed.webp", ""),
+            dir.path().join("guides").join("z.compressed.webp")
+        );
+    }
+
+    /// **加投影选源**：只能是这一族里的成员（当前 / 留档 / 原图）；外来的、盘上没有的都拒。
+    #[test]
+    fn frame_source_only_accepts_family_members() {
+        let dir = tempfile::tempdir().expect("临时目录");
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("guides/source")).expect("建目录");
+        for rel in [
+            "guides/x.compressed.webp",
+            "guides/x.frame.webp",
+            "guides/x.compressed.frame.webp",
+            "guides/source/x.jpg",
+        ] {
+            crate::fsx::atomic::atomic_write(&root.join(rel), b"img").expect("写文件");
+        }
+        crate::fsx::atomic::atomic_write(&root.join("guides/other.png"), b"img").expect("写文件");
+        let variants = vec![
+            "guides/x.frame.webp".to_owned(),
+            "guides/x.compressed.frame.webp".to_owned(),
+        ];
+
+        /* 空 = 当前 path */
+        let (abs, rel) =
+            frame_source(root, "guides/x.compressed.webp", &variants, "").expect("空取当前");
+        assert_eq!(rel, "guides/x.compressed.webp");
+        assert_eq!(abs, root.join("guides/x.compressed.webp"));
+
+        /* 同族留档 / 原图档案都行 */
+        assert_eq!(
+            frame_source(
+                root,
+                "guides/x.compressed.webp",
+                &variants,
+                "guides/x.frame.webp"
+            )
+            .expect("取留档")
+            .1,
+            "guides/x.frame.webp"
+        );
+        assert_eq!(
+            frame_source(
+                root,
+                "guides/x.compressed.webp",
+                &variants,
+                "guides/source/x.jpg"
+            )
+            .expect("取原图")
+            .1,
+            "guides/source/x.jpg"
+        );
+
+        /* 不在同族 / 不在盘上 ⇒ 拒 */
+        assert!(
+            frame_source(
+                root,
+                "guides/x.compressed.webp",
+                &variants,
+                "guides/other.png"
+            )
+            .is_err(),
+            "别的图不算同族"
+        );
+        assert!(
+            frame_source(
+                root,
+                "guides/x.compressed.webp",
+                &variants,
+                "guides/x.missing.webp"
+            )
+            .is_err(),
+            "同干名但盘上没有"
+        );
+    }
+
+    /// 仓库里视觉粗校准四张的原图档案按干名对得上（同族里能出现「原图」那一行）。
+    #[test]
+    fn the_real_vision_calib_originals_are_archived_under_their_stems() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../presets/assets");
+        for (stem, want) in [
+            ("vision-calib-01", "guides/source/vision-calib-01.png"),
+            ("vision-calib-02", "guides/source/vision-calib-02.jpg"),
+            ("vision-calib-03", "guides/source/vision-calib-03.jpg"),
+            ("vision-calib-04", "guides/source/vision-calib-04.png"),
+        ] {
+            assert_eq!(
+                source_archive_rels(&root, "guides", stem)
+                    .first()
+                    .map(String::as_str),
+                Some(want),
+                "{stem} 的原图档案"
+            );
+        }
     }
 }

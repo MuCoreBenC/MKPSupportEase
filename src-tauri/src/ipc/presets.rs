@@ -234,6 +234,12 @@ pub struct VersionDto {
     pub description_tw: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description_ja: Option<String>,
+    /// **模型地址**（http(s) URL）。客户端详情卡描述区显示为蓝色可点链接
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description_url: Option<String>,
+    /// **描述图片**（资产库 assetId 列表）。空 = 没配图
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub description_images: Vec<String>,
     /// **备注**（客户端预设列表副标题用）。缺 = 没写（界面回落路径）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remark: Option<String>,
@@ -317,6 +323,8 @@ fn machines_dto(catalog: &runtime::Catalog) -> Vec<MachineDto> {
                     description_en: v.description_en.clone(),
                     description_tw: v.description_tw.clone(),
                     description_ja: v.description_ja.clone(),
+                    description_url: v.description_url.clone(),
+                    description_images: v.description_images.clone(),
                     remark: v.remark.as_deref().and_then(non_empty),
                     bundle: non_empty(v.recommended_bundle.as_deref().unwrap_or_default())
                         .or_else(|| non_empty(m.default_bundle.as_deref().unwrap_or_default()))

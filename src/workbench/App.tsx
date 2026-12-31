@@ -1319,6 +1319,19 @@ export function WorkbenchApp() {
         return <SettingsPage boot={boot} />
     }
   }
+  /*
+   * `ModalOwnerContext` 的 value **必须按 (visited / page) 缓存住**：
+   * 以前每次 App 渲染都现造一个 `{ owner, active }` 新对象 ⇒ provider 的值变了 ⇒
+   * 所有常驻页（含隐藏页）子树里的 context 消费者被惊动重渲染；隐藏页里挂着的
+   * `usePageActions` 又跟着重跑，两个页面各自登记自己的页头槽、把 view 来回覆盖
+   * ⇒ 渲染 → 登记 → 再渲染的 50 层死循环（React: Maximum update depth exceeded）。
+   * 值不变时不要换对象身份（与 `FieldLayer` 的 api 同一条纪律）。
+   */
+  const ownerVals = useMemo(() => {
+    const m: Partial<Record<NavId, { owner: NavId; active: boolean }>> = {}
+    for (const id of visited) m[id] = { owner: id, active: id === page }
+    return m
+  }, [visited, page])
   const nowNode = renderPage(page)
   useEffect(() => {
     held.current[page] = nowNode
@@ -1709,7 +1722,7 @@ export function WorkbenchApp() {
                   {visited.map((id) => {
                     const active = id === page
                     return (
-                      <ModalOwnerContext.Provider key={id} value={{ owner: id, active }}>
+                      <ModalOwnerContext.Provider key={id} value={ownerVals[id]!}>
                         <div
                           className={s.pageSlot}
                           hidden={!active}

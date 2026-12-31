@@ -433,14 +433,35 @@ pub fn frame_image_preview(
 /// 已经带 `.frame` 的再加一次就往里塞 `.2`（`x.frame.2.webp`），**绝不覆盖**上一张 ——
 /// 族里每一份都要留得住，不然"切回去"就没得切了。
 pub fn frame_rel_path(rel: &str) -> String {
-    let (stem, ext) = match rel.rsplit_once('.') {
-        Some((s, e)) => (s, e),
-        None => (rel, "webp"),
+    let (dir, file) = match rel.rsplit_once('/') {
+        Some((d, f)) => (d, f),
+        None => ("", rel),
     };
-    if stem.ends_with(".frame") {
-        return format!("{stem}.2.{ext}");
+    /*
+     * 成品总是无损 WebP（见 `encode_webp`），后缀一律 `.webp`：
+     * 源图可能是 png / jpg（尤其同族里的原图档案），不能把 WebP 字节塞回 `.png`。
+     * 原图档案住在 `<干名>/source/` 下 —— 成品放回上一级目录，别写回 source/ 里
+     * （那一层是保留源稿，不该再塞派生件）。
+     */
+    let dir = if dir == "source" {
+        ""
+    } else {
+        dir.strip_suffix("/source").unwrap_or(dir)
+    };
+    let stem = match file.rsplit_once('.') {
+        Some((s, _)) => s,
+        None => file,
+    };
+    let name = if stem.ends_with(".frame") {
+        format!("{stem}.2.webp")
+    } else {
+        format!("{stem}.frame.webp")
+    };
+    if dir.is_empty() {
+        name
+    } else {
+        format!("{dir}/{name}")
     }
-    format!("{stem}.frame.{ext}")
 }
 
 /// 编码成无损 WebP（与 `render.rs` 成品图同一档：`image-webp` 只有无损）。
@@ -1733,6 +1754,24 @@ mod tests {
             "guides/bambu-menu.rendered.frame.2.webp"
         );
         assert_eq!(frame_rel_path("guides/x"), "guides/x.frame.webp");
+    }
+
+    /// 同族选源：原图档案（`source/` 下的 png/jpg）产出落到上一级目录、后缀总是 webp。
+    #[test]
+    fn variant_path_normalizes_source_originals_and_always_webp() {
+        assert_eq!(
+            frame_rel_path("guides/source/open-with-light.png"),
+            "guides/open-with-light.frame.webp"
+        );
+        assert_eq!(
+            frame_rel_path("printers/source/nested.jpg"),
+            "printers/nested.frame.webp"
+        );
+        assert_eq!(frame_rel_path("guides/source/x.jpg"), "guides/x.frame.webp");
+        assert_eq!(
+            frame_rel_path("guides/x.compressed.png"),
+            "guides/x.compressed.frame.webp"
+        );
     }
 
     /// 一张带透明边的图：内容框里的不透明，外边全透明。

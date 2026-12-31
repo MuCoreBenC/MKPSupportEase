@@ -61,3 +61,25 @@ export function guideImageSourceOf(index: GuideIndex, assetId: string): GuideIma
     lqip: index.lqip[assetId] ?? null,
   }
 }
+
+/**
+ * 按 id 取一张**描述图片**（资产库登记的 `image` / `guide` 类）。
+ *
+ * 与引导图同一套寻址：`bundled` 直接给本地 `/assets/<path>`（整机图等随包位图），
+ * 云端条目必须有目录文件与 SHA，否则返回 `null`（缺图不白屏）。
+ */
+export function descriptionImageSourceOf(index: GuideIndex, assetId: string): GuideImageSource | null {
+  const asset = index.assets.get(assetId)
+  if (asset === undefined || (asset.type !== 'image' && asset.type !== 'guide')) return null
+  if (asset.delivery === 'bundled') return `/assets/${encodeURI(asset.path)}`
+  const path = `assets/${asset.path}`
+  const file = index.files.get(path)
+  if (file === undefined || file.sha256 === '') return null
+  return {
+    cloud: true,
+    assetId,
+    sha256: file.sha256,
+    fileName: file.fileName,
+    lqip: index.lqip[assetId] ?? null,
+  }
+}
