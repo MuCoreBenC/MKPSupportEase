@@ -33,8 +33,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { assetUrl, isAppError, wb } from '../api'
 import { onWindowFocusGained } from '../../api/windowFocus'
 import { useScope } from '../scopeState'
-import type { AssetInspectView, AssetList, AssetRenameInput, AssetView, Words } from '../api'
+import type {
+  AssetImportItem,
+  AssetInspectView,
+  AssetList,
+  AssetRenameInput,
+  AssetView,
+  PendingImage,
+  Words,
+} from '../api'
 import { assetsBus } from '../assetsBus'
+import AssetGroupAssignModal from './AssetGroupAssignModal'
 import AssetRenameModal from './AssetRenameModal'
 import AssetFamilyModal from './AssetFamilyModal'
 import FrameModal from './FrameModal'
@@ -148,6 +157,26 @@ const CALIB_MODES: { id: string; label: string }[] = [
 
 const calibLegal = (v: string) => CALIB_MODES.some((m) => m.id === v)
 
+/** 浏览器兜底：把 File 字节转成 base64（不带 data: 前缀），交给 `wb_asset_import_bytes` */
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(bin)
+}
+
+/** 写剪贴板统一走 Rust `copy_text`（webview 那套要看用户手势，先 await IPC 会被拒） */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await wb.copyText(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export default function AssetsPage({
   words,
   tick,
@@ -201,6 +230,12 @@ export default function AssetsPage({
   const [frameOf, setFrameOf] = useState<AssetView | null>(null)
   /* 同族 · 压缩（已合并成一个弹窗） */
   const [familyOf, setFamilyOf] = useState<AssetView | null>(null)
+  /* 「待使用」：拖进 `guides/source/` 的原图档案（暂不写台账），以及多选 / 拖入状态 */
+  const [pending, setPending] = useState<PendingImage[]>([])
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [dragOver, setDragOver] = useState(false)
+  const [assignOpen, setAssignOpen] = useState(false)
+  const importRef = useRef<(paths?: string[], files?: File[]) => Promise<void>>(async () => undefined)
 
   /** 切换同族里当前选用的那张（只改台账那一格，文件一个都不动） */
   const switchVariant = useCallback(
@@ -244,9 +279,140 @@ export default function AssetsPage({
     },
     [],
   )
+  const reloadPending = useCallback(() => {
+    wb.pendingImages()
+      .then((rows) => setPending(rows))
+      .catch(() => undefined)
+  }, [])
   useEffect(() => {
     load(kind, assign, slicer, nozzle, layer, q, group)
-  }, [load, kind, assign, slicer, nozzle, layer, q, group, tick])
+    reloadPending()
+  }, [load, reloadPending, kind, assign, slicer, nozzle, layer, q, group, tick])
+
+  /* 清单重读后把已经不在屏上的选中项剔掉（删掉的资产 / 已设组的待使用图片） */
+  useEffect(() => {
+    if (!list) return
+    setSelected((prev) => {
+      if (prev.size === 0) return prev
+      const pendingRels = new Set(pending.map((p) => `p:${p.rel}`))
+      const assetIds = new Set(list.assets.map((a) => `a:${a.id}`))
+      const next = new Set<string>()
+      for (const k of prev) {
+        if (pendingRels.has(k) || assetIds.has(k)) next.add(k)
+      }
+      return next.size === prev.size ? prev : next
+    })
+  }, [list, pending])
+
+  /** 把拖进来的路径 / File 交给后端落原图档案，汇总成一条 toast */
+  const importBusyRef = useRef(false)
+  const runImport = useCallback(
+    async (paths?: string[], files?: File[]) => {
+      if (importBusyRef.current) return
+      importBusyRef.current = true
+      try {
+        let items: AssetImportItem[] = []
+        if (paths !== undefined && paths.length > 0) {
+          items = await wb.assetImport(paths)
+        } else if (files !== undefined && files.length > 0) {
+          const payload: { name: string; data: string }[] = []
+          for (const f of files) {
+            const buf = await f.arrayBuffer()
+            payload.push({ name: f.name, data: bytesToBase64(new Uint8Array(buf)) })
+          }
+          items = await wb.assetImportBytes(payload)
+        }
+        if (items.length === 0) return
+        const n = (st: string) => items.filter((x) => x.status === st).length
+        const parts: string[] = []
+        if (n('imported') > 0) parts.push(`放入 ${n('imported')} 张`)
+        if (n('duplicate') > 0) parts.push(`跳过重复 ${n('duplicate')} 张`)
+        if (n('renamed') > 0) parts.push(`同名另存 ${n('renamed')} 张`)
+        const rejected = items.filter((x) => x.status === 'rejected')
+        if (rejected.length > 0) parts.push(`拒绝 ${rejected.length} 份`)
+        const firstReject = rejected[0]
+        const extra =
+          firstReject === undefined
+            ? ''
+            : `（${firstReject.sourceName}：${firstReject.reason ?? '未知原因'}）`
+        toasts.push(`拖入完成：${parts.join(' · ')}${extra}`)
+        reloadPending()
+      } catch (e) {
+        toasts.push(isAppError(e) ? e.message : String(e))
+      } finally {
+        importBusyRef.current = false
+      }
+    },
+    [reloadPending],
+  )
+
+  /* 拖拽监听：真机走 Tauri 原生拖事件（有本地绝对路径）；浏览器 / `?mock=1` 走 HTML5 drop 字节 */
+  useEffect(() => {
+    importRef.current = runImport
+  }, [runImport])
+  useEffect(() => {
+    let alive = true
+    let offNative: (() => void) | undefined
+    void (async () => {
+      try {
+        const { getCurrentWebview } = await import('@tauri-apps/api/webview')
+        const un = await getCurrentWebview().onDragDropEvent((event) => {
+          if (!alive) return
+          const p = event.payload
+          if (p.type === 'enter' || p.type === 'over') setDragOver(true)
+          else if (p.type === 'leave') setDragOver(false)
+          else if (p.type === 'drop') {
+            setDragOver(false)
+            if (p.paths.length > 0) void importRef.current(p.paths)
+          }
+        })
+        if (alive) offNative = un
+        else un()
+      } catch {
+        /* 浏览器 / 测试桩：没有 Tauri 窗口拖拽事件，走下面的 HTML5 drop */
+      }
+    })()
+
+    let depth = 0
+    const hasFiles = (e: DragEvent) =>
+      Array.from(e.dataTransfer?.types ?? []).includes('Files')
+    const onEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth += 1
+      setDragOver(true)
+    }
+    const onOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    }
+    const onLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragOver(false)
+    }
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth = 0
+      setDragOver(false)
+      const files = Array.from(e.dataTransfer?.files ?? [])
+      if (files.length > 0) void importRef.current(undefined, files)
+    }
+    window.addEventListener('dragenter', onEnter)
+    window.addEventListener('dragover', onOver)
+    window.addEventListener('dragleave', onLeave)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      alive = false
+      offNative?.()
+      window.removeEventListener('dragenter', onEnter)
+      window.removeEventListener('dragover', onOver)
+      window.removeEventListener('dragleave', onLeave)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [])
 
   /** 选中一条就问一次反查 —— 谁在用它必须看得见（详情卡与删除拦截页都读它） */
   useEffect(() => {
@@ -532,8 +698,146 @@ export default function AssetsPage({
    */
   const filtering = q !== '' || kind !== 'all' || assign !== 'all' || group !== ''
 
+  /* ---------- 多选 / 设组 / 复制清单（待使用与正式资产共用一套选中集合） ---------- */
+
+  const selectedPending = pending.filter((p) => selected.has(`p:${p.rel}`))
+  const selectedAssets = (list?.assets ?? []).filter((a) => selected.has(`a:${a.id}`))
+  const selectedCount = selectedPending.length + selectedAssets.length
+
+  const toggleSelect = (key: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const copyPendingList = (rows: readonly PendingImage[]) => {
+    if (rows.length === 0) return
+    const lines = [`待使用（${rows.length} 张）`, '']
+    rows.forEach((p, i) => {
+      lines.push(`${i + 1}. ${p.name} | path: ${p.rel} | ${p.width}×${p.height}`)
+    })
+    void copyText(lines.join('\n')).then((ok) =>
+      toasts.push(ok ? `已复制待使用清单（${rows.length} 张）` : '复制不了，手动抄一下文件名。'),
+    )
+  }
+
+  const copySectionList = (name: string, items: readonly AssetView[]) => {
+    const lines = [`分组：${name}（${items.length} 张）`, '']
+    items.forEach((a, i) => {
+      lines.push(`${i + 1}. ${a.display} | id: ${a.id} | path: ${a.path || '（生成产物）'}`)
+    })
+    void copyText(lines.join('\n')).then((ok) =>
+      toasts.push(ok ? `已复制分组「${name}」清单（${items.length} 张）` : '复制不了，手动抄一下。'),
+    )
+  }
+
+  const copySelectedList = () => {
+    const lines: string[] = []
+    if (selectedPending.length > 0) {
+      lines.push(`待使用（${selectedPending.length} 张）`, '')
+      selectedPending.forEach((p, i) => {
+        lines.push(`${i + 1}. ${p.name} | path: ${p.rel} | ${p.width}×${p.height}`)
+      })
+    }
+    if (selectedAssets.length > 0) {
+      if (lines.length > 0) lines.push('')
+      lines.push(`资产（${selectedAssets.length} 张）`, '')
+      selectedAssets.forEach((a, i) => {
+        lines.push(`${i + 1}. ${a.display} | id: ${a.id} | path: ${a.path || '（生成产物）'}`)
+      })
+    }
+    if (lines.length === 0) return
+    void copyText(lines.join('\n')).then((ok) =>
+      toasts.push(ok ? `已复制选中清单（${selectedCount} 项）` : '复制不了，手动抄一下。'),
+    )
+  }
+
+  const submitAssign = async (groupId: string | null, groupName: string): Promise<boolean> => {
+    const pend = selectedPending
+    const assets = selectedAssets
+    if (pend.length === 0 && assets.length === 0) return false
+    if (pend.length > 0 && assets.length > 0) {
+      toasts.push('待使用图片和正式资产请分开设组：先只选其中一种。')
+      return false
+    }
+    try {
+      if (pend.length > 0) {
+        const next = await wb.pendingAdoptGroup(
+          pend.map((p) => p.rel),
+          groupId,
+          groupName,
+        )
+        setList(next)
+        toasts.push(`已把 ${pend.length} 张待使用图片登记为引导图并设为一组`)
+      } else {
+        const groupsNow = list?.groups ?? []
+        let targetId = groupId
+        let targetName = groupName
+        if (targetId === null) {
+          const name = groupName.trim()
+          if (name === '') return false
+          const slug =
+            name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '') || 'group'
+          let id = `group-${slug}`
+          let n = 2
+          while (groupsNow.some((g) => g.id.toLowerCase() === id.toLowerCase())) {
+            id = `group-${slug}-${n}`
+            n += 1
+          }
+          targetId = id
+          targetName = name
+        } else {
+          const g = groupsNow.find((x) => x.id === targetId)
+          if (g === undefined) {
+            toasts.push('查无此分组，刷新后再试')
+            return false
+          }
+          targetName = g.name
+        }
+        let latest: AssetList = list as AssetList
+        const moved = new Set(assets.map((a) => a.id.toLowerCase()))
+        for (const g of groupsNow) {
+          if (g.id === targetId) continue
+          if (!g.members.some((m) => moved.has(m.asset.toLowerCase()))) continue
+          const remain = g.members
+            .filter((m) => !moved.has(m.asset.toLowerCase()))
+            .map((m) => ({ asset: m.asset, role: m.role }))
+          latest = await wb.setGroup(g.id, g.name, remain, undefined)
+        }
+        const existing = latest.groups.find((g) => g.id === targetId)
+        const base = existing ? existing.members.map((m) => ({ asset: m.asset, role: m.role })) : []
+        const had = new Set(base.map((m) => m.asset.toLowerCase()))
+        const members = [
+          ...base,
+          ...assets
+            .filter((a) => !had.has(a.id.toLowerCase()))
+            .map((a) => ({ asset: a.id, role: '' })),
+        ]
+        const next = await wb.setGroup(targetId, targetName, members, undefined)
+        setList(next)
+        toasts.push(`已把 ${assets.length} 个资产归进「${targetName}」`)
+      }
+      assetsBus.bump()
+      onBookRefresh()
+      reloadPending()
+      setSelected(new Set())
+      setAssignOpen(false)
+      load(kind, assign, slicer, nozzle, layer, q, group)
+      return true
+    } catch (e) {
+      toasts.push(isAppError(e) ? e.message : String(e))
+      return false
+    }
+  }
+
   return (
-    <div className={s.split} ref={bodyRef} style={rail.style}>
+    <div className={`${s.split} ${v.pageRoot}`} ref={bodyRef} style={rail.style}>
       <div>
         <div className={s.topRow}>
           <input
@@ -675,6 +979,34 @@ export default function AssetsPage({
             </div>
           )}
         </div>
+        {selectedCount > 0 && (
+          <div className={v.selBar}>
+            <span className={v.selCount}>已选 {selectedCount} 项</span>
+            <button
+              type="button"
+              className={`${s.btn} ${s.btnSm} ${v.selPrimary}`}
+              onClick={() => setAssignOpen(true)}
+              title="把选中的图片归进一个分组；待使用图片会同时登记为正式引导图"
+            >
+              设置一组…
+            </button>
+            <button
+              type="button"
+              className={`${s.btn} ${s.btnSm}`}
+              onClick={copySelectedList}
+              title="复制选中项的清单（名字 / id / 路径），方便贴给 AI"
+            >
+              复制清单
+            </button>
+            <button
+              type="button"
+              className={`${s.btn} ${s.btnSm}`}
+              onClick={() => setSelected(new Set())}
+            >
+              取消选择
+            </button>
+          </div>
+        )}
         {/*
          * 卡片网格（2026-11-30 作者：「不能全都这种横向的放啊，后续很多根本就没有位置放」）。
          * 一行三四张、带缩略图；名字最多两行。标签只留**做决定要用的**三个
@@ -682,8 +1014,84 @@ export default function AssetsPage({
          *
          * ★ 2026-12-06：**按分组分区**摆（作者：「我以为是直接在外面就能看出来分组了」）——
          *   分区头写台账里的组名与序号，一眼看得出哪几张是一套；未分组收在最后一块。
+         * ★ 2026-12-31：「待使用」独立一块放最上面（原图档案但还没登记 / 未归组）。
          */}
         <div className={`${s.list} ${v.sections}`}>
+          <section className={v.pendingSection}>
+            <h3 className={v.sectionHead}>
+              <span className={v.pendingTitle}>待使用</span>
+              <span className={v.sectionCount}>{pending.length} 张</span>
+              {pending.length > 0 && (
+                <button
+                  type="button"
+                  className={v.copyBtn}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    copyPendingList(pending)
+                  }}
+                  title="复制待使用清单（原文件名 / 路径），方便贴给 AI"
+                >
+                  复制
+                </button>
+              )}
+            </h3>
+            {pending.length === 0 ? (
+              <p className={v.pendingEmpty}>
+                把本地图片拖进资产库 → 先放这里（原样存进 guides/source/，保持原名，暂不登记）。
+              </p>
+            ) : (
+              <>
+                <p className={v.pendingNote}>
+                  在 guides/source/ 的原图档案，还没登记 / 未归组；勾选后点「设置一组…」才成为正式资产。
+                </p>
+                <div className={v.gridInner}>
+                  {pending.map((p) => {
+                    const key = `p:${p.rel}`
+                    const on = selected.has(key)
+                    return (
+                      <button
+                        key={p.rel}
+                        type="button"
+                        className={v.card}
+                        data-on={on ? 'yes' : 'no'}
+                        title={p.rel}
+                        onClick={() => toggleSelect(key)}
+                      >
+                        <span
+                          className={v.selBox}
+                          role="checkbox"
+                          aria-checked={on}
+                          aria-label={`选择 ${p.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            toggleSelect(key)
+                          }}
+                        >
+                          {on ? '✓' : ''}
+                        </span>
+                        <span className={v.thumb}>
+                          <img
+                            src={assetUrl(p.url)}
+                            alt=""
+                            loading="lazy"
+                            draggable={false}
+                          />
+                        </span>
+                        <span className={v.name}>{p.name}</span>
+                        <span className={v.meta}>
+                          <span className={s.tag}>待使用</span>
+                          <span className={s.tag}>
+                            {p.width}×{p.height}
+                          </span>
+                          <span className={s.tag}>{(p.bytes / 1024).toFixed(0)} KB</span>
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+          </section>
           {sections.map((sec) => (
             <section key={sec.key || 'none'} className={v.section}>
               <h3 className={v.sectionHead}>
@@ -692,6 +1100,14 @@ export default function AssetsPage({
                 )}
                 {sec.name}
                 <span className={v.sectionCount}>{sec.items.length} 张</span>
+                <button
+                  type="button"
+                  className={v.copyBtn}
+                  onClick={() => copySectionList(sec.name, sec.items)}
+                  title="复制这一组清单（顺序 / 名字 / id / 路径），方便贴给 AI"
+                >
+                  复制
+                </button>
               </h3>
               <div className={v.gridInner}>
                 {sec.items.map((a) => {
@@ -711,11 +1127,23 @@ export default function AssetsPage({
                       /* 「去处理」定位的锚点（locateAnchor 按它滚 + 闪） */
                       id={`t-asset-${a.id}`}
                       className={v.card}
-                      data-on={sel === a.id ? 'yes' : 'no'}
+                      data-on={sel === a.id || selected.has(`a:${a.id}`) ? 'yes' : 'no'}
                       data-tip={tip}
                       onClick={() => setSel(a.id)}
                       {...aMenu.triggerProps(a.id)}
                     >
+                      <span
+                        className={v.selBox}
+                        role="checkbox"
+                        aria-checked={selected.has(`a:${a.id}`)}
+                        aria-label={`选择 ${a.display}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          toggleSelect(`a:${a.id}`)
+                        }}
+                      >
+                        {selected.has(`a:${a.id}`) ? '✓' : ''}
+                      </span>
                       {/* 缩略图点一下就放大（作者 2026-12-06：「这些需要点击放大预览」） */}
                       <span
                         className={v.thumb}
@@ -1522,6 +1950,23 @@ export default function AssetsPage({
           </p>
         )}
       </ModalC14>
+      <AssetGroupAssignModal
+        open={assignOpen}
+        count={selectedCount}
+        groups={list?.groups ?? []}
+        onClose={() => setAssignOpen(false)}
+        onSubmit={submitAssign}
+      />
+      {dragOver && (
+        <div className={v.dropMask} aria-hidden>
+          <div className={v.dropBox}>
+            <strong>松手放进「待使用」</strong>
+            <span>
+              原样复制进 guides/source/，保持原文件名与原字节；只收 png / jpg / jpeg / webp
+            </span>
+          </div>
+        </div>
+      )}
       {rail.handle}
     </div>
   )

@@ -27,6 +27,7 @@
 }
 
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -258,4 +259,148 @@
   display: block;
   width: 100%;
   line-height: 1.6;
+}
+
+/* ---------- 「待使用」拖入 / 多选 / 复制清单（2026-12-31） ---------- */
+
+.pageRoot {
+  position: relative;
+}
+
+.pendingSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+}
+
+.pendingTitle {
+  color: var(--text-1);
+}
+
+.pendingNote,
+.pendingEmpty {
+  margin: 0;
+  padding: 2px 2px 4px;
+  font-size: calc(var(--fs-label) - 1px);
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.pendingEmpty {
+  padding: 8px 2px;
+}
+
+/* 分区标题右侧的「复制」：一行字，轻按钮 */
+.copyBtn {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  font: inherit;
+  font-size: calc(var(--fs-label) - 1px);
+  font-weight: 400;
+  color: var(--accent-deep);
+  cursor: pointer;
+}
+
+.copyBtn:hover {
+  text-decoration: underline;
+}
+
+/* 卡片左上角的复选框：点它只切换选中，不触发卡片本身的选中/放大 */
+.selBox {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface-solid);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.selBox:hover {
+  opacity: 1;
+  border-color: var(--accent);
+}
+
+.selBox[aria-checked='true'] {
+  opacity: 1;
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* 多选操作条：贴在列表上方工具行里，不悬浮遮挡 */
+.selBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+}
+
+.selCount {
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.selPrimary {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+/* 拖进窗口时的虚线落点遮罩（绝对定位相对本页根，不吃原生 fixed 的坑） */
+.dropMask {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--surface-solid) 78%, transparent);
+  pointer-events: none;
+}
+
+.dropBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 360px;
+  padding: 16px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+
+.dropBox strong {
+  font-size: var(--fs-body);
+  color: var(--accent-deep);
+}
+
+.dropBox span {
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--text-2);
 }

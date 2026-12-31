@@ -2635,6 +2635,26 @@ export interface CompressPreview {
 }
 
 /** `assets::FamilyEntry` —— 同族里的一张（带尺寸 / 体积 / 格式 / 时间） */
+/** 一次拖入里某一份文件的结果（逐份汇报，绝不因一份失败丢整批） */
+export interface AssetImportItem {
+  sourceName: string
+  savedRel: string | null
+  status: 'imported' | 'duplicate' | 'renamed' | 'rejected'
+  reason: string | null
+}
+
+/** 待使用区的一张图（`guides/source/` 下、还没被台账资产引用） */
+export interface PendingImage {
+  rel: string
+  url: string
+  name: string
+  width: number
+  height: number
+  bytes: number
+  format: string
+  modified: number
+}
+
 export interface FamilyEntry {
   rel: string
   url: string
@@ -3885,6 +3905,28 @@ export const wb = {
 
   /** **这一族里有哪几张、各多大**（族员按文件名约定现算，不写台账） */
   assetFamily: (assetId: string) => invoke<FamilyEntry[]>('wb_asset_family', { assetId }),
+
+  /**
+   * **拖入图片进原图档案**（`guides/source/`，原字节、原名，不改台账）
+   * `paths` 是真机拖拽事件给到的本地绝对路径。
+   */
+  assetImport: (paths: string[]) =>
+    invoke<AssetImportItem[]>('wb_asset_import', { paths }),
+
+  /** 浏览器兜底：HTML5 drop 只有 File 字节（`data` 为 base64，不带 `data:` 前缀） */
+  assetImportBytes: (items: { name: string; data: string }[]) =>
+    invoke<AssetImportItem[]>('wb_asset_import_bytes', { items }),
+
+  /** **待使用区**：`guides/source/` 里还没被任何台账资产引用（按干名）的图片 */
+  pendingImages: () => invoke<PendingImage[]>('wb_pending_images'),
+
+  /**
+   * **待使用图片设组并登记为正式资产**：
+   * 每张复制一份同字节工作件到 `guides/` 并登记成 `guide`，按顺序进 `groupId` 已有组
+   * 或新建以 `groupName` 命名的组；返回最新资产清单。
+   */
+  pendingAdoptGroup: (rels: string[], groupId: string | null, groupName: string) =>
+    invoke<AssetList>('wb_pending_adopt_group', { rels, groupId, groupName }),
 
   /** **压缩/换格式**：`srcRel` 为空表示用当前那张；`useAfter` 为真才把台账指过去 */
   assetCompress: (assetId: string, srcRel: string, opts: CompressOptions, useAfter: boolean) =>

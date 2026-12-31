@@ -511,29 +511,55 @@ variants = [
 [[assets]]
 id = 'guide-vision-calib-01'
 type = 'guide'
-name = '视觉粗校准 · 切片软件粗略校准盘'
+name = '01 切片软件粗略校准盘'
 path = 'guides/vision-calib-01.compressed.webp'
 variants = ['guides/vision-calib-01.frame.webp']
 
 [[assets]]
 id = 'guide-vision-calib-02'
 type = 'guide'
-name = '视觉粗校准 · 打印机 XYZ 居中与 Z 降低'
+name = '02 打印机 XYZ 居中与 Z 降低'
 path = 'guides/vision-calib-02.compressed.webp'
 variants = ['guides/vision-calib-02.compressed.frame.webp', 'guides/source/vision-calib-02.compressed.webp', 'guides/source/vision-calib-02.jpg']
 
 [[assets]]
 id = 'guide-vision-calib-03'
 type = 'guide'
-name = '视觉粗校准 · 校准板与笔尖实物照'
+name = '03 校准板与笔尖实物照'
 path = 'guides/vision-calib-03.compressed.webp'
 variants = ['guides/vision-calib-03.frame.webp']
 
 [[assets]]
 id = 'guide-vision-calib-04'
 type = 'guide'
-name = '视觉粗校准 · 导入照片并点选笔尖'
+name = '04 导入照片并点选笔尖'
 path = 'guides/vision-calib-04.frame.webp'
+
+[[assets]]
+id = 'guide-a1-2'
+type = 'guide'
+name = 'A1标准版2'
+path = 'guides/A1标准版2.frame.webp'
+variants = ['guides/A1标准版2.png']
+
+[[assets]]
+id = 'guide-a1-1'
+type = 'guide'
+name = 'A1标准版1'
+path = 'guides/A1标准版1.frame.webp'
+variants = ['guides/A1标准版1.png']
+
+[[assets]]
+id = 'guide-a1mini-2'
+type = 'guide'
+name = 'A1mini标准版2'
+path = 'guides/A1mini标准版2.png'
+
+[[assets]]
+id = 'guide-a1mini-1'
+type = 'guide'
+name = 'A1mini标准版1'
+path = 'guides/A1mini标准版1.png'
 
 [[groups]]
 id = 'open-with'
@@ -582,4 +608,40 @@ role = 'dark-mac'
 [[groups.members]]
 asset = 'guide-reslice-plate-switch-dark'
 role = 'dark-mac'
+
+[[groups]]
+id = 'vision-calib'
+name = '视觉粗校准'
+
+[[groups.members]]
+asset = 'guide-vision-calib-01'
+
+[[groups.members]]
+asset = 'guide-vision-calib-02'
+
+[[groups.members]]
+asset = 'guide-vision-calib-03'
+
+[[groups.members]]
+asset = 'guide-vision-calib-04'
+
+[[groups]]
+id = 'group-a1'
+name = 'A1标准版'
+
+[[groups.members]]
+asset = 'guide-a1-2'
+
+[[groups.members]]
+asset = 'guide-a1-1'
+
+[[groups]]
+id = 'group-a1mini'
+name = 'A1mini标准版'
+
+[[groups.members]]
+asset = 'guide-a1mini-2'
+
+[[groups.members]]
+asset = 'guide-a1mini-1'
 

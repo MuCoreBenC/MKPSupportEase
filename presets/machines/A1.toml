@@ -67,6 +67,7 @@ descriptionTw = '官方模型，適合大多數使用者'
 descriptionJa = '公式モデル。多くのユーザーに適しています。'
 descriptionUrl = 'https://makerworld.com.cn/zh/models/1835632-mkpsupport-mkpv2-for-a1mini?from=search#profileId-2030236'
 staleTranslations = ["descriptionEn", "descriptionTw", "descriptionJa"]
+descriptionImages = ["guide-a1-1", "guide-a1-2"]
 
 [[versions]]
 id = 'FAST260326'

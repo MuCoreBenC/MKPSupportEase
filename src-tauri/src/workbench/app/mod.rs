@@ -1096,6 +1096,7 @@ const COMMAND_LABELS: &[(&str, &str)] = &[
     ("wb_tutorials_write", "改图片教程"),
     ("wb_calib_apply_confirm", "应用校准路径为正式配置"),
     ("wb_set_group", "改资产分组"),
+    ("wb_pending_adopt_group", "待使用图片设组"),
     ("wb_remove_group", "删除资产分组"),
     ("wb_set_param_meta", "改参数定义"),
     ("wb_set_section_order", "改组内顺序"),

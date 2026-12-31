@@ -1090,6 +1090,86 @@ const GROUPS: MockGroup[] = [
   },
 ]
 
+/* ---------- 「待使用」拖入（2026-12-31）：内存版演示 ----------
+   真机把文件复制进 `presets/assets/guides/source/`；浏览器里没有源档案目录，
+   这里用一张内存表模拟待使用区。url 借一张真图当缩略图，只为界面看得见。 */
+type MockPending = {
+  rel: string
+  url: string
+  name: string
+  width: number
+  height: number
+  bytes: number
+  format: string
+  modified: number
+}
+let MOCK_PENDING: MockPending[] = []
+let mockPendingClock = 1000
+const MOCK_PENDING_IMG = '/assets/printers/a1.webp'
+
+function mockImportOne(rawName: string): Record<string, unknown> {
+  const name = rawName.split(/[\\/]/).pop()?.trim() ?? ''
+  const ext = name.includes('.') ? (name.split('.').pop() ?? '').toLowerCase() : ''
+  if (!name || !['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+    return { sourceName: name || rawName, savedRel: null, status: 'rejected', reason: '只收 png / jpg / jpeg / webp 图片' }
+  }
+  if (MOCK_PENDING.some((p) => p.name === name)) {
+    return { sourceName: name, savedRel: `guides/source/${name}`, status: 'duplicate', reason: null }
+  }
+  const rel = `guides/source/${name}`
+  MOCK_PENDING.push({
+    rel,
+    url: MOCK_PENDING_IMG,
+    name,
+    width: 1200,
+    height: 800,
+    bytes: 91234,
+    format: ext === 'jpeg' ? 'jpg' : ext,
+    modified: mockPendingClock++,
+  })
+  return { sourceName: name, savedRel: rel, status: 'imported', reason: null }
+}
+
+function mockAdoptPending(rels: string[], groupId: string | null, groupName: string): Record<string, unknown> {
+  const want = new Set(rels.map((r) => r.trim().toLowerCase()))
+  const picked = MOCK_PENDING.filter((p) => want.has(p.rel.toLowerCase()))
+  if (picked.length === 0) throw { code: 'INVALID', message: '先选至少一张待使用图片', traceId: 'mock' }
+  if (picked.length !== want.size) throw { code: 'INVALID', message: '所选图片不在待使用区', traceId: 'mock' }
+  MOCK_PENDING = MOCK_PENDING.filter((p) => !want.has(p.rel.toLowerCase()))
+  const usedIds = new Set(ASSETS.map((a) => a.id.toLowerCase()))
+  const newIds: string[] = []
+  for (const p of picked) {
+    const stem = p.name.replace(/\.[^.]+$/, '')
+    const slug = stem.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'img'
+    let id = `guide-${slug}`
+    let n = 2
+    while (usedIds.has(id)) {
+      id = `guide-${slug}-${n}`
+      n += 1
+    }
+    usedIds.add(id)
+    newIds.push(id)
+    ASSETS.push({ id, kind: 'guide', slicer: null, profile: null, name: stem, path: 'printers/a1.webp' })
+  }
+  if (groupId !== null && groupId.trim() !== '') {
+    const g = GROUPS.find((x) => x.id.toLowerCase() === groupId.trim().toLowerCase())
+    if (!g) throw { code: 'NOT_FOUND', message: `查无此分组：${groupId}`, traceId: 'mock' }
+    for (const id of newIds) g.members.push({ asset: id, role: '' })
+  } else {
+    const name = groupName.trim()
+    if (!name) throw { code: 'INVALID', message: '给新分组起个名字', traceId: 'mock' }
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'group'
+    let id = `group-${slug}`
+    let n = 2
+    while (GROUPS.some((g) => g.id.toLowerCase() === id.toLowerCase())) {
+      id = `group-${slug}-${n}`
+      n += 1
+    }
+    GROUPS.push({ id, name, members: newIds.map((asset) => ({ asset, role: '' })) })
+  }
+  return assetListOf(null, null, null, null, null, null, null, null)
+}
+
 /** 这条资产属于哪一组（与后端 `Assets::group_of` 同一条：大小写不敏感） */
 function groupOf(assetId: string): MockGroup | null {
   const want = assetId.trim().toLowerCase()
@@ -3067,6 +3147,37 @@ export function installMockBackend() {
         if (at < 0) return Promise.reject({ code: 'NOT_FOUND', message: `没有分组 ${args?.id}`, traceId: 'mock' })
         GROUPS.splice(at, 1)
         return Promise.resolve(assetListOf(null, null, null, null, null, null, null, null))
+      }
+      /* 写剪贴板：真机走 Rust `copy_text`；浏览器桩记到 window 上便于探针断言 */
+      case 'copy_text': {
+        ;(window as unknown as { __MOCK_CLIPBOARD__?: string }).__MOCK_CLIPBOARD__ = String(
+          args?.text ?? '',
+        )
+        return Promise.resolve(undefined)
+      }
+      /* 「待使用」拖入 / 列表 / 多选设组（内存版演示） */
+      case 'wb_asset_import': {
+        const paths = (args?.paths as string[] | undefined) ?? []
+        return Promise.resolve(paths.map((p) => mockImportOne(p)))
+      }
+      case 'wb_asset_import_bytes': {
+        const items = (args?.items as { name: string }[] | undefined) ?? []
+        return Promise.resolve(items.map((it) => mockImportOne(it.name)))
+      }
+      case 'wb_pending_images':
+        return Promise.resolve([...MOCK_PENDING].sort((a, b) => b.modified - a.modified))
+      case 'wb_pending_adopt_group': {
+        try {
+          return Promise.resolve(
+            mockAdoptPending(
+              (args?.rels as string[] | undefined) ?? [],
+              (args?.groupId as string | null | undefined) ?? null,
+              (args?.groupName as string | undefined) ?? '',
+            ),
+          )
+        } catch (e) {
+          return Promise.reject(e)
+        }
       }
       /* 「加投影」与同族列表：浏览器演示桩（真实像素处理在 Rust 侧，这里只出占位图） */
       case 'wb_asset_family': {

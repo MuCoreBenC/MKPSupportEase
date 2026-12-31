@@ -1,5 +1,5 @@
 /*
- * 统一素材选择器（C14 移植，按真后端契约收窄）。
+ * 统一素材选择器（C14 移植，2026-12-31 重做版式）。
  *
  * 与原型的两处差别，都是后端契约决定的：
  *
@@ -10,16 +10,15 @@
  *     按 `kind` 分家（image / icon / model / slicerProfile），调用方把清单按 kind
  *     过滤好再交进来，框本体不再认第二套分类。
  *
- * 留下的都是原型验收过的：加载失败的候选当场隐掉（清单允许缺文件 —— `present:
- * false` 是「还没搬」，不是错）；预览尺寸读 `naturalWidth/Height`，拿不到显示「—」，
- * 不编一个看起来像事实的数字。
+ * 版式：左边搜索 + 紧凑缩略图网格（可滚动），右边预览 + 资产 id / 尺寸 /
+ * 路径；多选模式下右边还能看到已选顺序并上下挪 / 移除。
  */
-
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { AssetView } from '../api'
 import { assetUrl } from '../api'
 import ModalC14 from './ModalC14'
 import s from '../c14.module.css'
+import p from './AssetPicker.module.css'
 
 interface Props {
   open: boolean
@@ -54,18 +53,35 @@ export default function AssetPicker({
   /* 文件还没搬进资产库的候选 —— 照样列出来（`present: false` 是状态，不是错误） */
   const [picked, setPicked] = useState<string | null>(value)
   const [selected, setSelected] = useState<string[]>(values)
+  const [q, setQ] = useState('')
   /* 预览图的实际像素。null = 还没加载出来 */
   const [pixels, setPixels] = useState<string | null>(null)
   const [broken, setBroken] = useState(false)
 
-  /* 每次打开都从当前值重新开始 —— 上次关掉时选过什么，都不该留到下一次 */
+  /* 每次打开都从当前值重新开始 —— 上次关掉时选过什么，都不该留到下一次。
+     ★ 依赖必须用 `valuesKey`（字符串）而不是 `values` 数组：调用方不传时
+     默认参数 `[]` 每次渲染都是新数组，直接依赖会 setSelected → 重渲染 → 死循环。 */
+  const valuesKey = values.join('\u0001')
   useEffect(() => {
     if (!open) return
     setPicked(value)
-    setSelected(values)
-  }, [open, value, values])
+    setSelected(valuesKey === '' ? [] : valuesKey.split('\u0001'))
+    setQ('')
+  }, [open, value, valuesKey])
 
-  const previewId = multiple ? selected[selected.length - 1] ?? null : picked
+  const shown = useMemo(() => {
+    const kW = q.trim().toLowerCase()
+    if (kW === '') return options
+    return options.filter(
+      (a) =>
+        a.display.toLowerCase().includes(kW) ||
+        a.name.toLowerCase().includes(kW) ||
+        a.id.toLowerCase().includes(kW),
+    )
+  }, [options, q])
+
+  const previewId = multiple ? (selected[selected.length - 1] ?? null) : picked
+  const pickedView = options.find((a) => a.id === previewId) ?? null
 
   /* 换了一张，尺寸与「坏没坏」都要重新算 */
   useEffect(() => {
@@ -73,14 +89,34 @@ export default function AssetPicker({
     setBroken(false)
   }, [previewId])
 
-  const pickedView = options.find((a) => a.id === previewId) ?? null
+  const toggle = (id: string) => {
+    setSelected((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    )
+  }
+
+  const movePicked = (idx: number, dir: -1 | 1) => {
+    setSelected((prev) => {
+      const j = idx + dir
+      if (j < 0 || j >= prev.length) return prev
+      const next = [...prev]
+      ;[next[idx], next[j]] = [next[j], next[idx]]
+      return next
+    })
+  }
+
+  const removePicked = (id: string) => {
+    setSelected((prev) => prev.filter((x) => x !== id))
+  }
+
+  const byId = useMemo(() => new Map(options.map((a) => [a.id, a])), [options])
 
   return (
     <ModalC14
       open={open}
       title={title}
-      subtitle="候选来自资产库（presets/assets.toml）—— 资产只从库里挑，不手填路径。文件还没搬进去的条目照样列，界面上会说明"
-      size="md"
+      subtitle="候选来自资产库 presets/assets.toml —— 只从库里挑，不手填路径；文件还没搬进去的条目也列出并标注"
+      size="lg"
       closeOnScrim={false}
       onClose={onCancel}
       footer={
@@ -101,80 +137,176 @@ export default function AssetPicker({
             type="button"
             className={`${s.btn} ${s.btnPrimary}`}
             disabled={multiple ? selected.length === 0 : !picked}
-            onClick={() =>
-              multiple ? onPickMany?.(selected) : onPick?.(picked)
-            }
+            onClick={() => (multiple ? onPickMany?.(selected) : onPick?.(picked))}
           >
             {multiple ? `选好了${selected.length ? `（${selected.length}）` : ''}` : '选择'}
           </button>
         </>
       }
     >
-      <div className={s.pickGrid}>
-        <div className={s.imgGrid}>
-          {options.map((a) => {
-            const on = multiple ? selected.includes(a.id) : a.id === picked
-            return (
-            <button
-              key={a.id}
-              type="button"
-              className={`${s.imgCell} ${on ? s.imgCellOn : ''}`}
-              aria-pressed={on}
-              data-tip={a.present ? a.display : `${a.display} —— 文件还没搬进资产库`}
-              onClick={() =>
-                multiple
-                  ? setSelected((prev) =>
-                      prev.includes(a.id) ? prev.filter((id) => id !== a.id) : [...prev, a.id],
-                    )
-                  : setPicked(a.id)
-              }
-            >
-              {a.present ? (
-                <img src={assetUrl(a.url)} alt={a.display} loading="lazy" />
-              ) : (
-                <span className={s.assetThumbPh}>未搬</span>
-              )}
-              <span className={`${s.imgName} ${s.mono}`}>{a.display}</span>
-            </button>
-            )
-          })}
-        </div>
-        {!options.length && (
-          <p className={s.note} style={{ marginTop: 0 }}>
-            资产库里还没有这一类的条目 —— 先去资产库登记。
-          </p>
-        )}
-      </div>
-
-      <div className={s.pickPreview}>
-        {pickedView ? (
-          pickedView.present && !broken ? (
-            <img
-              key={pickedView.id}
-              src={assetUrl(pickedView.url)}
-              alt={pickedView.display}
-              onLoad={(e) =>
-                setPixels(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)
-              }
-              onError={() => setBroken(true)}
+      <div className={p.wrap}>
+        <div className={p.left}>
+          <div className={p.toolbar}>
+            <input
+              className={p.search}
+              type="text"
+              placeholder="搜图片名称或资产 id"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              aria-label="搜索候选图片"
             />
-          ) : (
-            <span className={s.pickPh}>
-              {pickedView.display} 的文件还没搬进资产库 —— 选它界面上会显示占位说明
+            <span className={p.count}>
+              {shown.length === options.length ? `${options.length} 张` : `${shown.length} / ${options.length}`}
             </span>
-          )
-        ) : (
-          <span className={s.pickPh}>{multiple ? '在上面点选一张或多张' : '在上面挑一张'}</span>
-        )}
-      </div>
-      <div className={s.pickMeta}>
-        {multiple && <span>已选 {selected.length} 张</span>}
-        <span>
-          资产 <code className={s.mono}>{pickedView?.id ?? '—'}</code>
-        </span>
-        <span>
-          尺寸 <span className={s.tnum}>{pixels ?? '—'}</span>
-        </span>
+          </div>
+          <div className={p.scroll}>
+            {shown.length === 0 ? (
+              <p className={p.empty}>
+                {options.length === 0
+                  ? '资产库里还没有这一类的条目 —— 先去资产库登记。'
+                  : `没有匹配「${q.trim()}」的图片`}
+              </p>
+            ) : (
+              <div className={p.grid}>
+                {shown.map((a) => {
+                  const on = multiple ? selected.includes(a.id) : a.id === picked
+                  const order = multiple && on ? selected.indexOf(a.id) + 1 : null
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      className={p.card}
+                      data-on={on ? 'yes' : 'no'}
+                      aria-pressed={on}
+                      title={a.present ? `${a.display}（${a.id}）` : `${a.display} —— 文件还没搬进资产库`}
+                      onClick={() => (multiple ? toggle(a.id) : setPicked(a.id))}
+                    >
+                      {!a.present ? (
+                        <span className={p.missing}>未搬</span>
+                      ) : order !== null ? (
+                        <span className={p.badge}>{order}</span>
+                      ) : on ? (
+                        <span className={p.check}>✓</span>
+                      ) : null}
+                      <span className={p.thumb}>
+                        {a.present ? (
+                          <img src={assetUrl(a.url)} alt={a.display} loading="lazy" />
+                        ) : (
+                          <span className={p.ph}>文件还没搬</span>
+                        )}
+                      </span>
+                      <span className={p.name}>{a.display}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <aside className={p.right}>
+          <div className={p.preview}>
+            {pickedView ? (
+              pickedView.present && !broken ? (
+                <img
+                  key={pickedView.id}
+                  src={assetUrl(pickedView.url)}
+                  alt={pickedView.display}
+                  onLoad={(e) =>
+                    setPixels(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)
+                  }
+                  onError={() => setBroken(true)}
+                />
+              ) : (
+                <span className={p.ph}>
+                  {broken
+                    ? '图加载不出来'
+                    : '文件还没搬进资产库 —— 选它界面上会显示占位说明'}
+                </span>
+              )
+            ) : (
+              <span className={p.ph}>
+                {multiple ? '点左侧图片选择（可多选，按点选顺序）' : '点左侧图片查看预览'}
+              </span>
+            )}
+          </div>
+          <div className={p.meta}>
+            <span className={p.metaRow}>
+              <span className={p.metaKey}>资产</span>
+              <span className={p.metaValMono}>{pickedView?.id ?? '—'}</span>
+            </span>
+            <span className={p.metaRow}>
+              <span className={p.metaKey}>尺寸</span>
+              <span className={p.metaValMono}>{pixels ?? '—'}</span>
+            </span>
+            <span className={p.metaRow}>
+              <span className={p.metaKey}>路径</span>
+              <span className={p.metaValMono} title={pickedView?.path || undefined}>
+                {pickedView ? pickedView.path || '（生成产物）' : '—'}
+              </span>
+            </span>
+            {pickedView !== null && !pickedView.present && (
+              <span className={`${p.metaRow} ${p.metaWarn}`}>
+                <span className={p.metaKey}>状态</span>
+                <span>文件还没搬进资产库</span>
+              </span>
+            )}
+          </div>
+          {multiple && (
+            <>
+              <p className={p.pickedHead}>
+                <span>已选 {selected.length} 张</span>
+                {selected.length > 1 && <span className={p.pickedOrder}>按下面顺序生成描述</span>}
+              </p>
+              {selected.length > 0 && (
+                <ol className={p.pickedList}>
+                  {selected.map((id, i) => {
+                    const a = byId.get(id)
+                    return (
+                      <li key={id} className={p.pickedRow}>
+                        <span className={p.pickedNo}>{i + 1}</span>
+                        <span className={p.pickedName} title={a?.display ?? id}>
+                          {a?.display ?? id}
+                        </span>
+                        <span className={p.pickedOps}>
+                          <button
+                            type="button"
+                            className={p.mini}
+                            disabled={i === 0}
+                            aria-label={`把 ${a?.display ?? id} 上移`}
+                            title="上移"
+                            onClick={() => movePicked(i, -1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            className={p.mini}
+                            disabled={i === selected.length - 1}
+                            aria-label={`把 ${a?.display ?? id} 下移`}
+                            title="下移"
+                            onClick={() => movePicked(i, 1)}
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            className={p.mini}
+                            aria-label={`移除 ${a?.display ?? id}`}
+                            title="移除"
+                            onClick={() => removePicked(id)}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ol>
+              )}
+            </>
+          )}
+        </aside>
       </div>
     </ModalC14>
   )

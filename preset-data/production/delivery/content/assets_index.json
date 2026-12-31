@@ -62,6 +62,42 @@
       "path": "assets/bbs/Process/0.4mm/SupportEASE X1 0.4 0.24.json",
       "slicer": "bbs",
       "profile": "process"
+    },
+    {
+      "id": "guide-a1-2",
+      "type": "guide",
+      "machineId": null,
+      "name": "A1标准版2",
+      "path": "assets/guides/A1标准版2.frame.webp",
+      "slicer": null,
+      "profile": null
+    },
+    {
+      "id": "guide-a1-1",
+      "type": "guide",
+      "machineId": null,
+      "name": "A1标准版1",
+      "path": "assets/guides/A1标准版1.frame.webp",
+      "slicer": null,
+      "profile": null
+    },
+    {
+      "id": "guide-a1mini-2",
+      "type": "guide",
+      "machineId": null,
+      "name": "A1mini标准版2",
+      "path": "assets/guides/A1mini标准版2.png",
+      "slicer": null,
+      "profile": null
+    },
+    {
+      "id": "guide-a1mini-1",
+      "type": "guide",
+      "machineId": null,
+      "name": "A1mini标准版1",
+      "path": "assets/guides/A1mini标准版1.png",
+      "slicer": null,
+      "profile": null
     }
   ]
 }

@@ -443,6 +443,81 @@ impl Assets {
         self.items.iter().find(|a| a.id.to_lowercase() == want)
     }
 
+    /// **追加一条新资产**（待使用图片设为正式资产时用）。
+    ///
+    /// 内存与文档面一起改：先试插一条过 [`Self::check`]（id 唯一 / 路径形状 / 种类字段搭配），
+    /// 不过就还原；过了再把对应的 `[[assets]]` 表推到文档末尾。
+    pub fn add_asset(&mut self, asset: Asset) -> Result<(), AppError> {
+        let mut next = self.items.clone();
+        next.push(asset.clone());
+        let prev = std::mem::replace(&mut self.items, next);
+        if let Err(e) = self.check() {
+            self.items = prev;
+            return Err(e);
+        }
+        let arr = match self.doc.get_mut("assets") {
+            Some(item) => item.as_array_of_tables_mut().ok_or_else(|| {
+                AppError::corrupted(messages::text(
+                    "ui.presetdata.assets.178",
+                    &[("v1", &self.file.display().to_string())],
+                ))
+            })?,
+            None => {
+                self.doc["assets"] =
+                    toml_edit::Item::ArrayOfTables(toml_edit::ArrayOfTables::new());
+                self.doc
+                    .get_mut("assets")
+                    .and_then(|i| i.as_array_of_tables_mut())
+                    .expect("刚放进去的数组表")
+            }
+        };
+        let mut table = toml_edit::Table::new();
+        table["id"] = super::literal_str(&asset.id);
+        table["type"] = super::literal_str(asset.kind.key());
+        if let Some(m) = asset.machine_id.as_deref() {
+            table["machineId"] = super::literal_str(m);
+        }
+        table["name"] = super::literal_str(&asset.name);
+        if !asset.path.is_empty() {
+            table["path"] = super::literal_str(&asset.path);
+        }
+        if let Some(v) = asset.version_id.as_deref() {
+            table["versionId"] = super::literal_str(v);
+        }
+        if let Some(s) = asset.slicer.as_deref() {
+            table["slicer"] = super::literal_str(s);
+        }
+        if let Some(p) = asset.profile.as_deref() {
+            table["profile"] = super::literal_str(p);
+        }
+        if asset.delivery != crate::presetdata::assets::Delivery::Download {
+            table["delivery"] = super::literal_str("bundled");
+        }
+        if !asset.calibration.is_empty() {
+            table["calibration"] = super::literal_str(&asset.calibration);
+        }
+        if !asset.variants.is_empty() {
+            let mut list = toml_edit::Array::new();
+            for v in &asset.variants {
+                let item = super::literal_str(v);
+                if let Some(val) = item.as_value() {
+                    list.push(val.clone());
+                }
+            }
+            table["variants"] = toml_edit::Item::Value(toml_edit::Value::Array(list));
+        }
+        arr.push(table);
+        Ok(())
+    }
+
+    /// 一次追加多条（批量把待使用图片登记成资产）。
+    pub fn add_assets(&mut self, assets: &[Asset]) -> Result<(), AppError> {
+        for a in assets {
+            self.add_asset(a.clone())?;
+        }
+        Ok(())
+    }
+
     /// 全部分组登记（按文档里的顺序）
     pub fn groups(&self) -> &[Group] {
         &self.groups

@@ -27,6 +27,7 @@ import ModalC14 from '../c14/ModalC14'
 import type { GotoFocus } from '../c14/types'
 import c from '../c14.module.css'
 import s from './TutorialsPage.module.css'
+import TutorialPreviewModal from './TutorialPreviewModal'
 
 interface Props {
   onGoto: (view: string, focus?: GotoFocus) => void
@@ -80,6 +81,8 @@ export default function TutorialsPage({ onGoto }: Props) {
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [delOpen, setDelOpen] = useState(false)
+  /** 客户端效果预览开着没（当前草稿 + 当前语言） */
+  const [previewOpen, setPreviewOpen] = useState(false)
 
   const assetsRev = useSyncExternalStore(assetsBus.subscribe, assetsBus.get)
   const tutorialsRev = useSyncExternalStore(tutorialsBus.subscribe, tutorialsBus.get)
@@ -204,10 +207,21 @@ export default function TutorialsPage({ onGoto }: Props) {
 
   return (
     <div className={s.page}>
-      <p className={s.intro}>
-        模态框图片教程：客户端 <b>TutorialModal</b> 的标题、步骤、补充与每页图都在
-        <code> presets/tutorials.toml</code>。英 / 日 / 繁體三册留空时回落简体中文。
-      </p>
+      <div className={s.pageHead}>
+        <p className={s.intro}>
+          模态框图片教程：客户端 <b>TutorialModal</b> 的标题、步骤、补充与每页图都在
+          <code> presets/tutorials.toml</code>。英 / 日 / 繁體三册留空时回落简体中文。
+        </p>
+        <button
+          type="button"
+          className={`${c.btn} ${c.btnSm}`}
+          disabled={cur === null}
+          onClick={() => setPreviewOpen(true)}
+          title="看客户端 TutorialModal 最终长什么样（当前草稿 + 当前语言）"
+        >
+          预览
+        </button>
+      </div>
       {err !== null && (
         <p className={s.err} role="alert">
           {err}
@@ -620,6 +634,14 @@ export default function TutorialsPage({ onGoto }: Props) {
           </main>
         </div>
       )}
+
+      <TutorialPreviewModal
+        open={previewOpen && cur !== null}
+        tutorial={cur}
+        lang={lang}
+        assetsById={assetById}
+        onClose={() => setPreviewOpen(false)}
+      />
 
       <ModalC14
         open={delOpen && cur !== null}

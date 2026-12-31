@@ -612,6 +612,553 @@ fn sort_numeric(values: &mut Vec<String>) {
     values.dedup();
 }
 
+/* ===================== 拖入图片 → 待使用 → 设组登记 ===================== */
+
+/// 一次拖入里某一份文件的结果（逐份汇报，绝不因为一份失败把整批丢掉）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetImportItem {
+    /// 用户拖进来的文件名（原名）
+    pub source_name: String,
+    /// 落到 `guides/source/` 之后的相对路径（被拒时为 `None`）
+    pub saved_rel: Option<String>,
+    /// `imported` 新写入 / `duplicate` 同字节已有 / `renamed` 同名不同字节另存 / `rejected`
+    pub status: String,
+    pub reason: Option<String>,
+}
+
+/// 浏览器兜底路径（HTML5 drop 只有 File 字节、拿不到本地绝对路径）
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetImportBytes {
+    pub name: String,
+    pub data: String,
+}
+
+/// 待使用区的一张图（`guides/source/` 下、还没被任何台账资产引用）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingImage {
+    pub rel: String,
+    pub url: String,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+    pub format: String,
+    pub modified: u64,
+}
+
+const SOURCE_DIR: &str = "guides/source";
+const IMPORT_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp"];
+
+fn image_ext_of(name: &str) -> Option<String> {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.trim().to_lowercase())?;
+    if IMPORT_EXTS.contains(&ext.as_str()) {
+        Some(ext)
+    } else {
+        None
+    }
+}
+
+/// 只取文件名本身：拖入 / 字节导入都可能是路径或赤裸文件名
+fn clean_import_name(raw: &str) -> Option<String> {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw).trim();
+    if base.is_empty() || base == "." || base == ".." {
+        return None;
+    }
+    if base
+        .chars()
+        .any(|c| c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+    {
+        return None;
+    }
+    if base.len() > 255 {
+        return None;
+    }
+    Some(base.to_owned())
+}
+
+fn reject_item(source_name: &str, reason: &str) -> AssetImportItem {
+    AssetImportItem {
+        source_name: source_name.to_owned(),
+        saved_rel: None,
+        status: "rejected".to_owned(),
+        reason: Some(reason.to_owned()),
+    }
+}
+
+/// 清理一次导入 / 设组里新写出去的图片（真源与影子两边一起删）
+fn cleanup_new_assets(ctx: &Ctx, copied: &[std::path::PathBuf], shadow_rels: &[String]) {
+    for c in copied {
+        let _ = std::fs::remove_file(c);
+    }
+    for rel in shadow_rels {
+        let _ = mirror_asset_to_shadow(ctx, rel, None);
+    }
+}
+
+/// 落一份图片进 `guides/source/`：原名优先；同字节判重复；同名不同字节另存为 `stem-2.ext`。
+/// `shadow_root` 是工作台影子树根（与真源一起写，避免保存时把真源独有文件当删除）。
+fn import_one_image(
+    root: &std::path::Path,
+    shadow_root: &std::path::Path,
+    raw_name: &str,
+    bytes: &[u8],
+) -> AssetImportItem {
+    let Some(name) = clean_import_name(raw_name) else {
+        return reject_item(raw_name, "文件名不合法（空 / 含保留字符 / 太长）");
+    };
+    if image_ext_of(&name).is_none() {
+        return reject_item(&name, "只收 png / jpg / jpeg / webp 图片");
+    }
+    if let Err(e) = image::load_from_memory(bytes) {
+        return reject_item(&name, &format!("解不出图（文件损坏或不是图片）：{e}"));
+    }
+    let dir = root.join(SOURCE_DIR);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return reject_item(&name, &format!("建目录失败：{e}"));
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) => (s.to_owned(), e.to_owned()),
+        None => (name.clone(), "png".to_owned()),
+    };
+    let mut target_name = name.clone();
+    let mut status = "imported";
+    let mut reason: Option<String> = None;
+    let mut n = 2u32;
+    loop {
+        let target = dir.join(&target_name);
+        let rel = format!("{SOURCE_DIR}/{target_name}");
+        if target.is_file() {
+            match std::fs::read(&target) {
+                Ok(existing) if existing == bytes => {
+                    if let Err(e) = mirror_to_shadow_root(shadow_root, &rel, Some(bytes)) {
+                        return reject_item(&name, &format!("同步草稿失败：{e}"));
+                    }
+                    return AssetImportItem {
+                        source_name: name,
+                        saved_rel: Some(rel),
+                        status: "duplicate".to_owned(),
+                        reason: None,
+                    };
+                }
+                _ => {
+                    target_name = format!("{stem}-{n}.{ext}");
+                    status = "renamed";
+                    reason = Some(format!("同名文件已存在，另存为 {target_name}"));
+                    n += 1;
+                    continue;
+                }
+            }
+        }
+        match crate::fsx::atomic::atomic_write(&target, bytes) {
+            Ok(_) => {}
+            Err(e) => return reject_item(&name, &format!("写盘失败：{e}")),
+        }
+        if let Err(e) = mirror_to_shadow_root(shadow_root, &rel, Some(bytes)) {
+            let _ = std::fs::remove_file(&target);
+            return reject_item(&name, &format!("同步草稿失败：{e}"));
+        }
+        return AssetImportItem {
+            source_name: name,
+            saved_rel: Some(rel),
+            status: status.to_owned(),
+            reason,
+        };
+    }
+}
+
+fn import_root(ctx: &Ctx) -> Result<std::path::PathBuf, AppError> {
+    ctx.presets
+        .assets
+        .asset_root()
+        .map(|p| p.to_path_buf())
+        .ok_or_else(|| AppError::io("这一侧没有资产载荷根，导不进来"))
+}
+
+/// **拖入图片进原图档案**（`guides/source/`，原字节、原名，不改台账）。
+#[tauri::command(async)]
+pub fn wb_asset_import(paths: Vec<String>) -> Result<Vec<AssetImportItem>, AppError> {
+    traced("wb_asset_import", |_| {
+        with_ctx(|ctx| {
+            let root = import_root(ctx)?;
+            let mut out = Vec::with_capacity(paths.len());
+            for raw in paths {
+                let display = clean_import_name(&raw).unwrap_or_else(|| raw.clone());
+                let p = std::path::Path::new(&raw);
+                if !p.is_file() {
+                    out.push(reject_item(&display, "找不到文件，或拖进来的不是文件"));
+                    continue;
+                }
+                match std::fs::read(p) {
+                    Ok(bytes) => {
+                        out.push(import_one_image(&root, &ctx.shadow_root, &display, &bytes))
+                    }
+                    Err(e) => out.push(reject_item(&display, &format!("读不到文件：{e}"))),
+                }
+            }
+            Ok(out)
+        })
+    })
+}
+
+/// 浏览器兜底：HTML5 drop 拿到的是 File 字节，没有本地路径。
+#[tauri::command(async)]
+pub fn wb_asset_import_bytes(
+    items: Vec<AssetImportBytes>,
+) -> Result<Vec<AssetImportItem>, AppError> {
+    traced("wb_asset_import_bytes", |_| {
+        with_ctx(|ctx| {
+            let root = import_root(ctx)?;
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let raw = item
+                    .data
+                    .split_once(',')
+                    .map(|(_, b)| b)
+                    .unwrap_or(&item.data);
+                match super::frame::b64_decode(raw) {
+                    Ok(bytes) => out.push(import_one_image(
+                        &root,
+                        &ctx.shadow_root,
+                        &item.name,
+                        &bytes,
+                    )),
+                    Err(e) => out.push(reject_item(&item.name, &format!("字节解不开：{e}"))),
+                }
+            }
+            Ok(out)
+        })
+    })
+}
+
+/// 一个相对路径的「资产身份键」：去掉 `source/` 层、抹掉派生后缀、统一小写。
+/// 用来判断 `guides/source/<干名>.*` 是否已经属于某条台账资产（原图档案不该进待使用）。
+fn stem_key(rel: &str) -> String {
+    let p = std::path::Path::new(rel.trim());
+    let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
+        return String::new();
+    };
+    let base = crate::presetdata::assets::base_stem(&stem).to_lowercase();
+    let dir = p
+        .parent()
+        .map(|d| d.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    let dir = if dir == "source" {
+        ""
+    } else {
+        dir.strip_suffix("/source").unwrap_or(&dir)
+    };
+    format!("{dir}/{base}")
+}
+
+fn used_stem_keys(assets: &crate::presetdata::Assets) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for a in assets.items() {
+        if !a.path.trim().is_empty() {
+            out.insert(stem_key(&a.path));
+        }
+        for v in &a.variants {
+            out.insert(stem_key(v));
+        }
+    }
+    out
+}
+
+fn pending_in(root: &std::path::Path, assets: &crate::presetdata::Assets) -> Vec<PendingImage> {
+    let dir = root.join(SOURCE_DIR);
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let used = used_stem_keys(assets);
+    let mut out: Vec<PendingImage> = Vec::new();
+    for e in rd.flatten() {
+        let p = e.path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let Some(format) = image_ext_of(&name) else {
+            continue;
+        };
+        let rel = format!("{SOURCE_DIR}/{name}");
+        if used.contains(&stem_key(&rel)) {
+            continue;
+        }
+        let Ok(meta) = e.metadata() else { continue };
+        let Ok((width, height)) = image::image_dimensions(&p) else {
+            continue;
+        };
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        out.push(PendingImage {
+            url: format!("/assets/{rel}"),
+            rel,
+            name,
+            width,
+            height,
+            bytes: meta.len(),
+            format,
+            modified,
+        });
+    }
+    /* 新拖进来的排前面（同类再按文件名） */
+    out.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.rel.cmp(&b.rel)));
+    out
+}
+
+/// **待使用区**：`guides/source/` 里还没被任何台账资产引用（按干名）的图片。
+#[tauri::command(async)]
+pub fn wb_pending_images() -> Result<Vec<PendingImage>, AppError> {
+    traced("wb_pending_images", |_| {
+        with_ctx(|ctx| {
+            let root = import_root(ctx)?;
+            Ok(pending_in(&root, &ctx.presets.assets))
+        })
+    })
+}
+
+/// 文件名 / 组名 → 可作 id 的 slug（ASCII 小写字母数字，其余折成连字符）
+fn slug_token(raw: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+fn unique_id(base: &str, used: &mut std::collections::BTreeSet<String>) -> String {
+    let mut cand = base.to_owned();
+    let mut n = 2u32;
+    while used.contains(&cand.to_lowercase()) {
+        cand = format!("{base}-{n}");
+        n += 1;
+    }
+    used.insert(cand.to_lowercase());
+    cand
+}
+
+/// 给新资产挑一个 `guides/<原名>` 落点：同字节可复用，不同字节绝不覆盖
+fn unique_dest_rel(root: &std::path::Path, name: &str, bytes: &[u8]) -> (String, bool) {
+    let dir = root.join("guides");
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) => (s.to_owned(), e.to_owned()),
+        None => (name.to_owned(), "png".to_owned()),
+    };
+    let mut cand = name.to_owned();
+    let mut n = 2u32;
+    loop {
+        let rel = format!("guides/{cand}");
+        let abs = dir.join(&cand);
+        if abs.is_file() {
+            if let Ok(existing) = std::fs::read(&abs) {
+                if existing == bytes {
+                    return (rel, false);
+                }
+            }
+            cand = format!("{stem}-{n}.{ext}");
+            n += 1;
+            continue;
+        }
+        return (rel, true);
+    }
+}
+
+/// **待使用图片设组并登记为正式资产**：
+/// - 每张在 `guides/` 复制一份同字节工作件（`guides/source/` 原图档案原地不动），登记为
+///   `type = 'guide'`，id 由文件名生成、显示名默认用文件名干名（用户之后在界面改名）；
+/// - 按选择顺序加进 `group_id`（已有组）或新建以 `group_name` 命名的组；
+/// - 整条走 `with_struct_ctx`：失败连台账一起退回，复制失败也不会留下半截登记。
+#[tauri::command(async)]
+pub fn wb_pending_adopt_group(
+    rels: Vec<String>,
+    group_id: Option<String>,
+    group_name: String,
+) -> Result<AssetList, AppError> {
+    traced("wb_pending_adopt_group", |_| {
+        with_struct_ctx(
+            "adopt-group",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| adopt_pending_in(ctx, &rels, group_id.as_deref(), &group_name),
+        )
+    })
+}
+
+/// [`wb_pending_adopt_group`] 的业务体（抽出来便于测试跑同一条账）。
+fn adopt_pending_in(
+    ctx: &mut Ctx,
+    rels: &[String],
+    group_id: Option<&str>,
+    group_name: &str,
+) -> Result<AssetList, AppError> {
+    let root = import_root(ctx)?;
+    let pending = pending_in(&root, &ctx.presets.assets);
+    let by_rel: std::collections::BTreeMap<String, PendingImage> = pending
+        .into_iter()
+        .map(|p| (p.rel.to_lowercase(), p))
+        .collect();
+    let mut picked: Vec<PendingImage> = Vec::new();
+    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for r in rels {
+        let key = r.trim().replace('\\', "/").to_lowercase();
+        if key.is_empty() {
+            continue;
+        }
+        let Some(p) = by_rel.get(&key) else {
+            return Err(AppError::invalid_argument(format!(
+                "这张图不在待使用区（可能已经登记或移走）：{}",
+                r.trim()
+            )));
+        };
+        if seen.insert(key) {
+            picked.push(p.clone());
+        }
+    }
+    if picked.is_empty() {
+        return Err(AppError::invalid_argument("先选至少一张待使用图片"));
+    }
+
+    /* 目标分组：已有组就追加，否则按组名新建 */
+    let mine = group_id.map(str::trim).filter(|s| !s.is_empty());
+    let mut group = match mine {
+        Some(id) => ctx
+            .presets
+            .assets
+            .group_by_id(id)
+            .cloned()
+            .ok_or_else(|| AppError::not_found(format!("查无此分组：{id}")))?,
+        None => {
+            let name = group_name.trim();
+            if name.is_empty() {
+                return Err(AppError::invalid_argument("给新分组起个名字"));
+            }
+            let mut used_groups: std::collections::BTreeSet<String> = ctx
+                .presets
+                .assets
+                .groups()
+                .iter()
+                .map(|g| g.id.to_lowercase())
+                .collect();
+            let slug = slug_token(name);
+            let base = if slug.is_empty() {
+                "group".to_owned()
+            } else {
+                format!("group-{slug}")
+            };
+            crate::presetdata::Group {
+                id: unique_id(&base, &mut used_groups),
+                name: name.to_owned(),
+                members: Vec::new(),
+            }
+        }
+    };
+
+    let mut used_ids: std::collections::BTreeSet<String> = ctx
+        .presets
+        .assets
+        .items()
+        .iter()
+        .map(|a| a.id.to_lowercase())
+        .collect();
+    let mut added: Vec<crate::presetdata::Asset> = Vec::new();
+    let mut copied: Vec<std::path::PathBuf> = Vec::new();
+    let mut shadow_rels: Vec<String> = Vec::new();
+    let mut new_ids: Vec<String> = Vec::new();
+
+    for p in &picked {
+        let src_abs = root.join(&p.rel);
+        let bytes = std::fs::read(&src_abs).map_err(|e| {
+            AppError::io(format!("待使用图片读不到：{}", p.name)).with_detail(e.to_string())
+        })?;
+        let safe_name = clean_import_name(&p.name).unwrap_or_else(|| p.name.clone());
+        let (dest_rel, need_write) = unique_dest_rel(&root, &safe_name, &bytes);
+        if need_write {
+            let dst = root.join(&dest_rel);
+            if let Some(d) = dst.parent() {
+                std::fs::create_dir_all(d)
+                    .map_err(|e| AppError::io("新建目录失败").with_detail(e.to_string()))?;
+            }
+            if let Err(e) = crate::fsx::atomic::atomic_write(&dst, &bytes) {
+                cleanup_new_assets(ctx, &copied, &shadow_rels);
+                return Err(AppError::io("图片写不进资产目录").with_detail(e.to_string()));
+            }
+            copied.push(dst);
+            shadow_rels.push(dest_rel.clone());
+        }
+        /* 影子树同步一份：否则保存做真源↔影子比对时会把真源独有文件当删除 */
+        if let Err(e) = mirror_asset_to_shadow(ctx, &dest_rel, Some(&bytes)) {
+            cleanup_new_assets(ctx, &copied, &shadow_rels);
+            return Err(e);
+        }
+        let stem = std::path::Path::new(&p.name)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| p.name.clone());
+        let display = {
+            let b = crate::presetdata::assets::base_stem(&stem).trim();
+            if b.is_empty() {
+                stem.clone()
+            } else {
+                b.to_owned()
+            }
+        };
+        let slug = slug_token(&stem);
+        let base = if slug.is_empty() {
+            "img".to_owned()
+        } else {
+            slug
+        };
+        let id = unique_id(&format!("guide-{base}"), &mut used_ids);
+        added.push(crate::presetdata::Asset {
+            id: id.clone(),
+            kind: crate::presetdata::AssetKind::Guide,
+            machine_id: None,
+            name: display,
+            path: dest_rel,
+            version_id: None,
+            slicer: None,
+            profile: None,
+            delivery: crate::presetdata::assets::Delivery::Download,
+            calibration: String::new(),
+            variants: Vec::new(),
+        });
+        new_ids.push(id);
+    }
+
+    if let Err(e) = ctx.presets.assets.add_assets(&added) {
+        cleanup_new_assets(ctx, &copied, &shadow_rels);
+        return Err(e);
+    }
+    for id in new_ids {
+        group.members.push(crate::presetdata::GroupMember {
+            asset: id,
+            role: String::new(),
+        });
+    }
+    if let Err(e) = ctx.presets.set_group(group, None) {
+        cleanup_new_assets(ctx, &copied, &shadow_rels);
+        return Err(e);
+    }
+    list_now(ctx)
+}
+
 /// 资产库清单。类型 / 三根轴 / 交付身份四态 / 搜索全部在这里筛。
 ///
 /// `group` 与 `ungrouped` **二选一**：前者只看某一个分组（组 id），后者只看没进任何组的那些；
@@ -1488,7 +2035,16 @@ fn mirror_asset_to_shadow(
     rel: &str,
     bytes: Option<&[u8]>,
 ) -> Result<(), AppError> {
-    let path = ctx.shadow_root.join("assets").join(rel);
+    mirror_to_shadow_root(&ctx.shadow_root, rel, bytes)
+}
+
+/// 影子树根版本的镜像写入/删除（拖入导入时在拿不到 `Ctx` 的辅助函数里也要用）。
+fn mirror_to_shadow_root(
+    shadow_root: &std::path::Path,
+    rel: &str,
+    bytes: Option<&[u8]>,
+) -> Result<(), AppError> {
+    let path = shadow_root.join("assets").join(rel);
     match bytes {
         Some(b) => {
             if let Some(dir) = path.parent() {
@@ -3968,6 +4524,204 @@ mod group_change_tests {
             .is_err(),
             "同干名但盘上没有"
         );
+    }
+
+    /// **拖入落原图档案**：原名、原字节；同字节判重、同名不同字节另存 `-2`；坏文件 / 非图片逐份拒。
+    #[test]
+    fn import_images_keep_names_and_never_overwrite() {
+        let dir = tempfile::tempdir().expect("临时目录");
+        let root = dir.path().join("assets");
+        let shadow = dir.path().join("shadow");
+        let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([10, 20, 30, 255]));
+        let png = encode_as(&img, "png", 100).expect("png 字节");
+        let img2 = image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 10, 10, 255]));
+        let png2 = encode_as(&img2, "png", 100).expect("png 字节");
+
+        let first = import_one_image(&root, &shadow, "shot.png", &png);
+        assert_eq!(first.status, "imported", "{:?}", first.reason);
+        assert_eq!(first.saved_rel.as_deref(), Some("guides/source/shot.png"));
+        let saved = std::fs::read(root.join("guides/source/shot.png")).expect("落盘");
+        assert_eq!(saved, png, "原字节不动");
+        assert_eq!(
+            std::fs::read(shadow.join("assets/guides/source/shot.png")).expect("影子同步"),
+            png,
+            "影子树也要有一份，否则保存会把它当删除"
+        );
+
+        let dup = import_one_image(&root, &shadow, "shot.png", &png);
+        assert_eq!(dup.status, "duplicate");
+        assert_eq!(dup.saved_rel.as_deref(), Some("guides/source/shot.png"));
+
+        let renamed = import_one_image(&root, &shadow, "shot.png", &png2);
+        assert_eq!(renamed.status, "renamed");
+        assert_eq!(
+            renamed.saved_rel.as_deref(),
+            Some("guides/source/shot-2.png")
+        );
+        assert_eq!(
+            std::fs::read(root.join("guides/source/shot-2.png")).expect("另存"),
+            png2
+        );
+        assert_eq!(
+            std::fs::read(shadow.join("assets/guides/source/shot-2.png")).expect("影子另存"),
+            png2
+        );
+        assert_eq!(
+            std::fs::read(root.join("guides/source/shot.png")).expect("原份"),
+            png,
+            "同名不同字节不许覆盖原份"
+        );
+
+        let bad_ext = import_one_image(&root, &shadow, "notes.txt", b"hello");
+        assert_eq!(bad_ext.status, "rejected");
+        let bad_img = import_one_image(&root, &shadow, "fake.png", b"not an image");
+        assert_eq!(bad_img.status, "rejected");
+        assert!(!root.join("guides/source/fake.png").exists());
+    }
+
+    /// **待使用只列未登记/未归族的原图档案**：台账引用的干名（含 variants 里的原图）不算待使用。
+    #[test]
+    fn pending_images_hide_originals_already_claimed_by_assets() {
+        let dir = tempfile::tempdir().expect("临时目录");
+        let root = dir.path();
+        let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([10, 20, 30, 255]));
+        let png = encode_as(&img, "png", 100).expect("png 字节");
+        crate::fsx::atomic::atomic_write(&root.join("guides/source/known.png"), &png).expect("写");
+        crate::fsx::atomic::atomic_write(&root.join("guides/source/fresh.png"), &png).expect("写");
+        crate::fsx::atomic::atomic_write(
+            &root.join("assets.toml"),
+            b"[[assets]]\nid = 'guide-known'\ntype = 'guide'\nname = 'Known'\n\
+              path = 'guides/known.compressed.webp'\n\
+              variants = ['guides/source/known.png']\n",
+        )
+        .expect("写台账");
+        let assets = crate::presetdata::Assets::load_from(root).expect("读台账");
+        let pending = pending_in(root, &assets);
+        let rels: Vec<&str> = pending.iter().map(|p| p.rel.as_str()).collect();
+        assert_eq!(rels, vec!["guides/source/fresh.png"]);
+    }
+
+    /// **待使用多选设组**：登记为 guide 资产、复制同字节工作件到 `guides/`（source 原件留着），
+    /// 并按选择顺序进新组 / 追加进已有组。
+    #[test]
+    fn pending_adopt_group_registers_guides_and_keeps_source_archive() {
+        let (fixture, mut presets) =
+            crate::workbench::domain::testkit::Fixture::load().into_parts();
+        let root = presets.root().to_path_buf();
+        let asset_root = root.join("assets");
+        presets.set_asset_root(&asset_root);
+        let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([10, 20, 30, 255]));
+        let png = encode_as(&img, "png", 100).expect("png 字节");
+        let src = asset_root.join("guides/source");
+        std::fs::create_dir_all(&src).expect("建目录");
+        crate::fsx::atomic::atomic_write(&src.join("alpha.png"), &png).expect("写");
+        crate::fsx::atomic::atomic_write(&src.join("beta.png"), &png).expect("写");
+        let workdir = tempfile::tempdir().expect("工作台临时目录");
+        let wb_dir = workdir.path().join("workbench");
+        std::fs::create_dir_all(&wb_dir).expect("建工作台目录");
+        let mut ctx =
+            crate::workbench::app::Ctx::with(presets, crate::workbench::store::Store::at(wb_dir))
+                .expect("建会话");
+        /* 让真源与影子树分开（真 Ctx::open 就是这个形状），验一下影子同步 */
+        let shadow = workdir.path().join("shadow-presets");
+        std::fs::create_dir_all(&shadow).expect("建影子目录");
+        ctx.shadow_root = shadow.clone();
+
+        let out = super::super::run_struct(
+            &mut ctx,
+            "待使用图片设组",
+            "adopt-group",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| {
+                adopt_pending_in(
+                    ctx,
+                    &[
+                        "guides/source/alpha.png".to_owned(),
+                        "guides/source/beta.png".to_owned(),
+                    ],
+                    None,
+                    "新教程",
+                )
+            },
+        )
+        .expect("设组");
+        let ids: Vec<String> = out
+            .assets
+            .iter()
+            .filter(|a| a.kind == AssetKind::Guide)
+            .map(|a| a.id.clone())
+            .collect();
+        assert_eq!(ids, vec!["guide-alpha", "guide-beta"]);
+        let group = out
+            .groups
+            .iter()
+            .find(|g| g.name == "新教程")
+            .expect("新组");
+        assert_eq!(
+            group
+                .members
+                .iter()
+                .map(|m| m.asset.as_str())
+                .collect::<Vec<_>>(),
+            vec!["guide-alpha", "guide-beta"],
+            "成员按选择顺序"
+        );
+        for name in ["alpha", "beta"] {
+            assert!(
+                asset_root.join(format!("guides/{name}.png")).is_file(),
+                "工作件复制到 guides/"
+            );
+            assert!(
+                src.join(format!("{name}.png")).is_file(),
+                "原图档案原地不动"
+            );
+            assert_eq!(
+                std::fs::read(asset_root.join(format!("guides/{name}.png"))).unwrap(),
+                png,
+                "工作件与原图同字节（未加工）"
+            );
+            assert_eq!(
+                std::fs::read(shadow.join(format!("assets/guides/{name}.png"))).unwrap(),
+                png,
+                "影子树里也要有工作件（保存时不会被当删除）"
+            );
+        }
+        /* 追加进已有组：再拖一张进已有组 */
+        crate::fsx::atomic::atomic_write(&src.join("gamma.png"), &png).expect("写");
+        let out2 = super::super::run_struct(
+            &mut ctx,
+            "待使用图片设组",
+            "adopt-group",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| {
+                adopt_pending_in(
+                    ctx,
+                    &["guides/source/gamma.png".to_owned()],
+                    Some(&group.id),
+                    "",
+                )
+            },
+        )
+        .expect("追加");
+        let g2 = out2.groups.iter().find(|g| g.id == group.id).unwrap();
+        assert_eq!(
+            g2.members
+                .iter()
+                .map(|m| m.asset.as_str())
+                .collect::<Vec<_>>(),
+            vec!["guide-alpha", "guide-beta", "guide-gamma"]
+        );
+
+        /* 不在待使用区 / 不存在的 rel 整次拒绝，不写半截 */
+        let err = super::super::run_struct(
+            &mut ctx,
+            "待使用图片设组",
+            "adopt-group",
+            |_| vec!["assets.toml".to_owned()],
+            |ctx| adopt_pending_in(ctx, &["guides/source/nope.png".to_owned()], None, "坏组"),
+        );
+        assert!(err.is_err());
+        let _ = fixture;
     }
 
     /// 仓库里视觉粗校准四张的原图档案按干名对得上（同族里能出现「原图」那一行）。

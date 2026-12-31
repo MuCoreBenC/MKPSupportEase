@@ -1,0 +1,76 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.radioRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-label);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.radioRow input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.input {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-solid);
+  color: var(--text-1);
+  font-size: var(--fs-label);
+  outline: none;
+}
+
+.input:focus {
+  border-color: var(--accent);
+}
+
+.input:disabled {
+  opacity: 0.5;
+}
+
+.hint {
+  margin: 0;
+  font-size: calc(var(--fs-label) - 1px);
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.err {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--danger);
+}
+
+.btn,
+.btnPrimary {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-label);
+  cursor: pointer;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-solid);
+  color: var(--text-1);
+}
+
+.btn:disabled,
+.btnPrimary:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.btnPrimary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}

@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "9dbbb746d77f44dd",
+  "revision": "b8d1198273845d86",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -81,6 +81,10 @@
           "descriptionTw": "官方模型，適合大多數使用者",
           "descriptionJa": "公式モデル。多くのユーザーに適しています。",
           "descriptionUrl": "https://makerworld.com.cn/zh/models/1835632-mkpsupport-mkpv2-for-a1mini?from=search#profileId-2030236",
+          "descriptionImages": [
+            "guide-a1-1",
+            "guide-a1-2"
+          ],
           "image": null,
           "staleTranslations": [
             "descriptionEn",
@@ -210,6 +214,10 @@
           "descriptionTw": "官方模型，適合大多數使用者",
           "descriptionJa": "公式モデル。多くのユーザーに適しています。",
           "descriptionUrl": "https://makerworld.com.cn/zh/models/1835632-mkpsupport-mkpv2-for-a1mini?from=search#profileId-2030236",
+          "descriptionImages": [
+            "guide-a1mini-1",
+            "guide-a1mini-2"
+          ],
           "image": null,
           "staleTranslations": [
             "descriptionEn",
@@ -874,7 +882,7 @@
     {
       "id": "guide-vision-calib-01",
       "type": "guide",
-      "name": "视觉粗校准 · 切片软件粗略校准盘",
+      "name": "01 切片软件粗略校准盘",
       "path": "guides/vision-calib-01.compressed.webp",
       "delivery": "download",
       "variants": [
@@ -884,7 +892,7 @@
     {
       "id": "guide-vision-calib-02",
       "type": "guide",
-      "name": "视觉粗校准 · 打印机 XYZ 居中与 Z 降低",
+      "name": "02 打印机 XYZ 居中与 Z 降低",
       "path": "guides/vision-calib-02.compressed.webp",
       "delivery": "download",
       "variants": [
@@ -896,7 +904,7 @@
     {
       "id": "guide-vision-calib-03",
       "type": "guide",
-      "name": "视觉粗校准 · 校准板与笔尖实物照",
+      "name": "03 校准板与笔尖实物照",
       "path": "guides/vision-calib-03.compressed.webp",
       "delivery": "download",
       "variants": [
@@ -906,8 +914,42 @@
     {
       "id": "guide-vision-calib-04",
       "type": "guide",
-      "name": "视觉粗校准 · 导入照片并点选笔尖",
+      "name": "04 导入照片并点选笔尖",
       "path": "guides/vision-calib-04.frame.webp",
+      "delivery": "download"
+    },
+    {
+      "id": "guide-a1-2",
+      "type": "guide",
+      "name": "A1标准版2",
+      "path": "guides/A1标准版2.frame.webp",
+      "delivery": "download",
+      "variants": [
+        "guides/A1标准版2.png"
+      ]
+    },
+    {
+      "id": "guide-a1-1",
+      "type": "guide",
+      "name": "A1标准版1",
+      "path": "guides/A1标准版1.frame.webp",
+      "delivery": "download",
+      "variants": [
+        "guides/A1标准版1.png"
+      ]
+    },
+    {
+      "id": "guide-a1mini-2",
+      "type": "guide",
+      "name": "A1mini标准版2",
+      "path": "guides/A1mini标准版2.png",
+      "delivery": "download"
+    },
+    {
+      "id": "guide-a1mini-1",
+      "type": "guide",
+      "name": "A1mini标准版1",
+      "path": "guides/A1mini标准版1.png",
       "delivery": "download"
     }
   ],
@@ -963,6 +1005,48 @@
         {
           "asset": "guide-reslice-plate-switch-dark",
           "role": "dark-mac"
+        }
+      ]
+    },
+    {
+      "id": "vision-calib",
+      "name": "视觉粗校准",
+      "members": [
+        {
+          "asset": "guide-vision-calib-01"
+        },
+        {
+          "asset": "guide-vision-calib-02"
+        },
+        {
+          "asset": "guide-vision-calib-03"
+        },
+        {
+          "asset": "guide-vision-calib-04"
+        }
+      ]
+    },
+    {
+      "id": "group-a1",
+      "name": "A1标准版",
+      "members": [
+        {
+          "asset": "guide-a1-2"
+        },
+        {
+          "asset": "guide-a1-1"
+        }
+      ]
+    },
+    {
+      "id": "group-a1mini",
+      "name": "A1mini标准版",
+      "members": [
+        {
+          "asset": "guide-a1mini-2"
+        },
+        {
+          "asset": "guide-a1mini-1"
         }
       ]
     }
@@ -1279,6 +1363,10 @@
     }
   ],
   "assetLqip": {
+    "guide-a1-1": "data:image/webp;base64,UklGRlQDAABXRUJQVlA4TEcDAAAvF0AEEM1VICICHggAENwGAID7u3x/+bXJMpLK15Y2KVOYggw2UtXBCgMAAFCADWYJAACQFoq2pRMGbW2rmGFIq2gsaartmmVNzpomuebbpvW9v7u7fjcDAPBAyAkAAAAAzv8+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADQPZBMAAAAA4Px3AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgPxHCJUgUA4Py/Y1uvAQgAARAAAADBBQAAAAAAAWAAA8ACADBAAAAAAABEAIN4MBfWpj81Ln38C/Hi4wrwf8ajy3/KHXEZ4W2Gjwwjzfj7PeMt4w3jHSPDSDO8DGOGjxHeEBfE1eJ1ivdpjn9SHPHviK1jfI6Ujlcc0xzeFO8Wr4grAOQJ8Qxpd5Lm0Jq0bbXNtBJtR+1gb5QGaR7iGfIEAChJCUpJSgHqmipNrU7l/pXfC++FqV2qSDWoHsUoQSlJAUoBaLgFFKfaVGFqfWp36qwKUopTjled2pqqTLVTlNIA4EmoK/zB9vg4vu56CEKKGEiQ02EIlu8oPBju0ABwy/ATq2P5b200doOSEKP0DYiQi0pA/LvAToyK5J8ttAcHgMApNlAYLQmUsATEwtAIx2CJlsi4v3PLJZxCd3V8wvpoQkBdwB4Py2h5vNPQgwsKe0eAcRQNUOjFhI5rkLEPMjgA4E4fvp2BfonKPVTxwzVBcY6WuyjdHcHNTgOFgO4gABDCeBIcv10DLVdD3fkwiuGh7xjEjoNsME5CwxDGEAwIDaEyGS+TBwRbjoiTxMhTklAsEiUDK5T0CFVcYk7GKi+S55cIEACBJEiSyev8jRNzj58EiakwwhO9wj2cCGKSmJJMUv73zPOIGAQQCcaDckpOi3Oi9uS1B3zXsmvsw+yy7wq7zZb7NtlxdjI7yY7nNOp0ORkPCc7jmO8cnwvMJeZa5n6mnVlhbvT5zecms+izmomvSTJPMvd85jNXmIvMHJ/HfHMegl/M1wq3WXqWPkufp3+ml9P30tVh+i96Lb1K30n/kr6YPkfP0tUHbpgvwa8kjLvNT4dFWB2WslkOi7KoFmXRLMq6ybpinbMIq8MiLGXzw7hLAgA=",
+    "guide-a1-2": "data:image/webp;base64,UklGRmQDAABXRUJQVlA4TFgDAAAvF8AEEM1VICICHgjwGx0FAIDf/33btm3Y0G2bR4uCKgAgpIKS0w0AIAEAyW0AAABQBZprcbdOdQVA3B0A0JIo2lS529Xb99rb27Z93/v/e68CAOCBkCQgAAAAnP/chwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAStB0IOwwAAAHD+lxUFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQ2HsgBkiYKgAA5//N1T1sQAAIBAAAAAChBQAAABAAALBgAwBoAwEAAAAAAIAgwI93C9CdZpI4pflXqsc0Z2wIgDCA/664+fxfcaXtzuX5zvfeNv9/tBktRitjk9FitBnJfcY9RpuR3OXN5Zm4U3Vf5+lGvTSrr+f1uvWr9Gv0W/QN6036n9vWr6RfTl+nN+mywWuTfpOXOk+KexCqzpn3PjjPaT7tE+2DtY+tHbdmqjk0IZpV+2VtlDZJm9FWNKY5tBQPijMIQHBfBFsMOXkJP6ETg8Q3C0MsCD8RWkwSmjja4mtCE0FOEcEEAxBsAEOEFpwAAcW8IqwwiaWFIWxFdiJlkauoTOQseAsigL8QwhA2AOOn+RwD8z2WhSU3yjAQGAIQYxAwCEKCDY8AxxiFhtmoTQoWXlkUKkDMQGTHGqpLbdRQW8pQgwDkN2eXulgTYhIReAAJoYBzcmFcWi4e54c7KqWOU8OVLEyQTGIaDAwgYRAwDFbGhMyNQlUaqIw83FEy2iwHgAASQhSjeN/0452RfvTNwCzENz54zODDbrABEECMYEzNGOPQ4YeOcYi3WUQhFOYwBRAMAWIMAagQijgta4sSwEFGiiMLQOgHQAAJgymoeCuoSqsap+pTKQoUUxHFVESRKk05U04VKAYQgyISllQJyyk5SnpJa0kkJ3+T46SXdJKNyTOT5UmHBAUIKMPvjMucrbQLs/OzDfuHbc3OzC7OLrIt+4vto2xml86urq3YITvkYvgFZbkN+d7i6xEfu9s6YB2udTDr7ax91uFa+2u9XOvVrDdrvT6rO+sxSx6yHvDxlK8h35ZbxN8JP3t8PuG9q7k9s8fcYfY0d2b2mNvMLvMZ8wXzOXOL2cnsMKXD+x6fJ/xE/AGWa8BFc/w75tAcPodojiTgYrkC",
+    "guide-a1mini-1": "data:image/webp;base64,UklGRloCAABXRUJQVlA4TE4CAAAvFwAEEM1VICICHgiAFtwGAID3L3e5u+ribjnt0i5NUmKhDl3bqttgzNgaTBUAAAAAAAAAAAAUgo4qtKqNbKUFttROs+x60m5rkrtsSV0ut93P3d2/rJoAAHgg5AQAAAAA538LAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL0HQg4CAAAAcP73iQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAW2QZ46KYbNMLiDQFMJvxWdamqx8SHAEwgAJE9OrV84XP6AIQIGEMAArpcRW99utygcYuFBzAOMaSW3ezkNP8gE2BynmpaWHgQImBEAAjeGJznkIs0sWYIgQJ0nUrKUWPgBvgf0ms6Z28vZ6GSJgHEbXQTSZEWR53jVHKNGwKAUfmQ0vsYKwILWkJWhqfklc00AyPwcaiy3074EZdPHPxqC5hZIj0iZkmIi1toMHfNxMDjEUIclSlxkPLPhFVyzSaplOIYXI7eDBrU7RfOQiSYmohef5uWox+3GOHWbG38RXHL19ZstHgwg/FhmSKcIHeYzRdNbG0hG4dDY1P7l2YYw6KWKUSCEb3ohpcdk06GCMnPc+QpzpszD2AbZl6y8kiIZPOszTUPq/3BhiXH2rxi81A8Xi/YmtU2TQyeOECID4YWRUAIICGjoIw8TwCiOIvz7tqc9LSsZqbhGXAz36wBhifHGsqsTHpYEAAiohBYX9uzMWR0vkdzfqqDP3Os8nIpU5jEUCCAewJNlre8hkGzK8/uwmSsOO/PxpYaBgQwAg==",
+    "guide-a1mini-2": "data:image/webp;base64,UklGRkICAABXRUJQVlA4TDUCAAAvF0AEEM1VICICHghgF9sIAIDvfy+pLmnWNr31zp0x6/TKlgEAAAAAAAAAAAAAAAAAAAAAAAAAgN5Ze21u7tq1urutqa15SfPy/2lqAAA8kJYgKAAAgPN/f5VzAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAyI4HQhKEAAAAcP6zJQkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjPRa7K/n77P+774VyAYIAQjBSUMITGERlDAMFG30c/774W8zgxjyNLvYtJJx6Jr59rsp5IAYwAUaU+904zTfk10zXRZGLeZbLSH/1lMQuWYwYQoEIBS04x+Tpgp6QxZJYwF3aRb23QvrdWAAOOLA4PA6rG9OJAc8U99xmlBciwgJogKWMBBEi6rWer1+1QDqmSK1s5GFBz1KakEBrAJJqv+fxeuzFo+5JmyiFATZcTD/EiPh6UArFW8MJOjSS8CZwQHUaJmkQWtWEL8dPAp2kBXYhkcjiEgIrj0m299AjTTbt9spt8bYNTOwGBGXYwgBFQW7azmeeRzXoZS8CZaUDJdtLBRgNOiJQZY/2Y8ZKxHiZem1UCsvmnAwwHEODIWIzMGOUUWzZmUkxYIMt+YxAgDDihDShCGxz9aCM0aiMAAz6m9Oqy+qZheAMMQIEjAWoMFyjnlfX2X4UAI5CLb24cAWFA7aZDJ+1mtw0Z5wntHAXZGdcMrd8U4ITwuEnU7nKbUW4tanf5HAXQhLlMAFEBAA==",
     "guide-bambu-advanced": "data:image/webp;base64,UklGRv4CAABXRUJQVlA4TPICAAAvF0ADEM1VICICHggAEtsAAIC7/+8nn0S7LqOTStfNNgMAAAAAAAAAAAAAAAAAAAAAAAAAAGpjxYB2rUnbVZusSZLP/307CgDAAzFaoxMAADj/79z3Nq0SUQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAjVXmv9xwMp2GJcAQA4/zP3bbbrW8AHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASts2yRsPpPAIbwAA4PzfB1CALgAABcAAAAAGBQQAAAAAVwCgAAAAAAADAAAGHAYAAAUA+C8ZjO/J79fP4OhXezocz0/1DFQkIACgoLIAnEEAWMu7X/gqsy/tzOc3flXzSG+er1/fPb3+dkInplPTj9VPqz1dOq0eN500fUmkx9Xpf/v5OPvt+tsvt6sfeEY8TN32l/d98f6/qtdnDU5/FURFpmJT7s7UeWTqct/USCqeVd7jv8Lnd8nzR/nmzuVG0JPU+yPFvFL2iK1gG5GkZyIz8WdFzUqQiZoVlYlTEmXibytye6S3H/FmRWTC4Lgi0q6Vaj3SagwBiU3SEU26NpqYNiRhFUYck3DCJJgEAUAIw2thggQTKAi6VbTytR1xgDNKBj8jyAhbCkpJIAAcvAUK/y7y8wv//mFBsBiGVKXdEuUrbDHhYQIXCCEEMICyCWjJ+63/8yf5+BQdF9aypUl0sMIkLAhGEADKlthuFAO0oICgtekJvS3qONXn5bQPggkNNmKZWIm1cSq2RS2Dhfi07IUBFfzfAJAAlDOyl5fs7a29HITiIQz9MESMWxVBqE5VyLFDoWpoEAAWxEA75cNzqqfX0OkxmIxoJ6wJGY8RjGTCZMQ2Y5LROi2jdVpG63TJ2G0GgAxyQXKACziUnC5Oo8fogfYQxwEHOVgHOP8kF8UBLojRfHL+c91/ugvdR91b3dt0Z/b+YWe6r2zsnene2f9N+yn1b+l+L91rbb9W9vp2ry97zXuvD3u9u9bMua7MnK+Zc83d7wN/",
     "guide-bambu-calib-mode": "data:image/webp;base64,UklGRigDAABXRUJQVlA4TBsDAAAvFwAEEM1VICICHgjQEhsJAID3Z2bSNJc2u82qAjgOAAAAAAAAAAAAAAAAAAAAAAAAAHcAwAEcgDtLbaVt00mTyf//p6cAAHggx11QAwAA5//7v7taXQ0LwQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADD0GBcdVf1Pg/EKIxtBADg/L/3p7lmLR3HAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAGDVblqTt80AM0/AEAADO/3nB8O8AAAAggOAAAAEAACAAAAAAAAAOMAAAgEAAAAAAgK8NDAHgsua75stTJUZkEAAFoAAUgBUFwAlUSSAAIv+9/jg+iE+imQZN9OLoxZf2dKA9TdFEO5qSJnpx+un5YG4zV+Z6cJ8ppjL1lFL+9Sj/epanAkUUokiLtTLF3JmL5QI3sAohTMyThlhF1knKSBimxGEkEivIihSECIgSgwILKJQIsZVkX3LoTVtN21/Z9eaNWNObt5Jdb9reNCQSECWmMGAhANRfwrKprqt2Xn3Mq/a6apbNdtnZZtms11257sr14PsLQDDgvwKgqs1t8z7/2tx3ze3P9r6pl121HqrHoVoP35Zd+XiIrycqACMY8PQwQvqYXQ5v+t3sMi0sbWfj5mQaJ+Nm8tieTOMwD4MGwFUFeEEAjBAQBbXI01k+XgzHi/NhcZkW/bTIu394WqT92XV/dtsvHtuZJABNCEQpACM4kKIEJ8aEcRuoRWghw5ATcxukDdrCtaAEoGAIgEWFCIVJYgpzIITCQYspCDQ4hCrgRRVDYFIIAIImRGgAfK/iXb5KBQrghVUGIweBgpHVpBix1+Hy7cfPp++/Xw5/d8XjAQp4UWQk2AC7o0dCLvj9VP//2F/u2svdel6F5xP1Ap6EwFpkUfZW9syeWPtiT+yR/av757jsz++P/XX+v7+/bjt1G5+vdbpe1sNBeSsv5an8UTmII5yFOTZzbBzG6T6Xczxdz7/z+/k83053up5hN5/cpr+Z58xLeE/83nlcmCvTxXTMjbHEDMyDsYFZUjK3lunGaa7jNCmZe0yvc+cx8gsA",
     "guide-bambu-devmode": "data:image/webp;base64,UklGRg4DAABXRUJQVlA4TAIDAAAvF0ADEM1VICICHgiAEtsKAID33t3lTlKrreu07TZjHQMAAAAAAAAAAAAAAAAAAAAAAAAAAGCa6tZZF+2A8H+btrnLvXspAADggRht4QkAAJz/d+77p4oBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKQ22z0eiFEThAgAwPl/75+9UiVwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFLtzjwPxDALUAQA4Py/HyCA3gIABIADAAA4CDAAAAAAeAEAAQAAAAAcAACwwCAAAFwAADuT+fjz/Pj+O/zvI9z+7b/P13iBSgQqSWALkIAQICTAQsq+NrVdvibhrP81/1zzMX/6XPz+1OPfXdM9NaUmmZpR86rpth6qxtQ9NaJGUnfUuGpGPa1aPP7q/f+33p5PvWw/B3xwvdXfn+/Vz/9T398fN7f7DM85Vo5OjskcSE4vckiOkaM4po6Vc5t1RnMd+/Vx4P71yD7ejp31ruQNEGcSrpXuunL2kq4TJlFCSYwJmIhJzxI0kayIFZOJmxV7rmTnip0VnRVCr5EkIvF7pd2Jr0jFVHQSQxzJiEiEQBsgWFHbkES1oSSqhQBomAAiCUlgAgMAWxoEhiBBkL1uRlnkrUEptlwhaJge5n2gYiB0DyyIhBZ9BOCKIJDI8aomyrWoMGJRexhoUIsTCQKNnqCACiCJOCMCFKDATOUTEgAJzTUCuOVDLBFHtAAQECIAgm4GtxI81san0RSAABJReDCwABJaXFSrPCIAV2gJQuIS/oc6cUokgBIWWWCFvYqusMha2Vw2Zx2LyQKLycLMMhuSDbF9F5sgmU28mAFexFAMMVrGxGQyBTOIKZIpGMe4ZFwNbaeLCe14fQWdjleK7drfg/4ctBvtxumGPqfN2hLN2qfoI31q+xwt2th21K7fd+/fT1f79Lant9391/3Ttr8Xfe70e+fcvfNVOfe3+1Y999u5m33u2rmr7lv2uUv7lt131X1L+y5z7sdxyzl3fXo39teXc3/s76M+AQ==",
@@ -10242,6 +10330,50 @@
       "versionId": "",
       "sha256": "5b5410e94ee329ba96447cf9c424284585f685d55c0e77225a6a465b577b79d5",
       "size": 421536
+    },
+    {
+      "kind": "guide",
+      "fileName": "A1标准版2.frame.webp",
+      "path": "assets/guides/A1标准版2.frame.webp",
+      "remotePath": "presets/assets/guides/A1标准版2.frame.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "35786f3dea058e70eca0613ef9b67ca3b8c2c3772fd676f11b7cb233c5c97167",
+      "size": 48084
+    },
+    {
+      "kind": "guide",
+      "fileName": "A1标准版1.frame.webp",
+      "path": "assets/guides/A1标准版1.frame.webp",
+      "remotePath": "presets/assets/guides/A1标准版1.frame.webp",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "e5cfa8ad2593d2e3f93bc5ab71f5c601bbe727f6d541b6a799c1842be960ef6a",
+      "size": 207548
+    },
+    {
+      "kind": "guide",
+      "fileName": "A1mini标准版2.png",
+      "path": "assets/guides/A1mini标准版2.png",
+      "remotePath": "presets/assets/guides/A1mini标准版2.png",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "820b73fa52c65f5b66e12ddd1b8c55cb9a971852f0bff308bcfcb99ae10ef66b",
+      "size": 44361
+    },
+    {
+      "kind": "guide",
+      "fileName": "A1mini标准版1.png",
+      "path": "assets/guides/A1mini标准版1.png",
+      "remotePath": "presets/assets/guides/A1mini标准版1.png",
+      "remoteRoot": "repo",
+      "machineId": "",
+      "versionId": "",
+      "sha256": "c890423d1acaf830c9cdb01937e5d61ec27f12767a93b0af5ff205df845a9353",
+      "size": 171859
     }
   ],
   "generatedAtByFile": {
@@ -10574,6 +10706,11 @@
       {
         "path": "machines[*].versions[*].descriptionEn",
         "shape": "string",
+        "required": false
+      },
+      {
+        "path": "machines[*].versions[*].descriptionImages",
+        "shape": "array",
         "required": false
       },
       {

@@ -8,6 +8,17 @@
   min-width: 0;
 }
 
+.pageHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pageHead > button {
+  flex: none;
+}
+
 .intro {
   margin: 0;
   color: var(--text-3);

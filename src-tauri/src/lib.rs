@@ -1166,6 +1166,11 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         // 即时落盘、回一份新清单。作者要的是"像台账那样的管理器"，不是靠文件名算
         app::assets::wb_set_group,
         app::assets::wb_remove_group,
+        // 「待使用」：拖入图片进原图档案（原名/原字节，不改台账）、列出待使用、多选设组登记
+        app::assets::wb_asset_import,
+        app::assets::wb_asset_import_bytes,
+        app::assets::wb_pending_images,
+        app::assets::wb_pending_adopt_group,
         // 「图片教程」：模态框教程的标题 / 步骤 / 有序图片页（`presets/tutorials.toml`，四语）
         app::tutorials::wb_tutorials_read,
         app::tutorials::wb_tutorials_write,

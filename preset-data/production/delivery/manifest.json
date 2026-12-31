@@ -355,6 +355,42 @@
       "relativePath": "assets/guides/vision-calib-04.frame.webp",
       "sha256": "5b5410e94ee329ba96447cf9c424284585f685d55c0e77225a6a465b577b79d5",
       "size": 421536
+    },
+    {
+      "id": "guide-a1-2",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "A1标准版2.frame.webp",
+      "relativePath": "assets/guides/A1标准版2.frame.webp",
+      "sha256": "35786f3dea058e70eca0613ef9b67ca3b8c2c3772fd676f11b7cb233c5c97167",
+      "size": 48084
+    },
+    {
+      "id": "guide-a1-1",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "A1标准版1.frame.webp",
+      "relativePath": "assets/guides/A1标准版1.frame.webp",
+      "sha256": "e5cfa8ad2593d2e3f93bc5ab71f5c601bbe727f6d541b6a799c1842be960ef6a",
+      "size": 207548
+    },
+    {
+      "id": "guide-a1mini-2",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "A1mini标准版2.png",
+      "relativePath": "assets/guides/A1mini标准版2.png",
+      "sha256": "820b73fa52c65f5b66e12ddd1b8c55cb9a971852f0bff308bcfcb99ae10ef66b",
+      "size": 44361
+    },
+    {
+      "id": "guide-a1mini-1",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "A1mini标准版1.png",
+      "relativePath": "assets/guides/A1mini标准版1.png",
+      "sha256": "c890423d1acaf830c9cdb01937e5d61ec27f12767a93b0af5ff205df845a9353",
+      "size": 171859
     }
   ]
 }
