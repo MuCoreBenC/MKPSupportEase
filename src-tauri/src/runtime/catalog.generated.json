@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "b8d1198273845d86",
+  "revision": "6c171b224d26be8d",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -130,6 +130,10 @@
           "descriptionTw": "v3.3.7 的 261111 版，相容 260628 版",
           "descriptionJa": "v3.3.7 の 261111 版。260628 版と互換です。",
           "descriptionUrl": "https://makerworld.com.cn/zh/models/3242177-zui-xin-gua-pei-zhu-que-feng-dao-kuai-chai-ban-mkp?from=search#profileId-3858613",
+          "descriptionImages": [
+            "guide-a1-1",
+            "guide-a1-2"
+          ],
           "image": null,
           "staleTranslations": [
             "descriptionEn",
@@ -263,6 +267,10 @@
           "descriptionTw": "v3.3.7 的 261111 版，相容 260628 版",
           "descriptionJa": "v3.3.7 の 261111 版。260628 版と互換です。",
           "descriptionUrl": "https://makerworld.com.cn/zh/models/3242177-zui-xin-gua-pei-zhu-que-feng-dao-kuai-chai-ban-mkp?from=search#profileId-3858613",
+          "descriptionImages": [
+            "guide-a1mini-1",
+            "guide-a1mini-2"
+          ],
           "image": null,
           "staleTranslations": [
             "descriptionEn",

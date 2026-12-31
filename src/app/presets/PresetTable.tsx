@@ -2245,9 +2245,22 @@ export default function PresetTable({
                           </section>
 
                             {/* 左列留白：工作台写的版本描述 / 模型地址 / 描述图片；三样都空则不渲染 */}
+                            {/* 本地行的行上 `machineId` 是筛选档，不是这一份的归属：
+                                描述要按文件自己的归属（ownMachineId / ownVersionId）查；
+                                云端行与资产行照旧用行上的 machineId / versionIds。 */}
                             {mkp && (
                               <DescriptionBlock
-                                data={descriptionDataOf(machines, row.machineId, row.versionIds)}
+                                data={descriptionDataOf(
+                                  machines,
+                                  row.scope === 'local' && row.origin === 'local'
+                                    ? (row.ownMachineId ?? '')
+                                    : row.machineId,
+                                  row.scope === 'local' && row.origin === 'local'
+                                    ? row.ownVersionId
+                                      ? [row.ownVersionId]
+                                      : undefined
+                                    : row.versionIds,
+                                )}
                                 index={descIndex}
                               />
                             )}

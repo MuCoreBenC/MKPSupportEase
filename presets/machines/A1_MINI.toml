@@ -107,3 +107,4 @@ descriptionTw = 'v3.3.7 的 261111 版，相容 260628 版'
 descriptionJa = 'v3.3.7 の 261111 版。260628 版と互換です。'
 staleTranslations = ["descriptionEn", "descriptionTw", "descriptionJa"]
 descriptionUrl = 'https://makerworld.com.cn/zh/models/3242177-zui-xin-gua-pei-zhu-que-feng-dao-kuai-chai-ban-mkp?from=search#profileId-3858613'
+descriptionImages = ["guide-a1mini-1", "guide-a1mini-2"]
