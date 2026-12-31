@@ -94,7 +94,6 @@ export default function DescriptionBlock({
               type="button"
               className={s.link}
               data-tip={data.url}
-              title={data.url}
               onClick={() => void api.openUrl(data.url!)}
             >
               {data.url}
