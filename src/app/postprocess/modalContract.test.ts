@@ -191,7 +191,7 @@ describe('后处理框样式契约', () => {
     expect(WB_MODAL_TSX).toContain('data-modal-active')
     expect(WB_MODAL_CSS).toContain(".hostLayer[data-modal-active='false']")
     expect(WB_APP_TSX).not.toContain('closePageModals')
-    expect(WB_APP_TSX).toContain('value={{ owner: id, active }}')
+    expect(WB_APP_TSX).toContain('value={ownerVals[id]!}')
   })
 
   it('morph 外壳不吞空白点击，只有框自己恢复命中', () => {

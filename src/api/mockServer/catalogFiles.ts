@@ -64,6 +64,7 @@ export const MOCK_GUIDE_ASSETS = [
   { id: 'guide-bbs-support', path: 'guides/bbs-support-settings.frame.webp' },
   { id: 'guide-bbs-support-material', path: 'guides/bbs-support-interface-material.frame.webp' },
   { id: 'guide-bbs-glue-contact-region', path: 'guides/bbs-glue-contact-region.frame.webp' },
+  { id: 'guide-calib-z-xy-params', path: 'guides/calib-z-xy-params.frame.webp' },
 ] as const
 
 /** 一张引导图在演示数据里的"版本"（`AssetState.sha256` 与目录条目共用这一个） */
@@ -104,7 +105,6 @@ export const MOCK_TUTORIALS = [
   {
     id: 'postproc',
     name: '后处理脚本怎么填',
-    platform: 'macos',
     title: '后处理脚本怎么填',
     lead: '切片软件不会自己跑后处理，要在这个框里填一次命令。',
     note: '也可以在首选项里打开「开发者模式」',
@@ -118,15 +118,29 @@ export const MOCK_TUTORIALS = [
       {
         asset: 'guide-bambu-advanced',
         step: 2,
+        platform: 'macos',
         caption: 'Bambu Studio 准备页：「工艺」那一行的「高级」开关',
       },
       {
         asset: 'guide-bambu-script',
         step: 4,
+        platform: 'macos',
         caption: '「其他」页签拉到最底：「后处理脚本」空框',
       },
-      { asset: 'guide-bambu-menu', caption: 'macOS 菜单栏里 Bambu Studio 的「设置…」' },
-      { asset: 'guide-bambu-devmode', caption: '首选项「其他」页：「开发者模式」开关' },
+      {
+        asset: 'guide-bambu-menu',
+        platform: 'macos',
+        caption: 'macOS 菜单栏里 Bambu Studio 的「设置…」',
+      },
+      {
+        asset: 'guide-bambu-devmode',
+        platform: 'macos',
+        caption: '首选项「其他」页：「开发者模式」开关',
+      },
+      {
+        asset: 'guide-calib-z-xy-params',
+        caption: '这些参数不要去改它；先校准 Z 轴，再校准 X、Y',
+      },
     ],
   },
   {
@@ -146,6 +160,7 @@ export const MOCK_TUTORIALS = [
     title: '支撑设置教程',
     lead: '不需要导入 BBS 工艺预设，打开模型后在支撑设置里改下面这几项即可。',
     note: '开启「仅涂模型接触区域」（MKP 软件里：参数页 → 涂胶）：只改下面这几项，顶部接触面层数 3 层。它能识别哪一层需要涂胶、哪一层不需要，层数多一点更好打印。\n关闭「仅涂模型接触区域」：顶部接触面层数 1 层，还要把「支撑/筏层界面」改成打印用的耗材（例如 1 PETG），并勾选「界面材料不用于主体」。',
+    profilesVisible: false,
     profiles: [
       {
         id: '0.2',

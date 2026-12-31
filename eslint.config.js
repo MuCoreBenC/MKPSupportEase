@@ -49,6 +49,21 @@ const NATIVE_CHOICE = [
 ]
 
 /*
+ * **原生 `<select>` 一律禁用**（客户端与工作台都禁）。
+ *
+ * 系统弹出的下拉改不了字号、勾选样式、高度也与旁边的控件对不上；全站用自绘
+ * `SelectField`（客户端 `components/field`，工作台 `c14/field` / `components/field`）。
+ * 用 eslint 硬拦，不给后门（确实要写例外时必须在旁边写明原因）。
+ */
+const NATIVE_SELECT = [
+  {
+    selector: "JSXOpeningElement[name.name='select']",
+    message:
+      '原生 <select> 已禁用：下拉一律用共用件 `SelectField`（客户端 components/field，工作台 c14/field）',
+  },
+]
+
+/*
  * **后处理模态框：这一带的定高只许有两个数**（2026-10-18）。
  *
  * 作者连着两轮说「模态框尺寸变化了」，两次都是同一个坏法：板子 / 翻页槽各自内联
@@ -184,7 +199,7 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
-      'no-restricted-syntax': ['error', ...INLINE_OVERFLOW, ...LOCATE_SINGLE_ENTRY],
+      'no-restricted-syntax': ['error', ...INLINE_OVERFLOW, ...NATIVE_SELECT, ...LOCATE_SINGLE_ENTRY],
     },
   },
   /*
@@ -197,7 +212,13 @@ export default tseslint.config(
   {
     files: ['src/app/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': ['error', ...INLINE_OVERFLOW, ...NATIVE_CHOICE, ...LOCATE_SINGLE_ENTRY],
+      'no-restricted-syntax': [
+        'error',
+        ...INLINE_OVERFLOW,
+        ...NATIVE_SELECT,
+        ...NATIVE_CHOICE,
+        ...LOCATE_SINGLE_ENTRY,
+      ],
     },
   },
   /*
@@ -210,6 +231,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ...INLINE_OVERFLOW,
+        ...NATIVE_SELECT,
         ...NATIVE_CHOICE,
         ...POSTPROC_FIXED_HEIGHTS,
         ...LOCATE_SINGLE_ENTRY,
@@ -226,6 +248,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ...INLINE_OVERFLOW,
+        ...NATIVE_SELECT,
         ...NATIVE_CHOICE,
         ...SETTINGS_TITLE_NEEDS_TIP,
         ...LOCATE_SINGLE_ENTRY,

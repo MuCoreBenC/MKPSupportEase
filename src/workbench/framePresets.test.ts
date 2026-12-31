@@ -14,6 +14,7 @@ import {
   normalizeShape,
   normalizeShadow,
   parseBook,
+  pruneBook,
   shadowAt,
   shadowFromParams,
   shapeAt,
@@ -149,5 +150,28 @@ describe('清单解析', () => {
   it('三个清单不齐就整份作废（宁可报错也不按半份用）', () => {
     expect(() => parseBook({ shapes: [] })).toThrow('三个清单不齐')
     expect(() => parseBook(null)).toThrow('三个清单不齐')
+  })
+
+  it('清理迁移：删掉「Bambu 截图」预设，保留其它', () => {
+    const before = book({
+      shapes: [
+        { name: '桌面 2x', shape: SHAPE, refShort: 0 },
+        { name: 'Bambu 截图', shape: SHAPE, refShort: 0 },
+      ],
+      shadows: [
+        { name: 'X', shadow: SHADOW, refShort: 0 },
+        { name: ' Bambu 截图 ', shadow: SHADOW, refShort: 0 },
+      ],
+      combos: [
+        { ...COMBO, name: 'Bambu 截图' },
+        { ...COMBO, name: '全套' },
+      ],
+    })
+    const { book: after, changed } = pruneBook(before)
+    expect(changed).toBe(true)
+    expect(after.shapes.map((p) => p.name)).toEqual(['桌面 2x'])
+    expect(after.shadows.map((p) => p.name)).toEqual(['X'])
+    expect(after.combos.map((p) => p.name)).toEqual(['全套'])
+    expect(pruneBook(after).changed).toBe(false)
   })
 })

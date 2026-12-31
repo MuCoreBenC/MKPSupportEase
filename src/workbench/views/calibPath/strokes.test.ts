@@ -71,7 +71,7 @@ describe('modelSpec', () => {
     expect(matchBoardKey('校准模型-wRing.stl')).toBe('ring')
     expect(matchBoardKey('校准模型-Precise Calibration.stl')).toBe('oldA')
     expect(matchBoardKey('校准模型-Precise Calibration.001.stl')).toBe('oldB')
-    expect(matchBoardKey('校准模型-ZOffset EASE2.stl')).toBeNull()
+    expect(matchBoardKey('校准模型-ZOffset EASE2.stl')).toBe('zglue')
     expect(matchBoardKey('校准模型-wPlane.005.stl', { W: 143.5, H: 27.062, zMax: 0.996 })).toBe('xrect')
     expect(matchBoardKey('校准模型-wPlane.005.stl', { W: 55, H: 55, zMax: 0.8 })).toBe('ring')
     expect(defaultRectGlueFor('xrect')).toEqual(DEFAULT_RECT_GLUE)

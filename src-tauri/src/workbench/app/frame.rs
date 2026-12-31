@@ -184,19 +184,17 @@ pub struct FrameParams {
 impl Default for FrameParams {
     fn default() -> Self {
         Self {
-            /* 2026-12-03 按 mac 窗口截图重排过一遍（920×600 的真图对过三版）：
-            - 左右 7%：环境光模糊 40px 的半影（约 60px）正好落在留白里，两侧不被切；
-            - 上 4% / 下 13%：**下多上少**是原生观感的一半。阴影往下沉，顶部那圈
-              只有二十来像素，底部要走完 18px 偏移 + 40px 模糊才自然淡出；
-            - 圆角 12px（Big Sur 窗口约 10~12）、接触层 12/4/34%、
-              环境层 40/18/20%：对着 `screencapture -w` 出来的图反复比过。 */
-            inset_x: 0.07,
-            inset_right: 0.07,
-            inset_top: 0.04,
-            inset_bottom: 0.13,
-            radius: 12.0,
-            /* 0.5 ⇒ n = 4，与这一版之前写死的超椭圆**逐像素一致** */
-            smooth: 0.5,
+            /* 2026-12-31：默认改按作者调好的「桌面 2x」观感（工作台加投影预设里的那一套）：
+            - 左右留白 15%、上 19% / 下 36.9%，四边留足空间让模糊阴影有地方淡出；
+            - 圆角 48px、平滑 0.28（n ≈ 3.12）；
+            - 接触层 12/4/34%、环境层 40/18/20%（两层阴影数值不变）。
+            `guide-frame` 不带参数时按这一套出图，与工作台默认一致。 */
+            inset_x: 0.15,
+            inset_right: 0.15,
+            inset_top: 0.19,
+            inset_bottom: 0.369,
+            radius: 48.0,
+            smooth: 0.28,
             /* 默认自由画布：四边各自独立、内容一像素不缩（作者要的就是这个） */
             free_canvas: true,
             blur: 12,
@@ -422,10 +420,19 @@ pub fn frame_image_preview(
         offset_ambient_y: px(params.offset_ambient_y),
         ..params.clone()
     };
-    (
-        frame_image_with_progress(&small, &scaled_params, progress),
-        full,
-    )
+    let framed = frame_image_with_progress(&small, &scaled_params, progress);
+    /* 留白比例各边不同，缩放取整后画布最长边可能比上限多 1px；这里再兜一刀 */
+    let (fw, fh) = framed.dimensions();
+    let longest_out = fw.max(fh);
+    let out = if max_dim > 0 && longest_out > max_dim {
+        let s = max_dim as f64 / longest_out as f64;
+        let cw = ((fw as f64 * s).round() as u32).max(1);
+        let ch = ((fh as f64 * s).round() as u32).max(1);
+        image::imageops::resize(&framed, cw, ch, FilterType::Triangle)
+    } else {
+        framed
+    };
+    (out, full)
 }
 
 /// 变体的落点：`guides/bambu-menu.rendered.webp` → `guides/bambu-menu.frame.webp`。
@@ -1556,7 +1563,7 @@ mod tests {
         let slack = 904 - at.ch as i64;
         let bottom = slack - at.top;
         assert!(
-            bottom > at.top * 2,
+            bottom * 2 > at.top * 3,
             "下方留白应当明显多于上方：上 {} / 下 {}",
             at.top,
             bottom
@@ -1687,7 +1694,7 @@ mod tests {
             meta.height
         );
         let (same, small) =
-            frame_image_preview(&sample(), &FrameParams::default(), 600, &mut |_, _| {});
+            frame_image_preview(&sample(), &FrameParams::default(), 2000, &mut |_, _| {});
         assert_eq!(
             (same.width(), same.height()),
             (small.width, small.height),

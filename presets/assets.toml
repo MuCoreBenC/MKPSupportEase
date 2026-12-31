@@ -296,6 +296,8 @@ calibration = 'ZOffset'
 #   plate_1 / plate_2（沿用 Z / XY 盘）、plate_3「校准模型-ZOffset EASE2.stl」
 #   （134.239×26.0）、plate_4「校准模型-粗略校准.stl」（115.8×82.36，粗略校准板，
 #   上半区留 Z 校准窗）。3MF 原样使用，不改动字节；SHA 由生成器重算。
+# 2026-12-31：作者换成新保存的同一套 4 盘（清空「其他」里误填的后处理脚本；
+#   几何未改）。3MF 原样使用，不改动字节；SHA 由生成器重算。
 [[assets]]
 id = 'calibration-combined'
 type = 'model'
@@ -605,6 +607,19 @@ type = 'guide'
 name = '工艺页 · 仅涂模型接触区域位置图'
 path = 'guides/bbs-glue-contact-region.frame.webp'
 variants = ['guides/bbs-glue-contact-region.compressed.webp']
+delivery = 'bundled'
+
+# ---- 校准页教程配图（2026-12-31） ----
+#
+# 校准页（Z 校准 / XY 校准）教程弹窗里用：校准页的 X/Y/Z 偏移这些参数不要去改，
+# 先校准 Z 轴、再校准 X、Y。原图在 guides/source/，成品由 guide-frame 加圆角与投影。
+
+[[assets]]
+id = 'guide-calib-z-xy-params'
+type = 'guide'
+name = '校准页 · 参数不要改（先校准 Z 再校 XY）'
+path = 'guides/calib-z-xy-params.frame.webp'
+variants = ['guides/calib-z-xy-params.compressed.webp']
 delivery = 'bundled'
 
 [[groups]]

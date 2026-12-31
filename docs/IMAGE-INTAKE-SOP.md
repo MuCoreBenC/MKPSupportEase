@@ -72,6 +72,7 @@
 | 2026-12-31 | `C:\Users\WZY\Downloads\Snipaste_2026-12-31_18-46-56.png` | `guides/source/bbs-support-settings.png` | `3112754727b2274e6bdc2d3173df400d1eabf104e154e9ee84f5d85241271e8f` |
 | 2026-12-31 | `.scratch\image.png`（支撑耗材面板截图：支撑/筏层界面 = 1 PETG、界面材料不用于主体） | `guides/source/bbs-support-interface-material.png` | `741254e0759260a14d557a821aecddbcd783787480bff1ae3496bd7190514ae2` |
 | 2026-12-31 | `.scratch\image copy.png`（MKP 修改参数「涂胶」页：仅涂模型接触区域开关） | `guides/source/bbs-glue-contact-region.png` | `6d2d87a56c4a7cf1e52fdbb776ca23ac40ba413a3329767732efa381d921a166` |
+| 2026-12-31 | `C:\Users\WZY\Downloads\Snipaste_2026-12-31_22-35-06.png`（校准页：X/Y/Z 偏移参数不要改，先校 Z 再校 XY） | `guides/source/calib-z-xy-params.png` | `7cd17b32ff0a5699ea5031494f48d4fa7be830fdc79e4918b16d8aaf7a343045` |
 
 > 2026-12-31 归档时清掉了旧 `guides/source/vision-calib-01-slice.png`（1080×738，
 > 是 `.scratch/5/image.png`（1154×789）的缩小重存版，不是原图）。以后不许再发生。

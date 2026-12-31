@@ -8,17 +8,18 @@
 #   name      工作台里显示的名字（不进客户端）
 #   platform  可选：`macos` / `windows`；缺省 = 所有平台。只在对应平台露图（文字照常显示）
 #   title / lead / note    标题、开头一句、结尾补充
+#   profilesVisible        可选：false 时工艺页不显示顶部「喷嘴」下拉这一行；缺省 = 显示
 #   [[tutorials.steps]]    编号步骤：text 正文 + 可选 note 小字
 #   [[tutorials.pages]]    有序图片页：序号 = 数组位置 + 1；asset 指台账里的引导图资产 id；
 #                          caption 是这页的说明（也是客户端放大图的 alt）；
-#                          step 可选 = 对应第几步（1 起，指向 steps 数组），缺省 = 没有对应步骤。
+#                          step 可选 = 对应第几步（1 起，指向 steps 数组），缺省 = 没有对应步骤；
+#                          platform 可选 = 这一页只在对应平台露图（同教程级口径），缺省继承教程级。
 #
 # 写回规矩：工作台「图片教程」页保存时只重写本文件，文件头部这段注释原样保留。
 
 [[tutorials]]
 id = 'postproc'
 name = '后处理脚本怎么填'
-platform = 'macos'
 title = '后处理脚本怎么填'
 titleEn = 'How to fill in the post-processing script'
 titleJa = '後処理スクリプトの記入方法'
@@ -81,6 +82,7 @@ textTw = '回到 MKP，在後處理進度彈窗點「先列印，再校準」'
 [[tutorials.pages]]
 asset = 'guide-bambu-advanced'
 step = 2
+platform = 'macos'
 caption = '准备页：点「高级」，参数列表切到「其他」'
 captionEn = 'Prepare page: turn on “Advanced”, then switch the parameter list to “Others”'
 captionJa = '準備ページ：「詳細」をオンにして、パラメータ一覧を「その他」に切り替え'
@@ -89,6 +91,7 @@ captionTw = '準備頁：點「高級」，參數列表切到「其他」'
 [[tutorials.pages]]
 asset = 'guide-bambu-script'
 step = 4
+platform = 'macos'
 caption = '「其他」页最底：粘贴脚本；左上改成自己的机器和耗材，右上点切片单盘'
 captionEn = 'Bottom of “Others”: paste the script; set your machine and filament at top left, then click “Slice plate” at top right'
 captionJa = '「その他」の一番下：スクリプトを貼り付け、左上のプリンターとフィラメントを変更して右上の「スライス」をクリック'
@@ -97,6 +100,7 @@ captionTw = '「其他」頁最底：貼上腳本；左上改成自己的機器�
 [[tutorials.pages]]
 asset = 'guide-bambu-calib-mode'
 step = 7
+platform = 'macos'
 caption = '后处理进度弹窗：点「先打印，再校准」'
 captionEn = 'Post-processing progress dialog: click “Print first, then calibrate”'
 captionJa = '後処理の進行ダイアログ：「先に印刷してからキャリブレーション」をクリック'
@@ -104,6 +108,7 @@ captionTw = '後處理進度彈窗：點「先列印，再校準」'
 
 [[tutorials.pages]]
 asset = 'guide-bambu-menu'
+platform = 'macos'
 caption = 'macOS 菜单栏里 Bambu Studio 的「设置…」'
 captionEn = 'Bambu Studio → “Settings…” in the macOS menu bar'
 captionJa = 'macOS のメニューバー：Bambu Studio の「設定…」'
@@ -111,10 +116,18 @@ captionTw = 'macOS 選單列裡 Bambu Studio 的「設定…」'
 
 [[tutorials.pages]]
 asset = 'guide-bambu-devmode'
+platform = 'macos'
 caption = '首选项「其他」页：「开发者模式」开关'
 captionEn = 'Preferences → “Others”: the “Developer Mode” switch'
 captionJa = '環境設定「その他」：「開発者モード」スイッチ'
 captionTw = '偏好設定「其他」頁：「開發者模式」開關'
+
+[[tutorials.pages]]
+asset = 'guide-calib-z-xy-params'
+caption = '这些参数不要去改它；先校准 Z 轴，再校准 X、Y'
+captionEn = 'Do not change these parameters; calibrate the Z axis first, then X and Y.'
+captionJa = 'これらのパラメータは変更せず、Z 軸を先に、次に X・Y を校正します。'
+captionTw = '這些參數不要去改它；先校準 Z 軸，再校準 X、Y'
 
 [[tutorials]]
 id = 'reslice'
@@ -321,6 +334,7 @@ note = "开启「仅涂模型接触区域」（MKP 软件里：参数页 → 涂
 noteEn = "Enable “Glue only at model contact” (in MKP: Parameters → Glue): change only the items below; set Top interface layers to 3. It can tell which layer needs glue and which doesn't, so more layers print more easily.\nDisable “Glue only at model contact”: Top interface layers can only be 1; also set Support/raft interface to the print filament (e.g. 1 PETG) and check Interface filament not used for body."
 noteJa = "「モデル接触領域のみに塗布」をオン（MKP：パラメータ → 塗布）：下の項目だけを変更し、トップインターフェース層数を 3 層にします。接着剤を塗る層と塗らない層を識別できるため、層数を増やすほど印刷しやすくなります。\n「モデル接触領域のみに塗布」をオフ：トップインターフェース層数は 1 層で、さらに「サポート/ラフト界面」を印刷用フィラメント（例：1 PETG）にして「界面フィラメントを本体に使わない」にチェックを入れます。"
 noteTw = "開啟「僅在模型接觸區域塗膠」（MKP 軟體裡：參數頁 → 塗膠）：只改下面這幾項，頂部接觸面層數 3 層。它能識別哪一層需要塗膠、哪一層不需要，層數多一點更好列印。\n關閉「僅在模型接觸區域塗膠」：頂部接觸面層數 1 層，還要把「支撐/筏層界面」設成列印用的耗材（例如 1 PETG），並勾選「介面材料不用於主體」。"
+profilesVisible = false
 
 [[tutorials.profiles]]
 id = '0.2'

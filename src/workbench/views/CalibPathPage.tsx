@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FocusEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { usePageKeydown } from '../../components/a11y/keyboard'
 import c from '../c14.module.css'
+import SelectField from '../c14/field/SelectField'
 import p from './CalibPathPage.module.css'
 import { useResolvedDark } from '../theme'
 import {
@@ -1578,38 +1579,39 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
   return (
     <div className={p.root}>
       <div className={p.topbar}>
-        <div className={p.topGroup}>
+        <div
+          className={p.topGroup}
+          title="工作台资产库里的校准模型（3MF，自动随资产更新刷新）"
+        >
           <span className={p.topLabel}>模型资产</span>
-          <select
-            className={p.sel}
+          <SelectField
+            label="模型资产"
+            size="sm"
             value={assetId}
-            onChange={(e) => selectAsset(e.target.value)}
-            title="工作台资产库里的校准模型（3MF，自动随资产更新刷新）"
-          >
-            {!assets.length && <option value="">（暂无模型资产）</option>}
-            {assets.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.display || a.name} · {a.path.split('/').pop()}
-              </option>
-            ))}
-          </select>
+            options={
+              assets.length === 0
+                ? [{ value: '', label: '（暂无模型资产）' }]
+                : assets.map((a) => ({
+                    value: a.id,
+                    label: `${a.display || a.name} · ${a.path.split('/').pop() ?? ''}`,
+                  }))
+            }
+            onChange={(v) => selectAsset(v)}
+          />
         </div>
-        <div className={p.topGroup}>
+        <div className={p.topGroup} title="3MF 内的盘（按盘名认板；认不出的板可手动加线）">
           <span className={p.topLabel}>盘</span>
-          <select
-            className={`${p.sel} ${p.selNarrow}`}
-            value={plateIndex}
-            onChange={(e) => selectPlate(Number(e.target.value))}
+          <SelectField
+            label="盘"
+            size="sm"
+            value={String(plateIndex)}
             disabled={!plates.length}
-            title="3MF 内的盘（按盘名认板；认不出的板可手动加线）"
-          >
-            {plates.map((pl, i) => (
-              <option key={`${pl.objectId}-${i}`} value={i}>
-                {pl.plateId != null ? `盘 ${pl.plateId} · ` : ''}
-                {shortPlateName(pl.name)}
-              </option>
-            ))}
-          </select>
+            options={plates.map((pl, i) => ({
+              value: String(i),
+              label: `${pl.plateId != null ? `盘 ${pl.plateId} · ` : ''}${shortPlateName(pl.name)}`,
+            }))}
+            onChange={(v) => selectPlate(Number(v))}
+          />
         </div>
         <button className={`${c.btn} ${c.btnSm}`} onClick={reload} title="重新读取资产清单与网格">
           刷新
@@ -2266,27 +2268,31 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                     {ringFieldInput('segments', '每圆分段数', ringGrid.segments)}
                     <div className={p.optRow}>
                       <span className={p.optLabel}>顺序</span>
-                      <select
-                        className={p.sel}
+                      <SelectField
+                        label="顺序"
+                        size="sm"
                         value={ringGrid.order}
-                        onChange={(e) => commitRingEnum('order', e.target.value as RingGridSpec['order'])}
-                      >
-                        <option value="shortest">最短路径（最近邻 + 2-opt）</option>
-                        <option value="row">按行</option>
-                        <option value="col">按列</option>
-                      </select>
+                        options={[
+                          { value: 'shortest', label: '最短路径（最近邻 + 2-opt）' },
+                          { value: 'row', label: '按行' },
+                          { value: 'col', label: '按列' },
+                        ]}
+                        onChange={(v) => commitRingEnum('order', v as RingGridSpec['order'])}
+                      />
                       <span />
                     </div>
                     <div className={p.optRow}>
                       <span className={p.optLabel}>起点</span>
-                      <select
-                        className={p.sel}
+                      <SelectField
+                        label="起点"
+                        size="sm"
                         value={ringGrid.start}
-                        onChange={(e) => commitRingEnum('start', e.target.value as RingGridSpec['start'])}
-                      >
-                        <option value="center">中心圆环</option>
-                        <option value="first">第一环（左下）</option>
-                      </select>
+                        options={[
+                          { value: 'center', label: '中心圆环' },
+                          { value: 'first', label: '第一环（左下）' },
+                        ]}
+                        onChange={(v) => commitRingEnum('start', v as RingGridSpec['start'])}
+                      />
                       <span />
                     </div>
                   </div>
@@ -2466,15 +2472,17 @@ export default function CalibPathPage({ tick }: { tick?: number }) {
                   {!ringBoard && !rectBoard && (
                     <div className={p.optRow}>
                       <span className={p.optLabel}>线序</span>
-                      <select
-                        className={p.sel}
+                      <SelectField
+                        label="线序"
+                        size="sm"
                         value={opt.order}
-                        onChange={(e) => setOpt({ order: e.target.value as OrderMode })}
-                      >
-                        <option value="seq">按列表顺序</option>
-                        <option value="hfirst">先横后竖</option>
-                        <option value="vfirst">先竖后横</option>
-                      </select>
+                        options={[
+                          { value: 'seq', label: '按列表顺序' },
+                          { value: 'hfirst', label: '先横后竖' },
+                          { value: 'vfirst', label: '先竖后横' },
+                        ]}
+                        onChange={(v) => setOpt({ order: v as OrderMode })}
+                      />
                       <span />
                     </div>
                   )}

@@ -122,9 +122,24 @@ type OpeningModel = {
   id: string
 }
 
-/** 测试模型 / 视觉粗校准两份图片教程（`presets/tutorials.toml` 的 id） */
+/** 测试模型 / 后处理脚本（校准页也复用这条）/ 视觉粗校准图片教程（`presets/tutorials.toml` 的 id） */
 const TEST_MODEL_TUTORIAL_ID = 'test-model'
+const POSTPROC_TUTORIAL_ID = 'postproc'
 const VISION_TUTORIAL_ID = 'vision-calib'
+
+/** 旧目录 / 还没同步时后处理脚本教程退回的纯文字版（与 tutorials.toml 同内容） */
+const POSTPROC_TUTORIAL_FALLBACK: TutorialViewDef = {
+  title: '后处理脚本怎么填',
+  lead: '切片软件不会自己跑后处理，要在这个框里填一次命令；第一次校准按下面顺序走。',
+  steps: [
+    { text: '回本软件点「复制脚本」' },
+    { text: '切片软件里切到「工艺」，点「高级」，参数列表切到「其他」' },
+    { text: '找到「后处理脚本」，把命令粘进去' },
+    { text: '点「切片单盘」切片，再回到 MKP 点「先打印，再校准」' },
+  ],
+  profilesVisible: true,
+  pages: [],
+}
 
 /** 旧目录 / 还没同步时视觉粗校准退回的纯文字版教程（与 `tutorials.toml` 同内容） */
 const VISION_TUTORIAL_FALLBACK: TutorialViewDef = {
@@ -139,6 +154,7 @@ const VISION_TUTORIAL_FALLBACK: TutorialViewDef = {
     { text: '点「点击放大预览」，用手点选笔尖的位置，再点「测量偏移」，确认建议补偿后「保存偏移」。' },
   ],
   note: '这套校准很不准确，只是粗略校准：适合自己改的模型（比如朱雀这类没有提供参考偏移值的）先取个大概；用正常机型时开发者已给参考偏移值，在上面微调就够了。',
+  profilesVisible: true,
   pages: [],
 }
 
@@ -201,19 +217,50 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   /* 预设目录换代 → 打开模型框里的缓存对照重读（不关框也实时变） */
   const catalogRevision = useCatalogRevision()
   const [visionOpen, setVisionOpen] = useState(false)
-  const [tutorialOpen, setTutorialOpen] = useState(false)
+  /** 当前打开的教程：测试模型步用 test-model，Z / XY 校准步复用首页那条 postproc */
+  const [tutorialWhich, setTutorialWhich] = useState<'test-model' | 'postproc' | null>(null)
   const testTutorial = tutorialById(catalog.tutorials, TEST_MODEL_TUTORIAL_ID)
   const testTutorialView = testTutorial === null ? null : localizeTutorial(testTutorial, locale)
+  const postprocTutorial = tutorialById(catalog.tutorials, POSTPROC_TUTORIAL_ID)
+  const postprocTutorialView =
+    postprocTutorial === null ? null : localizeTutorial(postprocTutorial, locale)
   /* 旧目录 / 还没同步时也照常出按钮：退回一段同内容的文字版教程（目录里有就按目录的来） */
-  const tutorialForModal: TutorialViewDef =
+  const testTutorialForModal: TutorialViewDef =
     testTutorial !== null && testTutorialView !== null
       ? testTutorialView
       : {
         title: tr('calib.tutorialTitle'),
         lead: tr('calib.testCaption'),
         steps: [{ text: tr('calib.tutorialPending') }],
+        profilesVisible: true,
         pages: [],
       }
+  const modalTutorial: TutorialViewDef =
+    tutorialWhich === 'postproc'
+      ? postprocTutorial !== null && postprocTutorialView !== null
+        ? postprocTutorialView
+        : POSTPROC_TUTORIAL_FALLBACK
+      : testTutorialForModal
+  const modalFigures =
+    tutorialWhich === 'postproc'
+      ? postprocTutorial !== null && postprocTutorialView !== null
+        ? tutorialFigures(
+          postprocTutorial,
+          postprocTutorialView,
+          catalog.assets,
+          catalog.catalogFiles,
+          catalog.assetLqip,
+        )
+        : []
+      : testTutorial !== null && testTutorialView !== null
+        ? tutorialFigures(
+          testTutorial,
+          testTutorialView,
+          catalog.assets,
+          catalog.catalogFiles,
+          catalog.assetLqip,
+        )
+        : []
   const visionTutorial = tutorialById(catalog.tutorials, VISION_TUTORIAL_ID)
   const visionTutorialView = visionTutorial === null ? null : localizeTutorial(visionTutorial, locale)
   const visionTutorialForModal: TutorialViewDef =
@@ -566,6 +613,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
    */
   const actions = plate ? (
     <span className={s.actions}>
+      <Btn onClick={() => setTutorialWhich('postproc')}>{tr('calib.tutorial')}</Btn>
       {/* 打开模型是这一步的主入口（作者 10-03：绿底给打开模型，预设 pill 退暗） */}
       <Btn variant="accent" onClick={() => setOpening({ id: plate.calibId })}>
         {tr('calib.openModel')}
@@ -958,7 +1006,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
           <div className={s.hudBottom}>
             <p className={s.caption}>{tr('calib.testCaption')}</p>
             <span className={s.actions}>
-              <Btn onClick={() => setTutorialOpen(true)}>{tr('calib.tutorial')}</Btn>
+              <Btn onClick={() => setTutorialWhich('test-model')}>{tr('calib.tutorial')}</Btn>
               <Btn variant="accent" onClick={() => setOpening({ id: TEST_MODEL_ID })}>
                 {tr('calib.openModel')}
               </Btn>
@@ -1081,21 +1129,11 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
       )}
 
       <TutorialModal
-        open={tutorialOpen}
-        tutorial={tutorialForModal}
-        figures={
-          testTutorial !== null && testTutorialView !== null
-            ? tutorialFigures(
-              testTutorial,
-              testTutorialView,
-              catalog.assets,
-              catalog.catalogFiles,
-              catalog.assetLqip,
-            )
-            : []
-        }
+        open={tutorialWhich !== null}
+        tutorial={modalTutorial}
+        figures={modalFigures}
         host={typeof document === 'undefined' ? null : document.body}
-        onClose={() => setTutorialOpen(false)}
+        onClose={() => setTutorialWhich(null)}
       />
 
       {pending !== null && (

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 
 import type { GroupView } from '../api'
 import ModalC14 from '../c14/ModalC14'
+import SelectField from '../c14/field/SelectField'
 import s from './AssetGroupAssignModal.module.css'
 
 interface Props {
@@ -103,21 +104,22 @@ export default function AssetGroupAssignModal({ open, count, groups, onClose, on
           />
           <span>放进已有分组</span>
         </label>
-        <select
-          className={s.input}
+        <SelectField
+          label="选择分组"
           value={groupId}
           disabled={busy || mode !== 'existing' || groups.length === 0}
-          onChange={(e) => setGroupId(e.target.value)}
-        >
-          <option value="">
-            {groups.length === 0 ? '还没有分组' : '选一个分组…'}
-          </option>
-          {groups.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.name.trim() !== '' ? g.name : g.id}（{g.members.length} 张）
-            </option>
-          ))}
-        </select>
+          options={[
+            {
+              value: '',
+              label: groups.length === 0 ? '还没有分组' : '选一个分组…',
+            },
+            ...groups.map((g) => ({
+              value: g.id,
+              label: `${g.name.trim() !== '' ? g.name : g.id}（${g.members.length} 张）`,
+            })),
+          ]}
+          onChange={(v) => setGroupId(v)}
+        />
         {mode === 'new' && (
           <p className={s.hint}>待使用图片会登记成引导图并归进这个新组；正式资产直接进组。</p>
         )}

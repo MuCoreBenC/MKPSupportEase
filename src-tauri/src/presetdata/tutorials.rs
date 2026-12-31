@@ -26,6 +26,9 @@ pub struct TutorialPage {
     /// 对应第几步（1 起，指向 [`Tutorial::steps`]）；缺省 = 这页没有对应步骤
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<u32>,
+    /// 只在这个平台露图：`macos` / `windows`；缺省 = 跟教程级
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
     /// 这页的说明（也是客户端放大图的 alt）
     pub caption: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,6 +111,10 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
 /// 一个「支撑样式」小节（混合树 / 普通支撑）：小标题 + 自己的参数表行。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -181,6 +188,9 @@ pub struct Tutorial {
     /// 多方案（工艺页下拉）：每个方案下同时展开多套样式小节与参数行；缺省 = 空数组，老条目不受影响
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<TutorialProfile>,
+    /// 工作台显隐开关：工艺页顶部「喷嘴方案」下拉这一行是否显示；缺省 = 显示
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub profiles_visible: bool,
     /// 编号步骤（顺序即序号）
     #[serde(default)]
     pub steps: Vec<TutorialStep>,
@@ -264,6 +274,11 @@ impl Tutorial {
             }
         }
         for p in &mut self.pages {
+            p.platform = p
+                .platform
+                .take()
+                .map(|x| x.trim().to_owned())
+                .filter(|x| !x.is_empty());
             for v in [&mut p.caption_en, &mut p.caption_ja, &mut p.caption_tw] {
                 empty_to_none(v);
             }
@@ -406,6 +421,9 @@ pub fn render_toml(items: &[Tutorial], header: &str) -> Result<String, AppError>
         put_opt(&mut tbl, "noteEn", t.note_en.as_deref());
         put_opt(&mut tbl, "noteJa", t.note_ja.as_deref());
         put_opt(&mut tbl, "noteTw", t.note_tw.as_deref());
+        if !t.profiles_visible {
+            tbl["profilesVisible"] = toml_edit::value(false);
+        }
         let fill_item = |itt: &mut toml_edit::Table, it: &TutorialItem| {
             put(itt, "key", &it.key);
             put_opt(
@@ -500,6 +518,7 @@ pub fn render_toml(items: &[Tutorial], header: &str) -> Result<String, AppError>
                 if let Some(n) = p.step {
                     pt["step"] = toml_edit::value(n as i64);
                 }
+                put_opt(&mut pt, "platform", p.platform.as_deref());
                 put(&mut pt, "caption", &p.caption);
                 put_opt(&mut pt, "captionEn", p.caption_en.as_deref());
                 put_opt(&mut pt, "captionJa", p.caption_ja.as_deref());
@@ -649,6 +668,14 @@ pub fn check_shape(items: &[Tutorial]) -> Result<(), AppError> {
                     )));
                 }
             }
+            if let Some(pl) = p.platform.as_deref() {
+                if pl != "macos" && pl != "windows" {
+                    return Err(AppError::corrupted(format!(
+                        "教程 {id} 的第 {} 页 platform 只认 macos / windows，读到 {pl}",
+                        i + 1
+                    )));
+                }
+            }
         }
     }
     Ok(())
@@ -734,6 +761,7 @@ mod tests {
                     }],
                 }],
             }],
+            profiles_visible: true,
             steps: vec![TutorialStep {
                 text: "第一步".to_owned(),
                 text_en: Some("Step one".to_owned()),
@@ -747,6 +775,7 @@ mod tests {
             pages: vec![TutorialPage {
                 asset: "guide-demo".to_owned(),
                 step: Some(1),
+                platform: None,
                 caption: "这一页".to_owned(),
                 caption_en: None,
                 caption_ja: None,
@@ -767,6 +796,30 @@ mod tests {
         assert!(text.contains("[[tutorials.steps]]"));
         assert!(text.contains("[[tutorials.pages]]"));
         assert!(text.contains("inline = true"));
+    }
+
+    #[test]
+    fn page_platform_roundtrips_and_validates() {
+        let mut items = sample();
+        items[0].pages[0].platform = Some("macos".to_owned());
+        let text = render_toml(&items, DEFAULT_HEADER).expect("序列化");
+        assert!(text.contains("platform = 'macos'"));
+        let parsed: TutorialsFile = toml_edit::de::from_str(&text).expect("读回");
+        assert_eq!(parsed.tutorials, items);
+        items[0].pages[0].platform = Some("linux".to_owned());
+        assert!(check_shape(&items).is_err());
+    }
+
+    #[test]
+    fn profiles_visible_written_only_when_hidden() {
+        let text = render_toml(&sample(), DEFAULT_HEADER).expect("序列化");
+        assert!(!text.contains("profilesVisible"));
+        let mut hidden = sample();
+        hidden[0].profiles_visible = false;
+        let text = render_toml(&hidden, DEFAULT_HEADER).expect("序列化");
+        assert!(text.contains("profilesVisible = false"));
+        let parsed: TutorialsFile = toml_edit::de::from_str(&text).expect("读回");
+        assert_eq!(parsed.tutorials, hidden);
     }
 
     #[test]

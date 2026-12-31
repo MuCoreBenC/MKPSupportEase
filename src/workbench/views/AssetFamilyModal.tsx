@@ -31,6 +31,7 @@ import { assetUrl, isAppError, wb } from '../api'
 import type { AssetList, AssetView, FamilyEntry } from '../api'
 import ImageZoom from '../components/ImageZoom'
 import ModalC14 from '../c14/ModalC14'
+import SelectField from '../c14/field/SelectField'
 import s from './AssetFamilyModal.module.css'
 
 interface Props {
@@ -306,22 +307,24 @@ export default function AssetFamilyModal({
         <div className={s.left}>
           {/* 排序：一族里"谁最新、谁最大"是挑图时最先要问的两句 */}
           <div className={s.sortBar}>
-            <label className={s.sortField}>
+            <div className={s.sortField}>
               <span className={s.label}>排序</span>
-              <select
-                className={s.inputWrap}
+              <SelectField
+                label="排序"
+                size="sm"
                 value={order}
-                onChange={(e) => setOrder(e.target.value as Order)}
-              >
-                <option value="role">原图 · 当前在前</option>
-                <option value="time-desc">时间 新→旧</option>
-                <option value="time-asc">时间 旧→新</option>
-                <option value="size-desc">体积 大→小</option>
-                <option value="size-asc">体积 小→大</option>
-                <option value="area-desc">尺寸 大→小</option>
-                <option value="area-asc">尺寸 小→大</option>
-              </select>
-            </label>
+                options={[
+                  { value: 'role', label: '原图 · 当前在前' },
+                  { value: 'time-desc', label: '时间 新→旧' },
+                  { value: 'time-asc', label: '时间 旧→新' },
+                  { value: 'size-desc', label: '体积 大→小' },
+                  { value: 'size-asc', label: '体积 小→大' },
+                  { value: 'area-desc', label: '尺寸 大→小' },
+                  { value: 'area-asc', label: '尺寸 小→大' },
+                ]}
+                onChange={(v) => setOrder(v as Order)}
+              />
+            </div>
             <span className={s.count}>{sorted.length} 张</span>
           </div>
 
@@ -428,31 +431,35 @@ export default function AssetFamilyModal({
               </span>
             </div>
             <div className={s.pair}>
-              <label className={s.field}>
+              <div className={s.field}>
                 <span className={s.label}>格式</span>
-                <select
-                  className={s.inputWrap}
+                <SelectField
+                  label="格式"
+                  size="sm"
                   value={format}
-                  onChange={(e) => setFormat(e.target.value as Format)}
-                >
-                  <option value="webp">webp 有损</option>
-                  <option value="webp-lossless">webp 无损</option>
-                  <option value="png">png 无损</option>
-                  <option value="jpg">jpg 有损</option>
-                </select>
-              </label>
-              <label className={s.field}>
+                  options={[
+                    { value: 'webp', label: 'webp 有损' },
+                    { value: 'webp-lossless', label: 'webp 无损' },
+                    { value: 'png', label: 'png 无损' },
+                    { value: 'jpg', label: 'jpg 有损' },
+                  ]}
+                  onChange={(v) => setFormat(v as Format)}
+                />
+              </div>
+              <div className={s.field}>
                 <span className={s.label}>尺寸</span>
-                <select
-                  className={s.inputWrap}
+                <SelectField
+                  label="尺寸"
+                  size="sm"
                   value={mode}
-                  onChange={(e) => setMode(e.target.value as Mode)}
-                >
-                  <option value="keep">不动</option>
-                  <option value="scale">按长边</option>
-                  <option value="exact">指定宽高</option>
-                </select>
-              </label>
+                  options={[
+                    { value: 'keep', label: '不动' },
+                    { value: 'scale', label: '按长边' },
+                    { value: 'exact', label: '指定宽高' },
+                  ]}
+                  onChange={(v) => setMode(v as Mode)}
+                />
+              </div>
             </div>
 
             {mode === 'scale' && (
@@ -525,18 +532,20 @@ export default function AssetFamilyModal({
                   </span>
                 </label>
               )}
-              <label className={s.field}>
+              <div className={s.field}>
                 <span className={s.label}>目标</span>
-                <select
-                  className={s.inputWrap}
+                <SelectField
+                  label="目标"
+                  size="sm"
                   value={goal}
-                  onChange={(e) => setGoal(e.target.value as Goal)}
-                >
-                  <option value="none">不限</option>
-                  <option value="ratio">按原体积</option>
-                  <option value="size">按大小</option>
-                </select>
-              </label>
+                  options={[
+                    { value: 'none', label: '不限' },
+                    { value: 'ratio', label: '按原体积' },
+                    { value: 'size', label: '按大小' },
+                  ]}
+                  onChange={(v) => setGoal(v as Goal)}
+                />
+              </div>
             </div>
 
             {goal === 'ratio' && (

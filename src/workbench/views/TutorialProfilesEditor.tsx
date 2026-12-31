@@ -10,6 +10,7 @@ import { useState } from 'react'
 
 import type { Tutorial, TutorialItem, TutorialProfile, TutorialSection } from '../api'
 import c from '../c14.module.css'
+import SelectField from '../c14/field/SelectField'
 import s from './TutorialsPage.module.css'
 
 export type EditorLang = 'zh' | 'tw' | 'ja' | 'en'
@@ -139,6 +140,30 @@ export default function TutorialProfilesEditor({
         方案 = 客户端顶部下拉选项（如 0.2 喷嘴 / 0.4 喷嘴）；每个方案下同时展开多个小节（混合树 / 普通支撑）。
         勾上「显示」客户端才显示这一项；顺序就是表里从上到下的顺序；四语留空回落简体中文。
       </p>
+      {profiles.length > 0 && (
+        <label
+          className={s.visWrap}
+          title="勾上=客户端顶部显示「喷嘴」下拉这一行；取消=这一项不显示，直接按第一个方案展开参数表"
+        >
+          <input
+            type="checkbox"
+            className={s.visChk}
+            checked={tutorial.profilesVisible !== false}
+            onChange={(e) => {
+              const on = e.currentTarget.checked
+              patch((t) => {
+                if (on) {
+                  const next = { ...t }
+                  delete next.profilesVisible
+                  return next
+                }
+                return { ...t, profilesVisible: false }
+              })
+            }}
+          />
+          <span>显示顶部「喷嘴」选择</span>
+        </label>
+      )}
 
       {profiles.length === 0 ? (
         <p className={s.langHint}>还没有方案（简单教程不需要这一节）。</p>
@@ -146,20 +171,21 @@ export default function TutorialProfilesEditor({
         <>
           <div className={s.barRow}>
             <span className={c.dimSrc}>方案</span>
-            <select
-              className={`${s.inpSm} ${s.barSel}`}
-              value={pIdx}
-              onChange={(e) => {
-                setPi(Number(e.currentTarget.value))
-                setSi(0)
-              }}
-            >
-              {profiles.map((pr, i) => (
-                <option key={pr.id} value={i}>
-                  {pr.label || pr.id}
-                </option>
-              ))}
-            </select>
+            <span className={s.barSel}>
+              <SelectField
+                label="方案"
+                size="sm"
+                value={String(pIdx)}
+                options={profiles.map((pr, i) => ({
+                  value: String(i),
+                  label: pr.label || pr.id,
+                }))}
+                onChange={(v) => {
+                  setPi(Number(v))
+                  setSi(0)
+                }}
+              />
+            </span>
             <button type="button" className={`${c.btn} ${c.btnSm}`} onClick={addProfile}>
               ＋ 新建方案
             </button>
@@ -194,17 +220,18 @@ export default function TutorialProfilesEditor({
             <>
               <div className={s.barRow}>
                 <span className={c.dimSrc}>小节</span>
-                <select
-                  className={`${s.inpSm} ${s.barSel}`}
-                  value={sIdx}
-                  onChange={(e) => setSi(Number(e.currentTarget.value))}
-                >
-                  {sections.map((sc, i) => (
-                    <option key={sc.id} value={i}>
-                      {sc.label || sc.id}
-                    </option>
-                  ))}
-                </select>
+                <span className={s.barSel}>
+                  <SelectField
+                    label="小节"
+                    size="sm"
+                    value={String(sIdx)}
+                    options={sections.map((sc, i) => ({
+                      value: String(i),
+                      label: sc.label || sc.id,
+                    }))}
+                    onChange={(v) => setSi(Number(v))}
+                  />
+                </span>
                 <button
                   type="button"
                   className={`${c.btn} ${c.btnSm}`}
@@ -282,20 +309,20 @@ export default function TutorialProfilesEditor({
                               )
                             }}
                           />
-                          <select
-                            className={s.inpSm}
-                            value={it.kind ?? 'text'}
-                            aria-label="渲染类型"
-                            onChange={(e) => {
-                              const v = e.currentTarget.value
+                          <SelectField
+                            label="渲染类型"
+                            size="sm"
+                            value={it.kind === 'check' ? 'check' : 'text'}
+                            options={[
+                              { value: 'text', label: '文字值' },
+                              { value: 'check', label: '复选框' },
+                            ]}
+                            onChange={(v) =>
                               patchItems((list) =>
                                 list.map((x, j) => (j === i ? { ...x, kind: v } : x)),
                               )
-                            }}
-                          >
-                            <option value="text">文字值</option>
-                            <option value="check">复选框</option>
-                          </select>
+                            }
+                          />
                         </div>
                         <div className={s.pageLine}>
                           <input

@@ -209,6 +209,8 @@ export default function AssetsPage({
   const [q, setQ] = useState('')
   /** 资产库排序：默认（台账/分组顺序）/ 按时间（新→旧，用文件 mtime）/ 按名称 */
   const [sortBy, setSortBy] = useState<'default' | 'time' | 'name'>('default')
+  /** 分区方式：按分组（台账分组）/ 按时间（按 modified 的本地日期分桶，新→旧） */
+  const [groupBy, setGroupBy] = useState<'group' | 'time'>('group')
   /**
    * **分组轴**（2026-10-16）。三态挤在一个字符串里：`''` = 不过滤；
    * [`UNGROUPED`] = 只看没进组的（"一起拉进新建的组"那一步要用）；其它 = 组 id。
@@ -653,19 +655,15 @@ export default function AssetsPage({
    * 卡片本身照旧（缩略图 / 名字 / 三个标签），一眼看得出这几张是一套。
    */
   const sections = (() => {
-    const byGroup = new Map<string, typeof listeds>()
-    const loose: typeof listeds = []
-    for (const a of listeds) {
-      if (a.groupId === null) {
-        loose.push(a)
-        continue
-      }
-      const at = byGroup.get(a.groupId)
-      if (at === undefined) byGroup.set(a.groupId, [a])
-      else at.push(a)
-    }
     const ordered = (arr: typeof listeds): typeof listeds => {
-      if (sortBy === 'default') return arr
+      if (sortBy === 'default') {
+        if (groupBy !== 'time') return arr
+        return [...arr].sort(
+          (a, b) =>
+            (b.modified ?? 0) - (a.modified ?? 0) ||
+            a.display.localeCompare(b.display, 'zh-CN'),
+        )
+      }
       const copy = [...arr]
       if (sortBy === 'time') {
         copy.sort(
@@ -679,6 +677,48 @@ export default function AssetsPage({
       return copy
     }
     const out: { key: string; name: string; no: number | null; items: typeof listeds }[] = []
+    if (groupBy === 'time') {
+      const byDate = new Map<string, typeof listeds>()
+      const unknown: typeof listeds = []
+      for (const a of listeds) {
+        const ts = a.modified
+        if (ts === null || ts === undefined || !Number.isFinite(ts)) {
+          unknown.push(a)
+          continue
+        }
+        const d = new Date(ts)
+        if (Number.isNaN(d.getTime())) {
+          unknown.push(a)
+          continue
+        }
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        const at = byDate.get(key)
+        if (at === undefined) byDate.set(key, [a])
+        else at.push(a)
+      }
+      const keys = [...byDate.keys()].sort((a, b) => b.localeCompare(a))
+      for (const key of keys) {
+        const items = byDate.get(key)
+        if (items !== undefined && items.length > 0) {
+          out.push({ key: `t:${key}`, name: key, no: null, items: ordered(items) })
+        }
+      }
+      if (unknown.length > 0) {
+        out.push({ key: 't:unknown', name: '未知时间', no: null, items: ordered(unknown) })
+      }
+      return out
+    }
+    const byGroup = new Map<string, typeof listeds>()
+    const loose: typeof listeds = []
+    for (const a of listeds) {
+      if (a.groupId === null) {
+        loose.push(a)
+        continue
+      }
+      const at = byGroup.get(a.groupId)
+      if (at === undefined) byGroup.set(a.groupId, [a])
+      else at.push(a)
+    }
     list.groups.forEach((grp, i) => {
       const items = byGroup.get(grp.id)
       if (items !== undefined && items.length > 0) {
@@ -951,6 +991,19 @@ export default function AssetsPage({
                 { value: 'default', label: '默认顺序' },
                 { value: 'time', label: '按时间（新→旧）' },
                 { value: 'name', label: '按名称' },
+              ]}
+            />
+          </div>
+          <div className={v.field}>
+            <span className={v.fieldLabel}>分组方式</span>
+            <SelectField
+              label="分组方式"
+              size="sm"
+              value={groupBy}
+              onChange={(x) => setGroupBy(x as 'group' | 'time')}
+              options={[
+                { value: 'group', label: '按分组' },
+                { value: 'time', label: '按时间' },
               ]}
             />
           </div>

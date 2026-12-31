@@ -2462,14 +2462,18 @@ export interface FrameParams {
   alphaAmbient: number
 }
 
-/** 出厂那套观感（与 `FrameParams::default()` 同一个数） */
+/**
+ * 出厂那套观感（与 `FrameParams::default()` 同一个数）——「桌面 2x」那一套：
+ * 左右留白 15%、上 19% / 下 36.9%，圆角 48px、平滑 0.28；
+ * 接触阴影 12/4/34%、环境光 40/18/20%。
+ */
 export const FRAME_PARAMS_DEFAULT: FrameParams = {
-  insetX: 0.07,
-  insetRight: 0.07,
-  insetTop: 0.04,
-  insetBottom: 0.13,
-  radius: 12,
-  smooth: 0.5,
+  insetX: 0.15,
+  insetRight: 0.15,
+  insetTop: 0.19,
+  insetBottom: 0.369,
+  radius: 48,
+  smooth: 0.28,
   freeCanvas: true,
   blur: 12,
   offsetY: 4,
@@ -2917,6 +2921,8 @@ export interface TutorialPage {
   asset: string
   /** 对应第几步（1 起，指向 steps）；缺省 = 没有对应步骤 */
   step?: number
+  /** 只在这个平台露图：`macos` / `windows`；缺省 = 跟教程级 */
+  platform?: string
   /** 行内小缩略图（工艺页放在文字段落里）；缺省 = 常规图 */
   inline?: boolean
   caption: string
@@ -2996,6 +3002,8 @@ export interface Tutorial {
   noteJa?: string
   noteTw?: string
   profiles?: TutorialProfile[]
+  /** 工作台显隐开关：工艺页顶部「喷嘴方案」下拉这一行是否显示；缺省 = 显示 */
+  profilesVisible?: boolean
   steps: TutorialStep[]
   pages: TutorialPage[]
 }

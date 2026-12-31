@@ -25,6 +25,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { isAppError, wb } from '../api'
 import type { DefaultsField, DefaultsView } from '../api'
+import SelectField from '../c14/field/SelectField'
 import s from './DefaultsPage.module.css'
 
 interface Props {
@@ -282,19 +283,13 @@ export default function DefaultsPage({ tick, onBookRefresh }: Props) {
       )
     }
     return (
-      <select
-        className={s.select}
-        aria-label={field.label}
+      <SelectField
+        label={field.label}
         value={field.value}
         disabled={busy}
-        onChange={(e) => change(field.key, e.currentTarget.value)}
-      >
-        {(CHOICES[field.key] ?? []).map((c) => (
-          <option key={c.value} value={c.value}>
-            {c.label}
-          </option>
-        ))}
-      </select>
+        options={CHOICES[field.key] ?? []}
+        onChange={(v) => change(field.key, v)}
+      />
     )
   }
 

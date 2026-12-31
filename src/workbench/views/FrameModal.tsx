@@ -40,6 +40,7 @@ import {
 import type { AssetView, FamilyEntry, FrameLayout, FrameParams, FrameProgress } from '../api'
 import ImageZoom from '../components/ImageZoom'
 import ModalC14 from '../c14/ModalC14'
+import SelectField from '../c14/field/SelectField'
 import FrameLab from './FrameLab'
 import FrameParamsPanel from './FrameParamsPanel'
 import FramePresetPanel from './FramePresetPanel'
@@ -346,25 +347,27 @@ export default function FrameModal({
         <div className={s.left}>
           {/* 顶栏：源图 + 对照底色 */}
           <div className={s.toolbar}>
-            <label className={s.sourcePick}>
+            <div
+              className={s.sourcePick}
+              title="选同族里的哪一张来加投影（原图 / 当前 / 各派生件）"
+            >
               <span className={s.barLabel}>同族源图</span>
-              <select
-                className={s.sourceSelect}
+              <SelectField
+                label="同族源图"
+                size="sm"
                 value={sourceRel}
                 disabled={busy || family.length === 0}
-                onChange={(e) => selectSource(e.currentTarget.value)}
-                title="选同族里的哪一张来加投影（原图 / 当前 / 各派生件）"
-              >
-                {family.length === 0 && (
-                  <option value={sourceRel}>{shortRel(sourceRel)}</option>
-                )}
-                {family.map((e) => (
-                  <option key={e.rel} value={e.rel}>
-                    [{e.tag}] {shortRel(e.rel)}（{e.width}×{e.height}）
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={
+                  family.length === 0
+                    ? [{ value: sourceRel, label: shortRel(sourceRel) }]
+                    : family.map((e) => ({
+                        value: e.rel,
+                        label: `[${e.tag}] ${shortRel(e.rel)}（${e.width}×${e.height}）`,
+                      }))
+                }
+                onChange={(v) => selectSource(v)}
+              />
+            </div>
             <div className={s.platePick}>
               <span className={s.barLabel}>对照底色</span>
               <div className={s.seg}>

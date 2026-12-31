@@ -6,7 +6,7 @@
 
 | debug ID | 所属功能 | 所属页面 | 组件 | 文件 | 行号（辅助） |
 |---|---|---|---|---|---|
-| `calib.vision.open` | XY 笔尖视觉粗校准 | 校准 | PageCalib | `src/app/calib/PageCalib.tsx` | 873 |
+| `calib.vision.open` | XY 笔尖视觉粗校准 | 校准 | PageCalib | `src/app/calib/PageCalib.tsx` | 921 |
 | `calib.vision.photos` | XY 笔尖视觉粗校准 | 校准 | VisionCalibration | `src/app/calib/VisionCalibration.tsx` | 636 |
 | `calib.vision.result` | XY 笔尖视觉粗校准 | 校准 | VisionCalibration | `src/app/calib/VisionCalibration.tsx` | 751 |
 | `calib.vision.tutorial` | XY 笔尖视觉粗校准 | 校准 | TutorialButton | `src/app/calib/VisionCalibration.tsx` | 204 |

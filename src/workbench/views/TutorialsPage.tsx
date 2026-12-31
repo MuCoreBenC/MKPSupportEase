@@ -26,6 +26,7 @@ import { toasts } from '../c14/toast'
 import ModalC14 from '../c14/ModalC14'
 import type { GotoFocus } from '../c14/types'
 import c from '../c14.module.css'
+import SelectField from '../c14/field/SelectField'
 import s from './TutorialsPage.module.css'
 import TutorialPreviewModal from './TutorialPreviewModal'
 import TutorialProfilesEditor from './TutorialProfilesEditor'
@@ -293,28 +294,22 @@ export default function TutorialsPage({ onGoto }: Props) {
                         }
                       />
                     </label>
-                    <label className={s.field}>
+                    <div className={s.field}>
                       <span className={s.label}>平台（只在对应平台露图）</span>
-                      <select
-                        className={s.inp}
+                      <SelectField
+                        label="平台"
                         value={cur.platform ?? ''}
-                        onChange={(e) => {
-                          const v = e.currentTarget.value
+                        options={PLATFORMS}
+                        onChange={(v) =>
                           patchCur((t) => {
                             const next = { ...t }
                             if (v === '') delete next.platform
                             else next.platform = v
                             return next
                           })
-                        }}
-                      >
-                        {PLATFORMS.map((p) => (
-                          <option key={p.value} value={p.value}>
-                            {p.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        }
+                      />
+                    </div>
                   </div>
                 </section>
 
@@ -497,33 +492,40 @@ export default function TutorialsPage({ onGoto }: Props) {
                           </span>
                           <div className={s.pageFields}>
                             <div className={s.pageLine}>
-                              <select
-                                className={s.inp}
+                              <SelectField
+                                label="图片资产"
+                                size="sm"
                                 value={page.asset}
-                                onChange={(e) =>
+                                options={[
+                                  ...(!assetById.has(page.asset)
+                                    ? [{ value: page.asset, label: `${page.asset}（台账里找不到）` }]
+                                    : []),
+                                  ...guideAssets.map((a) => ({
+                                    value: a.id,
+                                    label: `${a.display}（${a.id}）`,
+                                  })),
+                                ]}
+                                onChange={(v) =>
                                   patchCur((t) => ({
                                     ...t,
                                     pages: t.pages.map((p, j) =>
-                                      j === i ? { ...p, asset: e.currentTarget.value } : p,
+                                      j === i ? { ...p, asset: v } : p,
                                     ),
                                   }))
                                 }
-                              >
-                                {!assetById.has(page.asset) && (
-                                  <option value={page.asset}>{page.asset}（台账里找不到）</option>
-                                )}
-                                {guideAssets.map((a) => (
-                                  <option key={a.id} value={a.id}>
-                                    {a.display}（{a.id}）
-                                  </option>
-                                ))}
-                              </select>
-                              <select
-                                className={s.inp}
-                                value={page.step ?? ''}
-                                aria-label="对应步骤"
-                                onChange={(e) => {
-                                  const v = e.currentTarget.value
+                              />
+                              <SelectField
+                                label="对应步骤"
+                                size="sm"
+                                value={page.step === undefined ? '' : String(page.step)}
+                                options={[
+                                  { value: '', label: '无对应步骤' },
+                                  ...cur.steps.map((_, si) => ({
+                                    value: String(si + 1),
+                                    label: stepOptionLabel(cur, si),
+                                  })),
+                                ]}
+                                onChange={(v) =>
                                   patchCur((t) => ({
                                     ...t,
                                     pages: t.pages.map((p, j) =>
@@ -532,15 +534,32 @@ export default function TutorialsPage({ onGoto }: Props) {
                                         : p,
                                     ),
                                   }))
-                                }}
-                              >
-                                <option value="">无对应步骤</option>
-                                {cur.steps.map((_, si) => (
-                                  <option key={si} value={si + 1}>
-                                    {stepOptionLabel(cur, si)}
-                                  </option>
-                                ))}
-                              </select>
+                                }
+                              />
+                              <SelectField
+                                label="图片平台"
+                                size="sm"
+                                value={page.platform ?? ''}
+                                options={[
+                                  { value: '', label: '跟随教程' },
+                                  { value: 'macos', label: '仅 macOS' },
+                                  { value: 'windows', label: '仅 Windows' },
+                                ]}
+                                onChange={(v) =>
+                                  patchCur((t) => ({
+                                    ...t,
+                                    pages: t.pages.map((p, j) => {
+                                      if (j !== i) return p
+                                      if (v === '') {
+                                        const next = { ...p }
+                                        delete next.platform
+                                        return next
+                                      }
+                                      return { ...p, platform: v }
+                                    }),
+                                  }))
+                                }
+                              />
                             </div>
                             <input
                               className={s.inp}

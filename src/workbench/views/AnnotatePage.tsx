@@ -72,6 +72,7 @@ import { usePageActions } from '../pageActions'
 import Icon from '../../app/shell/icons'
 import ui from '../../app/ui/ui.module.css'
 import ModalC14 from '../c14/ModalC14'
+import SelectField from '../c14/field/SelectField'
 import GroupManagerModal from './GroupManagerModal'
 import AnnoPoolModal from './AnnoPoolModal'
 import TutorialCopyModal, { type CopyTarget } from './TutorialCopyModal'
@@ -2892,20 +2893,24 @@ export default function AnnotatePage() {
                     }}
                   />
                 </label>
-                <label className={s.noteRow}>
+                <div
+                  className={s.noteRow}
+                  title="框文字贴在框的哪一侧；放不下会被夹回图内。"
+                >
                   <span className={s.numLbl}>文字位置</span>
-                  <select
-                    className={c.inp}
+                  <SelectField
+                    label="文字位置"
+                    size="sm"
                     value={selMark.style?.labelPos ?? 'top'}
-                    title="框文字贴在框的哪一侧；放不下会被夹回图内。"
-                    onChange={(e) => setLabelPos(selMark.id, e.target.value as AnnoLabelPos)}
-                  >
-                    <option value="top">上方</option>
-                    <option value="right">右侧</option>
-                    <option value="bottom">下方</option>
-                    <option value="left">左侧</option>
-                  </select>
-                </label>
+                    options={[
+                      { value: 'top', label: '上方' },
+                      { value: 'right', label: '右侧' },
+                      { value: 'bottom', label: '下方' },
+                      { value: 'left', label: '左侧' },
+                    ]}
+                    onChange={(v) => setLabelPos(selMark.id, v as AnnoLabelPos)}
+                  />
+                </div>
                 {/*
                   * 「框的样子」（作者：「有没有图层啊？我可以编辑之类的，比如说改这个框框的圆角这一些」）
                   * ⇒ 圆角 / 线宽 / 编号直径三个数。留空 = 用站点缺省（8 / 2 / 18），

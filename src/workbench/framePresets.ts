@@ -336,6 +336,29 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+/**
+ * 作者不要的旧预设名：读到就清掉（用户 2026-12-31：「把截图去掉吧，不要那个了」）。
+ *
+ * 它只存在用户本机的 localStorage 里，仓库没有字面量；这里按名字做一次清理迁移。
+ */
+const REMOVED_PRESET_NAMES: readonly string[] = ['Bambu 截图']
+
+/** 清掉点名的旧预设（shapes / shadows / combos 全过滤）；返回是否动过 */
+export function pruneBook(book: PresetBook): { book: PresetBook; changed: boolean } {
+  const gone = (name: string): boolean => REMOVED_PRESET_NAMES.includes(name.trim())
+  const shapes = book.shapes.filter((p) => !gone(p.name))
+  const shadows = book.shadows.filter((p) => !gone(p.name))
+  const combos = book.combos.filter((p) => !gone(p.name))
+  if (
+    shapes.length === book.shapes.length &&
+    shadows.length === book.shadows.length &&
+    combos.length === book.combos.length
+  ) {
+    return { book, changed: false }
+  }
+  return { book: { shapes, shadows, combos }, changed: true }
+}
+
 function read(): PresetsSnapshot {
   if (!hasStorage()) return { book: EMPTY_BOOK, error: null }
   let raw: string | null
@@ -348,10 +371,18 @@ function read(): PresetsSnapshot {
   }
   if (raw === null) return { book: EMPTY_BOOK, error: null }
   try {
-    const { book, dropped } = parseBook(JSON.parse(raw))
+    const parsed = parseBook(JSON.parse(raw))
+    const pruned = pruneBook(parsed.book)
+    if (pruned.changed) {
+      try {
+        window.localStorage.setItem(STORE_KEY, JSON.stringify({ version: 2, ...pruned.book }))
+      } catch {
+        /* 写不回就只影响这一次展示；下次读还会再清一次 */
+      }
+    }
     return {
-      book,
-      error: dropped > 0 ? `有 ${dropped} 条预设有问题，已跳过` : null,
+      book: pruned.book,
+      error: parsed.dropped > 0 ? `有 ${parsed.dropped} 条预设有问题，已跳过` : null,
     }
   } catch (e) {
     return { book: EMPTY_BOOK, error: `预设内容读不懂：${messageOf(e)}` }

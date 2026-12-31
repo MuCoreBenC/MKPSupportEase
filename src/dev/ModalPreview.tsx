@@ -34,6 +34,7 @@ const PREVIEW_TUTORIAL: TutorialViewDef = {
     { text: '找到「后处理脚本」，把命令粘进去' },
   ],
   note: '也可以在首选项里打开「开发者模式」',
+  profilesVisible: true,
   pages: [],
 }
 

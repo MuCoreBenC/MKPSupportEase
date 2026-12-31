@@ -154,23 +154,6 @@
   font-size: 12px;
 }
 
-.select {
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--bbs-line);
-  border-radius: 6px;
-  background: var(--bbs-panel);
-  color: var(--bbs-text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.select:focus-visible {
-  border-color: var(--bbs-focus);
-  outline: none;
-}
-
 .section {
   display: flex;
   flex-direction: column;
@@ -334,6 +317,27 @@
   max-width: min(88vw, 1080px);
   max-height: min(calc(100vh - 150px), 820px);
   object-fit: contain;
+}
+
+/* 放大时裁掉带投影参考图四周的透明留白，按可见内容（含投影）撑满舞台 */
+.zoomCrop {
+  position: relative;
+  overflow: hidden;
+  width: min(
+    calc(100vw - 2 * clamp(8px, 2.4vw, 40px)),
+    calc((100vh - var(--titlebar-h, 0px) - 2 * clamp(8px, 2.4vw, 40px)) * var(--zoom-ar))
+  );
+  aspect-ratio: var(--zoom-ar);
+}
+
+.zoomCropImg {
+  position: absolute;
+  top: var(--zoom-top);
+  left: var(--zoom-left);
+  display: block;
+  width: var(--zoom-width);
+  max-width: none;
+  height: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

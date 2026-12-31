@@ -58,6 +58,8 @@ export interface TutorialViewDef {
   steps: readonly { text: string; note?: string }[]
   note?: string
   profiles?: readonly TutorialProfileView[]
+  /** 工艺页顶部「喷嘴方案」下拉这一行是否显示（缺省显示） */
+  profilesVisible: boolean
   pages: readonly TutorialPageView[]
 }
 
@@ -130,6 +132,7 @@ export function localizeTutorial(t: CatalogTutorial, locale: Locale): TutorialVi
     steps,
     ...(note !== undefined && note.trim() !== '' ? { note } : {}),
     profiles,
+    profilesVisible: t.profilesVisible !== false,
     pages: t.pages.map((page, i) => ({
       page,
       no: i + 1,
@@ -137,6 +140,13 @@ export function localizeTutorial(t: CatalogTutorial, locale: Locale): TutorialVi
       inline: page.inline === true,
     })),
   }
+}
+
+/** 平台口径：缺省 = 所有平台；`macos` / `windows` 只在那一个平台露图 */
+function platformAllows(platform: string | undefined): boolean {
+  if (platform === 'macos') return PLATFORM === 'macos'
+  if (platform === 'windows') return PLATFORM === 'windows'
+  return true
 }
 
 /** 一页的图（资产 id → guideAsset 索引）；取不到的页跳过，整条都没有就返回空数组 */
@@ -149,12 +159,12 @@ export function tutorialFigures(
   files: RuntimeCatalogFile[],
   lqip: Record<string, string>,
 ): readonly GuideFigureSpec[] {
-  if (tutorial.platform === 'macos' && PLATFORM !== 'macos') return NO_FIGURES
-  if (tutorial.platform === 'windows' && PLATFORM !== 'windows') return NO_FIGURES
   if (view.pages.length === 0) return NO_FIGURES
   const index = buildGuideIndex(assets, files, lqip)
   const out: GuideFigureSpec[] = []
   for (const { page, caption } of view.pages) {
+    /* 页级 platform 优先，缺省跟教程级（教程级缺省 = 所有平台） */
+    if (!platformAllows(page.platform ?? tutorial.platform)) continue
     const image = guideImageSourceOf(index, page.asset)
     if (image === null) continue
     out.push({

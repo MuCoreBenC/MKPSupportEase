@@ -307,6 +307,13 @@
   gap: 6px;
 }
 
+.itemLine > span,
+.pageLine > span,
+.barSel > span {
+  width: 100%;
+  min-width: 0;
+}
+
 .barRow {
   display: flex;
   align-items: center;
@@ -322,7 +329,9 @@
 
 .barSel {
   flex: 0 1 170px;
+  display: inline-flex;
   width: auto;
+  min-width: 0;
 }
 
 .barId {
@@ -358,7 +367,7 @@
 
 .pageLine {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 112px;
   gap: 6px;
 }
 

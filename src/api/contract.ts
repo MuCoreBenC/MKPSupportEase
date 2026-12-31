@@ -3070,6 +3070,8 @@ export interface CatalogTutorialPage {
   asset: string
   /** 对应第几步（1 起，指向 `steps`）；缺省 = 这页没有对应步骤 */
   step?: number
+  /** 只在这个平台露图：`macos` / `windows`；缺省 = 跟教程级 */
+  platform?: string
   /** 行内小缩略图（工艺页放在文字段落里）；不写 = 常规图 */
   inline?: boolean
   caption: string
@@ -3154,6 +3156,8 @@ export interface CatalogTutorial {
   noteTw?: string
   /** 多方案（工艺页下拉）与各方案的样式小节/参数行；旧目录没有就是空 */
   profiles?: CatalogTutorialProfile[]
+  /** 工作台显隐开关：工艺页顶部「喷嘴方案」下拉这一行是否显示；缺省 = 显示 */
+  profilesVisible?: boolean
   steps: CatalogTutorialStep[]
   pages: CatalogTutorialPage[]
 }
