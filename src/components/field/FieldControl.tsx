@@ -141,6 +141,8 @@ export default function FieldControl({
           step={field.step ?? 1}
           min={field.min}
           max={field.max}
+          safeMin={field.safeMin}
+          safeMax={field.safeMax}
           /* `null`（不补零）只在 step 有小数位时才给得下去 —— NumberField 的 `digits`
              是算数取整口径，`null` 会让它退回 step 的位数，两边不打架 */
           decimals={showDecimals ?? decimalsOf(field.step)}

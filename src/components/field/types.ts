@@ -69,6 +69,12 @@ export interface FieldSchema {
   min?: number
   max?: number
   step?: number
+  /**
+   * 安全范围（仅擦料塔 X/Y 提供）：键入值在 `min ~ max` 内、却越出 `safeMin ~ safeMax` 时，
+   * 不直接生效，先弹确认按钮，用户确认后由宿主提交。缺省的字段行为完全不变。
+   */
+  safeMin?: number
+  safeMax?: number
   choices?: FieldOption[]
   /**
    * 值为 0 时读作「自动」（2026-11-13）。

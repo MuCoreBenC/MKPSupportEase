@@ -49,6 +49,12 @@ interface Props {
   max?: number
   step?: number
   /**
+   * 安全范围（仅擦料塔 X/Y 提供）：键入值落在 `min ~ max` 内、却越出 `safeMin ~ safeMax` 时
+   * 不直接生效，气泡里弹一颗确认按钮，用户点了才由宿主提交。缺省的字段行为完全不变。
+   */
+  safeMin?: number
+  safeMax?: number
+  /**
    * 小数位。不给就按 `step` 推。
    *
    * ★ 2026-10-17：翻成 `null` 是**合法的** —— 那是"不补零、只修浮点尾巴"
@@ -121,6 +127,8 @@ export default function NumberField({
   unit,
   min,
   max,
+  safeMin,
+  safeMax,
   step = 1,
   decimals,
   disabled = false,
@@ -203,6 +211,20 @@ export default function NumberField({
     [max, min, round],
   )
 
+  /** 值在允许范围内、却越出安全范围 —— 需要用户按确认按钮才生效 */
+  const outsideSafe = useCallback(
+    (n: number) =>
+      (safeMin !== undefined || safeMax !== undefined) &&
+      Number.isFinite(n) &&
+      !((min !== undefined && n < min) || (max !== undefined && n > max)) &&
+      ((safeMin !== undefined && n < safeMin) || (safeMax !== undefined && n > safeMax)),
+    [max, min, safeMax, safeMin],
+  )
+  const needsConfirm = useCallback(
+    (n: number) => outsideSafe(n) && n !== value,
+    [outsideSafe, value],
+  )
+
   /** 只改显示，不提交 —— 提交由 commit() 在手势结束时做一次 */
   const nudge = useCallback(
     (dir: 1 | -1) => {
@@ -223,8 +245,10 @@ export default function NumberField({
   )
 
   const commit = useCallback(() => {
-    if (numRef.current !== value) onChange(numRef.current)
-  }, [onChange, value])
+    const n = numRef.current
+    if (n === value || needsConfirm(n)) return
+    onChange(n)
+  }, [needsConfirm, onChange, value])
 
   /*
    * 键入的提交：不夹取越界值，只挡「不是数字」。
@@ -261,8 +285,8 @@ export default function NumberField({
     const next = round(n)
     numRef.current = next
     setText(shownOf(next))
-    if (next !== value) onChange(next)
-  }, [autoText, fmt, onChange, round, shownOf, text, value])
+    if (next !== value && !needsConfirm(next)) onChange(next)
+  }, [autoText, fmt, needsConfirm, onChange, round, shownOf, text, value])
 
   const stopHold = useCallback(() => {
     if (delayRef.current !== null) window.clearTimeout(delayRef.current)
@@ -341,8 +365,22 @@ export default function NumberField({
    * 正在打到一半的符号（`-` / `+` / `.`）不出，免得每敲一个符号闪一次红字。
    */
   const rawTyping = text.trim()
+  /*
+   * 待确认态直接从当前输入派生，不另存 state：键入值与生效值不同、落在允许范围内、
+   * 却越出安全范围时就弹确认按钮。输入即出现，不必等失焦或回车；点确认后 `value`
+   * 追上键入值，判据自动转假、气泡自动消失。
+   */
+  const confirming =
+    !disabled &&
+    rawTyping !== '' &&
+    rawTyping !== '-' &&
+    rawTyping !== '+' &&
+    rawTyping !== '.' &&
+    needsConfirm(typed)
   const hint = ((): string | null => {
     if (disabled) return null
+    /* 待确认态：值在允许范围内但越出安全范围，给一句后果 + 确认按钮 */
+    if (confirming) return tr('field.hint.confirmOutside')
     /* 自动档的空格子是"自动"，不是没填 —— 不能报空 */
     if (rawTyping === '') return autoText === undefined ? tr('field.hint.empty') : null
     if (rawTyping === '-' || rawTyping === '+' || rawTyping === '.') return null
@@ -371,7 +409,8 @@ export default function NumberField({
     return false
   }
 
-  const showHint = hint !== null && (fieldFocused || fieldHovered)
+  /* 待确认态即使失焦也把气泡留在屏幕上，否则用户点不到确认按钮（portal 取焦会触发 blur） */
+  const showHint = hint !== null && (fieldFocused || fieldHovered || confirming)
   /*
    * 校验气泡**不能留在数字框的 DOM 里**：参数页的折叠子卡（`.accBody > div`）为了
    * 0fr↔1fr 动画挂着 `overflow: hidden`，提示会刚好在条件卡上沿被裁掉（即使 z-index
@@ -395,8 +434,8 @@ export default function NumberField({
     }
   }, [showHint])
 
-  /* 打字不合法且正在编辑 —— 宿主的「还原」出口按它显示（见 Props.onInvalidTyping） */
-  const invalidTyping = hint !== null && fieldFocused
+  /* 打字不合法或待确认且正在编辑 —— 宿主的「还原」出口按它显示（见 Props.onInvalidTyping） */
+  const invalidTyping = hint !== null && (fieldFocused || confirming)
   useEffect(() => {
     onInvalidTyping?.(invalidTyping)
   }, [invalidTyping, onInvalidTyping])
@@ -613,10 +652,22 @@ export default function NumberField({
         createPortal(
           <span
             className={s.hint}
+            data-confirm={confirming || undefined}
             style={{ left: hintPos.left, top: hintPos.top }}
             role="status"
           >
             {hint}
+            {confirming && (
+              <button
+                type="button"
+                className={s.confirmBtn}
+                /* portal 气泡取焦会让输入框失焦抖动 —— 按下时吃掉默认焦点转移 */
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => onChange(round(typed))}
+              >
+                {tr('field.confirmOutside')}
+              </button>
+            )}
           </span>,
           document.body,
         )}

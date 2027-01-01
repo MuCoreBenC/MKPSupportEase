@@ -94,6 +94,13 @@ import type {
 } from '../../api'
 import type { FieldSchema } from '../../components/field'
 import { isDirtyValue } from './dirtyValue'
+import {
+  towerBedOf,
+  towerMaxExpandOf,
+  towerSizeOf,
+  wiperRangeOf,
+  type WiperRange,
+} from './towerGeometry'
 import { normalizeRaw, tabsOf, testCondition } from './paramRegistry'
 /* 数字显示的唯一出口（修浮点尾巴、按 step 收精度）—— 与 `FieldControl` / `NumberField` 同一套 */
 import { formatNum } from '../../components/field/value'
@@ -1515,6 +1522,39 @@ export function useParams(opts: UseParamsOptions = {}): Params {
          * 判据：**参数定义存在 / 参数页显示 / 用户编辑禁止 / 新 TOML 不生成** —— 四件事分开。
          */
         const recipeByKey = new Map(params.map((p) => [p.key, p]))
+
+        /*
+         * 擦料塔 X/Y 的两层范围（与 PageParams 的塔画布同源）：
+         *   allow  = [0, 可打印区 - 塔包围盒]，进 field.min/max，确认后可保存；
+         *   safe   = 注册表原 min/max（含机型变体），输入越出它但仍在 allow 内时弹确认。
+         * X / Y 各按自己那一轴的床尺寸算，塔包围盒按配方里的外围结构参数推。
+         */
+        const towerBed = (() => {
+          const m = catalog.machines.find((x) => x.id === machineId)
+          const dims = m?.dimensions ?? null
+          const width = dims !== null && dims.bedSize.width > 0 ? dims.bedSize.width : 256
+          const depth = dims !== null && dims.bedSize.depth > 0 ? dims.bedSize.depth : 256
+          const plate =
+            m?.defaultPlateId != null ? catalog.platesById.get(m.defaultPlateId) : undefined
+          return towerBedOf(plate, width, depth)
+        })()
+        const towerSize = towerSizeOf(
+          towerMaxExpandOf((k) => recipeByKey.get(k)?.value ?? ''),
+        )
+        const wiperRangeOfKey = (key: 'wiping.wiper_x' | 'wiping.wiper_y'): WiperRange => {
+          const rd = catalog.registryParams.get(key)
+          const p = recipeByKey.get(key)
+          const bedLen = key === 'wiping.wiper_x' ? towerBed.w : towerBed.h
+          return wiperRangeOf(bedLen, towerSize, {
+            min: p?.min ?? rd?.min,
+            max: p?.max ?? rd?.max,
+          })
+        }
+        const wiperRanges: Partial<Record<'wiping.wiper_x' | 'wiping.wiper_y', WiperRange>> = {
+          'wiping.wiper_x': wiperRangeOfKey('wiping.wiper_x'),
+          'wiping.wiper_y': wiperRangeOfKey('wiping.wiper_y'),
+        }
+
         const defOfKeys: string[] = []
         for (const def of catalog.registryParams.values()) {
           /* 发布字段清单：只裁剪这一份发布带的测试字段，普通字段仍按全局定义显示 */
@@ -1557,6 +1597,7 @@ export function useParams(opts: UseParamsOptions = {}): Params {
             p.deprecated === true ||
             meta?.deprecated === true ||
             rd.deprecatedMachines?.includes(machineId) === true
+          const wiper = wiperRanges[key as keyof typeof wiperRanges]
           const def: ParamDef = {
             key,
             label,
@@ -1579,8 +1620,10 @@ export function useParams(opts: UseParamsOptions = {}): Params {
               desc,
               control: controlOf(p?.control ?? controlFromUi(rd.uiComponent), meta),
               unit: unitOf(p?.unit ?? rd.unit),
-              min: p?.min ?? rd.min,
-              max: p?.max ?? rd.max,
+              min: wiper?.allowMin ?? p?.min ?? rd.min,
+              max: wiper?.allowMax ?? p?.max ?? rd.max,
+              safeMin: wiper?.safeMin,
+              safeMax: wiper?.safeMax,
               step: p?.step ?? rd.step,
               /* 「0 = 自动」的字段（注册表 `zeroMeansAuto`）：0 不是"不生效" */
               zeroMeansAuto: meta?.zeroMeansAuto === true ? true : undefined,

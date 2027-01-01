@@ -129,6 +129,30 @@
   pointer-events: none;
 }
 
+/* 待确认的气泡：琥珀提醒（不是报错红），放行指针事件让用户点得到确认按钮 */
+.hint[data-confirm] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-color: rgb(217 119 6 / 50%);
+  color: #d97706;
+  pointer-events: auto;
+}
+
+.confirmBtn {
+  padding: 2px 8px;
+  border: 1px solid rgb(217 119 6 / 55%);
+  border-radius: var(--r-sm);
+  background: rgb(217 119 6 / 12%);
+  color: #d97706;
+  font: inherit;
+  cursor: pointer;
+}
+
+.confirmBtn:hover {
+  background: rgb(217 119 6 / 22%);
+}
+
 .unit {
   display: flex;
   align-items: center;

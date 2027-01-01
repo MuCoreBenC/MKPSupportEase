@@ -19,7 +19,7 @@
  * # 看起来能拖
  *
  * 每行左边挂六点把手、整行 hover 亮底色、光标 `grab` / 按住 `grabbing`；
- * 清单上方常驻一行小字写明「按住文件行拖入 BBS」—— 不用悬停去猜能不能拖。
+ * 清单上方常驻一行小字写明「按住文件行拖入切片软件」—— 不用悬停去猜能不能拖。
  *
  * # 拖拽判定
  *
@@ -28,7 +28,7 @@
  * 循环里，见 P0 实验），同一手势只触发一次，`pointerup/cancel` 清掉。拖拽失败走页面
  * 顶部提示条（`onError`），不弹窗、不动布局。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, errorText } from '../../api'
 import type { ReportExportKind, ReportExportPlan } from '../../api'
@@ -96,12 +96,24 @@ export default function DetailFilesSection({
     kind: ReportExportKind
     path: string
   } | null>(null)
+  /*
+   * 按下到原生拖拽结束期间给 body 挂 data-file-drag，由 PageReport.module.css
+   * 把详情正文 `.main` 的 user-select 临时压回 none（它是显式 text，光锁 body 没用）。
+   * 用标记位而不是计数：一次手势只会锁一次，重复 lock 不动它。
+   */
+  const lockSelection = () => {
+    document.body.dataset.fileDrag = 'true'
+  }
+  const unlockSelection = useCallback(() => {
+    delete document.body.dataset.fileDrag
+  }, [])
 
   useEffect(
     () => () => {
       if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current)
+      unlockSelection()
     },
-    [],
+    [unlockSelection],
   )
 
   /* 记录一换，复制反馈与拖拽态归零（行是按记录 id 换键的，但状态住在这一层） */
@@ -109,7 +121,8 @@ export default function DetailFilesSection({
     setCopied(null)
     setDragging(null)
     gesture.current = null
-  }, [reportId])
+    unlockSelection()
+  }, [reportId, unlockSelection])
 
   const copyPath = (kind: ReportExportKind, text: string) => {
     void api.copyText(text).then(
@@ -150,6 +163,7 @@ export default function DetailFilesSection({
         busy.current = false
         setDragging(null)
         endOwnReportDrag(path)
+        unlockSelection()
       })
   }
 
@@ -162,11 +176,17 @@ export default function DetailFilesSection({
       if (g === null || g.pointerId !== e.pointerId) return
       if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < DRAG_THRESHOLD) return
       gesture.current = null
+      /* 按下瞬间可能已经蹭出一点选区，发起拖拽前清掉 */
+      window.getSelection()?.removeAllRanges()
       startDragRef.current(g.kind, g.path)
     }
     const onEnd = (e: PointerEvent) => {
       const g = gesture.current
-      if (g !== null && g.pointerId === e.pointerId) gesture.current = null
+      if (g !== null && g.pointerId === e.pointerId) {
+        gesture.current = null
+        /* 没到阈值就松手：这趟手势结束，解锁（真拖出去了则由 startDrag 的 finally 解） */
+        unlockSelection()
+      }
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onEnd)
@@ -176,7 +196,7 @@ export default function DetailFilesSection({
       window.removeEventListener('pointerup', onEnd)
       window.removeEventListener('pointercancel', onEnd)
     }
-  }, [])
+  }, [unlockSelection])
 
   const files = KINDS.map((kind) => ({
     kind,
@@ -213,6 +233,12 @@ export default function DetailFilesSection({
               onPointerDown={(e) => {
                 if (!live || e.button !== 0) return
                 if ((e.target as Element).closest('button') !== null) return
+                /*
+                 * 报告正文整块 user-select:text，本行按下会顺着祖先起选 → 挂标记临时禁选正文。
+                 * 这里**不能** e.preventDefault()：macOS 的 dragFile 靠合成 LeftMouseDown
+                 * 挂到真实鼠标按下链路，拦掉默认事件会让 AppKit 偶尔起不了拖拽（要再点一次）。
+                 */
+                lockSelection()
                 gesture.current = {
                   pointerId: e.pointerId,
                   x: e.clientX,

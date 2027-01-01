@@ -1758,13 +1758,10 @@ pub fn detect_tower_collision(content: &[String], ir_data: &Ir) -> CollisionResu
     }
 
     /*
-     * ★★★ **边缘带**（机型表 `edgeZone`，A1 = 10mm）：塔整块要落在"往里收一圈"的
-     * 可摆放区里。与 [`auto_tower_position`] 共用 [`placement_bed`] —— 判的和摆的
-     * 是同一条边。（2026-10-18 作者真机：「y 怎么可能为 0」—— 以前只有摆的算法，
-     * 而且只按打印范围。）
-     *
-     * 归到 `Forbidden` 那一档：它和"机型额外禁区"是同一类事（板上一片不能放东西的
-     * 区域），建议句与自动挪塔都走现成那条路。
+     * **塔框整块落在打印范围内**：与 [`auto_tower_position`] 共用 [`placement_bed`]，
+     * 判的和摆的是同一条边。边缘带（`edgeZone`）不再收 —— 塔可以贴到热床边上，
+     * 与参数页 X/Y 允许范围 `[0, 床 - 塔]` 一致；塔框超出打印范围仍归 `Forbidden`，
+     * 建议句与自动挪塔都走现成那条路。
      */
     let place = placement_bed(ir_data, &bed);
     let push = |min: f64, max: f64, lo: f64, hi: f64| -> f64 {
@@ -2208,48 +2205,19 @@ const WIPER_X_MAX: f64 = 260.0;
 const WIPER_Y_MIN: f64 = 0.0;
 const WIPER_Y_MAX: f64 = 265.0;
 
-/// 机型表的 `[dimensions] edgeZone`：板子最外面这一圈**不放擦料塔**。
+/// **可摆放区** = 打印范围本身；塔可以贴到热床边上，不再往里收 `edgeZone`。
 ///
-/// 为什么读机型表而不是 IR 上的字段：IR 只抄了运动范围 / 涂胶区那几格，`edgeZone`
-/// 没有对应字段；机型表是这一格的**唯一真值**（与 `fill_machine_dims_from_toml`
-/// 同一个来源）。机型名为空 / 表里没有这台机器 ⇒ 0（= 不做这一道）。
-fn edge_zone_of(ir_data: &Ir) -> f64 {
-    if ir_data.machine.machine_type.is_empty() {
-        return 0.0;
-    }
-    crate::postproc::machine_dims::get_machine_dimensions(&ir_data.machine.machine_type).edge_zone
-}
-
-/// **可摆放区** = 打印范围往里收一圈 `edgeZone`。
-///
-/// ★★★ 这是"塔能放哪"的**唯一**出口：自动摆塔（挑位置）与碰撞检测（判要不要挪）
-/// 都走它。以前只有前者、而且只按打印范围 —— 于是自动摆出来的位置能贴在板边上
-/// （作者真机看到「Y 怎么可能为 0」）。两个入口共用一条边，才不会出现
-/// "判的是一套、摆的是另一套"。
-fn placement_bed(ir_data: &Ir, bed: &Box4) -> Box4 {
-    let e = edge_zone_of(ir_data);
-    /* `is_nan` 单独写：`e <= 0.0` 对 NaN 是 false，不能拿它当"没有边缘带" */
-    if e.is_nan() || e <= 0.0 {
-        return *bed;
-    }
-    let mut b = *bed;
-    /* 板子比两圈还小就整块不动（那种机器配的 edgeZone 本身就不成立） */
-    if b.x_max - b.x_min > 2.0 * e {
-        b.x_min += e;
-        b.x_max -= e;
-    }
-    if b.y_max - b.y_min > 2.0 * e {
-        b.y_min += e;
-        b.y_max -= e;
-    }
-    b
+/// 这是"塔能放哪"的**唯一**出口：自动摆塔（挑位置）与碰撞检测（判要不要挪）
+/// 都走它，两个入口共用一条边，才不会出现"判的是一套、摆的是另一套"。
+fn placement_bed(_ir_data: &Ir, bed: &Box4) -> Box4 {
+    *bed
 }
 
 /// **自动摆塔**（2026-10-18 作者定的口径：模型与塔相撞时，自动挑一个不撞的塔位置，
 /// 画出来给用户确认；**只改这一趟的 `wiper_x` / `wiper_y`，不落盘**）。
 ///
 /// 算法（作者选的"区间内网格搜索"）：在允许的 `wiper_x` / `wiper_y` 区间里按网格扫，
-/// 挑**离原位最近**、且 ① 塔框整个落在**可摆放区**（打印范围扣掉 `edgeZone`）内
+/// 挑**离原位最近**、且 ① 塔框整个落在**可摆放区**（打印范围）内
 /// ② 不与占用格（模型 / 支撑 / 原塔的挤出点）相交 ③ 不与机型禁区相交 的那一个。
 /// `None` = 整块板都摆不下 —— 那就只剩"自己挪模型 / 改工艺"两条路，由上层说。
 pub fn auto_tower_position(
@@ -2266,7 +2234,7 @@ pub fn auto_tower_position(
     if w <= 0.0 || h <= 0.0 {
         return None;
     }
-    /* 边缘带先扣掉（检测那边用的是同一个函数 —— 摆出来的位置必然过得了复检） */
+    /* 检测那边用的是同一个函数 —— 摆出来的位置必然过得了复检 */
     let bed = &placement_bed(ir_data, bed);
     let lo_x = bed.x_min.max(WIPER_X_MIN);
     let hi_x = bed.x_max.min(WIPER_X_MAX) - w;
@@ -3925,52 +3893,45 @@ mod tests {
         );
     }
 
-    /// **边缘带不许放塔**（2026-10-18 作者真机：自动摆出来的位置 `Y = 0.0` —— 贴在板边）。
-    ///
-    /// 机型表的 `edgeZone`（A1 = 10mm）是"最外面这一圈不放东西"。自动摆塔与碰撞检测
-    /// 共用 `placement_bed`：摆出来的位置整个在圈内，复检也按同一条边判。
+    /// **塔可以贴边摆**：自动摆塔与碰撞检测共用 `placement_bed`（打印范围本身），
+    /// `edgeZone` 不再往里收，原位贴边时保持贴边不动。
     #[test]
-    fn the_edge_band_keeps_the_tower_off_the_border() {
+    fn a_tower_can_sit_against_the_border() {
         let mut ir = tower_ir();
         ir.machine.machine_type = "A1".to_owned();
+        ir.wiping.wiper_x = 0.0;
+        ir.wiping.wiper_y = 0.0;
         let bed = Box4 {
             x_min: 0.0,
             x_max: 256.0,
             y_min: 0.0,
             y_max: 256.0,
         };
-        let w = 57.04 - 22.96;
         let at = auto_tower_position(&ir, &bed, &Occupancy::new(&bed, 2.0), &[], 0.0)
             .expect("空板摆得下");
         assert!(
-            at[0] >= 10.0 - 1e-9 && at[1] >= 10.0 - 1e-9,
-            "塔框不许压进边缘带（A1 edgeZone=10）：{at:?}"
-        );
-        assert!(
-            at[0] + w <= 246.0 + 1e-9 && at[1] + w <= 246.0 + 1e-9,
-            "另一侧同样不许贴边：{at:?}"
+            (at[0] - 0.0).abs() < 1e-9 && (at[1] - 0.0).abs() < 1e-9,
+            "贴边的原位应当保留：{at:?}"
         );
     }
 
-    /// 塔已经压在边缘带上 ⇒ 报 `forbidden`（= 改塔位置那一档），并给出往里推多少。
+    /// 塔在打印范围内贴边（0,0）不报冲突；塔框超出打印范围仍报 `forbidden` 并给出推回量。
     #[test]
-    fn a_tower_on_the_edge_band_is_pushed_inward() {
+    fn a_tower_on_the_border_is_allowed_but_out_of_bed_is_pushed_inward() {
         let mut ir = tower_ir();
         ir.machine.machine_type = "A1".to_owned();
-        /* 原位 (0,0) ⇒ 塔框从 2.96 起，压进 10mm 边缘带 */
         ir.wiping.wiper_x = 0.0;
         ir.wiping.wiper_y = 0.0;
-        let r = detect_tower_collision(&lines(&["G1 X200 Y200 E0.5"]), &ir);
-        assert!(r.has_collision, "贴边的塔要报出来");
-        assert_eq!(r.conflict_count, 1);
-        let facts = r.facts(&ir);
+        let ok = detect_tower_collision(&lines(&["G1 X200 Y200 E0.5"]), &ir);
+        assert!(!ok.has_collision, "贴边但仍整块在打印范围内，不该报冲突");
+
+        ir.wiping.wiper_x = -1.0;
+        let bad = detect_tower_collision(&lines(&["G1 X200 Y200 E0.5"]), &ir);
+        assert!(bad.has_collision, "塔框出界要报出来");
+        assert_eq!(bad.conflict_count, 1);
+        let facts = bad.facts(&ir);
         assert_eq!(facts.kind, "forbidden");
-        assert!(
-            facts.required_move_x > 0.0 && facts.required_move_y > 0.0,
-            "要往里推：x={} y={}",
-            facts.required_move_x,
-            facts.required_move_y
-        );
+        assert!(facts.required_move_x > 0.0, "要往里推：{}", facts.required_move_x);
     }
 
     /// 板子被模型占满 ⇒ 摆不下 ⇒ 明确说"没有"（由上层改口让用户自己动手）。

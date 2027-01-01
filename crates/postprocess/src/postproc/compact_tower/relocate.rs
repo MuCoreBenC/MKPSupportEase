@@ -1,7 +1,7 @@
 //! 紧凑塔的安全挪位搜索（只读，不改 IR）。
 //!
 //! 候选必须同时满足：
-//! 1. 原版摆放约束：塔框整块在 `可摆放区`（打印区扣 `edgeZone`）、不压占用格、
+//! 1. 原版摆放约束：塔框整块在 `可摆放区`（打印范围）、不压占用格、
 //!    不与机型禁区相交；
 //! 2. 与复检同一个严格净空判据（[`state_collides_at`]，内部共用 `cell_threshold`），
 //!    含 A 系列分层轮廓 / P 系列整床 20mm / 旧单档规则。
@@ -226,23 +226,7 @@ pub fn search_safe_positions(
     deduped
 }
 
-fn placement_bed(ir: &Ir, bed: &Box4) -> Box4 {
-    let e = if ir.machine.machine_type.is_empty() {
-        0.0
-    } else {
-        crate::postproc::machine_dims::get_machine_dimensions(&ir.machine.machine_type).edge_zone
-    };
-    if e.is_nan() || e <= 0.0 {
-        return *bed;
-    }
-    let mut b = *bed;
-    if b.x_max - b.x_min > 2.0 * e {
-        b.x_min += e;
-        b.x_max -= e;
-    }
-    if b.y_max - b.y_min > 2.0 * e {
-        b.y_min += e;
-        b.y_max -= e;
-    }
-    b
+/// 可摆放区 = 打印范围本身；塔可贴边，不收 `edgeZone`（与检测 / 自动摆塔同口径）。
+fn placement_bed(_ir: &Ir, bed: &Box4) -> Box4 {
+    *bed
 }

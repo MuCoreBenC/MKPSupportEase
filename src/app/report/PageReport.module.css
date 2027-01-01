@@ -761,6 +761,18 @@
 }
 
 /*
+ * 报告页底部「切片文件」行发起原生拖拽时，按下到松手这阵给 <body> 挂
+ * data-file-drag，把正文整块临时压回禁选：本行自己已是 user-select: none，
+ * 但从它按下会顺着祖先（就是这块显式 text 的 .main）起选，拖成一片蓝。
+ * 不靠在 pointerdown 上 preventDefault() —— 那会干扰 macOS 合成拖拽事件。
+ * 标准与 -webkit- 两份都写（见 global.css 的拖选说明）。
+ */
+:global(body[data-file-drag='true']) .main {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/*
  * 详情正文（页签 + 面板）换一条时怎么走（2026-12-06）。
  *
  * 本地读一份 `_meta.json` 只隔一两帧，骨架立不住、只会闪一下（作者：

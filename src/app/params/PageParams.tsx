@@ -62,6 +62,13 @@ import { paramFieldCapabilityOf } from './paramCapability'
 import Icon from '../shell/icons'
 import TowerMap from './TowerMap'
 import type { TowerCoreProps } from './TowerCoreSvg'
+import {
+  TOWER_BODY_MM,
+  TOWER_CORE_PX,
+  towerMaxExpandOf,
+  towerNumOf,
+  towerSizeOf,
+} from './towerGeometry'
 import { invalidNumberText, useParams, valueText } from './useParams'
 import type { HistoryEntry, ParamDef } from './useParams'
 /* 两态框架那两颗按钮的词 —— 与「编辑文件」/「参数对比台」**同一个源**（作者要的"三处同一句话"） */
@@ -139,17 +146,6 @@ interface ShownCard {
   fields: ParamDef[]
 }
 
-/** 塔体固定 19.58mm —— 参考程序的原值；包围盒 = 塔体 + 外围结构最大扩展量 × 2 */
-const TOWER_BODY_MM = 19.58
-/** 塔身画布固定画成 44px，mm → px 的比例由它定（TowerCoreSvg 的既定尺寸） */
-const TOWER_CORE_PX = 44
-
-/** TOML 原文 → 数字。空着 / 不是数时给一个安全的默认，别让 NaN 进几何 */
-function towerNumOf(raw: string, fallback: number): number {
-  const n = Number(raw)
-  return Number.isFinite(n) ? n : fallback
-}
-
 /**
  * 造「擦料塔位置与打印」卡的塔地图槽位（ParamCard 的 `tower` prop）。
  *
@@ -192,9 +188,7 @@ function towerSlotOf(
   const ribWidthMm = Math.max(0, towerNumOf(u.valueOf('wiping.rib_width'), 0))
   const ribExtraLengthMm = Math.max(0, towerNumOf(u.valueOf('wiping.rib_extra_length'), 0))
   const ribFilletWall = u.valueOf('wiping.rib_fillet_wall') === 'true'
-  const sheathExpand = Math.max(0, towerNumOf(u.valueOf('wiping.sheath_base_expand'), 5))
-  const ribExpand = ribExtraLengthMm / Math.SQRT2 + ribWidthMm / (2 * Math.SQRT2)
-  const maxExpand = Math.max(sheathExpand, ribExpand)
+  const maxExpand = towerMaxExpandOf(u.valueOf)
   const vm = TOWER_CORE_PX / TOWER_BODY_MM
 
   const core: TowerCoreProps = {
@@ -221,7 +215,7 @@ function towerSlotOf(
         bedW={width}
         bedD={depth}
         edgeZone={edgeZone}
-        towerSize={TOWER_BODY_MM + maxExpand * 2}
+        towerSize={towerSizeOf(maxExpand)}
         x={towerNumOf(u.valueOf(xDef.key), 0)}
         y={towerNumOf(u.valueOf(yDef.key), 0)}
         savedX={towerNumOf(u.savedValueOf(xDef.key), 0)}
