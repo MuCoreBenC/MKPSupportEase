@@ -551,13 +551,130 @@ const K_LABEL: Record<'left' | 'top' | 'width' | 'height', string> = {
 }
 const K_KEYS = ['left', 'top', 'width', 'height'] as const
 
-/** 「框的样子」那三格：变量名与缺省值**与客户端逐字一致**（见 `.module.css` 头注） */
+/** 「框的样子」那四格：变量名与缺省值**与客户端逐字一致**（见 `.module.css` 头注） */
 const STYLE_KEYS = [
   { key: 'radius', label: '圆角', def: 8 },
   { key: 'stroke', label: '线宽', def: 2 },
   { key: 'badge', label: '编号大小', def: 18 },
   { key: 'labelSize', label: '框文字大小', def: 8.5 },
 ] as const
+
+type StyleKey = (typeof STYLE_KEYS)[number]['key']
+
+/** 一套完整的框样式（缺省的项也补齐）：样式配置按它存、比、套用 */
+type FullStyle = { [K in StyleKey]: number } & { labelPos: AnnoLabelPos }
+
+/** 框旁文字位置的缺省（与源稿 `labelPos` 缺省一致） */
+const STYLE_DEFAULT_LABEL_POS: AnnoLabelPos = 'top'
+/** 样式值上限（px，与后端校验同一条边界） */
+const STYLE_MAX = 400
+
+/** 框的生效样式：没设的项补上站点缺省 */
+function fullStyleOf(style: AnnoStyle | undefined): FullStyle {
+  const out = { labelPos: style?.labelPos ?? STYLE_DEFAULT_LABEL_POS } as FullStyle
+  for (const { key, def } of STYLE_KEYS) out[key] = style?.[key] ?? def
+  return out
+}
+
+const DEFAULT_FULL_STYLE = fullStyleOf(undefined)
+
+/** 完整样式 → 源稿里的 `style`（只写与缺省不同的项；全都缺省 = 不带 style） */
+function compactStyle(full: FullStyle): AnnoStyle | undefined {
+  const out: AnnoStyle = {}
+  for (const { key, def } of STYLE_KEYS) {
+    if (full[key] !== def) out[key] = full[key]
+  }
+  if (full.labelPos !== STYLE_DEFAULT_LABEL_POS) out.labelPos = full.labelPos
+  return Object.keys(out).length === 0 ? undefined : out
+}
+
+const sameFullStyle = (a: FullStyle, b: FullStyle) =>
+  a.radius === b.radius &&
+  a.stroke === b.stroke &&
+  a.badge === b.badge &&
+  a.labelSize === b.labelSize &&
+  a.labelPos === b.labelPos
+
+/** 配置下拉里那行摘要：圆角 / 线宽 / 编号大小 / 框文字大小 */
+const styleNote = (s: FullStyle) => `${s.radius} / ${s.stroke} / ${s.badge} / ${s.labelSize}`
+
+/* ---------- 样式配置（本机存几套；选中即套给当前框，新框也沿用） ---------- */
+
+const STYLE_STORE_KEY = 'mkp.wb.annotateStyles'
+/** 配置名的长度上限 */
+const STYLE_NAME_MAX = 24
+
+interface StylePreset {
+  id: string
+  name: string
+  style: FullStyle
+}
+
+interface StyleBook {
+  presets: StylePreset[]
+  /** 新画的框默认用哪一份；`null` = 站点缺省 */
+  activeId: string | null
+}
+
+const isStyleNum = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= STYLE_MAX
+
+const isLabelPos = (v: unknown): v is AnnoLabelPos =>
+  v === 'top' || v === 'right' || v === 'bottom' || v === 'left'
+
+/** 读本机那几套样式配置（坏值当没有，与 `readStore` 同一条规矩） */
+function readStyleBook(): StyleBook {
+  try {
+    const raw = localStorage.getItem(STYLE_STORE_KEY)
+    const o: unknown = raw ? JSON.parse(raw) : null
+    if (o === null || typeof o !== 'object') return { presets: [], activeId: null }
+    const rec = o as Record<string, unknown>
+    const presets: StylePreset[] = []
+    const used = new Set<string>()
+    if (Array.isArray(rec.presets)) {
+      for (const row of rec.presets) {
+        if (row === null || typeof row !== 'object') continue
+        const p = row as Record<string, unknown>
+        const id = typeof p.id === 'string' ? p.id.trim() : ''
+        const name = typeof p.name === 'string' ? p.name.trim() : ''
+        if (id === '' || name === '' || used.has(id)) continue
+        const rawStyle = (p.style !== null && typeof p.style === 'object' ? p.style : {}) as Record<
+          string,
+          unknown
+        >
+        const style = {} as FullStyle
+        let ok = true
+        for (const { key } of STYLE_KEYS) {
+          const v = rawStyle[key]
+          if (!isStyleNum(v)) {
+            ok = false
+            break
+          }
+          style[key] = v
+        }
+        if (!ok || !isLabelPos(rawStyle.labelPos)) continue
+        style.labelPos = rawStyle.labelPos
+        used.add(id)
+        presets.push({ id, name, style })
+      }
+    }
+    const activeId =
+      typeof rec.activeId === 'string' && presets.some((p) => p.id === rec.activeId)
+        ? rec.activeId
+        : null
+    return { presets, activeId }
+  } catch {
+    return { presets: [], activeId: null }
+  }
+}
+
+function writeStyleBook(book: StyleBook) {
+  try {
+    localStorage.setItem(STYLE_STORE_KEY, JSON.stringify(book))
+  } catch {
+    /* 隐私模式 / 配额满：记不住不算错误 */
+  }
+}
 
 /** 一个框的样式 → CSS 变量（缺省的就不写，交给 CSS 里的 `var(…, 默认)`） */
 function styleVars(style: AnnoStyle | undefined): CSSProperties {
@@ -700,6 +817,13 @@ export default function AnnotatePage() {
   const [copyTarget, setCopyTarget] = useState<CopyTarget | null>(null)
   /** 「导出／导入（给开发用）」那一行展不展开（默认收起 —— 作者「我不理解，我不知道怎么用」） */
   const [ioOpen, setIoOpen] = useState(false)
+  /** 样式配置：本机存几套，选中即套给当前框，新框也沿用（`activeId` = 新框默认） */
+  const [styleBook, setStyleBook] = useState<StyleBook>(() => readStyleBook())
+  /** 「存为配置」那一行展开着没 */
+  const [styleSaveOpen, setStyleSaveOpen] = useState(false)
+  const [styleName, setStyleName] = useState('')
+  /** 删除配置要再点一次（防误删） */
+  const [styleDelArmed, setStyleDelArmed] = useState(false)
 
   const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null)
   const wrapRef = useRef<HTMLDivElement | null>(null)
@@ -1520,6 +1644,134 @@ export default function AnnotatePage() {
     discard,
   })
 
+  /* ---------- 样式配置：选一套套给当前框，新框也沿用 ---------- */
+
+  const activeStyle = styleBook.presets.find((p) => p.id === styleBook.activeId)?.style ?? null
+
+  const putStyleBook = (next: StyleBook) => {
+    setStyleBook(next)
+    writeStyleBook(next)
+  }
+
+  /** 新画的框带哪份样式：跟着当前配置走；站点缺省就不写 `style` */
+  const newMarkStyle = (): Pick<Mark, 'style'> => {
+    if (activeStyle === null) return {}
+    const compact = compactStyle(activeStyle)
+    return compact === undefined ? {} : { style: { ...compact } }
+  }
+
+  /** 把一份完整样式套给选中的框（入撤销栈；本来就一致就不动） */
+  const applyStyleToSelected = (full: FullStyle): boolean => {
+    const m = marks.find((b) => b.id === sel)
+    if (m === undefined || sameFullStyle(fullStyleOf(m.style), full)) return false
+    const compact = compactStyle(full)
+    commit({ marks, texts })
+    setMarks(
+      marks.map((b) => {
+        if (b.id !== m.id) return b
+        const next: Mark = { ...b }
+        if (compact === undefined) delete next.style
+        else next.style = { ...compact }
+        return next
+      }),
+    )
+    return true
+  }
+
+  /** 下拉里选一套配置：套给当前框，并记成新框默认 */
+  const pickStylePreset = (id: string) => {
+    if (id === 'custom') return
+    setStyleDelArmed(false)
+    if (id === 'default') {
+      putStyleBook({ ...styleBook, activeId: null })
+      if (applyStyleToSelected(DEFAULT_FULL_STYLE)) toasts.push('已套用默认样式。')
+      return
+    }
+    const p = styleBook.presets.find((x) => x.id === id)
+    if (p === undefined) return
+    putStyleBook({ ...styleBook, activeId: p.id })
+    if (applyStyleToSelected(p.style)) toasts.push(`已套用样式「${p.name}」。`)
+  }
+
+  /** 把当前框的样式套给图里每个框（隐藏的框也套） */
+  const applyStyleToAll = () => {
+    const cur = marks.find((b) => b.id === sel)
+    if (cur === undefined) return
+    const full = fullStyleOf(cur.style)
+    const compact = compactStyle(full)
+    let changed = false
+    const next = marks.map((m) => {
+      if (sameFullStyle(fullStyleOf(m.style), full)) return m
+      changed = true
+      const row: Mark = { ...m }
+      if (compact === undefined) delete row.style
+      else row.style = { ...compact }
+      return row
+    })
+    if (!changed) {
+      toasts.push('每个框都已经是这份样式。')
+      return
+    }
+    commit({ marks, texts })
+    setMarks(next)
+    toasts.push(`已套给全部框（${marks.length} 个）。`)
+  }
+
+  /** 打开「存为配置」：默认给一个不重名的「样式 N」 */
+  const openStyleSave = () => {
+    if (sel === null) return
+    const names = new Set(styleBook.presets.map((p) => p.name))
+    let n = styleBook.presets.length + 1
+    while (names.has(`样式 ${n}`)) n += 1
+    setStyleName(`样式 ${n}`)
+    setStyleSaveOpen(true)
+    setStyleDelArmed(false)
+  }
+
+  /** 把当前框的生效样式存成配置；同名就覆盖那一份 */
+  const confirmStyleSave = () => {
+    const cur = marks.find((b) => b.id === sel)
+    if (cur === undefined) return
+    const name = styleName.trim().slice(0, STYLE_NAME_MAX)
+    if (name === '') {
+      toasts.push('配置名不能为空。')
+      return
+    }
+    const full = fullStyleOf(cur.style)
+    const same = styleBook.presets.find((p) => p.name === name)
+    const preset: StylePreset =
+      same === undefined
+        ? {
+            id: `st${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+            name,
+            style: full,
+          }
+        : { ...same, name, style: full }
+    const presets =
+      same === undefined
+        ? [...styleBook.presets, preset]
+        : styleBook.presets.map((p) => (p.id === same.id ? preset : p))
+    putStyleBook({ presets, activeId: preset.id })
+    setStyleSaveOpen(false)
+    toasts.push(same === undefined ? `已存样式「${name}」。` : `已更新样式「${name}」。`)
+  }
+
+  /** 删掉当前配置（两步确认）；已经套出去的框保留原样 */
+  const removeStylePreset = () => {
+    const active = styleBook.presets.find((p) => p.id === styleBook.activeId)
+    if (active === undefined) return
+    if (!styleDelArmed) {
+      setStyleDelArmed(true)
+      return
+    }
+    putStyleBook({
+      presets: styleBook.presets.filter((p) => p.id !== active.id),
+      activeId: null,
+    })
+    setStyleDelArmed(false)
+    toasts.push(`已删掉样式「${active.name}」。`)
+  }
+
   /* ---------- 拖动 ---------- */
 
   const snapPx = useCallback((v: number) => (snapRef.current ? Math.round(v / GRID) * GRID : Math.round(v)), [])
@@ -1617,6 +1869,7 @@ export default function AnnotatePage() {
       note: '',
       label: '',
       off: false,
+      ...newMarkStyle(),
     }
     /* ★ `created: false` ⇒ 这会儿还**没进 `marks`**；拖过阈值才落笔 */
     dragRef.current = {
@@ -1722,6 +1975,7 @@ export default function AnnotatePage() {
       note: '',
       label: '',
       off: false,
+      ...newMarkStyle(),
     }
     commit({ marks, texts })
     setMarks([...marks, fresh])
@@ -2029,6 +2283,34 @@ export default function AnnotatePage() {
 
   const selMark = marks.find((m) => m.id === sel) ?? null
   const selTextMark = texts.find((t) => t.id === selText) ?? null
+  /*
+   * 样式配置下拉显示什么：跟着**当前选中框的生效样式**走 —— 对上哪一份配置就显示哪份，
+   * 对不上任何一份显示「自定义」；缺省的显示「默认」。
+   */
+  const activePreset = styleBook.presets.find((p) => p.id === styleBook.activeId) ?? null
+  const selFull = selMark === null ? null : fullStyleOf(selMark.style)
+  let presetValue = 'default'
+  if (selFull !== null) {
+    const hit =
+      activePreset !== null && sameFullStyle(activePreset.style, selFull)
+        ? activePreset
+        : styleBook.presets.find((p) => sameFullStyle(p.style, selFull))
+    presetValue =
+      hit !== undefined
+        ? hit.id
+        : sameFullStyle(selFull, DEFAULT_FULL_STYLE)
+          ? 'default'
+          : 'custom'
+  }
+  const styleChoices = [
+    { value: 'default', label: '默认', note: styleNote(DEFAULT_FULL_STYLE) },
+    ...styleBook.presets.map((p) => ({
+      value: p.id,
+      label: p.name,
+      note: styleNote(p.style),
+    })),
+    ...(presetValue === 'custom' ? [{ value: 'custom', label: '自定义' }] : []),
+  ]
   const selPx = selMark !== null && src !== null ? pxOf(selMark, src.w, src.h) : null
   /* 面板那四个格按 left/top/width/height 排，`pxOf` 给的是 x/y/w/h —— 这里对一次名 */
   const selVal = selPx === null ? null : { left: selPx.x, top: selPx.y, width: selPx.w, height: selPx.h }
@@ -2935,6 +3217,90 @@ export default function AnnotatePage() {
                       />
                     </label>
                   ))}
+                </div>
+                <div className={s.styleBox}>
+                  <div
+                    className={s.styleLine}
+                    title="选一套配置就套给这个框，新画的框也沿用。"
+                  >
+                    <span className={s.numLbl}>样式配置</span>
+                    <SelectField
+                      label="样式配置"
+                      size="sm"
+                      value={presetValue}
+                      options={styleChoices}
+                      onChange={pickStylePreset}
+                    />
+                    <span className={c.grow} />
+                    <button
+                      type="button"
+                      className={`${c.btn} ${c.btnSm}`}
+                      onClick={openStyleSave}
+                      title="把当前框的样式存成一份配置。"
+                    >
+                      存为…
+                    </button>
+                  </div>
+                  {styleSaveOpen && (
+                    <div className={s.styleLine}>
+                      <input
+                        className={`${c.inp} ${s.styleName}`}
+                        autoFocus
+                        maxLength={STYLE_NAME_MAX}
+                        value={styleName}
+                        placeholder="配置名"
+                        onChange={(e) => setStyleName(e.target.value)}
+                        onKeyDown={(e) => {
+                          e.stopPropagation()
+                          if (e.key === 'Enter') confirmStyleSave()
+                          if (e.key === 'Escape') setStyleSaveOpen(false)
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className={`${c.btn} ${c.btnSm} ${c.btnPrimary}`}
+                        onClick={confirmStyleSave}
+                      >
+                        保存
+                      </button>
+                      <button
+                        type="button"
+                        className={`${c.btn} ${c.btnSm}`}
+                        onClick={() => setStyleSaveOpen(false)}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  )}
+                  <div className={s.styleLine}>
+                    <button
+                      type="button"
+                      className={`${c.btn} ${c.btnSm}`}
+                      disabled={marks.length === 0}
+                      onClick={applyStyleToAll}
+                      title="把这个框的样式套给图里每个框。"
+                    >
+                      套给全部
+                    </button>
+                    {activePreset !== null && (
+                      <button
+                        type="button"
+                        className={`${c.btn} ${c.btnSm}`}
+                        onClick={removeStylePreset}
+                        title={
+                          styleDelArmed
+                            ? `再点一次删掉「${activePreset.name}」。`
+                            : `删掉「${activePreset.name}」，已套用的框不变。`
+                        }
+                      >
+                        {styleDelArmed ? '确认删除' : '删除'}
+                      </button>
+                    )}
+                    <span className={c.grow} />
+                    <span className={s.dim}>
+                      {activePreset === null ? '新框用默认' : '新框沿用配置'}
+                    </span>
+                  </div>
                 </div>
               </>
             )}

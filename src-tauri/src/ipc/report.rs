@@ -69,7 +69,7 @@ use postprocess::diag::messages;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::error::AppError;
 
@@ -1398,6 +1398,68 @@ pub async fn reveal_report_source(
     })
 }
 
+/// **把归档里的一份 gcode 交给系统发起拖拽**（报告页底部文件清单）。
+///
+/// 只有原始文件与处理后的文件能拖（`original` / `processed`）—— 这两份才是能
+/// 拖进 BBS 的 gcode；`meta` 等其余几份照实拒绝。
+///
+/// 闸门与 [`reveal_report_source`] 同一条：前端只给 `id + kind`，路径由后端从
+/// 归档树里算并核对在盘，不接受任意路径；只读，不改任何状态。`dark` 只决定系统
+/// 拖拽预览卡片的配色（浅色 / 深色模式各一套），不影响路径与落点。
+#[tauri::command]
+pub async fn start_report_file_drag(
+    window: WebviewWindow,
+    app: AppHandle,
+    id: String,
+    kind: String,
+    dark: bool,
+) -> Result<(), AppError> {
+    traced("startReportFileDrag", |_| {
+        check_id(&id)?;
+        let root = history_root(&app)?;
+        let (day_dir, meta_path) = record_paths(&root, &id)?;
+        let target = drag_target(&day_dir, &id, &kind)?;
+        /* 拖影卡片文字：种类短词（原始文件 / 处理后文件）+ 导出时的完整文件名 */
+        let label = match kind.as_str() {
+            "original" => messages::text("ui.ipc.report.drag_label.original", &[]),
+            "processed" => messages::text("ui.ipc.report.drag_label.processed", &[]),
+            _ => unreachable!("drag_target only allows original / processed"),
+        };
+        let base = export_base(&id, model_name_of(&meta_path).as_deref());
+        /* drag_target 已确认 kind 只可能是 original / processed，后缀取不到时退回空串 */
+        let name = format!("{base}{}", drag_suffix(&kind).unwrap_or_default());
+        crate::native_drag::drag_file(&window, &target, &label, &name, dark)
+    })
+}
+
+/// 能拖出去的那两份 gcode（`kind` → 归档后缀）。
+fn drag_suffix(kind: &str) -> Option<&'static str> {
+    match kind {
+        "original" => Some("_original.gcode"),
+        "processed" => Some(".gcode"),
+        _ => None,
+    }
+}
+
+/// `id + kind` → 盘上那一份（[`start_report_file_drag`] 的判据核，纯函数便于单测）。
+fn drag_target(day_dir: &Path, id: &str, kind: &str) -> Result<PathBuf, AppError> {
+    let suffix = drag_suffix(kind).ok_or_else(|| {
+        AppError::invalid_argument(messages::text("ui.ipc.report.drag_kind", &[("kind", kind)]))
+    })?;
+    let target = day_dir.join(format!("{id}{suffix}"));
+    if !target.is_file() {
+        return Err(AppError::not_found(messages::text(
+            "ui.ipc.report.147",
+            &[("name", &target.display().to_string())],
+        ))
+        .with_detail(::postprocess::diag::messages::text(
+            "ui.ipc.report.why_expected_path",
+            &[("path", &target.display().to_string())],
+        )));
+    }
+    Ok(target)
+}
+
 /// `kind`（机器名）→ 归档里的后缀。只认 [`EXPORT_PARTS`] 那三个。
 fn export_suffix(kind: &str) -> Option<&'static str> {
     EXPORT_PARTS
@@ -2456,5 +2518,28 @@ mod tests {
             None,
             "紧邻上一次是别的预设 ⇒ 当前视为这份预设的第一次"
         );
+    }
+
+    /// 拖出去只放行 原始 / 处理后 两份 gcode；其余 kind（meta / kernelSrc / diag /
+    /// 随便一串）一律拒绝。
+    #[test]
+    fn only_gcode_kinds_can_be_dragged_out() {
+        assert_eq!(drag_suffix("original"), Some("_original.gcode"));
+        assert_eq!(drag_suffix("processed"), Some(".gcode"));
+        for bad in ["meta", "kernelSrc", "diag", "", "foo"] {
+            assert!(drag_suffix(bad).is_none(), "不该放行 {bad:?}");
+        }
+    }
+
+    /// 盘上没有那一份 ⇒ 报找不到（不假装文件在）；真在 ⇒ 给归档里那一份的路径。
+    #[test]
+    fn drag_target_requires_the_file_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = "25080.0_20260913_001909";
+        assert!(drag_target(dir.path(), id, "processed").is_err());
+        std::fs::write(dir.path().join(format!("{id}.gcode")), "gcode").unwrap();
+        let got = drag_target(dir.path(), id, "processed").unwrap();
+        assert_eq!(got, dir.path().join(format!("{id}.gcode")));
+        assert!(drag_target(dir.path(), id, "original").is_err());
     }
 }

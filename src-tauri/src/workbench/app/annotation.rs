@@ -354,15 +354,8 @@ fn write_doc(root: &Path, doc: &AnnoDoc) -> Result<(), AppError> {
     atomic_write_json(&file, doc)
 }
 
-/// 写之前把这份标注从头到脚看一遍 —— **坏值拒绝，不写下去**
-/// （入库的东西宁可不写，也不能留一份"看着有、其实读不了"的）
+/// 入库前的完整校验：池子里那一份先要有身份（id / 名字），再查内容。
 fn check(doc: &AnnoDoc) -> Result<(), AppError> {
-    if doc.anno_schema != ANNO_SCHEMA {
-        return Err(
-            AppError::invalid_argument(format!("标注格式代次不认：{}", doc.anno_schema))
-                .with_detail(format!("这一版只认 {ANNO_SCHEMA}")),
-        );
-    }
     if doc.id.trim().is_empty() || doc.name.trim().is_empty() {
         return Err(AppError::invalid_argument("标注没写 id 或名字"));
     }
@@ -371,6 +364,20 @@ fn check(doc: &AnnoDoc) -> Result<(), AppError> {
             "标注 id 不能带路径分隔符或首尾空白：{}",
             doc.id
         )));
+    }
+    check_content(doc)
+}
+
+/// 内容校验（格式代次 / 尺寸 / 引用 / 框 / 文字）：不含池子身份 `id` / `name`。
+///
+/// 预览的临时标注还没入库、也不会写盘（`wb_anno_render`）⇒ 不必先有身份；
+/// 保存走 [`check`]，身份由 `wb_anno_write` 分配并一起校验。
+fn check_content(doc: &AnnoDoc) -> Result<(), AppError> {
+    if doc.anno_schema != ANNO_SCHEMA {
+        return Err(
+            AppError::invalid_argument(format!("标注格式代次不认：{}", doc.anno_schema))
+                .with_detail(format!("这一版只认 {ANNO_SCHEMA}")),
+        );
     }
     if doc.size.w == 0 || doc.size.h == 0 {
         return Err(AppError::invalid_argument("标注没记图的尺寸"));
@@ -602,8 +609,9 @@ pub fn wb_anno_render(
                 ctx.presets.assets.get(&asset_id).ok_or_else(|| {
                     AppError::not_found(format!("台账里没有这条资产：{asset_id}"))
                 })?;
-            /* 预览也要过一遍校验 —— 免得给一张框飘出画布的"预览照" */
-            check(&doc)?;
+            /* 预览也要过一遍内容校验 —— 免得给一张框飘出画布的"预览照"。
+             * 还没保存的新标注没有 id / name（不落盘），预览不靠它们，走内容校验即可 */
+            check_content(&doc)?;
             /* ★ `root` 从**已经借到的** `ctx` 里取（`render_one` 自己不再 `with_ctx`，见它的头注） */
             let root = ctx
                 .presets
@@ -1086,6 +1094,23 @@ mod tests {
             size: Some(12.0),
         }];
         assert!(check(&bad_text).is_err(), "空文字要拒");
+    }
+
+    /// 未保存的新标注（没有 id / 名字）也能过预览的内容校验；内容坏了照拒；
+    /// 入库那道 `check` 仍然要身份字段。
+    #[test]
+    fn preview_content_check_does_not_need_pool_identity() {
+        let mut fresh = doc_of(vec![mark(1, 10.0, 10.0, 5.0, 5.0)]);
+        fresh.id = String::new();
+        fresh.name = String::new();
+        assert!(check(&fresh).is_err(), "入库仍要 id / 名字");
+        assert!(
+            check_content(&fresh).is_ok(),
+            "预览还没入库，不该被身份字段挡住"
+        );
+
+        fresh.marks.push(mark(1, 20.0, 20.0, 5.0, 5.0));
+        assert!(check_content(&fresh).is_err(), "预览仍要过内容校验");
     }
 
     /// ★★★ **渲成品图不许自己再借一次 ctx**（2026-10-16 作者实测「一点生成预览就卡住转圈」）。

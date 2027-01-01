@@ -630,6 +630,9 @@ export const bridgeApi: MkpApi = {
     call('revealReportExportDir', 'reveal_report_export_dir', { dir }),
   revealReportSource: (id, kind) =>
     call('revealReportSource', 'reveal_report_source', { id, kind }),
+  /* 报告页底部文件清单：把原始 / 处理后那份 gcode 交给系统拖出去（只给 id + kind + 深浅色） */
+  startReportFileDrag: (id, kind, dark) =>
+    call('startReportFileDrag', 'start_report_file_drag', { id, kind, dark }),
   /* 「文件与校验」三行那颗「打开位置」：只给 id + role，路径由后端从记录里读 */
   revealReportPath: (id, role) =>
     call('revealReportPath', 'reveal_report_path', { id, role }),

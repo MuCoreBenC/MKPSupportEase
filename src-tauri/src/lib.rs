@@ -53,6 +53,8 @@ pub mod legacy;
 /// 落点 `<用户根>/gcode_history/<日期>/` —— 报告页的数据源（见 [`archive`] 模块头）。
 /// 写盘日志的字段拼装（两档共用；工作台的值类日志复用它的 `FieldChange`）
 pub mod logfmt;
+/// 把归档文件交给系统拖出去（Windows OLE / macOS AppKit），报告页底部文件清单用。
+mod native_drag;
 /// 系统通知（2026-10-17）：设置页「处理完成发送系统通知」那一格的真实现。
 pub mod notify;
 pub mod obs;
@@ -318,6 +320,33 @@ pub fn run(_boot: boot::Runtime) {
         .manage(hook_ui::HookSlot(view))
         .setup(move |app| {
             let handle = app.handle().clone();
+
+            /* dev 诊断（v3 对照，全部默认关闭、只读环境变量）：
+               - MKPSE_DRAG_EMBED_TEST=<gcode 路径>：在进程里另开拖拽测试窗；
+                 MKPSE_DRAG_EMBED_MAIN=1 建主线程，MKPSE_DRAG_EMBED_CHILD=1 建成 Tauri
+                 主窗口的 WS_CHILD 子窗口（E-child，WM_LBUTTONDOWN 同步走 run_drag）；
+               - MKPSE_DRAG_WEBVIEW_ALLOW_EXTERNAL_DROP=0：把主 webview 的
+                 AllowExternalDrop 临时设为 false（E-webview-odt，只改这一个属性）。 */
+            #[cfg(all(
+                target_os = "windows",
+                debug_assertions,
+                not(feature = "workbench")
+            ))]
+            {
+                if let Ok(test_path) = std::env::var("MKPSE_DRAG_EMBED_TEST") {
+                    let root = handle
+                        .get_webview_window("main")
+                        .and_then(|w| w.hwnd().ok())
+                        .map(|h| h.0 as isize);
+                    native_drag::spawn_embedded_test_window(
+                        std::path::PathBuf::from(test_path),
+                        root,
+                    );
+                }
+                if let Some(win) = handle.get_webview_window("main") {
+                    native_drag::apply_allow_external_drop_experiment(&win);
+                }
+            }
 
             /* 数据根：建不出来也继续，日志目录随之退到 stderr。
             把路径打出来是刻意的 —— 出问题时第一句要问的就是"它在找哪个目录" */
@@ -756,6 +785,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::report::reveal_report_source,
         // 「文件与校验」三行那颗「打开位置」：输入 / 输出 / 预设，路径由后端从记录里读
         ipc::report::reveal_report_path,
+        // 报告页底部文件清单：把原始 / 处理后那份 gcode 交给系统发起拖拽（只收 id + kind）
+        ipc::report::start_report_file_drag,
         ipc::catalog::get_active_preset,
         ipc::catalog::check_active_preset_support,
         ipc::catalog::apply_active_preset,
@@ -1011,6 +1042,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::report::reveal_report_export_dir,
         ipc::report::reveal_report_source,
         ipc::report::reveal_report_path,
+        ipc::report::start_report_file_drag,
         ipc::catalog::get_active_preset,
         ipc::catalog::check_active_preset_support,
         ipc::catalog::apply_active_preset,

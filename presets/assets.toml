@@ -622,6 +622,72 @@ path = 'guides/calib-z-xy-params.frame.webp'
 variants = ['guides/calib-z-xy-params.compressed.webp']
 delivery = 'bundled'
 
+# ---- 后处理操作引导新截图（2027-01） ----
+#
+# 一组新的操作步骤引导图：1 复制脚本 → 2 粘贴 → 3 打印 → 4 打开空驶查看（5–10 续图）。
+# 1复制脚本 已在标注台标注并渲出成品（`.rendered.webp`），原图列在 variants；其余为原图直用。
+
+[[assets]]
+id = 'guide-postproc-01-copy-script'
+type = 'guide'
+name = '01 复制脚本'
+path = 'guides/1复制脚本.rendered.webp'
+variants = ['guides/1复制脚本.png']
+
+[[assets]]
+id = 'guide-postproc-02-paste'
+type = 'guide'
+name = '02 粘贴'
+path = 'guides/2粘贴.png'
+
+[[assets]]
+id = 'guide-postproc-03-print'
+type = 'guide'
+name = '03 打印'
+path = 'guides/3打印.png'
+
+[[assets]]
+id = 'guide-postproc-04-open-idle'
+type = 'guide'
+name = '04 打开空驶查看'
+path = 'guides/4打开空驶查看.png'
+
+[[assets]]
+id = 'guide-postproc-05'
+type = 'guide'
+name = '05'
+path = 'guides/5.jpeg'
+
+[[assets]]
+id = 'guide-postproc-06'
+type = 'guide'
+name = '06'
+path = 'guides/6.png'
+
+[[assets]]
+id = 'guide-postproc-07'
+type = 'guide'
+name = '07'
+path = 'guides/7.jpg'
+
+[[assets]]
+id = 'guide-postproc-08'
+type = 'guide'
+name = '08'
+path = 'guides/8.png'
+
+[[assets]]
+id = 'guide-postproc-09'
+type = 'guide'
+name = '09'
+path = 'guides/9.jpeg'
+
+[[assets]]
+id = 'guide-postproc-10'
+type = 'guide'
+name = '10'
+path = 'guides/10.jpeg'
+
 [[groups]]
 id = 'open-with'
 name = '打开方式引导'

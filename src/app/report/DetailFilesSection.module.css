@@ -1,0 +1,211 @@
+/* 报告详情底部「切片文件」清单 —— 两行定高，任何状态都不抖一个像素。 */
+
+/* 清单上方那行常驻小字：六点把手图标 + 「按住文件行拖入 BBS」，不用悬停去猜 */
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0 2px;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--text-3);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.hintIcon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+ * 行高与导出框 `.fileItem` 同一套公式，并写死成固定高度：
+ *   上下内衬 10px×2 + 文件名行 1.5×--fs-body + 间隔 2px + 副行 1.5×--fs-label + 分隔线 1px。
+ * 内容多了少了、路径有没有、按钮按没按，行盒都取这个高度。
+ */
+.row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: calc(
+    21px + var(--fs-body) * 1.5 + 2px + var(--fs-label) * 1.5
+  );
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  transition: background-color 0.12s ease;
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+/* 能拖的行：悬停亮底色、按住加深并换成抓取手势 —— 一眼看出「这一行能按住拖走」 */
+.row[data-live]:hover {
+  background: var(--accent-soft);
+}
+
+.row[data-live]:active {
+  cursor: grabbing;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* 原生拖拽进行中：这一行留在原地淡下去，表示正被拖出去 */
+.row[data-dragging] {
+  background: var(--accent-soft);
+  opacity: 0.55;
+}
+
+.row[data-loading],
+.row[data-missing] {
+  cursor: default;
+}
+
+/* 六点拖拽把手：平时压暗，悬停/按住时亮成主题色 */
+.grip {
+  flex-shrink: 0;
+  width: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  opacity: 0.7;
+  transition: color 0.12s ease, opacity 0.12s ease;
+}
+
+.row[data-live]:hover .grip,
+.row[data-live]:active .grip,
+.row[data-dragging] .grip {
+  color: var(--accent-deep);
+  opacity: 1;
+}
+
+.icon {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.row[data-missing] .icon {
+  opacity: 0.45;
+}
+
+.meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 文件名只占一行：宽了两段拼回原名，挤了中间省略（`middleName`） */
+.name {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  height: calc(var(--fs-body) * 1.5);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+
+.nameHead {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nameTail {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.row[data-missing] .name {
+  color: var(--text-3);
+}
+
+.row[data-missing] .nameHead,
+.row[data-missing] .nameTail {
+  text-decoration: line-through;
+}
+
+/* 副行：种类小字 + 归档路径（单行尾部省略）。高度写死，不靠基线撑。 */
+.sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  height: calc(var(--fs-label) * 1.5);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.kind {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.row[data-missing] .kind {
+  opacity: 0.6;
+}
+
+.where {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.row[data-missing] .where {
+  opacity: 0.6;
+}
+
+/* 复制路径 / 定位：两颗 24×24 的图标钮，尺寸固定，不随状态变 */
+.act {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.act:hover:not(:disabled) {
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--text-3) 12%, transparent);
+}
+
+.act[data-done='true'] {
+  color: var(--accent-deep);
+}
+
+.act:disabled {
+  opacity: 0.35;
+  cursor: default;
+}

@@ -37,6 +37,7 @@ import type { ImportItem, ImportOutcome, StagedImport } from '../../api'
 import { msg, t, useT, useText, type Text } from '../../i18n'
 import { Modal } from '../../components/modal'
 import Drawer from '../shared/Drawer'
+import { isOwnReportDragActive, isRecentlyDraggedReportPath } from '../shared/ownFileDrag'
 import { useDevPreview } from '../dev/useDevPreview'
 import { inTauri } from '../window'
 import { ImportContext } from './useFileImport'
@@ -349,12 +350,18 @@ export function FileImportProvider({ children }: { children: ReactNode }) {
       void getCurrentWebview()
         .onDragDropEvent((event) => {
           const payload = event.payload
+          /* 从报告页「切片文件」拖出去又落回自家窗口：这一步不弹遮罩、不导入 */
+          const ownDrag = isOwnReportDragActive()
           if (payload.type === 'enter' || payload.type === 'over') {
+            if (ownDrag) return
             setDragging(true)
             return
           }
           setDragging(false)
-          if (payload.type === 'drop') void importPaths(payload.paths)
+          if (payload.type === 'drop') {
+            if (ownDrag || payload.paths.some(isRecentlyDraggedReportPath)) return
+            void importPaths(payload.paths)
+          }
         })
         .then((unlisten) => {
           dispose = unlisten

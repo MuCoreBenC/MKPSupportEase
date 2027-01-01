@@ -93,8 +93,16 @@
   min-width: 0;
   min-height: 0;
   flex: 1 1 auto;
+  /*
+   * 固定高度（三行 `.fileItem`，每行 = 20px 内衬 + 2px 文件名行 + 2px 间隔 + 2px 小字行 + 1px 分隔线）。
+   * 与 `.gauge` 逐像素对齐：两页的清单区高度不再靠内容撑 —— 信息页多出的路径小字
+   * 不会再因为字体基线把行盒撑高一个像素，翻页时整扇框一动不动。
+   */
+  height: calc(
+    (21px + var(--fs-body) * 1.5 + 2px + var(--fs-label) * 1.5) * 3
+  );
   max-height: calc(
-    (20px + var(--fs-body) * 1.5 + 2px + var(--fs-label) * 1.5) * 3 + 2px
+    (21px + var(--fs-body) * 1.5 + 2px + var(--fs-label) * 1.5) * 3
   );
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -229,9 +237,14 @@
 }
 
 .fileItem {
+  box-sizing: border-box;
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  /* 固定行高：文件页与信息页、量尺三方逐像素同高（见 `.pageTop` / `.fileMeta`） */
+  height: calc(
+    21px + var(--fs-body) * 1.5 + 2px + var(--fs-label) * 1.5
+  );
   padding: 10px 2px;
   border-bottom: 1px solid var(--line);
 }
@@ -261,6 +274,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* 两行字的总高写死：文件名行 + 间隔 + 小字行 */
+  height: calc(var(--fs-body) * 1.5 + 2px + var(--fs-label) * 1.5);
 }
 
 /*
@@ -277,6 +292,7 @@
   display: flex;
   min-width: 0;
   overflow: hidden;
+  height: calc(var(--fs-body) * 1.5);
   font-size: var(--fs-body);
   color: var(--text-1);
   line-height: 1.5;
@@ -411,9 +427,13 @@
  */
 .fileSub {
   display: flex;
-  align-items: baseline;
+  /* 不再用 baseline：中文（Inter/苹方）与等宽（Consolas）混排时基线对齐会把行盒撑高
+     1~2px —— 那就是文件页与信息页之间那几像素高度差的来源。固定高度后逐像素一致。 */
+  align-items: center;
   gap: 6px;
   min-width: 0;
+  overflow: hidden;
+  height: calc(var(--fs-label) * 1.5);
 }
 
 /*

@@ -90,6 +90,19 @@ void (async () => {
     return
   }
   /*
+   * 拖拽卡片调参页（`/?pp=drag`，dev-only）：独立整页，实时预览 + 取色器/滑杆，
+   * 调完导出 JSON 覆盖 `src-tauri/drag-card-style.json`（Rust 编译期嵌入）。
+   */
+  if (import.meta.env.DEV && query.get('pp') === 'drag') {
+    const [{ default: DragCardTuner }, { hideBootSkeleton }] = await Promise.all([
+      import('./dev/DragCardTuner'),
+      import('./app/bootSkeleton'),
+    ])
+    createRoot(host).render(<DragCardTuner />)
+    hideBootSkeleton()
+    return
+  }
+  /*
    * `?pp=<场景>` 的调参台：只在开发构建里挂，和 App 同一个预览快照，但自己的
    * React root 挂在 body —— 外层 `.window` 带 transform，面板放里面 fixed 会失效。
    */

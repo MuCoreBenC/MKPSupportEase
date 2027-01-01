@@ -5649,6 +5649,16 @@ export interface MkpApi {
   revealReportSource(id: string, kind: ReportExportKind): Promise<void>
 
   /**
+   * **把归档里的一份 gcode 交给系统发起文件拖拽**（报告页底部切片文件清单）。
+   *
+   * 只认 `original` / `processed` 两份（能拖进 BBS 的 gcode）；前端只给 `id + kind`，
+   * 路径由后端从归档树里算并核对在盘，不接受任意路径。拖拽被用户取消不算失败；
+   * 拖拽进行中的 Promise 在系统拖拽结束后才落定。`dark` 只决定系统拖拽预览卡片的
+   * 配色（浅色 / 深色模式各一套），不影响路径与落点。
+   */
+  startReportFileDrag(id: string, kind: ReportExportKind, dark: boolean): Promise<void>
+
+  /**
    * **「文件与校验」三行那颗「打开位置」**（2026-12-06）。
    *
    * 前端只给 `id + role`，路径由后端从这条记录的 `_meta.json` 里读：

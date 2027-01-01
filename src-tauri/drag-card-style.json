@@ -1,0 +1,31 @@
+{
+  "height": 34,
+  "padLeft": 18,
+  "padRight": 12,
+  "iconWidth": 12,
+  "iconHeight": 15,
+  "gap": 8,
+  "textGap": 6,
+  "fontSize": 15,
+  "maxNameChars": 38,
+  "fadeAngle": 135,
+  "maxAlpha": 1,
+  "minAlpha": 0,
+  "fadeCurve": 1,
+  "light": {
+    "background": "#ffffff",
+    "icon": "#646e7a",
+    "kind": "#464c56",
+    "name": "#6e747e",
+    "cursorDash": "#3c4046",
+    "cursorShadow": null
+  },
+  "dark": {
+    "background": "#3c3c3e",
+    "icon": "#bec4ce",
+    "kind": "#e8ebf0",
+    "name": "#aab0ba",
+    "cursorDash": "#ececec",
+    "cursorShadow": "#00000096"
+  }
+}

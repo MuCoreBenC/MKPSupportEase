@@ -1884,6 +1884,44 @@ text_zh_tw = "找不到這個儲存位置：{dir}"
 text_ja = "この保存先が見つかりません：{dir}"
 params = ["dir"]
 
+["ui.ipc.report.drag_label.original"]
+text = "原始文件"
+text_en = "Original file"
+text_zh_tw = "原始檔案"
+text_ja = "元ファイル"
+
+["ui.ipc.report.drag_label.processed"]
+text = "处理后文件"
+text_en = "Processed file"
+text_zh_tw = "處理後檔案"
+text_ja = "処理後ファイル"
+
+["ui.ipc.report.drag_kind"]
+text = "只有原始文件和处理后的文件能拖出去：{kind}"
+text_en = "Only the original and processed files can be dragged out: {kind}"
+text_zh_tw = "只有原始檔案和處理後的檔案能拖出去：{kind}"
+text_ja = "ドラッグして外に出せるのは元ファイルと処理後のファイルだけです：{kind}"
+params = ["kind"]
+
+["ui.ipc.report.drag_busy"]
+text = "现在已经在拖拽一个文件了"
+text_en = "A file drag is already in progress"
+text_zh_tw = "現在已經在拖曳一個檔案了"
+text_ja = "すでにファイルをドラッグしています"
+
+["ui.ipc.report.drag_unsupported"]
+text = "这个平台不支持把文件拖出去"
+text_en = "Dragging files out is not supported on this platform"
+text_zh_tw = "這個平台不支援把檔案拖出去"
+text_ja = "このプラットフォームではファイルをドラッグして外に出せません"
+
+["ui.ipc.report.drag_failed"]
+text = "拖拽没有开始：{v1}"
+text_en = "The drag could not start: {v1}"
+text_zh_tw = "拖曳沒有開始：{v1}"
+text_ja = "ドラッグを開始できませんでした：{v1}"
+params = ["v1"]
+
 ["ui.ipc.slicer.146"]
 text = "不认识的切片软件：{other}（只有 system / bambu / orca / custom 四档）"
 text_en = "Unknown slicer: {other} (only the four options system / bambu / orca / custom)"

@@ -445,6 +445,96 @@
       "relativePath": "assets/guides/calib-z-xy-params.frame.webp",
       "sha256": "0dd7e04f1f524feb57cad257550bd43cd87af1855ef46f3249071621aa37b561",
       "size": 138754
+    },
+    {
+      "id": "guide-postproc-01-copy-script",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "1复制脚本.rendered.webp",
+      "relativePath": "assets/guides/1复制脚本.rendered.webp",
+      "sha256": "23e6fd3d943f059865cf2f2e52123c82cd961741ebd9aca0746eff500859d605",
+      "size": 77440
+    },
+    {
+      "id": "guide-postproc-02-paste",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "2粘贴.png",
+      "relativePath": "assets/guides/2粘贴.png",
+      "sha256": "b16f15674efcd8ecdfe7b301244f4573682c51780c3c1869e897d70fac18ec71",
+      "size": 172194
+    },
+    {
+      "id": "guide-postproc-03-print",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "3打印.png",
+      "relativePath": "assets/guides/3打印.png",
+      "sha256": "caa6076e0249d742eead171716d25f32efac24ce8015a7895254d24b73ba40b0",
+      "size": 97517
+    },
+    {
+      "id": "guide-postproc-04-open-idle",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "4打开空驶查看.png",
+      "relativePath": "assets/guides/4打开空驶查看.png",
+      "sha256": "d61e42042247a2117ee961b05102216022937f3411f3e19d7e6bc301014124ff",
+      "size": 421083
+    },
+    {
+      "id": "guide-postproc-05",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "5.jpeg",
+      "relativePath": "assets/guides/5.jpeg",
+      "sha256": "0da15a8141edb698ea29db4f8252f87bac0d6cb4c172ff4f196a5e74f75b50c5",
+      "size": 394672
+    },
+    {
+      "id": "guide-postproc-06",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "6.png",
+      "relativePath": "assets/guides/6.png",
+      "sha256": "e62d94ecc931b8f9e32ec826b12a3fc4b6ee19c9225bf422579444c43a54d99a",
+      "size": 511474
+    },
+    {
+      "id": "guide-postproc-07",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "7.jpg",
+      "relativePath": "assets/guides/7.jpg",
+      "sha256": "ffc78aed9b82ac3a2a3b4c73ab006e5393eb4b6abf9ea09d9e7377bb939e25e4",
+      "size": 1239565
+    },
+    {
+      "id": "guide-postproc-08",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "8.png",
+      "relativePath": "assets/guides/8.png",
+      "sha256": "08f281947982921085575239cd8ae94be0060d10d3356ba2624267e7bed14bde",
+      "size": 241883
+    },
+    {
+      "id": "guide-postproc-09",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "9.jpeg",
+      "relativePath": "assets/guides/9.jpeg",
+      "sha256": "16a7371301dc854bdc87514472599a538df5558dbb15d5cd9d751cb6853ae337",
+      "size": 456345
+    },
+    {
+      "id": "guide-postproc-10",
+      "resourceType": "guide",
+      "machineId": "",
+      "fileName": "10.jpeg",
+      "relativePath": "assets/guides/10.jpeg",
+      "sha256": "e4c21b25e2153456a600b188e513eb991dceee76b24e8dc3caefcc8f11d6755e",
+      "size": 463937
     }
   ]
 }

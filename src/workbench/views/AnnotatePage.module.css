@@ -889,6 +889,28 @@
   text-align: left;
 }
 
+/* ---------- 样式配置（本机存几套；选中即套给当前框，新框也沿用） ---------- */
+
+.styleBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--w-line);
+}
+
+.styleLine {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.styleName {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* 序号就两位数字：别跟备注一样铺满一行 */
 .stepInp {
   flex: 0 0 64px;

@@ -1,0 +1,30 @@
+{
+  "annoSchema": 2,
+  "id": "1复制脚本",
+  "name": "1复制脚本",
+  "assetIds": [
+    "guide-1"
+  ],
+  "size": {
+    "w": 1125,
+    "h": 800
+  },
+  "marks": [
+    {
+      "step": 1,
+      "at": {
+        "left": 14.9,
+        "top": 90.4,
+        "width": 9.5,
+        "height": 4.8
+      },
+      "style": {
+        "radius": 6.0,
+        "stroke": 1.0,
+        "badge": 10.0,
+        "labelSize": 9.0
+      }
+    }
+  ],
+  "updatedAt": "2027-01-01T17:23:37Z"
+}

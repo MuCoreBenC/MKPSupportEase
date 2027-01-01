@@ -202,6 +202,13 @@ export default function TipLayer() {
     let timer: ReturnType<typeof setTimeout> | undefined
     let host: HTMLElement | null = null
     /**
+     * 当前是不是鼠标按着（拖拽 / 按住）：
+     * 按下时立刻收起气泡，并且**按着期间不再给新元素排 320ms 的定时器** ——
+     * 不然拖动窗口里的文件行时（位移够了才触发原生拖拽，这之前指针还在行里），
+     * 气泡会在拖动开始之后才冒出来。
+     */
+    let pressed = false
+    /**
      * 光标**当前**在视口的哪儿。
      *
      * 为什么记"当前"而不是"进入元素那一瞬"：320ms 的等待里手还在动，
@@ -251,11 +258,16 @@ export default function TipLayer() {
     }
 
     const onMove = (e: Event) => {
-      if (e instanceof PointerEvent) pt = { x: e.clientX, y: e.clientY }
+      if (e instanceof PointerEvent) {
+        pt = { x: e.clientX, y: e.clientY }
+        /* 按钮已经松开（包括原生拖拽结束后晚到的移动）：解除「按着」标记 */
+        if (pressed && e.buttons === 0) pressed = false
+      }
     }
 
     const onOver = (e: Event) => {
       if (e instanceof PointerEvent) pt = { x: e.clientX, y: e.clientY }
+      if (pressed) return
       const el = findTip(e.target)
       if (el === null) {
         hide()
@@ -264,7 +276,10 @@ export default function TipLayer() {
       if (el === host) return
       clear()
       host = el
-      timer = setTimeout(() => placeAtPointer(el), DELAY)
+      timer = setTimeout(() => {
+        if (pressed) return
+        placeAtPointer(el)
+      }, DELAY)
     }
 
     const onOut = (e: Event) => {
@@ -282,12 +297,22 @@ export default function TipLayer() {
       }
     }
 
+    const onDown = () => {
+      pressed = true
+      hide()
+    }
+    const onUp = () => {
+      pressed = false
+    }
+
     document.addEventListener('pointermove', onMove, { passive: true })
     document.addEventListener('pointerover', onOver)
     document.addEventListener('pointerout', onOut)
     document.addEventListener('focusin', onFocusIn)
-    document.addEventListener('pointerdown', hide)
-    /* 捕获阶段：任何滚动容器滚了都收（气泡是 fixed，不跟内容走） */
+    document.addEventListener('pointerdown', onDown)
+    /* 捕获阶段：松手 / 取消在哪儿都认；任何滚动容器滚了都收（气泡是 fixed，不跟内容走） */
+    document.addEventListener('pointerup', onUp, true)
+    document.addEventListener('pointercancel', onUp, true)
     window.addEventListener('scroll', hide, true)
 
     return () => {
@@ -296,7 +321,9 @@ export default function TipLayer() {
       document.removeEventListener('pointerover', onOver)
       document.removeEventListener('pointerout', onOut)
       document.removeEventListener('focusin', onFocusIn)
-      document.removeEventListener('pointerdown', hide)
+      document.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('pointerup', onUp, true)
+      document.removeEventListener('pointercancel', onUp, true)
       window.removeEventListener('scroll', hide, true)
     }
   }, [])

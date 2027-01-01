@@ -993,10 +993,11 @@ function mockRenderedOf(assetPath: string): string {
 }
 
 /** 写之前过一遍（与后端 `annotation::check` 同一条口径：坏值拒绝，不写下去） */
-function mockAnnoCheck(doc: MockAnnoDoc | undefined): string | null {
+function mockAnnoCheck(doc: MockAnnoDoc | undefined, needIdentity = true): string | null {
   if (!doc) return '标注是空的'
   if (doc.annoSchema !== 2) return `标注格式代次不认：${doc.annoSchema}`
-  if (!doc.id?.trim() || !doc.name?.trim()) return '标注没写 id 或名字'
+  /* 预览的临时标注还没入库、不会写盘 ⇒ 不查池子身份（id / 名字由保存分配） */
+  if (needIdentity && (!doc.id?.trim() || !doc.name?.trim())) return '标注没写 id 或名字'
   if (!doc.size?.w || !doc.size?.h) return '标注没记图的尺寸'
   if (!Array.isArray(doc.assetIds) || doc.assetIds.some((p) => typeof p !== 'string' || p.trim() === '')) {
     return '标注里有一条引用没写资产 id'
@@ -3467,7 +3468,7 @@ export function installMockBackend() {
         const a = ASSETS.find((x) => x.id === assetId)
         if (!a) return Promise.reject({ code: 'NOT_FOUND', message: `没有资产 ${assetId}`, traceId: 'mock' })
         const doc = args?.doc as MockAnnoDoc
-        const bad = mockAnnoCheck(doc)
+        const bad = mockAnnoCheck(doc, false)
         if (bad !== null) return Promise.reject({ code: 'INVALID', message: bad, traceId: 'mock' })
         const original = mockSourceImageOf(a.path)
         const out = original

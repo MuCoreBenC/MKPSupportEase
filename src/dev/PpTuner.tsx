@@ -201,6 +201,15 @@ export default function PpTuner({ standalone = false }: { standalone?: boolean }
                 type="button"
                 className={s.scene}
                 onClick={() => {
+                  window.location.href = '/?pp=drag'
+                }}
+              >
+                拖拽卡片调参
+              </button>
+              <button
+                type="button"
+                className={s.scene}
+                onClick={() => {
                   document
                     .querySelector<HTMLElement>(
                       '[data-testid="postprocess-dialog"] footer button[aria-label]',

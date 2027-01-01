@@ -96,6 +96,8 @@ export type IconName =
    * 画法照 lucide 的 `arrow-up-right`：一撇斜线 + 右上角的直角折。
    */
   | 'external'
+  /* 六点拖拽把手（报告页「切片文件」两行左边）：两列三排圆点，提示"这一行能按住拖走" */
+  | 'grip'
 
 const paths: Record<IconName, string> = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -157,6 +159,8 @@ const paths: Record<IconName, string> = {
   pencil: 'M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5zM15 5l4 4',
   /* ↗：斜撇 + 右上折角（lucide `arrow-up-right` 的字形） */
   external: 'M7 17 17 7M7 7h10v10',
+  /* 六点把手：极短线段配圆线帽就是六颗圆点 */
+  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   /* 复制文件：一份文件 + 右下角一枚加号（= 再出一份）。别画成两份纸 —— 那是 `copy` */
   fileCopy: 'M8 3h6l3 3v7H8zM14 3v3h3M12 19h5M14.5 16.5v5',
   compare: 'M4 4h7v16H4zM13 4h7v16h-7zM6 10h3M15 10h3',

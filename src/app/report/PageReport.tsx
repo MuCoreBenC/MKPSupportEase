@@ -139,6 +139,7 @@ import Icon from '../shell/icons'
 import UiIcon from '../../components/Icon'
 import { REVEAL_LABEL_KEY } from '../../hooks/usePlatform'
 import ExportModal from './ExportModal'
+import DetailFilesSection from './DetailFilesSection'
 import PostProcessModal from '../postprocess/PostProcessModal'
 import CollisionMap from './CollisionMap'
 import { offsetChanged } from './offsetCompare'
@@ -556,6 +557,14 @@ const GROUP_SHAPES: Record<string, ReactNode> = {
     <>
       <path d="M5 5h14M5 10h14M5 15h10" />
       <circle cx="18" cy="18" r="3" />
+    </>
+  ),
+  /* 切片文件（底部那份可拖进 BBS 的清单）：两张叠起来的文件纸 */
+  deliverables: (
+    <>
+      <path d="M7 3h7l4.5 4.5V20a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 20V4.5A1.5 1.5 0 0 1 7 3z" />
+      <path d="M13.5 3v5h5" />
+      <path d="M17.5 9.5h2.5v10.5a1.5 1.5 0 0 1-1.5 1.5H10" />
     </>
   ),
   /* 碰撞位置：热床俯视 —— 外框 + 里面两块相撞 */
@@ -1309,6 +1318,7 @@ function buildGroups(
   onOpenSettings?: (target: SettingsTargetId) => void,
   onWriteDebug?: (d: ReportDebugFacts) => void,
   onRevealPath?: (role: ReportFilePathRole) => void,
+  filesPlan?: ReportExportPlan | null,
 ): Group[] {
   detail = adaptReportDetail(detail)
   const st = detail.summary
@@ -1943,6 +1953,24 @@ function buildGroups(
       cells: [],
     })
   }
+
+  /*
+   * **切片文件**（报告详情最后一个分组）：原始与处理后两份 gcode，按住能拖进 BBS，
+   * 也带复制路径 / 定位 —— 不用再点开导出框。
+   * 摘要数的是这两份里**真在盘上**的份数；计划还没读到就空着（不编数字）。
+   */
+  const deliverableCount =
+    filesPlan == null
+      ? null
+      : filesPlan.files.filter(
+          (f) => (f.kind === 'original' || f.kind === 'processed') && f.exists,
+        ).length
+  groups.push({
+    id: 'deliverables',
+    title: tr('report.g.deliverables'),
+    sum: deliverableCount === null ? '' : tr('report.files.sum', { n: deliverableCount }),
+    cells: [],
+  })
 
   return groups
 }
@@ -2715,6 +2743,11 @@ export default function PageReport({
   )
 
   const reportDetail = detail === null ? null : adaptReportDetail(detail)
+  /* 切片文件那一组吃页面为这条记录预取的导出计划；对不上 id 就不用（那是上一条的） */
+  const deliverablesPlan =
+    detail !== null && exportPlan !== null && exportPlan.id === detail.summary.id
+      ? exportPlan.plan
+      : null
   const groups = detail === null
     ? []
     : buildGroups(
@@ -2723,6 +2756,7 @@ export default function PageReport({
         onOpenSettings,
         (d) => setWriteBack({ machine: detail.summary.machineType, facts: d }),
         onRevealPath,
+        deliverablesPlan,
       )
   /* 内核那一行（标题下）：写记录那一刻定格，缺格就少说一格，全缺不摆 */
   const kernelText = detail === null ? null : kernelTextOf(tr, detail.kernel)
@@ -3271,6 +3305,13 @@ export default function PageReport({
                                   onOpen={() => setSnapshotOpen(true)}
                                 />
                               ) : null
+                            ) : g.id === 'deliverables' ? (
+                              /* 切片文件：原始 / 处理后两份，可拖进 BBS、可复制路径 / 定位 */
+                              <DetailFilesSection
+                                reportId={detail.summary.id}
+                                plan={deliverablesPlan}
+                                onError={(text) => setNote({ text, bad: true })}
+                              />
                             ) : g.id === 'collision' ? (
                               /*
                                * 碰撞位置：左边一张俯视图，右边（那半屏原本空着）摆

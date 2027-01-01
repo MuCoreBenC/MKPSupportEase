@@ -289,8 +289,8 @@ objc2 = "0.6"
 # objc2-quartz-core：CALayer 的 cornerCurve —— 圆角曲率要从普通圆弧换成系统原生的连续曲率（见 chrome.rs）
 # + `NSColor` 与 `objc2-core-graphics`：圆角窗外那圈填色要算成 CGColor 铺到 CALayer 上
 # （见 chrome.rs 的 `paint_corner_fill`）；`objc2-core-graphics` 是它取 `CGColor` 的开关。
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSResponder", "NSWindow", "NSToolbar", "NSColor", "NSBox", "NSAppearance", "NSLayoutAnchor", "NSLayoutConstraint", "objc2-quartz-core", "objc2-core-graphics"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSResponder", "NSWindow", "NSToolbar", "NSColor", "NSBox", "NSAppearance", "NSLayoutAnchor", "NSLayoutConstraint", "NSEvent", "NSGraphicsContext", "objc2-quartz-core", "objc2-core-graphics"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry", "objc2-core-foundation"] }
 # + `objc2-core-graphics`：CALayer 的 `setBackgroundColor`（铺圆角窗外那圈填色）在这个 feature 后面
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "objc2-core-graphics"] }
 
@@ -304,6 +304,18 @@ winreg = "0.55"
 # 仅 debug 构建的 dev:noneota 标记自愈用：判断写标记的界面进程是否还活着。
 # 本来就在依赖树里（tauri 带进来的那两档），这里只让它能被 `use` 到，不新增包。
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+# 报告页把归档文件拖出到系统（见 src/native_drag.rs）：DoDragDrop + Shell
+# IDataObject（CF_HDROP）/ IDropSource + 自绘分层拖影窗口。`windows` 0.61
+# 本来就在依赖树里（tauri 那一侧拉的），这里直写一行只是让它能被 `use` 到，不新增任何包。
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+# `#[implement]` 生成的代码直接写 `::windows_core::…`，所以这个包也要能 `use` 到；
+# 版本跟 `windows` 0.61 对齐（锁里已有 0.61.2，不新增包）。
+windows-core = "0.61"
+# dev 诊断（E-webview-odt）：读 tauri/wry 暴露的 WebView2 controller 并设 AllowExternalDrop。
+# 两个包都已在依赖树里（webview2-com 0.39 / windows-core 0.62），不新增包；062 这个别名
+# 只给那个诊断用（webview2-com 0.39 的接口建立在 windows-core 0.62 上）。
+webview2-com = "0.39"
+windows-core-062 = { package = "windows-core", version = "0.62" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

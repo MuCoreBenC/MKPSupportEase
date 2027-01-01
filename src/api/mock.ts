@@ -4071,6 +4071,15 @@ export const mockApi: MkpApi = {
   },
 
   /**
+   * 报告页底部文件清单的拖出：假后端没有系统拖拽，**照实说真机上会拖哪一份**，
+   * 不假装拖成功了。
+   */
+  async startReportFileDrag(id, kind) {
+    const file = reportExportPlan(id).files.find((f) => f.kind === kind)
+    throw new Error(t('mock.report.drag', { name: file?.name ?? '' }))
+  },
+
+  /**
    * 「文件与校验」三行那颗「打开位置」。同上：假后端没有文件系统，**照实说它在
    * 真机上会选中哪一份**（输入 / 输出 / 预设三种角色的路径来自同一份夹具）。
    */
