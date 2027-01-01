@@ -87,6 +87,7 @@ pub fn drag_file(
 /// 顶层窗 + 最简 OLE 拖拽。用来区分红框是“进程/窗口层级”还是“WebView2 指针环境”的锅。
 /// `root` 是主窗口 HWND（裸 isize，来自 tauri 那侧另一个 windows 版本）。
 #[cfg(all(target_os = "windows", debug_assertions))]
+#[allow(dead_code)]
 pub fn spawn_embedded_test_window(path: std::path::PathBuf, root: Option<isize>) {
     platform::spawn_embedded_test_window(path, root);
 }
@@ -95,8 +96,13 @@ pub fn spawn_embedded_test_window(path: std::path::PathBuf, root: Option<isize>)
 /// `ICoreWebView2Controller4::AllowExternalDrop` 设成 false（读原值、设完再读回），只改这
 /// 一个属性、不动 wry 的 drag_drop_handler；没设这个环境变量就什么都不碰。仅 debug 生效。
 #[cfg(all(target_os = "windows", debug_assertions))]
+#[allow(dead_code)]
 pub fn apply_allow_external_drop_experiment(window: &tauri::WebviewWindow) {
-    if std::env::var("MKPSE_DRAG_WEBVIEW_ALLOW_EXTERNAL_DROP").ok().as_deref() != Some("0") {
+    if std::env::var("MKPSE_DRAG_WEBVIEW_ALLOW_EXTERNAL_DROP")
+        .ok()
+        .as_deref()
+        != Some("0")
+    {
         return;
     }
     let _ = window.with_webview(|webview| {
@@ -124,9 +130,9 @@ mod platform {
         CreateBitmap, CreateCompatibleDC, CreateFontW, CreatePen, CreateSolidBrush, DeleteDC,
         DeleteObject, GdiFlush, GetSysColorBrush, GetTextExtentPoint32W, Polygon, Polyline,
         SelectObject, SetBkColor, SetBkMode, SetTextColor, TextOutW, AC_SRC_ALPHA, AC_SRC_OVER,
-        ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, COLOR_BTNFACE,
-        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, FW_MEDIUM, HBITMAP, HDC,
-        HGDIOBJ, OPAQUE, OUT_DEFAULT_PRECIS, PS_SOLID,
+        ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
+        CLIP_DEFAULT_PRECIS, COLOR_BTNFACE, DEFAULT_CHARSET, DEFAULT_PITCH, FW_MEDIUM, HBITMAP,
+        HDC, HGDIOBJ, OPAQUE, OUT_DEFAULT_PRECIS, PS_SOLID,
     };
     use windows::Win32::System::Com::{
         CoCreateInstance, IBindCtx, IDataObject, CLSCTX_INPROC_SERVER, DVASPECT_CONTENT, FORMATETC,
@@ -149,15 +155,15 @@ mod platform {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow,
         DispatchMessageW, EnumChildWindows, GetAncestor, GetClassNameW, GetCursorPos,
-        GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowThreadProcessId,
-        GUITHREADINFO, HWND_TOP, IsChild, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
+        GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowThreadProcessId, IsChild,
+        IsIconic, IsWindowVisible, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
         RegisterClassExW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
-        TranslateMessage,
-        UpdateLayeredWindow, WindowFromPoint, CS_HREDRAW, CS_VREDRAW, GA_ROOT, GA_ROOTOWNER,
-        HCURSOR, HICON, ICONINFO, IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SW_SHOW, SW_SHOWNA, ULW_ALPHA, WM_APP, WM_DESTROY, WM_LBUTTONDOWN, WM_TIMER, WNDCLASSEXW,
-        WS_BORDER, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-        WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+        TranslateMessage, UpdateLayeredWindow, WindowFromPoint, CS_HREDRAW, CS_VREDRAW, GA_ROOT,
+        GA_ROOTOWNER, GUITHREADINFO, HCURSOR, HICON, HWND_TOP, ICONINFO, IDC_ARROW, MSG,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOW, SW_SHOWNA, ULW_ALPHA, WM_APP, WM_DESTROY,
+        WM_LBUTTONDOWN, WM_TIMER, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW,
+        WS_POPUP, WS_VISIBLE,
     };
 
     use super::DragFailure;
@@ -948,10 +954,12 @@ mod platform {
     }
 
     thread_local! {
-        static GUI_TRACE: RefCell<GuiTraceState> = RefCell::new(GuiTraceState {
-            sig: String::new(),
-            last: None,
-        });
+        static GUI_TRACE: RefCell<GuiTraceState> = const {
+            RefCell::new(GuiTraceState {
+                sig: String::new(),
+                last: None,
+            })
+        };
     }
 
     /// 实验 P3 诊断：每 ~500ms 打一次各 GUI 线程的捕获/焦点/激活窗口：本线程
@@ -1127,11 +1135,7 @@ mod platform {
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 let _ = TranslateMessage(&msg);
                 let _ = DispatchMessageW(&msg);
-                let done = DEFER_DRAG.with(|c| {
-                    c.borrow()
-                        .as_ref()
-                        .is_none_or(|d| d.done)
-                });
+                let done = DEFER_DRAG.with(|c| c.borrow().as_ref().map_or(true, |d| d.done));
                 if done {
                     break;
                 }
@@ -1193,21 +1197,26 @@ mod platform {
     /// `ReleaseCapture()`（裸程序不调它）。仅 debug 生效。
     fn no_release_capture_experiment() -> bool {
         cfg!(debug_assertions)
-            && std::env::var("MKPSE_DRAG_NO_RELEASE_CAPTURE").ok().as_deref() == Some("1")
+            && std::env::var("MKPSE_DRAG_NO_RELEASE_CAPTURE")
+                .ok()
+                .as_deref()
+                == Some("1")
     }
 
     /// 临时诊断开关（对照裸程序）：`MKPSE_DRAG_NO_RELEASE_CAPTURE` 之外的 preferred
     /// effect 开关见 `no_preferred_effect_experiment` 调用处。
     fn no_preferred_effect_experiment() -> bool {
         cfg!(debug_assertions)
-            && std::env::var("MKPSE_DRAG_NO_PREFERRED_EFFECT").ok().as_deref() == Some("1")
+            && std::env::var("MKPSE_DRAG_NO_PREFERRED_EFFECT")
+                .ok()
+                .as_deref()
+                == Some("1")
     }
 
     /// 临时诊断开关（对照裸程序）：`MKPSE_DRAG_COPY_ONLY=1` 时允许效果只给
     /// `DROPEFFECT_COPY`（裸程序同款）。仅 debug 生效。
     fn copy_only_experiment() -> bool {
-        cfg!(debug_assertions)
-            && std::env::var("MKPSE_DRAG_COPY_ONLY").ok().as_deref() == Some("1")
+        cfg!(debug_assertions) && std::env::var("MKPSE_DRAG_COPY_ONLY").ok().as_deref() == Some("1")
     }
 
     /// 拖影定时器：每 10ms 挪卡片，并顺手按当前位置重设光标（光标唯一入口
@@ -1433,7 +1442,8 @@ mod platform {
             let fg = unsafe { GetForegroundWindow() };
             let mut fbuf = [0u16; 64];
             let n = unsafe { GetClassNameW(fg, &mut fbuf) };
-            let fg_class = String::from_utf16_lossy(&fbuf[..n.clamp(0, fbuf.len() as i32) as usize]);
+            let fg_class =
+                String::from_utf16_lossy(&fbuf[..n.clamp(0, fbuf.len() as i32) as usize]);
             let mut fg_pid = 0u32;
             let fg_th = unsafe { GetWindowThreadProcessId(fg, Some(&mut fg_pid)) };
             eprintln!(
@@ -1482,63 +1492,32 @@ mod platform {
         唯一差异是**拖拽瞬间的前台窗口**——前台是 Tauri 主窗口（WebView2 宿主）时任务栏
         悬停必红；拖前把前台切到这个 1x1 辅助窗（WS_EX_TOOLWINDOW 不占任务栏/Alt-Tab）
         再拖，任务栏就不再变红、也能把目标窗口拉到最前。
-        拖完只在“前台还在辅助窗”时切回主窗口；落点应用已经激活的就不抢前台，否则会跟
-        落点抢焦点造成卡顿/激活失败。
+        辅助窗是**应用级持久资源**（[`ensure_fg_helper`]：首次拖拽建一次、跟进程同生命周期，
+        不反复建/毁）；它只是原生拖拽宿主，不承担任何 UI 职责（拖影是独立的 `Ghost` 窗）。
         逃生阀：MKPSE_DRAG_NO_FG_HELPER=1（debug）可关掉。 */
         let fg_helper = if cfg!(debug_assertions)
             && std::env::var("MKPSE_DRAG_NO_FG_HELPER").ok().as_deref() == Some("1")
         {
             None
         } else {
-            let hinstance = unsafe { GetModuleHandleW(None) }
-                .map(|m| windows::Win32::Foundation::HINSTANCE(m.0))
-                .unwrap_or_default();
-            let wc = WNDCLASSEXW {
-                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(fg_helper_wndproc),
-                hInstance: hinstance,
-                lpszClassName: w!("MkpDragFgHelper"),
-                ..Default::default()
-            };
-            // SAFETY: 注册辅助窗类并建一个 1x1 顶层弹出窗。
-            let h = unsafe {
-                let _ = RegisterClassExW(&wc);
-                CreateWindowExW(
-                    WS_EX_TOOLWINDOW,
-                    w!("MkpDragFgHelper"),
-                    w!(""),
-                    WS_POPUP | WS_VISIBLE,
-                    0,
-                    0,
-                    1,
-                    1,
-                    None,
-                    None,
-                    Some(hinstance),
-                    None,
-                )
-            };
-            match h {
-                Ok(h) => {
-                    // SAFETY: 当前进程是前台进程，可切前台到辅助窗。
-                    let ok = unsafe { SetForegroundWindow(h) };
-                    if cfg!(debug_assertions) {
-                        let fg = unsafe { GetForegroundWindow() };
-                        eprintln!(
-                            "[drag] 前台切辅助窗 -> ok={} fg_class={}",
-                            ok.as_bool(),
-                            window_class(fg)
-                        );
-                    }
-                    Some(h)
-                }
-                Err(_) => None,
-            }
+            ensure_fg_helper()
         };
+        if let Some(h) = fg_helper {
+            // SAFETY: 当前进程是前台进程，可切前台到辅助窗。
+            let ok = unsafe { SetForegroundWindow(h) };
+            if cfg!(debug_assertions) {
+                let fg = unsafe { GetForegroundWindow() };
+                eprintln!(
+                    "[drag] 前台切辅助窗 -> ok={} fg_class={}",
+                    ok.as_bool(),
+                    window_class(fg)
+                );
+            }
+        }
 
         // SAFETY: 两个接口对象都活着直到 DoDragDrop 返回；DoDragDrop 在拖拽期间泵消息。
         /* 允许 COPY|MOVE|LINK（与资源管理器一致），Preferred DropEffect 已标成 COPY；
-           诊断开关 copy_only 时退回裸程序同款（只允许 COPY） */
+        诊断开关 copy_only 时退回裸程序同款（只允许 COPY） */
         let allowed = if copy_only_experiment() {
             DROPEFFECT_COPY
         } else {
@@ -1560,20 +1539,22 @@ mod platform {
             (hr, e)
         };
         if let Some(h) = fg_helper {
-            // SAFETY: 读当前前台；还在辅助窗（没被落点应用抢走）才把前台还回主窗口。
+            // SAFETY: 读当前前台；只在“前台仍在辅助窗”且主窗口还在、可见、未最小化时
+            // 才切回主窗口 —— 落点应用已激活、或主窗口被最小化/关闭时绝不抢焦点。
             let fg = unsafe { GetForegroundWindow() };
             if fg == h || fg.0.is_null() {
                 if let Some(root) = root {
-                    // SAFETY: 把前台还给主窗口（避免和落点抢焦点）。
-                    let ok = unsafe { SetForegroundWindow(root) };
-                    if cfg!(debug_assertions) {
-                        eprintln!("[drag] 前台还回主窗口 -> ok={}", ok.as_bool());
+                    // SAFETY: 只读查主窗口可见性/最小化状态。
+                    let usable =
+                        unsafe { IsWindowVisible(root).as_bool() && !IsIconic(root).as_bool() };
+                    if usable {
+                        // SAFETY: 把前台还给主窗口（避免和落点抢焦点）。
+                        let ok = unsafe { SetForegroundWindow(root) };
+                        if cfg!(debug_assertions) {
+                            eprintln!("[drag] 前台还回主窗口 -> ok={}", ok.as_bool());
+                        }
                     }
                 }
-            }
-            // SAFETY: 辅助窗只在本函数里用，拖完销毁。
-            unsafe {
-                let _ = DestroyWindow(h);
             }
         }
         ROOT_HWND.with(|cell| *cell.borrow_mut() = None);
@@ -1625,7 +1606,7 @@ mod platform {
     /// 诊断（对照裸程序）：建一个纯 Win32 小窗，点击窗口按最简 OLE 拖拽发起，
     /// 不经过 webview / ghost。`MKPSE_DRAG_EMBED_MAIN=1` 时建在主线程（tao 消息循环驱动），
     /// 否则建在独立线程（自带消息循环）。用来区分"主线程环境"与"WebView2 指针流程"。
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, dead_code)]
     fn create_embed_test_window(path: std::path::PathBuf) {
         EMBED_TEST_FILE.with(|c| *c.borrow_mut() = Some(path));
         let hinstance = unsafe { GetModuleHandleW(None) }
@@ -1679,11 +1660,62 @@ mod platform {
     }
 
     thread_local! {
+        /* 拖拽宿主辅助窗：应用级持久资源（首次拖拽建一次，随进程生命周期，不反复建/毁） */
+        static FG_HELPER: Cell<Option<HWND>> = const { Cell::new(None) };
+    }
+
+    /// 取（必要时首次创建）拖拽宿主辅助窗：1x1 顶层弹出窗 + `WS_EX_TOOLWINDOW`，
+    /// 不占任务栏按钮、不进 Alt-Tab、不参与任何 UI。返回 `None` 表示建不出来（拖拽照常走）。
+    #[allow(unsafe_code)]
+    fn ensure_fg_helper() -> Option<HWND> {
+        FG_HELPER.with(|cell| {
+            if let Some(h) = cell.get() {
+                return Some(h);
+            }
+            let hinstance = unsafe { GetModuleHandleW(None) }
+                .map(|m| windows::Win32::Foundation::HINSTANCE(m.0))
+                .unwrap_or_default();
+            let wc = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(fg_helper_wndproc),
+                hInstance: hinstance,
+                lpszClassName: w!("MkpDragFgHelper"),
+                ..Default::default()
+            };
+            // SAFETY: 注册窗口类（重复注册返回已存在，无害）并建 1x1 顶层弹出窗。
+            let h = unsafe {
+                let _ = RegisterClassExW(&wc);
+                CreateWindowExW(
+                    WS_EX_TOOLWINDOW,
+                    w!("MkpDragFgHelper"),
+                    w!(""),
+                    WS_POPUP | WS_VISIBLE,
+                    0,
+                    0,
+                    1,
+                    1,
+                    None,
+                    None,
+                    Some(hinstance),
+                    None,
+                )
+            };
+            match h {
+                Ok(h) => {
+                    cell.set(Some(h));
+                    Some(h)
+                }
+                Err(_) => None,
+            }
+        })
+    }
+
+    thread_local! {
         /* 主窗口 HWND（内嵌测试窗对照"拖前把前台切回主窗口"用） */
         static EMBED_ROOT_HWND: Cell<Option<HWND>> = const { Cell::new(None) };
     }
 
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, dead_code)]
     pub(super) fn spawn_embedded_test_window(path: std::path::PathBuf, root: Option<isize>) {
         if let Some(raw) = root {
             EMBED_ROOT_HWND.with(|c| c.set(Some(HWND(raw as *mut core::ffi::c_void))));
@@ -1726,7 +1758,7 @@ mod platform {
     /// 实验 E-child：在 Tauri 主窗口里建一个真正的 `WS_CHILD` 普通子窗口（主线程），
     /// 点它时 `WM_LBUTTONDOWN` 同步走与报告页完全相同的 [`run_drag`]（同一数据对象、
     /// 同一拖拽源、同一拖影配置），只是发起路径不经过 WebView2 指针事件。
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, dead_code)]
     fn create_embed_child_window(path: std::path::PathBuf, root: HWND) {
         EMBED_CHILD_FILE.with(|c| *c.borrow_mut() = Some(path));
         let hinstance = unsafe { GetModuleHandleW(None) }
@@ -1781,7 +1813,7 @@ mod platform {
         }
     }
 
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, dead_code)]
     unsafe extern "system" fn embed_child_wndproc(
         hwnd: HWND,
         msg: u32,
@@ -1795,9 +1827,7 @@ mod platform {
                     let minimal =
                         std::env::var("MKPSE_DRAG_CHILD_MINIMAL").ok().as_deref() == Some("1");
                     if minimal {
-                        eprintln!(
-                            "[embed-drag] E-child(minimal) 发起最简拖拽（同顶层测试窗代码）"
-                        );
+                        eprintln!("[embed-drag] E-child(minimal) 发起最简拖拽（同顶层测试窗代码）");
                         embed_minimal_drag(&path);
                     } else {
                         // SAFETY: 只读查顶层祖先（= Tauri 主窗口）。
@@ -1817,8 +1847,7 @@ mod platform {
             WM_TIMER => {
                 // SAFETY: 定时把子窗口钉到同级最上层，避免被 WebView2 盖住。
                 unsafe {
-                    let _ =
-                        SetWindowPos(hwnd, Some(HWND_TOP), 24, 24, 280, 110, SWP_NOACTIVATE);
+                    let _ = SetWindowPos(hwnd, Some(HWND_TOP), 24, 24, 280, 110, SWP_NOACTIVATE);
                 }
                 LRESULT(0)
             }
@@ -1829,7 +1858,7 @@ mod platform {
 
     /// 实验 E-webview-odt：把 WebView2 的 `AllowExternalDrop` 读原值 → 设 false → 再读回。
     /// 只动这一个属性（不动 wry drag_drop_handler），日志前缀 `[drag-odt]`。
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, dead_code)]
     pub(super) fn set_allow_external_drop_false(
         controller: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
     ) {
@@ -1863,7 +1892,7 @@ mod platform {
         static EMBED_TEST_FILE: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
     }
 
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, dead_code)]
     unsafe extern "system" fn embed_test_wndproc(
         hwnd: HWND,
         msg: u32,
@@ -1900,7 +1929,7 @@ mod platform {
 
     /// 内嵌测试窗用的最简拖拽（与独立裸程序同款）：BHID_DataObject + DoDragDrop(COPY)，
     /// GiveFeedback 交系统默认光标，不写 Preferred DropEffect、不碰 ghost/拖影注册。
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, dead_code)]
     fn embed_minimal_drag(path: &std::path::Path) {
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0u16]).collect();
         let item: windows::core::Result<IShellItem> = unsafe {
@@ -1928,7 +1957,11 @@ mod platform {
     struct EmbedDropSource;
 
     impl IDropSource_Impl for EmbedDropSource_Impl {
-        fn QueryContinueDrag(&self, fescapepressed: BOOL, grfkeystate: MODIFIERKEYS_FLAGS) -> HRESULT {
+        fn QueryContinueDrag(
+            &self,
+            fescapepressed: BOOL,
+            grfkeystate: MODIFIERKEYS_FLAGS,
+        ) -> HRESULT {
             if fescapepressed.as_bool() {
                 return DRAGDROP_S_CANCEL;
             }

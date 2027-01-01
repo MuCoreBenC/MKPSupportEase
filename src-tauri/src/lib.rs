@@ -322,16 +322,12 @@ pub fn run(_boot: boot::Runtime) {
             let handle = app.handle().clone();
 
             /* dev 诊断（v3 对照，全部默认关闭、只读环境变量）：
-               - MKPSE_DRAG_EMBED_TEST=<gcode 路径>：在进程里另开拖拽测试窗；
-                 MKPSE_DRAG_EMBED_MAIN=1 建主线程，MKPSE_DRAG_EMBED_CHILD=1 建成 Tauri
-                 主窗口的 WS_CHILD 子窗口（E-child，WM_LBUTTONDOWN 同步走 run_drag）；
-               - MKPSE_DRAG_WEBVIEW_ALLOW_EXTERNAL_DROP=0：把主 webview 的
-                 AllowExternalDrop 临时设为 false（E-webview-odt，只改这一个属性）。 */
-            #[cfg(all(
-                target_os = "windows",
-                debug_assertions,
-                not(feature = "workbench")
-            ))]
+            - MKPSE_DRAG_EMBED_TEST=<gcode 路径>：在进程里另开拖拽测试窗；
+              MKPSE_DRAG_EMBED_MAIN=1 建主线程，MKPSE_DRAG_EMBED_CHILD=1 建成 Tauri
+              主窗口的 WS_CHILD 子窗口（E-child，WM_LBUTTONDOWN 同步走 run_drag）；
+            - MKPSE_DRAG_WEBVIEW_ALLOW_EXTERNAL_DROP=0：把主 webview 的
+              AllowExternalDrop 临时设为 false（E-webview-odt，只改这一个属性）。 */
+            #[cfg(all(target_os = "windows", debug_assertions, not(feature = "workbench")))]
             {
                 if let Ok(test_path) = std::env::var("MKPSE_DRAG_EMBED_TEST") {
                     let root = handle
