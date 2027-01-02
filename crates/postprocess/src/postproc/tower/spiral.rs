@@ -4,7 +4,7 @@ use super::constants::*;
 use crate::gcode::{format_float, format_speed, format_z};
 
 /// 4 个象限的局部坐标边界 [minX, minY, maxX, maxY]（与原口径常量表同式计算）。
-fn mini_spiral_quadrant_bounds() -> [[f64; 4]; 4] {
+pub(crate) fn quadrant_bounds() -> [[f64; 4]; 4] {
     let gap = (TOWER_OUTER_BOUND - TOWER_INNER_BOUND - MINI_SPIRAL_QUADRANT_SIZE * 2.0) / 2.0;
     [
         // 左下
@@ -64,7 +64,7 @@ pub fn generate_mini_spiral_gcode(
         return None;
     }
 
-    let q = mini_spiral_quadrant_bounds()[quadrant_index as usize];
+    let q = quadrant_bounds()[quadrant_index as usize];
     let (sheath_min_x, sheath_min_y, sheath_max_x, sheath_max_y) = (q[0], q[1], q[2], q[3]);
 
     let cx = (sheath_min_x + sheath_max_x) / 2.0;

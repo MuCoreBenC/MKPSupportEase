@@ -291,17 +291,6 @@ paramKey = "wiping.disk_stagger_max_angle"
 id = "item_wiping_disk_stagger_swing_mode"
 paramKey = "wiping.disk_stagger_swing_mode"
 
-[[tabs.sections]]
-id = "tower_pen_wipe"
-
-[[tabs.sections.items]]
-id = "item_wiping_tower_pen_wipe_mode"
-paramKey = "wiping.tower_pen_wipe_mode"
-
-[[tabs.sections.items]]
-id = "item_wiping_tower_pen_wipe_interval"
-paramKey = "wiping.tower_pen_wipe_interval"
-
 [[tabs]]
 id = "glue"
 
@@ -414,8 +403,16 @@ id = "item_toolhead_first_pen_revitalization_flag"
 paramKey = "toolhead.first_pen_revitalization_flag"
 
 [[tabs.sections.items]]
-id = "item_wiping_prime_enabled"
-paramKey = "wiping.prime_enabled"
+id = "item_wiping_prime_mode"
+paramKey = "wiping.prime_mode"
+
+[[tabs.sections.items]]
+id = "item_wiping_prime_trigger_height"
+paramKey = "wiping.prime_trigger_height"
+
+[[tabs.sections.items]]
+id = "item_wiping_prime_advance_layers"
+paramKey = "wiping.prime_advance_layers"
 
 [[tabs.sections.items]]
 id = "item_toolhead_prime_length"
@@ -424,10 +421,6 @@ paramKey = "toolhead.prime_length"
 [[tabs.sections.items]]
 id = "item_wiping_prime_min_path_length"
 paramKey = "wiping.prime_min_path_length"
-
-[[tabs.sections.items]]
-id = "item_wiping_prime_trigger_layers"
-paramKey = "wiping.prime_trigger_layers"
 
 [[tabs.sections.items]]
 id = "item_wiping_prime_per_model"

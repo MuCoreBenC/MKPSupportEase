@@ -2,7 +2,7 @@
 # variant: lite
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2027-01-02T23:08:40+08:00
+# generated_at: 2027-01-03T00:20:27+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -105,11 +105,12 @@ ironing_mode = "auto" # 熨烫模式: off=始终移除, on=始终保留, auto=�
 min_support_interface_enabled = true # 最小支撑涂胶面过滤
 nozzle_cooling_flag = false # 涂胶期间是否降温
 outer_structure = "rib" # 外围结构(none/rib)
-prime_enabled = true # 润笔总开关
+prime_advance_layers = 5 # 塔上润笔提前层数 范围:1~5
 prime_every_layer = false # 每层润笔
 prime_min_path_length = 5 # 润笔最小路径长度(mm) 范围:0~100
+prime_mode = "repeat" # 润笔方式(off/repeat/tower)
 prime_per_model = false # 每个模型都润笔
-prime_trigger_layers = 30 # 预涂触发层数 范围:0~999
+prime_trigger_height = 10 # 润笔触发高度(mm) 范围:1~200
 rib_extra_length = 0 # 斜肋额外长度(mm) 范围:0~300
 rib_fillet_wall = true # 外墙倒圆角
 rib_width = 8 # 斜肋宽度(mm) 范围:0~300
@@ -148,8 +149,6 @@ tower_no_sparse_support_wipe_pick = "near_large" # 无稀疏层离塔回擦选�
 tower_no_sparse_support_wipe_shape = "i" # 离塔擦料线形状(i/u)
 tower_no_sparse_support_wipe_speed = 30 # 离塔擦料线打印速度 范围:5~300
 tower_no_sparse_support_wipe_width = 1.6 # U 型擦料线宽度 范围:0.4~10
-tower_pen_wipe_interval = 5 # 擦笔间隔层数 范围:1~50
-tower_pen_wipe_mode = "off" # 擦笔模式(off/auto/custom)
 tower_rib_speed = "follow" # 斜肋打印速度模式
 tower_rib_speed_value = 40 # 斜肋自定义打印速度
 tower_safe_z_offset = 0.7 # 塔安全Z偏移(0.3~5.0mm)

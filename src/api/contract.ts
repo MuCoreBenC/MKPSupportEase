@@ -593,7 +593,10 @@ export interface ReportGlueFacts {
   glueZLiftHeightFirstLayers?: number
   glueInterModelLiftHeight?: number
   glueZOffset?: number
-  primeTriggerLayers?: number
+  /** 润笔方式：`off` / `repeat` / `tower`（旧记录没有此键 ⇒ 不编） */
+  primeMode?: string
+  /** 润笔触发间隔高度（mm） */
+  primeTriggerHeight?: number
   primeTotalLength?: number
   /** 仅涂模型接触区域（`wiping.glue_contact_region_only`） */
   contactRegionOnly?: boolean

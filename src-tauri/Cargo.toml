@@ -1,6 +1,6 @@
 [package]
 name = "mkp-support-ease"
-version = "0.0.20-preview.9"
+version = "0.0.20-preview.10"
 description = "SupportEase —— MKP 支撑辅助桌面端"
 authors = ["MuCoreBenC"]
 license = "MIT"

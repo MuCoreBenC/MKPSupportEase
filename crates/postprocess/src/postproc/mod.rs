@@ -30,6 +30,7 @@ pub mod pass1;
 pub mod pass2;
 pub mod path_role;
 pub mod pen_template;
+pub mod prime_plan;
 pub mod prime_tower;
 pub mod printtime;
 pub mod support;

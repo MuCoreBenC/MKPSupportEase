@@ -1228,6 +1228,7 @@ pub(crate) fn emit_glue_block(
     machine_type: &str,
     _layer_feature_map: &HashMap<ZKey, bool>,
     stats: &mut super::ProcessStats,
+    mut prime_plan: Option<&mut crate::postproc::prime_plan::PrimePlan>,
 ) -> Result<(), PostprocError> {
     /*
      * 小喷嘴涂胶稀疏化：**在切段之前**对整块路径抽样（逐段做会因每段只有单条移动而失效）。
@@ -1250,6 +1251,13 @@ pub(crate) fn emit_glue_block(
     if active.is_empty() {
         return Ok(());
     }
+    let tower_prime_available =
+        crate::postproc::prime_plan::tower_prime_available(ir_data);
+    let repeat_prime_mode = ir_data.prime.mode == "repeat"
+        || (ir_data.prime.mode == "tower" && !tower_prime_available);
+    let tower_prime_mode = ir_data.prime.mode == "tower"
+        && tower_prime_available
+        && prime_plan.is_some();
 
     // MKP 标记协议 v1：本块的事件序号。glue_cutter_changes 在下面 +1，这里先读，
     // 三个区间共享同一个值。最终 ev 会在 marks::finalize 里按落盘行序重编号。
@@ -1592,22 +1600,55 @@ pub(crate) fn emit_glue_block(
              */
             let starts_with_jump = is_travel_line(seg_start_cmd.trim());
             if active_idx == 0 {
-                emit_travel_f(sink, ir_data);
-                let offset_result = crate::postproc::offset::process_gcode_offset(
-                    &repos_cmd,
-                    PathFact::glue_travel(PathOrigin::Pass1Glue),
-                    ir_data.toolhead.x_offset,
-                    ir_data.toolhead.y_offset,
-                    ir_data.toolhead.z_offset,
-                    crate::gcode::OffsetMode::Normal,
-                    ir_data,
-                )?;
-                sink.push_str(&offset_result);
-                if starts_with_jump {
-                    pen.force(PenState::Travel, travel_z);
-                } else {
-                    let target = first_glue_target(seg_facts, &params);
-                    reach_for_glue(sink, &mut pen, target, ir_data);
+                let tower_rub_ready = tower_prime_mode
+                    && ir_data.state.this_layer_revitalization
+                    && repos_cmd.contains('X')
+                    && repos_cmd.contains('Y');
+                let mut tower_rub_done = false;
+                if tower_rub_ready {
+                    let (raw_x, raw_y, ok) = parse_xy_from_g1(&repos_cmd);
+                    if ok {
+                        let land_x =
+                            ((raw_x + ir_data.toolhead.x_offset) * 1000.0).round() / 1000.0;
+                        let land_y =
+                            ((raw_y + ir_data.toolhead.y_offset) * 1000.0).round() / 1000.0;
+                        let target = first_glue_target(seg_facts, &params);
+                        let target_z = heights.target_z(target);
+                        let quadrant = prime_plan
+                            .as_deref_mut()
+                            .expect("tower_prime_mode 已确认有排程")
+                            .register(ir_data.state.prime_layer_seq, current_layer_height);
+                        sink.push_str(&marks::tower_prime_rub(
+                            quadrant,
+                            land_x,
+                            land_y,
+                            target_z,
+                            travel_z,
+                            group_feed,
+                        ));
+                        pen.force(PenState::Landed(target), target_z);
+                        ir_data.state.this_layer_revitalization = false;
+                        tower_rub_done = true;
+                    }
+                }
+                if !tower_rub_done {
+                    emit_travel_f(sink, ir_data);
+                    let offset_result = crate::postproc::offset::process_gcode_offset(
+                        &repos_cmd,
+                        PathFact::glue_travel(PathOrigin::Pass1Glue),
+                        ir_data.toolhead.x_offset,
+                        ir_data.toolhead.y_offset,
+                        ir_data.toolhead.z_offset,
+                        crate::gcode::OffsetMode::Normal,
+                        ir_data,
+                    )?;
+                    sink.push_str(&offset_result);
+                    if starts_with_jump {
+                        pen.force(PenState::Travel, travel_z);
+                    } else {
+                        let target = first_glue_target(seg_facts, &params);
+                        reach_for_glue(sink, &mut pen, target, ir_data);
+                    }
                 }
             } else {
                 /*
@@ -1632,7 +1673,7 @@ pub(crate) fn emit_glue_block(
             }
         }
 
-        if ir_data.prime.enabled
+        if repeat_prime_mode
             && ir_data.state.this_layer_revitalization
             && (ir_data.prime.min_path_length == 0.0
                 || total_path_length(seg) >= ir_data.prime.min_path_length)
@@ -1959,6 +2000,8 @@ pub(crate) fn emit_glue_block(
         }
     }
 
+    /* 本块已发生涂胶：距上次涂胶的高度清零，下一次要重新累计到触发高度才润笔。 */
+    ir_data.state.prime_height_acc = 0.0;
     Ok(())
 }
 
@@ -2335,6 +2378,7 @@ mod continuity_tests {
             "A1",
             &features,
             &mut stats,
+            None,
         )
         .expect("emit_glue_block 失败");
 
@@ -2422,6 +2466,7 @@ mod continuity_tests {
             "A1",
             &features,
             &mut stats,
+            None,
         )
         .expect("emit_glue_block 失败");
 
@@ -2514,6 +2559,7 @@ mod continuity_tests {
                 "A1",
                 &features,
                 &mut stats,
+                None,
             )
             .expect("emit_glue_block 失败");
             sink.lines
@@ -2583,6 +2629,7 @@ mod continuity_tests {
             "A1",
             &features,
             &mut stats,
+            None,
         )
         .expect("emit_glue_block 失败");
         sink.lines
@@ -2693,7 +2740,7 @@ mod continuity_tests {
             ir.glue.contact_region_only = true;
             ir.glue.edge_lines = 0;
             ir.glue.edge_lift = 0.0;
-            ir.prime.enabled = false;
+            ir.prime.mode = "off".to_string();
             let block = PathBlock {
                 lines: lines.clone(),
                 edge: vec![super::super::edge_band::EdgeFact::default(); lines.len()],
@@ -2713,6 +2760,7 @@ mod continuity_tests {
                 "A1",
                 &features,
                 &mut stats,
+                None,
             )
             .expect("emit_glue_block 失败");
             let zs: Vec<f64> = sink
@@ -2984,6 +3032,7 @@ mod continuity_tests {
                 "A1",
                 &features,
                 &mut stats,
+                None,
             )
             .expect("emit_glue_block 失败");
             (sink.lines, stats.glue_total_length)

@@ -385,7 +385,10 @@ pub struct GlueFacts {
     pub glue_z_lift_height_first_layers: f64,
     pub glue_inter_model_lift_height: f64,
     pub glue_z_offset: f64,
-    pub prime_trigger_layers: i64,
+    /// 润笔方式：`off` / `repeat` / `tower`。
+    pub prime_mode: String,
+    /// 润笔触发间隔高度（mm）。
+    pub prime_trigger_height: f64,
     pub prime_total_length: f64,
     /// 仅涂模型接触区域（`wiping.glue_contact_region_only`）。旧记录没有此键 ⇒ 前端按未知不编。
     pub contact_region_only: bool,
@@ -1146,7 +1149,8 @@ impl ReportFacts<'_> {
             glue_z_lift_height_first_layers: ir.glue.z_lift_height_first_layers,
             glue_inter_model_lift_height: ir.glue.inter_model_lift_height,
             glue_z_offset: ir.glue.z_offset,
-            prime_trigger_layers: ir.prime.trigger_layers,
+            prime_mode: ir.prime.mode.clone(),
+            prime_trigger_height: ir.prime.trigger_height,
             prime_total_length: stats.prime_total_length,
             contact_region_only: ir.glue.contact_region_only,
             use_ironing_path: ir.ironing.use_path,
@@ -2023,7 +2027,8 @@ mod tests {
             "glueZLiftHeightFirstLayers",
             "glueInterModelLiftHeight",
             "glueZOffset",
-            "primeTriggerLayers",
+            "primeMode",
+            "primeTriggerHeight",
             "primeTotalLength",
         ] {
             assert!(glue.get(key).is_some(), "涂胶组缺键：{key}");

@@ -188,6 +188,8 @@ pub struct Pass1Output {
     pub lines: Vec<String>,
     pub stats: ProcessStats,
     pub layer_index: HashMap<ZKey, LayerHeightIndex>,
+    /// 塔上润笔触发事件表（按触发顺序）：交给 pass2 提前打准备垫与换笔后按蹭。
+    pub tower_prime_events: Vec<crate::postproc::prime_plan::TowerPrimeEvent>,
     /// pass1 内部子阶段耗时（接触区索引 / 主扫描 / 涂胶裁剪 / 涂胶发射）。
     pub phase_timings: Vec<crate::pipeline::StepPhaseTiming>,
 }
@@ -360,6 +362,9 @@ pub fn first_pass(
     let mut param_count = 0i64;
     let mut last_progress: i64 = -1;
     let mut z_height_values: Vec<f64> = Vec::new();
+    let mut prime_plan = crate::postproc::prime_plan::PrimePlan::new(
+        crate::postproc::prime_plan::content_seed(content),
+    );
     let mut pending_lines: Vec<String> = Vec::new();
     let mut glue_prepare_ms: u64 = 0;
     let mut glue_emit_ms: u64 = 0;
@@ -592,6 +597,10 @@ pub fn first_pass(
                 z_height_values.push(current_layer_height);
             }
             layer_thickness = current_layer_height - last_layer_height;
+            if ir_data.prime.mode != "off" && layer_thickness > 0.0 {
+                ir_data.state.prime_height_acc += layer_thickness;
+            }
+            ir_data.state.prime_layer_seq = z_height_values.len().saturating_sub(1);
             ir_data.state.inconsistent_count += 1;
             stats.total_z_height_layers += 1;
         }
@@ -1237,13 +1246,25 @@ pub fn first_pass(
 
             ir_data.state.this_layer_revitalization = false;
             let saved_inconsistent_count = ir_data.state.inconsistent_count;
-            if !ir_data.prime.enabled {
-                // 润笔总开关关闭，跳过
-            } else if ir_data.prime.every_layer {
+            let prime_mode = ir_data.prime.mode.as_str();
+            let tower_available =
+                crate::postproc::prime_plan::tower_prime_available(ir_data);
+            let repeat_effective =
+                prime_mode == "repeat" || (prime_mode == "tower" && !tower_available);
+            if prime_mode == "off" {
+                // 润笔关闭，跳过
+            } else if repeat_effective && ir_data.prime.every_layer {
                 ir_data.state.this_layer_revitalization = true;
-            } else if ir_data.prime.trigger_layers > 0
-                && ir_data.state.inconsistent_count >= ir_data.prime.trigger_layers
+            } else if ir_data.prime.trigger_height > 0.0
+                && ir_data.state.prime_height_acc >= ir_data.prime.trigger_height
             {
+                ir_data.state.this_layer_revitalization = true;
+                ir_data.state.inconsistent_count = 0;
+            } else if ir_data.prime.trigger_height <= 0.0
+                && ir_data.prime.legacy_trigger_layers > 0
+                && ir_data.state.inconsistent_count >= ir_data.prime.legacy_trigger_layers
+            {
+                /* 旧归档 IR JSON 只有 TriggerLayers：按旧层数口径触发。 */
                 ir_data.state.this_layer_revitalization = true;
                 ir_data.state.inconsistent_count = 0;
             }
@@ -1557,6 +1578,7 @@ pub fn first_pass(
                 toml_machine,
                 &layer_feature_map,
                 &mut stats,
+                Some(&mut prime_plan),
             )?;
 
             // 底面涂胶（比主涂胶低一个层高）
@@ -1573,6 +1595,7 @@ pub fn first_pass(
                     toml_machine,
                     &layer_feature_map,
                     &mut stats,
+                    None,
                 )?;
                 ir_data
                     .state
@@ -1726,6 +1749,7 @@ pub fn first_pass(
         lines: sink.lines,
         stats,
         layer_index: layer_height_index,
+        tower_prime_events: prime_plan.into_events(),
         phase_timings,
     })
 }

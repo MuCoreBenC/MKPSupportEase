@@ -83,6 +83,69 @@ pub fn end(kind: &str) -> String {
     format!("{END_PREFIX}{kind}")
 }
 
+/// `;MKP_TOWER_PRIME_RUB q=<象限> x=<x> y=<y> z=<落笔Z> tz=<空驶Z> f=<涂胶速度>`。
+pub fn tower_prime_rub(q: u8, x: f64, y: f64, z: f64, travel_z: f64, feed: f64) -> String {
+    format!(
+        "{} q={} x={} y={} z={} tz={} f={}",
+        crate::gcode::MARKER_TOWER_PRIME_RUB,
+        q,
+        crate::gcode::format_float(x),
+        crate::gcode::format_float(y),
+        crate::gcode::format_z(z),
+        crate::gcode::format_z(travel_z),
+        crate::gcode::format_speed(feed)
+    )
+}
+
+/// 塔上润笔按蹭标记的载荷。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TowerPrimeRub {
+    pub quadrant: u8,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub travel_z: f64,
+    pub feed: f64,
+}
+
+/// 解析 `;MKP_TOWER_PRIME_RUB ...`；缺任一必填字段或格式不对返回 `None`。
+pub fn parse_tower_prime_rub(trimmed: &str) -> Option<TowerPrimeRub> {
+    let rest = trimmed.strip_prefix(crate::gcode::MARKER_TOWER_PRIME_RUB)?;
+    if !rest.is_empty() && !rest.starts_with(' ') {
+        return None;
+    }
+    let (mut q, mut x, mut y, mut z, mut tz, mut f) =
+        (None, None, None, None, None, None);
+    for tok in rest.split_whitespace() {
+        let Some((key, val)) = tok.split_once('=') else {
+            return None;
+        };
+        let n: f64 = val.parse().ok()?;
+        match key {
+            "q" => q = Some(n as u8),
+            "x" => x = Some(n),
+            "y" => y = Some(n),
+            "z" => z = Some(n),
+            "tz" => tz = Some(n),
+            "f" => f = Some(n),
+            _ => {}
+        }
+    }
+    match (q, x, y, z, tz, f) {
+        (Some(q), Some(x), Some(y), Some(z), Some(travel_z), Some(feed)) if q < 4 => {
+            Some(TowerPrimeRub {
+                quadrant: q,
+                x,
+                y,
+                z,
+                travel_z,
+                feed,
+            })
+        }
+        _ => None,
+    }
+}
+
 /// `;MKP_GROUP_BEGIN v=1 id=<id> occ=<n> of=<total> run=<a>-<b> len=<mm> feed=<mm/min> wait_ms=<n>`。
 ///
 /// 这是**涂胶组事务协议 v1**，与 `;MKP_STAGE: GlueGroup` 并存：后者给人读，
@@ -577,6 +640,20 @@ mod tests {
         );
         assert_eq!(paint_begin(3, 2.6), ";MKP_BEGIN paint ev=3 z=2.6");
         assert_eq!(end("swap"), ";MKP_END swap");
+    }
+
+    #[test]
+    fn tower_prime_rub_marker_round_trips_and_rejects_bad_payload() {
+        let line = tower_prime_rub(2, 12.5, 34.25, 0.6, 5.4, 1800.0);
+        let parsed = parse_tower_prime_rub(&line).expect("自己写的标记必须能读回");
+        assert_eq!(parsed.quadrant, 2);
+        assert_eq!(parsed.x, 12.5);
+        assert_eq!(parsed.y, 34.25);
+        assert_eq!(parsed.z, 0.6);
+        assert_eq!(parsed.travel_z, 5.4);
+        assert_eq!(parsed.feed, 1800.0);
+        assert!(parse_tower_prime_rub(";MKP_TOWER_PRIME_RUB q=1 x=1 y=2").is_none());
+        assert!(parse_tower_prime_rub(";MKP_TOWER_PRIME_RUBX q=1 x=1 y=2 z=3 tz=4 f=5").is_none());
     }
 
     #[test]

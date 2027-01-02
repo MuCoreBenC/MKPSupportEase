@@ -130,18 +130,6 @@ descriptionJa = "ディスクワイプの動作制御パラメータ"
 descriptionTw = "圓盤擦拭動作控制參數"
 order = 6.0
 
-[[tabs.sections]]
-id = "tower_pen_wipe"
-label = "塔上擦笔（预留）"
-labelEn = "Tower pen wipe (reserved)"
-labelJa = "タワー上のペン拭き（予約）"
-labelTw = "塔上擦筆（預留）"
-description = "在擦料塔上清洁笔头的预留参数，当前版本不产生动作。"
-descriptionEn = "Reserved pen-tip cleaning on the wipe tower; no action in this version."
-descriptionJa = "ワイプタワーでペン先を拭う予約パラメータ。現バージョンでは動作しません。"
-descriptionTw = "在擦拭塔上清潔筆頭的預留參數，目前版本不產生動作。"
-order = 7.0
-
 [[tabs]]
 id = "glue"
 label = "涂胶"
@@ -193,10 +181,10 @@ label = "润笔"
 labelEn = "Priming"
 labelJa = "プライミング"
 labelTw = "潤筆"
-description = "润笔参数"
-descriptionEn = "Priming and first-pen activation parameters"
-descriptionJa = "プライミングと初回筆の活性化パラメータ"
-descriptionTw = "潤筆與潤筆參數"
+description = "润笔方式、触发间隔高度与首层预出胶。"
+descriptionEn = "Priming mode, trigger height and first-layer pre-glue."
+descriptionJa = "プライミング方式、トリガー高さ、初層の予備吐出。"
+descriptionTw = "潤筆方式、觸發間隔高度與首層預出膠。"
 order = 3.0
 
 [[tabs.sections]]
@@ -1324,31 +1312,31 @@ label = "润笔长度"
 labelEn = "Priming path length"
 labelJa = "プライミング経路長"
 labelTw = "潤筆路徑長度"
-desc = "润笔时先在擦料塔上多走多长的路（毫米）。0 表示不重复走。"
-descEn = "Length of the priming stroke before gluing."
-descJa = "塗布前に同じ長さで慣らし塗りします。"
-descTw = "塗膠前先重複塗這麼長。"
+desc = "重复一段润笔时，在正式涂胶前重画多长的路（毫米）。"
+descEn = "Length of the priming stroke redrawn before gluing in repeat mode."
+descJa = "繰り返し方式で塗布前に同じ長さで慣らし塗りします。"
+descTw = "重複一段潤筆時，在正式塗膠前重畫這麼長。"
 tomlComment = "预涂长度(mm) 范围:0~500"
 valueType = "float"
 uiComponent = "number"
 defaultValue = 50.0
 scope = "universal"
 section = "toolhead"
-layout = { order = 2.0, sectionId = "pen_revitalization" }
+layout = { order = 4.0, sectionId = "pen_revitalization" }
 min = 0.0
 max = 500.0
 step = 10.0
 unit = "mm"
-parentKey = "wiping.prime_enabled"
+parentKey = "wiping.prime_mode"
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
 zeroSemantics = "Unknown"
 
 [params.showWhen]
-key = "wiping.prime_enabled"
+key = "wiping.prime_mode"
 op = "eq"
-value = true
+value = "repeat"
 
 [params.machineVariants]
 "A1:STANDARD" = 50.0
@@ -2739,85 +2727,6 @@ pinned = false
 zeroSemantics = "Unknown"
 
 [[params]]
-key = "wiping.tower_pen_wipe_mode"
-configKey = "TowerPenWipeMode"
-tomlKey = "tower_pen_wipe_mode"
-jsonKey = "tower_pen_wipe_mode"
-label = "塔上擦笔：开关（预留）"
-labelEn = "Pen wipe switch (reserved)"
-labelJa = "ペン拭きスイッチ（予約）"
-labelTw = "擦筆開關（預留）"
-desc = "预留参数，当前版本不生效：用于在擦料塔上清洁笔头。它和润笔不同，润笔是重复涂一段。"
-descEn = "Reserved parameter, inactive in this version: cleans the pen tip on the wipe tower. Different from priming, which re-extrudes an extra length."
-descJa = "予約パラメータで、現バージョンでは動作しません。ワイプタワー上でペン先を拭うためのもので、余分に塗り直すプライミングとは別物です。"
-descTw = "預留參數，目前版本不生效：用於在擦拭塔上清潔筆頭。它和潤筆不同，潤筆是多重複塗一段。"
-tomlComment = "擦笔模式(off/auto/custom)"
-valueType = "string"
-uiComponent = "select"
-defaultValue = 'off'
-scope = "universal"
-section = "wiping"
-layout = { order = 0.0, sectionId = "tower_pen_wipe" }
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "NotApplicable"
-
-[[params.choices ]]
-value = 'off'
-label = "关闭"
-labelEn = "Off"
-labelJa = "オフ"
-labelTw = "關閉"
-
-[[params.choices ]]
-value = 'auto'
-label = "自动"
-labelEn = "Auto"
-labelJa = "自動"
-labelTw = "自動"
-
-[[params.choices ]]
-value = 'custom'
-label = "自定义"
-labelEn = "Custom"
-labelJa = "カスタム"
-labelTw = "自訂"
-
-[[params]]
-key = "wiping.tower_pen_wipe_interval"
-configKey = "TowerPenWipeInterval"
-tomlKey = "tower_pen_wipe_interval"
-jsonKey = "tower_pen_wipe_interval"
-label = "塔上擦笔：间隔层数（预留）"
-labelEn = "Pen wipe interval"
-labelJa = "ペン拭き間隔"
-labelTw = "擦筆間隔層數"
-desc = "预留参数，当前版本不生效：擦笔功能每多少层执行一次。"
-descEn = "When Custom mode is selected, wipe the pen every N layers (reserved parameter, no action in this version)"
-descJa = "「カスタム」選択時、何層ごとにペンを拭くか（予約パラメータ、現バージョンでは動作しません）"
-descTw = "選擇「自訂」模式時，每多少層擦一次筆（預留參數，目前版本不產生動作）"
-tomlComment = "擦笔间隔层数 范围:1~50"
-valueType = "int"
-uiComponent = "number"
-defaultValue = 5
-scope = "universal"
-section = "wiping"
-layout = { order = 1.0, sectionId = "tower_pen_wipe" }
-min = 1
-max = 50
-step = 1
-unit = "层"
-parentKey = "wiping.tower_pen_wipe_mode"
-showWhen = { "key" = "wiping.tower_pen_wipe_mode", "op" = "eq", "value" = "custom" }
-choices = []
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "Unknown"
-
-[[params]]
 key = "wiping.have_wiping_components"
 configKey = "UseWipingTowers"
 tomlKey = "have_wiping_components"
@@ -3293,32 +3202,34 @@ pinned = false
 zeroSemantics = "NotApplicable"
 
 [[params]]
-key = "wiping.prime_enabled"
-configKey = "PrimeEnabled"
-tomlKey = "prime_enabled"
-jsonKey = "prime_enabled"
-label = "润笔（重复一段）：开关"
-labelEn = "Priming (repeat a pass): switch"
-labelJa = "プライミング（もう一段塗る）：スイッチ"
-labelTw = "潤筆（重複一段）：開關"
-desc = "润笔的总开关，间隔一定层数没涂胶就在下次涂胶时重复一段。关闭后跟润笔有关的设置会一起隐藏。"
-descEn = "Master switch for priming. After a set number of layers without gluing, repeats a short pass on the next glue run. Off hides all priming settings."
-descJa = "プライミングの総合スイッチ。一定層数塗布が無いと、次の塗布時にもう一段だけ繰り返します。オフにすると関連設定も隠れます。"
-descTw = "潤筆的總開關，間隔一定層數沒塗膠時，下次塗膠會重複一段。關閉後相關設定會一起隱藏。"
-tomlComment = "润笔总开关"
-valueType = "bool"
-uiComponent = "switch"
-defaultValue = true
+key = "wiping.prime_mode"
+configKey = "PrimeMode"
+tomlKey = "prime_mode"
+jsonKey = "prime_mode"
+label = "润笔方式"
+labelEn = "Priming mode"
+labelJa = "プライミング方式"
+labelTw = "潤筆方式"
+desc = "关闭不润笔；重复一段在下次涂胶前重画一段；塔上先在擦料塔格子里提前打印准备垫，换笔后在垫上按蹭再涂胶。"
+descEn = "Off, repeat a pass, or prime on the tower. Repeat redraws a segment before gluing; tower prints a pad in a tower cell ahead of time, then presses and rubs the pen on it after the swap."
+descJa = "オフ、もう一段繰り返す、タワー上で慣らすの三択。繰り返しは塗布前に同区間をもう一度なぞり、タワー上は事前にタワーのマスへ下地を印刷し、交換後に押し当ててこすります。"
+descTw = "關閉不潤筆；重複一段在下次塗膠前重畫一段；塔上先在擦拭塔格子裡提前列印準備墊，換筆後在墊上按蹭再塗膠。"
+tomlComment = "润笔方式(off/repeat/tower)"
+valueType = "string"
+uiComponent = "segmented"
+defaultValue = "repeat"
 scope = "universal"
 section = "wiping"
 layout = { order = 1.0, sectionId = "pen_revitalization" }
+choices = [{ "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "重复一段", "labelEn" = "Repeat a pass", "labelJa" = "もう一段繰り返す", "labelTw" = "重複一段", "value" = "repeat", "deprecated" = false }, { "label" = "塔上润笔", "labelEn" = "On tower", "labelJa" = "タワー上", "labelTw" = "塔上潤筆", "value" = "tower", "deprecated" = false }]
+deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
 pinned = false
 zeroSemantics = "NotApplicable"
 
 [params.machineVariants]
-"A1:STANDARD" = true
+"A1:STANDARD" = "repeat"
 
 [params.follows]
 "A1:STANDARD" = false
@@ -3332,19 +3243,19 @@ label = "润笔：每层都润"
 labelEn = "Prime every layer"
 labelJa = "毎層プライミング"
 labelTw = "每層潤筆"
-desc = "打开后每层涂胶前都润笔；它和『润笔：触发间隔层数』不能用同一个设置，二者只能选一个。"
-descEn = "Primes before every glue layer; excludes the trigger-layer count."
-descJa = "毎層の塗布前に慣らし塗りします。トリガー層数とは併用できません。"
-descTw = "每層塗膠前都潤筆，與觸發層數互斥。"
+desc = "重复一段方式下，打开后每层涂胶前都润笔，不再按触发间隔高度判断。"
+descEn = "In repeat mode, primes before every glue layer instead of waiting for the trigger height."
+descJa = "繰り返し方式で、トリガー高さを待たず毎層の塗布前に慣らし塗りします。"
+descTw = "重複一段方式下，開啟後每層塗膠前都潤筆，不再按觸發間隔高度判斷。"
 tomlComment = "每层润笔"
 valueType = "bool"
 uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { order = 6.0, sectionId = "pen_revitalization" }
-parentKey = "wiping.prime_enabled"
-showWhen = { "key" = "wiping.prime_enabled", "op" = "eq", "value" = true }
+layout = { order = 7.0, sectionId = "pen_revitalization" }
+parentKey = "wiping.prime_mode"
+showWhen = { "key" = "wiping.prime_mode", "op" = "eq", "value" = "repeat" }
 choices = [{ "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }]
 deprecated = false
 machineMinVariants = {  }
@@ -3361,23 +3272,23 @@ label = "润笔：最短路径要求"
 labelEn = "Minimum priming path length"
 labelJa = "プライミング最小経路長"
 labelTw = "潤筆最小路徑長度"
-desc = "一段涂胶路径短于这个长度（毫米）就不润笔。"
-descEn = "Skips priming when a glue path is shorter than this."
-descJa = "塗布経路がこの長さより短い場合は慣らし塗りをしません。"
-descTw = "一段塗膠路徑短於這個值就不潤筆。"
+desc = "重复一段润笔时，一段涂胶路径短于这个长度（毫米）就不润笔。"
+descEn = "In repeat mode, skips priming when a glue path is shorter than this."
+descJa = "繰り返し方式で、塗布経路がこの長さより短い場合は慣らし塗りをしません。"
+descTw = "重複一段潤筆時，一段塗膠路徑短於這個值就不潤筆。"
 tomlComment = "润笔最小路径长度(mm) 范围:0~100"
 valueType = "float"
 uiComponent = "number"
 defaultValue = 5.0
 scope = "universal"
 section = "wiping"
-layout = { order = 3.0, sectionId = "pen_revitalization" }
+layout = { order = 5.0, sectionId = "pen_revitalization" }
 min = 0.0
 max = 100.0
 step = 1.0
 unit = "mm"
-parentKey = "wiping.prime_enabled"
-showWhen = { "key" = "wiping.prime_enabled", "op" = "eq", "value" = true }
+parentKey = "wiping.prime_mode"
+showWhen = { "key" = "wiping.prime_mode", "op" = "eq", "value" = "repeat" }
 choices = []
 deprecated = false
 machineMinVariants = {  }
@@ -3394,19 +3305,19 @@ label = "润笔：每个模型都润"
 labelEn = "Prime for every model"
 labelJa = "モデルごとにプライミング"
 labelTw = "每個模型都潤筆"
-desc = "打开后每个模型第一次涂胶前都润笔；关闭则每层最多润一次。"
-descEn = "Primes before each model; off primes once per layer."
-descJa = "モデルごとに慣らし塗りします。オフでは層ごとに 1 回です。"
-descTw = "每個模型都先潤筆；關閉則每層一次。"
+desc = "重复一段方式下，打开后每个模型第一次涂胶前都润笔；关闭则每层最多润一次。"
+descEn = "In repeat mode, primes before each model; off primes once per layer."
+descJa = "繰り返し方式で、モデルごとに慣らし塗りします。オフでは層ごとに 1 回です。"
+descTw = "重複一段方式下，每個模型都先潤筆；關閉則每層一次。"
 tomlComment = "每个模型都润笔"
 valueType = "bool"
 uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { order = 5.0, sectionId = "pen_revitalization" }
-parentKey = "wiping.prime_enabled"
-showWhen = { "key" = "wiping.prime_enabled", "op" = "eq", "value" = true }
+layout = { order = 6.0, sectionId = "pen_revitalization" }
+parentKey = "wiping.prime_mode"
+showWhen = { "key" = "wiping.prime_mode", "op" = "eq", "value" = "repeat" }
 choices = [{ "label" = "关闭", "labelEn" = "Off", "labelJa" = "オフ", "labelTw" = "關閉", "value" = "off", "deprecated" = false }, { "label" = "开启", "labelEn" = "On", "labelJa" = "オン", "labelTw" = "開啟", "value" = "on", "deprecated" = false }]
 deprecated = false
 machineMinVariants = {  }
@@ -3415,31 +3326,62 @@ pinned = false
 zeroSemantics = "NotApplicable"
 
 [[params]]
-key = "wiping.prime_trigger_layers"
-configKey = "PrimeTriggerLayers"
-tomlKey = "prime_trigger_layers"
-jsonKey = "prime_trigger_layers"
-label = "润笔：触发间隔层数"
-labelEn = "Priming trigger layers"
-labelJa = "プライミングのトリガー層数"
-labelTw = "潤筆觸發層數"
-desc = "连续这么多层没有涂胶，再下一次涂胶前就润笔（层）。"
-descEn = "Primes on the next glue pass after this many layers without gluing."
-descJa = "この層数だけ塗布が空いたら、次の塗布時に慣らし塗りします。"
-descTw = "超過這麼多層沒塗膠就在下一次塗膠時潤筆。"
-tomlComment = "预涂触发层数 范围:0~999"
-valueType = "int"
+key = "wiping.prime_trigger_height"
+configKey = "PrimeTriggerHeight"
+tomlKey = "prime_trigger_height"
+jsonKey = "prime_trigger_height"
+label = "润笔：触发间隔高度"
+labelEn = "Priming trigger height"
+labelJa = "プライミングのトリガー高さ"
+labelTw = "潤筆觸發高度"
+desc = "连续这么久（高度，毫米）没有涂胶，再下一次涂胶前就润笔。两种润笔方式共用。"
+descEn = "Primes on the next glue pass after this height without gluing. Shared by both modes."
+descJa = "この高さだけ塗布が空いたら、次の塗布時に慣らし塗りします。両方式で共有します。"
+descTw = "超過這麼多高度沒塗膠就在下一次塗膠時潤筆，兩種方式共用。"
+tomlComment = "润笔触发高度(mm) 范围:1~200"
+valueType = "float"
 uiComponent = "number"
-defaultValue = 30
+defaultValue = 10.0
 scope = "universal"
 section = "wiping"
-layout = { order = 4.0, sectionId = "pen_revitalization" }
-min = 0.0
-max = 999.0
+layout = { order = 2.0, sectionId = "pen_revitalization" }
+min = 1.0
+max = 200.0
 step = 1.0
+unit = "mm"
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
+key = "wiping.prime_advance_layers"
+configKey = "PrimeAdvanceLayers"
+tomlKey = "prime_advance_layers"
+jsonKey = "prime_advance_layers"
+label = "塔上润笔：提前层数"
+labelEn = "Tower priming lead layers"
+labelJa = "タワー上プライミングの先行層数"
+labelTw = "塔上潤筆提前層數"
+desc = "在触发涂胶前提前多少层，在擦料塔格子里打印准备垫。"
+descEn = "How many layers before the triggering glue layer the pad is printed in a tower cell."
+descJa = "トリガーとなる塗布層の何層前から、タワーのマスに準備パッドを印刷するか。"
+descTw = "在觸發塗膠前提前多少層，在擦拭塔格子裡列印準備墊。"
+tomlComment = "塔上润笔提前层数 范围:1~5"
+valueType = "int"
+uiComponent = "number"
+defaultValue = 5
+scope = "universal"
+section = "wiping"
+layout = { order = 3.0, sectionId = "pen_revitalization" }
+min = 1
+max = 5
+step = 1
 unit = "层"
-parentKey = "wiping.prime_enabled"
-showWhen = { "key" = "wiping.prime_enabled", "op" = "eq", "value" = true }
+parentKey = "wiping.prime_mode"
+showWhen = { "key" = "wiping.prime_mode", "op" = "eq", "value" = "tower" }
 choices = []
 deprecated = false
 machineMinVariants = {  }

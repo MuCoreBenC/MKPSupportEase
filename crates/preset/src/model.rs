@@ -193,10 +193,21 @@ pub struct WipingConfig {
     /// 它的值不再参与任何计算，也不会被写出。
     #[serde(default)]
     pub glue_inset: f64,
-    #[serde(default)]
-    pub prime_trigger_layers: i64,
+    /// **已退役**：旧「润笔总开关」。保留只为读旧预设推导 `prime_mode`，不再写出。
     #[serde(default)]
     pub prime_enabled: bool,
+    /// **已退役**：旧「触发间隔层数」。保留只为读旧预设，不再参与计算或写出。
+    #[serde(default)]
+    pub prime_trigger_layers: i64,
+    /// 润笔方式：`off` / `repeat` / `tower`。空串按旧 `prime_enabled` 推导。
+    #[serde(default)]
+    pub prime_mode: String,
+    /// 润笔触发间隔高度（mm）；0 时由 `build.rs` 回落到注册表默认。
+    #[serde(default)]
+    pub prime_trigger_height: f64,
+    /// 塔上润笔提前层数（1~5）；0 时由 `build.rs` 回落到注册表默认。
+    #[serde(default)]
+    pub prime_advance_layers: i64,
     #[serde(default)]
     pub disk_stagger_mode: String,
     #[serde(default)]
@@ -307,10 +318,10 @@ pub struct WipingConfig {
     /// 保留字段：旧预设的预涂胶后等待时间；设置页已接管。
     #[serde(default)]
     pub bed_glue_wait_seconds: f64,
-    /// 擦笔模式：`off` / `auto` / `custom`。**预留参数，当前版本不产生动作。**
+    /// **已退役**：旧预留的塔上擦笔模式。保留只为读旧预设，不再写出也不参与计算。
     #[serde(default)]
     pub tower_pen_wipe_mode: String,
-    /// 擦笔间隔层数（`custom` 档用）。**预留参数。**
+    /// **已退役**：旧预留的塔上擦笔间隔。保留只为读旧预设，不再写出也不参与计算。
     #[serde(default)]
     pub tower_pen_wipe_interval: i64,
     /// 换笔脱层（z-hop）高度；0 时由 `build.rs` 回落到注册表默认 1.0。

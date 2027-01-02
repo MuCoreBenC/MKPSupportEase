@@ -897,6 +897,20 @@ function glueGroup(
   glue: ReportGlueFacts,
   previousOffsets?: ReportOffsets | null,
 ): Group | null {
+  const primeModeText =
+    glue.primeMode === undefined
+      ? null
+      : glue.primeMode === 'off' || glue.primeMode === 'repeat' || glue.primeMode === 'tower'
+        ? tr(`report.glue.primeMode.${glue.primeMode}`)
+        : glue.primeMode
+  const primeBits: string[] = []
+  if (primeModeText !== null) primeBits.push(primeModeText)
+  if (glue.primeTriggerHeight !== undefined) {
+    primeBits.push(tr('report.glue.primeInterval', { n: fmtNum(glue.primeTriggerHeight) }))
+  }
+  if (glue.primeTotalLength !== undefined) {
+    primeBits.push(`${glue.primeTotalLength.toFixed(1)} mm`)
+  }
   const cells: [string, CellValue][] = [
     [tr('report.glue.total'), mmText(glue.glueTotalLength) ?? '—'],
     [
@@ -929,18 +943,7 @@ function glueGroup(
     ],
     [tr('report.glue.interLift'), mmText(glue.glueInterModelLiftHeight) ?? '—'],
     [tr('report.glue.zOffset'), glue.glueZOffset === undefined ? '—' : `${fmtNum(glue.glueZOffset)} mm`],
-    [
-      tr('report.glue.prime'),
-      glue.primeTriggerLayers === undefined && glue.primeTotalLength === undefined
-        ? '—'
-        : `${
-            glue.primeTriggerLayers === undefined
-              ? '—'
-              : tr('report.glue.unit.layers', { n: fmtNum(glue.primeTriggerLayers) })
-          } · ${
-            glue.primeTotalLength === undefined ? '—' : `${glue.primeTotalLength.toFixed(1)} mm`
-          }`,
-    ],
+    [tr('report.glue.prime'), primeBits.length === 0 ? '—' : primeBits.join(' · ')],
   ]
   if (glue.contactRegionOnly !== undefined) {
     cells.push([
@@ -956,9 +959,7 @@ function glueGroup(
   }
   if (!hasAnyValue(cells)) return null
   const sum = [
-    glue.primeTriggerLayers === undefined
-      ? null
-      : tr('report.glue.primeSum', { n: fmtNum(glue.primeTriggerLayers) }),
+    primeModeText === null ? null : tr('report.glue.primeSum', { mode: primeModeText }),
     mmText(glue.glueTotalLength),
     glue.gluePenSwitches === undefined
       ? null

@@ -1197,6 +1197,8 @@ struct Ctx<'a> {
     /// 小面积跳过塔片的擦料台计划：按层 z 查擦料段。
     balcony_pads: HashMap<i64, support_wipe::PadSegment>,
 
+    /// 塔上润笔触发事件表（pass1 登记）：提前打准备垫与换笔后按蹭的象限来源。
+    tower_prime_events: Vec<crate::postproc::prime_plan::TowerPrimeEvent>,
     /// 切片器原文当前生效的 `; FEATURE:` 名（MKP 自己写的塔块 `Inner wall` 不进这里）。
     ///
     /// 塔块写了自己的 `; FEATURE: Inner wall`（要那个黄），而原文回到模型段时
@@ -1706,6 +1708,79 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
+    /// 展开 `;MKP_TOWER_PRIME_RUB`：空驶到准备格 → 按下 → 来回蹭 → 抬笔
+    /// → 空驶到首条涂胶起点 → 落笔并切回涂胶速度。
+    fn expand_tower_prime_rub(&mut self, trimmed: &str) -> Result<(), PostprocError> {
+        let Some(rub) = marks::parse_tower_prime_rub(trimmed) else {
+            return Err(PostprocError::Processing {
+                message: format!("塔上润笔标记格式错误：{trimmed}"),
+            });
+        };
+        let bounds = tower::quadrant_bounds()[rub.quadrant as usize];
+        let cx = (bounds[0] + bounds[2]) * 0.5;
+        let cy = (bounds[1] + bounds[3]) * 0.5;
+        let half = (bounds[2] - bounds[0]).min(bounds[3] - bounds[1]) * 0.25;
+        let travel_feed = self.ir_data.machine.travel_speed * MM_PER_MINUTE;
+        let descend_feed = if self.ir_data.glue.z_descend_speed > 0.0 {
+            self.ir_data.glue.z_descend_speed * MM_PER_MINUTE
+        } else {
+            rub.feed
+        };
+        let lift_feed = if self.ir_data.glue.z_lift_speed > 0.0 {
+            self.ir_data.glue.z_lift_speed * MM_PER_MINUTE
+        } else {
+            travel_feed
+        };
+        let pad_z = math_round(
+            self.nominal_tower_height - tower::pad::TOWER_PRIME_PRESS_DEPTH
+                + self.ir_data.toolhead.z_offset,
+            3,
+        );
+        let (x_off, y_off) = (self.tower_x_off(), self.tower_y_off());
+
+        self.write_line(&format!("G1 F{}", format_speed(travel_feed)));
+        self.write_line_offset(
+            &format!(
+                "G1 X{} Y{}",
+                crate::gcode::format_float(cx),
+                crate::gcode::format_float(cy)
+            ),
+            PathFact::tower_move(),
+            x_off,
+            y_off,
+            0.0,
+            crate::gcode::OffsetMode::Normal,
+        )?;
+        self.write_line(&format!("G1 F{}", format_speed(descend_feed)));
+        self.write_line(&format!("G1 Z{}", format_z(pad_z)));
+        for tx in [cx - half, cx + half, cx - half] {
+            self.write_line_offset(
+                &format!(
+                    "G1 X{} Y{}",
+                    crate::gcode::format_float(tx),
+                    crate::gcode::format_float(cy)
+                ),
+                PathFact::tower_move(),
+                x_off,
+                y_off,
+                0.0,
+                crate::gcode::OffsetMode::Normal,
+            )?;
+        }
+        self.write_line(&format!("G1 F{}", format_speed(lift_feed)));
+        self.write_line(&format!("G1 Z{}", format_z(rub.travel_z)));
+        self.write_line(&format!("G1 F{}", format_speed(travel_feed)));
+        self.write_line(&format!(
+            "G1 X{} Y{}",
+            crate::gcode::format_float(rub.x),
+            crate::gcode::format_float(rub.y)
+        ));
+        self.write_line(&format!("G1 F{}", format_speed(descend_feed)));
+        self.write_line(&format!("G1 Z{}", format_z(rub.z)));
+        self.write_line(&format!("G1 F{}", format_speed(rub.feed)));
+        Ok(())
+    }
+
     fn tower_x_off(&self) -> f64 {
         self.ir_data.wiping.wiper_x - self.tower_bbox.min_x
     }
@@ -2184,6 +2259,7 @@ pub fn second_pass_with_schedule(
     let Pass1Output {
         lines: pass1_lines,
         layer_index,
+        tower_prime_events,
         ..
     } = p1;
     let mut cancel_checker = crate::postproc::cancel::CancelChecker::with_interval(
@@ -2395,6 +2471,7 @@ pub fn second_pass_with_schedule(
         balcony_steps,
         balcony_wipes,
         balcony_pads,
+        tower_prime_events,
     };
     // 首层底盘（`first_layer_tower_flag` 那一块）打到的 Z 就是塔的起点。
     ctx.nominal_tower_height = ctx.ir_data.machine.first_layer_height;
@@ -2448,6 +2525,13 @@ pub fn second_pass_with_schedule(
         if ctx.pending_first_layer_tower && !trimmed.is_empty() && !trimmed.starts_with(';') {
             ctx.pending_first_layer_tower = false;
             ctx.emit_first_layer_tower(final_tower_height)?;
+        }
+
+        /* 塔上润笔按蹭：pass1 只写占位标记，这里按当前实际塔顶展开成
+         * 空驶到准备格 → 按下 → 来回蹭 → 抬笔 → 空驶到首条涂胶起点 → 落笔。 */
+        if trimmed.starts_with(crate::gcode::MARKER_TOWER_PRIME_RUB) {
+            ctx.expand_tower_prime_rub(trimmed)?;
+            continue;
         }
 
         if line_num % 500 == 0 {
@@ -3079,6 +3163,48 @@ pub fn second_pass_with_schedule(
                                 1,
                             );
                             ctx.write_line(&replaced);
+                        }
+                    }
+                    /* 塔上润笔准备垫：在触发涂胶层之前的窗口内，把选定象限格铺满单向平行线
+                    （水平/竖直逐层交替，窗口最后两层线距更小）。 */
+                    if !is_slicer {
+                        let advance = ctx.ir_data.prime.advance_layers.clamp(1, 5) as usize;
+                        let pad_target = crate::postproc::prime_plan::pad_target_for_layer(
+                            &ctx.tower_prime_events,
+                            ctx.layer_seq,
+                            advance,
+                        )
+                        .map(|(ev, dense)| (*ev, dense));
+                        if let Some((ev, dense)) = pad_target {
+                            let horizontal = ctx.layer_seq % 2 == 0;
+                            let pad_lines = tower::pad::generate_pad_lines(
+                                ev.quadrant as usize,
+                                horizontal,
+                                dense,
+                                ctx.ir_data.machine.nozzle_diameter,
+                            );
+                            if !pad_lines.is_empty() {
+                                let pad_speed = cap_feed_by_volumetric(
+                                    ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE,
+                                    template_volume_per_mm,
+                                    ctx.header_facts.max_volumetric_speed_mm3_s,
+                                );
+                                ctx.write_line(&format!("G1 F{}", format_speed(pad_speed)));
+                                let x_off = ctx.tower_x_off();
+                                let y_off = ctx.tower_y_off();
+                                for pad_line in &pad_lines {
+                                    let processed = process_gcode_offset(
+                                        pad_line,
+                                        PathFact::tower_move(),
+                                        x_off,
+                                        y_off,
+                                        0.0,
+                                        crate::gcode::OffsetMode::Tower,
+                                        ctx.ir_data,
+                                    )?;
+                                    ctx.write_line(&processed);
+                                }
+                            }
                         }
                     }
                     ctx.write_line(&format!(

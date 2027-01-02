@@ -27,6 +27,9 @@ pub const MARKER_MICRO_LIFT: &str = ";MICRO_LIFT";
 pub const MARKER_EDGE_RAISE: &str = ";EDGE_RAISE";
 /// 边缘带到此为止：之后的涂胶段回正常落笔高度。
 pub const MARKER_EDGE_NORMAL: &str = ";EDGE_NORMAL";
+/// 塔上润笔：pass1 在换笔后、正式涂胶前写出的占位标记，pass2 展开成
+/// 「空驶到准备格 → 按下 → 来回蹭 → 抬笔 → 空驶到首条涂胶起点 → 落笔」。
+pub const MARKER_TOWER_PRIME_RUB: &str = ";MKP_TOWER_PRIME_RUB";
 
 /// MKP 注释统一前缀（含尾随空格）。操作类型常量见下方。
 pub const MKP_PREFIX: &str = ";MKP ";

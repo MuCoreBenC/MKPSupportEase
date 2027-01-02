@@ -11,11 +11,13 @@ pub mod bbox;
 pub mod constants;
 pub use constants::*;
 pub mod geometry;
+pub mod pad;
 pub mod plan;
 pub mod rib;
 pub mod sheath;
 pub mod spiral;
 pub(crate) mod wipe;
+pub(crate) use spiral::quadrant_bounds;
 
 mod slicer_layer;
 mod template;

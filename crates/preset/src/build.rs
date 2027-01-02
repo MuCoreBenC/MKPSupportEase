@@ -523,9 +523,6 @@ pub fn build(
     }
     /* 等待时间 0 是合法值（= 不等），所以只在负数时回落 */
     ir.glue.bed_glue_wait_seconds = cfg.wiping.bed_glue_wait_seconds.max(0.0);
-    /* 擦笔占位：只搬运，不消费 */
-    ir.glue.tower_pen_wipe_mode = cfg.wiping.tower_pen_wipe_mode.clone();
-    ir.glue.tower_pen_wipe_interval = cfg.wiping.tower_pen_wipe_interval;
     // MinHopDistance 兼容迁移 → GlueZLiftHeight
     if ir.glue.z_lift_height == 0.0 && cfg.wiping.min_hop_distance > 0.0 {
         ir.glue.z_lift_height = cfg.wiping.min_hop_distance;
@@ -550,14 +547,30 @@ pub fn build(
 
     // ---- Prime ----
     ir.prime.length = ir.toolhead.prime_length;
-    ir.prime.enabled = cfg.wiping.prime_enabled;
-    ir.prime.trigger_layers = cfg.wiping.prime_trigger_layers;
+    ir.prime.mode = if cfg.wiping.prime_mode.is_empty() {
+        /* 旧预设没有 prime_mode：按旧 prime_enabled 推导 */
+        if cfg.wiping.prime_enabled {
+            "repeat".to_string()
+        } else {
+            "off".to_string()
+        }
+    } else {
+        cfg.wiping.prime_mode.clone()
+    };
+    ir.prime.trigger_height = cfg.wiping.prime_trigger_height;
+    if ir.prime.trigger_height <= 0.0 {
+        ir.prime.trigger_height = reg_float(&defaults, "PrimeTriggerHeight", 10.0);
+    }
     ir.prime.min_path_length = cfg.wiping.prime_min_path_length;
     if ir.prime.min_path_length == 0.0 {
         ir.prime.min_path_length = reg_float(&defaults, "PrimeMinPathLength", 5.0);
     }
     ir.prime.per_model = cfg.wiping.prime_per_model;
     ir.prime.every_layer = cfg.wiping.prime_every_layer;
+    ir.prime.advance_layers = cfg.wiping.prime_advance_layers;
+    if ir.prime.advance_layers <= 0 {
+        ir.prime.advance_layers = reg_int(&defaults, "PrimeAdvanceLayers", 5);
+    }
 
     // ---- Rib ----
     ir.rib.extra_length = cfg.wiping.rib_extra_length;
@@ -753,8 +766,10 @@ fn new_default_ir() -> Ir {
             ..Default::default()
         },
         prime: PrimeIr {
+            mode: "repeat".to_string(),
             length: 100.0,
-            trigger_layers: 30,
+            trigger_height: 10.0,
+            advance_layers: 5,
             ..Default::default()
         },
         safety: SafetyIr {
@@ -963,6 +978,13 @@ fn validate_ranges(ir: &Ir, registry: Option<&Registry>) -> Result<(), PostprocE
             hard_max: 100.0,
         },
         FloatCheck {
+            name: "PrimeTriggerHeight",
+            val: ir.prime.trigger_height,
+            config_key: "PrimeTriggerHeight",
+            hard_min: 1.0,
+            hard_max: 200.0,
+        },
+        FloatCheck {
             name: "GlueZCompBedFL",
             val: ir.glue.z_comp_bed.front_left,
             config_key: "GlueZCompBedFL",
@@ -1162,11 +1184,11 @@ fn validate_ranges(ir: &Ir, registry: Option<&Registry>) -> Result<(), PostprocE
     }
     let int_checks = [
         IntCheck {
-            name: "PrimeTriggerLayers",
-            val: ir.prime.trigger_layers,
-            config_key: "PrimeTriggerLayers",
-            hard_min: 0,
-            hard_max: 999,
+            name: "PrimeAdvanceLayers",
+            val: ir.prime.advance_layers,
+            config_key: "PrimeAdvanceLayers",
+            hard_min: 1,
+            hard_max: 5,
         },
         IntCheck {
             name: "GluePassCount",

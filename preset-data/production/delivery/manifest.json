@@ -11,8 +11,8 @@
       "machineId": "A1",
       "fileName": "A1-standard.toml",
       "relativePath": "delivery/mkp/presets/A1-standard.toml",
-      "sha256": "005d76a5cede37cdc14fc4cee11366f5a4e46087c8b322ca915a5aa48367dc8a",
-      "size": 8979
+      "sha256": "cf7223a339ee3d69343c4bfb553818d1583bd8eb4c4e1c83ea6a8b2a26c8e1e3",
+      "size": 8941
     },
     {
       "id": "A1-fast260326.toml",
@@ -20,8 +20,8 @@
       "machineId": "A1",
       "fileName": "A1-fast260326.toml",
       "relativePath": "delivery/mkp/presets/A1-fast260326.toml",
-      "sha256": "49cc9ce29e40cdfbd6157ed6fdb892c92ddf7e212eed77e70f5db56e8c5144a3",
-      "size": 8983
+      "sha256": "c01392210c73742ce8559c1d3d66a84e5054412ea04782431d3c1cb916955e9b",
+      "size": 8945
     },
     {
       "id": "A1-fast261111.toml",
@@ -29,8 +29,8 @@
       "machineId": "A1",
       "fileName": "A1-fast261111.toml",
       "relativePath": "delivery/mkp/presets/A1-fast261111.toml",
-      "sha256": "680d51ea43826b35f1bfc29c545f145cb712b7d5f82fa6b29b424800eda4336c",
-      "size": 8985
+      "sha256": "de52ef11a2f34232afdead206dce2c0daeb92c68b7398cf7f0932cd9a6e60324",
+      "size": 8947
     },
     {
       "id": "A1_MINI-standard.toml",
@@ -38,8 +38,8 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-standard.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-standard.toml",
-      "sha256": "653b00d3756ad7cb9cbcb627bad5f49e0e451846fc18f0a6dd17f6cde75fb528",
-      "size": 8986
+      "sha256": "753cbde2a91b38892d146609638f3b0a4175105b0ad171e1f6475082599e443c",
+      "size": 8948
     },
     {
       "id": "A1_MINI-fast260326.toml",
@@ -47,8 +47,8 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-fast260326.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-fast260326.toml",
-      "sha256": "4030cc527086402cb882f7b2a4bfc0e8d3f5a457ba691ad520d3a97c41a71aaf",
-      "size": 8986
+      "sha256": "af08602602e6218424e9dd4961d96321cbf36c13cf191995978c1a0ec8c0398d",
+      "size": 8948
     },
     {
       "id": "A1_MINI-fast261111.toml",
@@ -56,8 +56,8 @@
       "machineId": "A1_MINI",
       "fileName": "A1_MINI-fast261111.toml",
       "relativePath": "delivery/mkp/presets/A1_MINI-fast261111.toml",
-      "sha256": "6ee71258e5b2d0c00a0d0dfb307c774978c1901c203dec85a916cc7ba6093294",
-      "size": 8988
+      "sha256": "6d123926934bad9be673d2a087662f5124d3dcfd3c1e6cb894df53b2b65082f0",
+      "size": 8950
     },
     {
       "id": "P1S-lite.toml",
@@ -65,8 +65,8 @@
       "machineId": "P1S",
       "fileName": "P1S-lite.toml",
       "relativePath": "delivery/mkp/presets/P1S-lite.toml",
-      "sha256": "374e4b42309615af6c8f428a17a6ea692361cdb041203da0ff7f7cc5325537f3",
-      "size": 9129
+      "sha256": "40f0300b62b1f81f3f097a740c847a9b4f96858af0583efd7007e57de90548d0",
+      "size": 9091
     },
     {
       "id": "X1C-lite.toml",
@@ -74,8 +74,8 @@
       "machineId": "X1C",
       "fileName": "X1C-lite.toml",
       "relativePath": "delivery/mkp/presets/X1C-lite.toml",
-      "sha256": "f470f9c6171f4ec3d0919b325bf9c30859fde2b052122a5ae7f3c610890bb2ac",
-      "size": 9129
+      "sha256": "3e23652fb80c959f286e93ccd39dda3694a1e7f20d4405d49bae142c40250d18",
+      "size": 9091
     },
     {
       "id": "a1-icon",

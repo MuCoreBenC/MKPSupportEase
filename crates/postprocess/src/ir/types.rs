@@ -584,12 +584,6 @@ pub struct GlueIr {
     /// 涂胶结束后等待秒数（0 = 不停）。
     #[serde(default)]
     pub bed_glue_wait_seconds: f64,
-    /// 擦笔模式（**预留，不产生动作**）。
-    #[serde(default)]
-    pub tower_pen_wipe_mode: String,
-    /// 擦笔间隔层数（**预留**）。
-    #[serde(default)]
-    pub tower_pen_wipe_interval: i64,
     /// 换笔脱层（z-hop）高度：只负责「离开刚打完的表面」，不是抬笔高度。
     #[serde(default = "default_swap_hop_height")]
     pub swap_hop_height: f64,
@@ -599,15 +593,92 @@ pub struct GlueIr {
     pub z_comp_patch: ZCompCorners,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct PrimeIr {
-    pub enabled: bool,
+    /// 润笔方式：`off` / `repeat` / `tower`。
+    pub mode: String,
     pub length: f64,
-    pub trigger_layers: i64,
+    /// 触发间隔高度（mm）：距上次涂胶累计高度达到此值，下一次涂胶触发润笔。
+    pub trigger_height: f64,
     pub min_path_length: f64,
     pub per_model: bool,
     pub every_layer: bool,
+    /// 塔上润笔提前层数（1~5）。
+    pub advance_layers: i64,
+    /// 旧归档 IR 的 `TriggerLayers`：只用于读旧 IR JSON 保留旧口径，不写出。
+    #[serde(skip_serializing)]
+    pub legacy_trigger_layers: i64,
+}
+
+impl<'de> Deserialize<'de> for PrimeIr {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        use serde::de::Error as _;
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct RawPrimeIr {
+            #[serde(default)]
+            mode: Option<String>,
+            length: Option<f64>,
+            #[serde(default)]
+            trigger_height: Option<f64>,
+            #[serde(default)]
+            min_path_length: Option<f64>,
+            #[serde(default)]
+            per_model: Option<bool>,
+            #[serde(default)]
+            every_layer: Option<bool>,
+            #[serde(default)]
+            advance_layers: Option<i64>,
+            #[serde(default)]
+            enabled: Option<bool>,
+            #[serde(default)]
+            trigger_layers: Option<i64>,
+        }
+        let raw = RawPrimeIr::deserialize(deserializer)?;
+        let length = raw.length.ok_or_else(|| D::Error::missing_field("Length"))?;
+        let min_path_length = raw
+            .min_path_length
+            .ok_or_else(|| D::Error::missing_field("MinPathLength"))?;
+        let per_model = raw
+            .per_model
+            .ok_or_else(|| D::Error::missing_field("PerModel"))?;
+        let every_layer = raw
+            .every_layer
+            .ok_or_else(|| D::Error::missing_field("EveryLayer"))?;
+        if let Some(mode) = raw.mode {
+            Ok(PrimeIr {
+                mode,
+                length,
+                trigger_height: raw
+                    .trigger_height
+                    .ok_or_else(|| D::Error::missing_field("TriggerHeight"))?,
+                min_path_length,
+                per_model,
+                every_layer,
+                advance_layers: raw
+                    .advance_layers
+                    .ok_or_else(|| D::Error::missing_field("AdvanceLayers"))?,
+                legacy_trigger_layers: 0,
+            })
+        } else if let Some(enabled) = raw.enabled {
+            Ok(PrimeIr {
+                mode: if enabled { "repeat".into() } else { "off".into() },
+                length,
+                trigger_height: 0.0,
+                min_path_length,
+                per_model,
+                every_layer,
+                advance_layers: raw.advance_layers.unwrap_or(5),
+                legacy_trigger_layers: raw.trigger_layers.unwrap_or(0),
+            })
+        } else {
+            Err(D::Error::missing_field("Mode"))
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -776,6 +847,12 @@ pub struct BottomGlueEntry {
 pub struct StateIr {
     pub inconsistent_count: i64,
     pub this_layer_revitalization: bool,
+    /// 距上一次涂胶累计的层高（mm）：达到润笔触发高度后的下一次涂胶做润笔。
+    #[serde(skip)]
+    pub prime_height_acc: f64,
+    /// 当前模型层序号（`; Z_HEIGHT:` 计数 - 1，与 pass2 `layer_seq` 同口径）。
+    #[serde(skip)]
+    pub prime_layer_seq: usize,
     pub glue_bottom_enabled: bool,
     pub glue_bottom_dedup_mode: String,
     #[serde(deserialize_with = "null_to_empty")]
@@ -1065,4 +1142,71 @@ pub enum TowerRelocateModeIr {
     /// 问：停下来问人（那件事住在界面侧）—— **出厂档**（2026-11-04 作者：装好就是"问"）
     #[default]
     Ask,
+}
+
+#[cfg(test)]
+mod prime_ir_compat_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_priming_ir_keeps_layer_trigger() {
+        let raw = r#"{
+            "Enabled": true,
+            "Length": 100,
+            "TriggerLayers": 30,
+            "MinPathLength": 5,
+            "PerModel": false,
+            "EveryLayer": false
+        }"#;
+        let ir: PrimeIr = serde_json::from_str(raw).expect("旧归档 IR 必须可读");
+        assert_eq!(ir.mode, "repeat");
+        assert_eq!(ir.legacy_trigger_layers, 30);
+        assert_eq!(ir.trigger_height, 0.0);
+        assert_eq!(ir.advance_layers, 5);
+
+        let off: PrimeIr = serde_json::from_str(
+            r#"{"Enabled":false,"Length":100,"TriggerLayers":30,"MinPathLength":5,"PerModel":false,"EveryLayer":false}"#,
+        )
+        .unwrap();
+        assert_eq!(off.mode, "off");
+    }
+
+    #[test]
+    fn new_priming_ir_round_trips_without_legacy_keys() {
+        let ir = PrimeIr {
+            mode: "tower".into(),
+            length: 80.0,
+            trigger_height: 10.0,
+            min_path_length: 5.0,
+            per_model: false,
+            every_layer: false,
+            advance_layers: 4,
+            legacy_trigger_layers: 30,
+        };
+        let out = serde_json::to_string(&ir).unwrap();
+        assert!(!out.contains("Enabled"));
+        assert!(!out.contains("TriggerLayers"));
+        assert!(out.contains("\"Mode\":\"tower\""));
+        assert!(out.contains("\"TriggerHeight\":10.0"));
+        assert!(out.contains("\"AdvanceLayers\":4"));
+        let back: PrimeIr = serde_json::from_str(&out).unwrap();
+        assert_eq!(back.mode, "tower");
+        assert_eq!(back.trigger_height, 10.0);
+        assert_eq!(back.advance_layers, 4);
+        assert_eq!(back.legacy_trigger_layers, 0);
+    }
+
+    #[test]
+    fn missing_priming_keys_still_fail() {
+        let err = serde_json::from_str::<PrimeIr>(
+            r#"{"Length":100,"MinPathLength":5,"PerModel":false,"EveryLayer":false}"#,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Mode"), "{err}");
+        let err = serde_json::from_str::<PrimeIr>(
+            r#"{"Mode":"repeat","Length":100,"MinPathLength":5,"PerModel":false,"EveryLayer":false}"#,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("TriggerHeight"), "{err}");
+    }
 }

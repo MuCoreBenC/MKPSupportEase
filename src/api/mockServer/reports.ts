@@ -670,7 +670,8 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
       glueZLiftHeightFirstLayers: 6,
       glueInterModelLiftHeight: 2,
       glueZOffset: -0.05,
-      primeTriggerLayers: 30,
+      primeMode: 'repeat',
+      primeTriggerHeight: 10,
       primeTotalLength: 102.4131416821871,
     },
     /* 2026-12-24 涂胶 Z 下限保护演示：Z 被钳到 0.1mm 的几格 */
@@ -835,7 +836,8 @@ function genericDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
           glueZLiftHeightFirstLayers: 6,
           glueInterModelLiftHeight: 2,
           glueZOffset: -0.05,
-          primeTriggerLayers: 30,
+          primeMode: r.seq % 2 === 0 ? 'tower' : 'repeat',
+          primeTriggerHeight: 10,
           primeTotalLength: 40 + ((r.seq * 31) % 300),
         }
       : null,

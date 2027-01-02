@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "d7c5d3a874a1438d",
+  "revision": "43c3d89d771b439a",
   "publishedAt": "2027-01-02T04:40:17Z",
   "brands": [
     {
@@ -3319,10 +3319,10 @@
         "labelEn": "Priming path length",
         "labelJa": "プライミング経路長",
         "labelTw": "潤筆路徑長度",
-        "desc": "润笔时先在擦料塔上多走多长的路（毫米）。0 表示不重复走。",
-        "descEn": "Length of the priming stroke before gluing.",
-        "descJa": "塗布前に同じ長さで慣らし塗りします。",
-        "descTw": "塗膠前先重複塗這麼長。",
+        "desc": "重复一段润笔时，在正式涂胶前重画多长的路（毫米）。",
+        "descEn": "Length of the priming stroke redrawn before gluing in repeat mode.",
+        "descJa": "繰り返し方式で塗布前に同じ長さで慣らし塗りします。",
+        "descTw": "重複一段潤筆時，在正式塗膠前重畫這麼長。",
         "tomlComment": "预涂长度(mm) 范围:0~500",
         "valueType": "float",
         "uiComponent": "number",
@@ -3330,18 +3330,18 @@
         "scope": "universal",
         "section": "toolhead",
         "layout": {
-          "order": 2.0,
+          "order": 4.0,
           "sectionId": "pen_revitalization"
         },
         "min": 0.0,
         "max": 500.0,
         "step": 10.0,
         "unit": "mm",
-        "parentKey": "wiping.prime_enabled",
+        "parentKey": "wiping.prime_mode",
         "showWhen": {
-          "key": "wiping.prime_enabled",
+          "key": "wiping.prime_mode",
           "op": "eq",
-          "value": true
+          "value": "repeat"
         },
         "choices": [],
         "variantMode": null,
@@ -5491,119 +5491,6 @@
         "serialization": null
       },
       {
-        "key": "wiping.tower_pen_wipe_mode",
-        "configKey": "TowerPenWipeMode",
-        "tomlKey": "tower_pen_wipe_mode",
-        "jsonKey": "tower_pen_wipe_mode",
-        "label": "塔上擦笔：开关（预留）",
-        "labelEn": "Pen wipe switch (reserved)",
-        "labelJa": "ペン拭きスイッチ（予約）",
-        "labelTw": "擦筆開關（預留）",
-        "desc": "预留参数，当前版本不生效：用于在擦料塔上清洁笔头。它和润笔不同，润笔是重复涂一段。",
-        "descEn": "Reserved parameter, inactive in this version: cleans the pen tip on the wipe tower. Different from priming, which re-extrudes an extra length.",
-        "descJa": "予約パラメータで、現バージョンでは動作しません。ワイプタワー上でペン先を拭うためのもので、余分に塗り直すプライミングとは別物です。",
-        "descTw": "預留參數，目前版本不生效：用於在擦拭塔上清潔筆頭。它和潤筆不同，潤筆是多重複塗一段。",
-        "tomlComment": "擦笔模式(off/auto/custom)",
-        "valueType": "string",
-        "uiComponent": "select",
-        "defaultValue": "off",
-        "scope": "universal",
-        "section": "wiping",
-        "layout": {
-          "order": 0.0,
-          "sectionId": "tower_pen_wipe"
-        },
-        "min": null,
-        "max": null,
-        "step": null,
-        "unit": null,
-        "parentKey": null,
-        "showWhen": null,
-        "choices": [
-          {
-            "label": "关闭",
-            "labelEn": "Off",
-            "labelJa": "オフ",
-            "labelTw": "關閉",
-            "value": "off",
-            "deprecated": false
-          },
-          {
-            "label": "自动",
-            "labelEn": "Auto",
-            "labelJa": "自動",
-            "labelTw": "自動",
-            "value": "auto",
-            "deprecated": false
-          },
-          {
-            "label": "自定义",
-            "labelEn": "Custom",
-            "labelJa": "カスタム",
-            "labelTw": "自訂",
-            "value": "custom",
-            "deprecated": false
-          }
-        ],
-        "variantMode": null,
-        "machineFilter": [],
-        "deprecated": false,
-        "machineVariants": {},
-        "machineMinVariants": {},
-        "machineMaxVariants": {},
-        "mergeGroup": null,
-        "pinned": false,
-        "omitWhenUnset": false,
-        "zeroSemantics": "NotApplicable",
-        "serialization": null
-      },
-      {
-        "key": "wiping.tower_pen_wipe_interval",
-        "configKey": "TowerPenWipeInterval",
-        "tomlKey": "tower_pen_wipe_interval",
-        "jsonKey": "tower_pen_wipe_interval",
-        "label": "塔上擦笔：间隔层数（预留）",
-        "labelEn": "Pen wipe interval",
-        "labelJa": "ペン拭き間隔",
-        "labelTw": "擦筆間隔層數",
-        "desc": "预留参数，当前版本不生效：擦笔功能每多少层执行一次。",
-        "descEn": "When Custom mode is selected, wipe the pen every N layers (reserved parameter, no action in this version)",
-        "descJa": "「カスタム」選択時、何層ごとにペンを拭くか（予約パラメータ、現バージョンでは動作しません）",
-        "descTw": "選擇「自訂」模式時，每多少層擦一次筆（預留參數，目前版本不產生動作）",
-        "tomlComment": "擦笔间隔层数 范围:1~50",
-        "valueType": "int",
-        "uiComponent": "number",
-        "defaultValue": 5,
-        "scope": "universal",
-        "section": "wiping",
-        "layout": {
-          "order": 1.0,
-          "sectionId": "tower_pen_wipe"
-        },
-        "min": 1.0,
-        "max": 50.0,
-        "step": 1.0,
-        "unit": "层",
-        "parentKey": "wiping.tower_pen_wipe_mode",
-        "showWhen": {
-          "key": "wiping.tower_pen_wipe_mode",
-          "op": "eq",
-          "value": "custom"
-        },
-        "choices": [],
-        "variantMode": null,
-        "machineFilter": [],
-        "deprecated": false,
-        "machineVariants": {},
-        "machineMinVariants": {},
-        "machineMaxVariants": {},
-        "mergeGroup": null,
-        "pinned": false,
-        "omitWhenUnset": false,
-        "zeroSemantics": "Unknown",
-        "serialization": null
-      },
-      {
         "key": "wiping.have_wiping_components",
         "configKey": "UseWipingTowers",
         "tomlKey": "have_wiping_components",
@@ -6381,22 +6268,22 @@
         "serialization": null
       },
       {
-        "key": "wiping.prime_enabled",
-        "configKey": "PrimeEnabled",
-        "tomlKey": "prime_enabled",
-        "jsonKey": "prime_enabled",
-        "label": "润笔（重复一段）：开关",
-        "labelEn": "Priming (repeat a pass): switch",
-        "labelJa": "プライミング（もう一段塗る）：スイッチ",
-        "labelTw": "潤筆（重複一段）：開關",
-        "desc": "润笔的总开关，间隔一定层数没涂胶就在下次涂胶时重复一段。关闭后跟润笔有关的设置会一起隐藏。",
-        "descEn": "Master switch for priming. After a set number of layers without gluing, repeats a short pass on the next glue run. Off hides all priming settings.",
-        "descJa": "プライミングの総合スイッチ。一定層数塗布が無いと、次の塗布時にもう一段だけ繰り返します。オフにすると関連設定も隠れます。",
-        "descTw": "潤筆的總開關，間隔一定層數沒塗膠時，下次塗膠會重複一段。關閉後相關設定會一起隱藏。",
-        "tomlComment": "润笔总开关",
-        "valueType": "bool",
-        "uiComponent": "switch",
-        "defaultValue": true,
+        "key": "wiping.prime_mode",
+        "configKey": "PrimeMode",
+        "tomlKey": "prime_mode",
+        "jsonKey": "prime_mode",
+        "label": "润笔方式",
+        "labelEn": "Priming mode",
+        "labelJa": "プライミング方式",
+        "labelTw": "潤筆方式",
+        "desc": "关闭不润笔；重复一段在下次涂胶前重画一段；塔上先在擦料塔格子里提前打印准备垫，换笔后在垫上按蹭再涂胶。",
+        "descEn": "Off, repeat a pass, or prime on the tower. Repeat redraws a segment before gluing; tower prints a pad in a tower cell ahead of time, then presses and rubs the pen on it after the swap.",
+        "descJa": "オフ、もう一段繰り返す、タワー上で慣らすの三択。繰り返しは塗布前に同区間をもう一度なぞり、タワー上は事前にタワーのマスへ下地を印刷し、交換後に押し当ててこすります。",
+        "descTw": "關閉不潤筆；重複一段在下次塗膠前重畫一段；塔上先在擦拭塔格子裡提前列印準備墊，換筆後在墊上按蹭再塗膠。",
+        "tomlComment": "润笔方式(off/repeat/tower)",
+        "valueType": "string",
+        "uiComponent": "segmented",
+        "defaultValue": "repeat",
         "scope": "universal",
         "section": "wiping",
         "layout": {
@@ -6409,12 +6296,37 @@
         "unit": null,
         "parentKey": null,
         "showWhen": null,
-        "choices": [],
+        "choices": [
+          {
+            "label": "关闭",
+            "labelEn": "Off",
+            "labelJa": "オフ",
+            "labelTw": "關閉",
+            "value": "off",
+            "deprecated": false
+          },
+          {
+            "label": "重复一段",
+            "labelEn": "Repeat a pass",
+            "labelJa": "もう一段繰り返す",
+            "labelTw": "重複一段",
+            "value": "repeat",
+            "deprecated": false
+          },
+          {
+            "label": "塔上润笔",
+            "labelEn": "On tower",
+            "labelJa": "タワー上",
+            "labelTw": "塔上潤筆",
+            "value": "tower",
+            "deprecated": false
+          }
+        ],
         "variantMode": null,
         "machineFilter": [],
         "deprecated": false,
         "machineVariants": {
-          "A1:STANDARD": true
+          "A1:STANDARD": "repeat"
         },
         "machineMinVariants": {},
         "machineMaxVariants": {},
@@ -6433,10 +6345,10 @@
         "labelEn": "Prime every layer",
         "labelJa": "毎層プライミング",
         "labelTw": "每層潤筆",
-        "desc": "打开后每层涂胶前都润笔；它和『润笔：触发间隔层数』不能用同一个设置，二者只能选一个。",
-        "descEn": "Primes before every glue layer; excludes the trigger-layer count.",
-        "descJa": "毎層の塗布前に慣らし塗りします。トリガー層数とは併用できません。",
-        "descTw": "每層塗膠前都潤筆，與觸發層數互斥。",
+        "desc": "重复一段方式下，打开后每层涂胶前都润笔，不再按触发间隔高度判断。",
+        "descEn": "In repeat mode, primes before every glue layer instead of waiting for the trigger height.",
+        "descJa": "繰り返し方式で、トリガー高さを待たず毎層の塗布前に慣らし塗りします。",
+        "descTw": "重複一段方式下，開啟後每層塗膠前都潤筆，不再按觸發間隔高度判斷。",
         "tomlComment": "每层润笔",
         "valueType": "bool",
         "uiComponent": "switch",
@@ -6444,18 +6356,18 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6.0,
+          "order": 7.0,
           "sectionId": "pen_revitalization"
         },
         "min": null,
         "max": null,
         "step": null,
         "unit": null,
-        "parentKey": "wiping.prime_enabled",
+        "parentKey": "wiping.prime_mode",
         "showWhen": {
-          "key": "wiping.prime_enabled",
+          "key": "wiping.prime_mode",
           "op": "eq",
-          "value": true
+          "value": "repeat"
         },
         "choices": [
           {
@@ -6496,10 +6408,10 @@
         "labelEn": "Minimum priming path length",
         "labelJa": "プライミング最小経路長",
         "labelTw": "潤筆最小路徑長度",
-        "desc": "一段涂胶路径短于这个长度（毫米）就不润笔。",
-        "descEn": "Skips priming when a glue path is shorter than this.",
-        "descJa": "塗布経路がこの長さより短い場合は慣らし塗りをしません。",
-        "descTw": "一段塗膠路徑短於這個值就不潤筆。",
+        "desc": "重复一段润笔时，一段涂胶路径短于这个长度（毫米）就不润笔。",
+        "descEn": "In repeat mode, skips priming when a glue path is shorter than this.",
+        "descJa": "繰り返し方式で、塗布経路がこの長さより短い場合は慣らし塗りをしません。",
+        "descTw": "重複一段潤筆時，一段塗膠路徑短於這個值就不潤筆。",
         "tomlComment": "润笔最小路径长度(mm) 范围:0~100",
         "valueType": "float",
         "uiComponent": "number",
@@ -6507,18 +6419,18 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 3.0,
+          "order": 5.0,
           "sectionId": "pen_revitalization"
         },
         "min": 0.0,
         "max": 100.0,
         "step": 1.0,
         "unit": "mm",
-        "parentKey": "wiping.prime_enabled",
+        "parentKey": "wiping.prime_mode",
         "showWhen": {
-          "key": "wiping.prime_enabled",
+          "key": "wiping.prime_mode",
           "op": "eq",
-          "value": true
+          "value": "repeat"
         },
         "choices": [],
         "variantMode": null,
@@ -6542,10 +6454,10 @@
         "labelEn": "Prime for every model",
         "labelJa": "モデルごとにプライミング",
         "labelTw": "每個模型都潤筆",
-        "desc": "打开后每个模型第一次涂胶前都润笔；关闭则每层最多润一次。",
-        "descEn": "Primes before each model; off primes once per layer.",
-        "descJa": "モデルごとに慣らし塗りします。オフでは層ごとに 1 回です。",
-        "descTw": "每個模型都先潤筆；關閉則每層一次。",
+        "desc": "重复一段方式下，打开后每个模型第一次涂胶前都润笔；关闭则每层最多润一次。",
+        "descEn": "In repeat mode, primes before each model; off primes once per layer.",
+        "descJa": "繰り返し方式で、モデルごとに慣らし塗りします。オフでは層ごとに 1 回です。",
+        "descTw": "重複一段方式下，每個模型都先潤筆；關閉則每層一次。",
         "tomlComment": "每个模型都润笔",
         "valueType": "bool",
         "uiComponent": "switch",
@@ -6553,18 +6465,18 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 5.0,
+          "order": 6.0,
           "sectionId": "pen_revitalization"
         },
         "min": null,
         "max": null,
         "step": null,
         "unit": null,
-        "parentKey": "wiping.prime_enabled",
+        "parentKey": "wiping.prime_mode",
         "showWhen": {
-          "key": "wiping.prime_enabled",
+          "key": "wiping.prime_mode",
           "op": "eq",
-          "value": true
+          "value": "repeat"
         },
         "choices": [
           {
@@ -6597,37 +6509,79 @@
         "serialization": null
       },
       {
-        "key": "wiping.prime_trigger_layers",
-        "configKey": "PrimeTriggerLayers",
-        "tomlKey": "prime_trigger_layers",
-        "jsonKey": "prime_trigger_layers",
-        "label": "润笔：触发间隔层数",
-        "labelEn": "Priming trigger layers",
-        "labelJa": "プライミングのトリガー層数",
-        "labelTw": "潤筆觸發層數",
-        "desc": "连续这么多层没有涂胶，再下一次涂胶前就润笔（层）。",
-        "descEn": "Primes on the next glue pass after this many layers without gluing.",
-        "descJa": "この層数だけ塗布が空いたら、次の塗布時に慣らし塗りします。",
-        "descTw": "超過這麼多層沒塗膠就在下一次塗膠時潤筆。",
-        "tomlComment": "预涂触发层数 范围:0~999",
-        "valueType": "int",
+        "key": "wiping.prime_trigger_height",
+        "configKey": "PrimeTriggerHeight",
+        "tomlKey": "prime_trigger_height",
+        "jsonKey": "prime_trigger_height",
+        "label": "润笔：触发间隔高度",
+        "labelEn": "Priming trigger height",
+        "labelJa": "プライミングのトリガー高さ",
+        "labelTw": "潤筆觸發高度",
+        "desc": "连续这么久（高度，毫米）没有涂胶，再下一次涂胶前就润笔。两种润笔方式共用。",
+        "descEn": "Primes on the next glue pass after this height without gluing. Shared by both modes.",
+        "descJa": "この高さだけ塗布が空いたら、次の塗布時に慣らし塗りします。両方式で共有します。",
+        "descTw": "超過這麼多高度沒塗膠就在下一次塗膠時潤筆，兩種方式共用。",
+        "tomlComment": "润笔触发高度(mm) 范围:1~200",
+        "valueType": "float",
         "uiComponent": "number",
-        "defaultValue": 30,
+        "defaultValue": 10.0,
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 4.0,
+          "order": 2.0,
           "sectionId": "pen_revitalization"
         },
-        "min": 0.0,
-        "max": 999.0,
+        "min": 1.0,
+        "max": 200.0,
+        "step": 1.0,
+        "unit": "mm",
+        "parentKey": null,
+        "showWhen": null,
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "Unknown",
+        "serialization": null
+      },
+      {
+        "key": "wiping.prime_advance_layers",
+        "configKey": "PrimeAdvanceLayers",
+        "tomlKey": "prime_advance_layers",
+        "jsonKey": "prime_advance_layers",
+        "label": "塔上润笔：提前层数",
+        "labelEn": "Tower priming lead layers",
+        "labelJa": "タワー上プライミングの先行層数",
+        "labelTw": "塔上潤筆提前層數",
+        "desc": "在触发涂胶前提前多少层，在擦料塔格子里打印准备垫。",
+        "descEn": "How many layers before the triggering glue layer the pad is printed in a tower cell.",
+        "descJa": "トリガーとなる塗布層の何層前から、タワーのマスに準備パッドを印刷するか。",
+        "descTw": "在觸發塗膠前提前多少層，在擦拭塔格子裡列印準備墊。",
+        "tomlComment": "塔上润笔提前层数 范围:1~5",
+        "valueType": "int",
+        "uiComponent": "number",
+        "defaultValue": 5,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 3.0,
+          "sectionId": "pen_revitalization"
+        },
+        "min": 1.0,
+        "max": 5.0,
         "step": 1.0,
         "unit": "层",
-        "parentKey": "wiping.prime_enabled",
+        "parentKey": "wiping.prime_mode",
         "showWhen": {
-          "key": "wiping.prime_enabled",
+          "key": "wiping.prime_mode",
           "op": "eq",
-          "value": true
+          "value": "tower"
         },
         "choices": [],
         "variantMode": null,
@@ -9851,18 +9805,6 @@
             "descriptionJa": "ディスクワイプの動作制御パラメータ",
             "descriptionTw": "圓盤擦拭動作控制參數",
             "order": 6.0
-          },
-          {
-            "id": "tower_pen_wipe",
-            "label": "塔上擦笔（预留）",
-            "labelEn": "Tower pen wipe (reserved)",
-            "labelJa": "タワー上のペン拭き（予約）",
-            "labelTw": "塔上擦筆（預留）",
-            "description": "在擦料塔上清洁笔头的预留参数，当前版本不产生动作。",
-            "descriptionEn": "Reserved pen-tip cleaning on the wipe tower; no action in this version.",
-            "descriptionJa": "ワイプタワーでペン先を拭う予約パラメータ。現バージョンでは動作しません。",
-            "descriptionTw": "在擦拭塔上清潔筆頭的預留參數，目前版本不產生動作。",
-            "order": 7.0
           }
         ]
       },
@@ -9917,10 +9859,10 @@
             "labelEn": "Priming",
             "labelJa": "プライミング",
             "labelTw": "潤筆",
-            "description": "润笔参数",
-            "descriptionEn": "Priming and first-pen activation parameters",
-            "descriptionJa": "プライミングと初回筆の活性化パラメータ",
-            "descriptionTw": "潤筆與潤筆參數",
+            "description": "润笔方式、触发间隔高度与首层预出胶。",
+            "descriptionEn": "Priming mode, trigger height and first-layer pre-glue.",
+            "descriptionJa": "プライミング方式、トリガー高さ、初層の予備吐出。",
+            "descriptionTw": "潤筆方式、觸發間隔高度與首層預出膠。",
             "order": 3.0
           },
           {
@@ -10437,24 +10379,6 @@
             "layout": null,
             "width": null,
             "visible": null
-          },
-          {
-            "id": "tower_pen_wipe",
-            "items": [
-              {
-                "id": "item_wiping_tower_pen_wipe_mode",
-                "paramKey": "wiping.tower_pen_wipe_mode"
-              },
-              {
-                "id": "item_wiping_tower_pen_wipe_interval",
-                "paramKey": "wiping.tower_pen_wipe_interval"
-              }
-            ],
-            "component": null,
-            "showWhen": null,
-            "layout": null,
-            "width": null,
-            "visible": null
           }
         ]
       },
@@ -10591,8 +10515,16 @@
                 "paramKey": "toolhead.first_pen_revitalization_flag"
               },
               {
-                "id": "item_wiping_prime_enabled",
-                "paramKey": "wiping.prime_enabled"
+                "id": "item_wiping_prime_mode",
+                "paramKey": "wiping.prime_mode"
+              },
+              {
+                "id": "item_wiping_prime_trigger_height",
+                "paramKey": "wiping.prime_trigger_height"
+              },
+              {
+                "id": "item_wiping_prime_advance_layers",
+                "paramKey": "wiping.prime_advance_layers"
               },
               {
                 "id": "item_toolhead_prime_length",
@@ -10601,10 +10533,6 @@
               {
                 "id": "item_wiping_prime_min_path_length",
                 "paramKey": "wiping.prime_min_path_length"
-              },
-              {
-                "id": "item_wiping_prime_trigger_layers",
-                "paramKey": "wiping.prime_trigger_layers"
               },
               {
                 "id": "item_wiping_prime_per_model",
@@ -10981,8 +10909,8 @@
       "path": "delivery/mkp/presets/A1-standard.toml",
       "machineId": "A1",
       "versionId": "STANDARD",
-      "sha256": "005d76a5cede37cdc14fc4cee11366f5a4e46087c8b322ca915a5aa48367dc8a",
-      "size": 8979
+      "sha256": "cf7223a339ee3d69343c4bfb553818d1583bd8eb4c4e1c83ea6a8b2a26c8e1e3",
+      "size": 8941
     },
     {
       "kind": "mkp_preset",
@@ -10990,8 +10918,8 @@
       "path": "delivery/mkp/presets/A1-fast260326.toml",
       "machineId": "A1",
       "versionId": "FAST260326",
-      "sha256": "49cc9ce29e40cdfbd6157ed6fdb892c92ddf7e212eed77e70f5db56e8c5144a3",
-      "size": 8983
+      "sha256": "c01392210c73742ce8559c1d3d66a84e5054412ea04782431d3c1cb916955e9b",
+      "size": 8945
     },
     {
       "kind": "mkp_preset",
@@ -10999,8 +10927,8 @@
       "path": "delivery/mkp/presets/A1-fast261111.toml",
       "machineId": "A1",
       "versionId": "FAST261111",
-      "sha256": "680d51ea43826b35f1bfc29c545f145cb712b7d5f82fa6b29b424800eda4336c",
-      "size": 8985
+      "sha256": "de52ef11a2f34232afdead206dce2c0daeb92c68b7398cf7f0932cd9a6e60324",
+      "size": 8947
     },
     {
       "kind": "mkp_preset",
@@ -11008,8 +10936,8 @@
       "path": "delivery/mkp/presets/A1_MINI-standard.toml",
       "machineId": "A1_MINI",
       "versionId": "STANDARD",
-      "sha256": "653b00d3756ad7cb9cbcb627bad5f49e0e451846fc18f0a6dd17f6cde75fb528",
-      "size": 8986
+      "sha256": "753cbde2a91b38892d146609638f3b0a4175105b0ad171e1f6475082599e443c",
+      "size": 8948
     },
     {
       "kind": "mkp_preset",
@@ -11017,8 +10945,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast260326.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST260326",
-      "sha256": "4030cc527086402cb882f7b2a4bfc0e8d3f5a457ba691ad520d3a97c41a71aaf",
-      "size": 8986
+      "sha256": "af08602602e6218424e9dd4961d96321cbf36c13cf191995978c1a0ec8c0398d",
+      "size": 8948
     },
     {
       "kind": "mkp_preset",
@@ -11026,8 +10954,8 @@
       "path": "delivery/mkp/presets/A1_MINI-fast261111.toml",
       "machineId": "A1_MINI",
       "versionId": "FAST261111",
-      "sha256": "6ee71258e5b2d0c00a0d0dfb307c774978c1901c203dec85a916cc7ba6093294",
-      "size": 8988
+      "sha256": "6d123926934bad9be673d2a087662f5124d3dcfd3c1e6cb894df53b2b65082f0",
+      "size": 8950
     },
     {
       "kind": "mkp_preset",
@@ -11035,8 +10963,8 @@
       "path": "delivery/mkp/presets/P1S-lite.toml",
       "machineId": "P1S",
       "versionId": "LITE",
-      "sha256": "374e4b42309615af6c8f428a17a6ea692361cdb041203da0ff7f7cc5325537f3",
-      "size": 9129
+      "sha256": "40f0300b62b1f81f3f097a740c847a9b4f96858af0583efd7007e57de90548d0",
+      "size": 9091
     },
     {
       "kind": "mkp_preset",
@@ -11044,8 +10972,8 @@
       "path": "delivery/mkp/presets/X1C-lite.toml",
       "machineId": "X1C",
       "versionId": "LITE",
-      "sha256": "f470f9c6171f4ec3d0919b325bf9c30859fde2b052122a5ae7f3c610890bb2ac",
-      "size": 9129
+      "sha256": "3e23652fb80c959f286e93ccd39dda3694a1e7f20d4405d49bae142c40250d18",
+      "size": 9091
     },
     {
       "kind": "icon",
@@ -11610,14 +11538,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2027-01-02T15:55:56+08:00",
-    "A1-fast261111.toml": "2027-01-02T15:55:56+08:00",
-    "A1-standard.toml": "2027-01-02T15:55:56+08:00",
-    "A1_MINI-fast260326.toml": "2027-01-02T15:55:56+08:00",
-    "A1_MINI-fast261111.toml": "2027-01-02T15:55:56+08:00",
-    "A1_MINI-standard.toml": "2027-01-02T15:55:56+08:00",
-    "P1S-lite.toml": "2027-01-02T15:55:56+08:00",
-    "X1C-lite.toml": "2027-01-02T15:55:56+08:00"
+    "A1-fast260326.toml": "2027-01-02T23:08:40+08:00",
+    "A1-fast261111.toml": "2027-01-02T23:08:40+08:00",
+    "A1-standard.toml": "2027-01-02T23:08:40+08:00",
+    "A1_MINI-fast260326.toml": "2027-01-02T23:08:40+08:00",
+    "A1_MINI-fast261111.toml": "2027-01-02T23:08:40+08:00",
+    "A1_MINI-standard.toml": "2027-01-02T23:08:40+08:00",
+    "P1S-lite.toml": "2027-01-02T23:08:40+08:00",
+    "X1C-lite.toml": "2027-01-02T23:08:40+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "minClientVersion": "0.0.6",

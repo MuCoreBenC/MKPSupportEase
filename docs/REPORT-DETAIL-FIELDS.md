@@ -98,10 +98,11 @@
 | `glueZLiftHeightFirstLayers` | number | `6` | 抬笔高度（首层） | 并在同一行：`5 mm（首层 6）` |
 | `glueInterModelLiftHeight` | number | `2` | 模型间抬笔 | `2 mm` |
 | `glueZOffset` | number | `-0.05` | Z 偏移 | `-0.05 mm` |
-| `primeTriggerLayers` | number | `30` | 润笔 | `30 层 · 102.4 mm`（与下一条同一行） |
+| `primeMode` | string | `repeat` | 润笔 | `重复一段 · 间隔 10 mm · 102.4 mm`（三项缺失的跳过，全缺显示 `—`；旧记录没有此键按未知不编） |
+| `primeTriggerHeight` | number（mm） | `10` | 润笔 | 见上，`间隔 10 mm` |
 | `primeTotalLength` | number（mm） | `102.4131416821871` | 润笔 | 见上（一位小数） |
 
-组摘要（`组名` 后面那句）：`30 层 · 9.35 m · 换笔 30 次`。
+组摘要（`组名` 后面那句）：`润笔 重复一段 · 9.35 m · 换笔 30 次`。
 
 ### 2.2 擦料塔（组名「擦料塔」）
 
@@ -198,7 +199,8 @@
       "glueZLiftHeightFirstLayers": 6,
       "glueInterModelLiftHeight": 2,
       "glueZOffset": -0.05,
-      "primeTriggerLayers": 30,
+      "primeMode": "repeat",
+      "primeTriggerHeight": 10,
       "primeTotalLength": 102.4131416821871
     },
     "tower": {
