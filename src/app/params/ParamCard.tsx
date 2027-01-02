@@ -42,6 +42,7 @@ import Icon from '../shell/icons'
 import ui from '../ui/ui.module.css'
 import { useT } from '../../i18n'
 import Highlight from './highlight'
+import { normalizeRaw } from './paramRegistry'
 import { valueText } from './useParams'
 import type { BlockedBy, ParamDef } from './useParams'
 import ParamRow from './ParamRow'
@@ -329,58 +330,75 @@ export default function ParamCard({
    */
   const defByKey = new Map(fields.map((d) => [d.key, d]))
   const TAG_OP: Record<'eq' | 'neq' | 'gt', string> = { eq: '=', neq: '≠', gt: '>' }
+  /* 条件值先按被指向字段的类型归一（布尔：`on`/`true` → `true`），再走 valueText 那套账 */
+  const condValueText = (def: ParamDef, raw: string): string =>
+    valueText(def, normalizeRaw(String(raw ?? ''), def.meta?.valueType), tr)
   const condTagOf = (cond: NonNullable<ShowWhen>): string => {
     const def = defByKey.get(cond.key)
     if (def === undefined) return `${cond.key} ${TAG_OP[cond.op]} ${String(cond.value)}`
-    return `${def.label} ${TAG_OP[cond.op]} ${valueText(def, cond.value, tr)}`
+    return `${def.label} ${TAG_OP[cond.op]} ${condValueText(def, cond.value)}`
   }
 
   /*
    * 递归摆树。`sep` = 上面画不画分隔线：排在一个**先行内容**后面才有。
+   *
+   * 开关条件（`showWhen` 指向布尔开关、且条件已成立）的支不套条件卡：开关本身就在
+   * 上面那一行，「开关 = 开启 · N 项参数」这张卡只是把开关又说一遍；孩子直接接在
+   * 开关行后面（`leadSep` 把分隔线接上）。开关关闭时仍留虚线折叠卡（点它 = 打开）。
    */
-  const renderList = (items: TreeNode[], suppressNote = false): ReactNode[] =>
-    items.map((node, i) => {
+  const renderList = (
+    items: TreeNode[],
+    suppressNote = false,
+    leadSep = false,
+  ): ReactNode[] => {
+    const out: ReactNode[] = []
+    let hasPrev = leadSep
+    for (const node of items) {
       if (node.kind === 'row') {
         /*
          * 只读态 gcode 不走整块编辑器（`renderBlock`）：降成普通行 ——
          * 值文本「N 行」（`valueText`），与参数对比台的只读值同一口径。
          */
-        return node.def.field.control === 'gcode' && renderBlock !== undefined && !readonly ? (
-          <div key={node.def.key} className={s.block}>
-            {renderBlock(node.def)}
-          </div>
-        ) : (
-          <ParamRow
-            key={node.def.key}
-            def={node.def}
-            value={shownValueOf(node.def.key)}
-            savedValue={savedValueOf(node.def.key)}
-            prevSavedValue={prevSavedOf?.(node.def.key) ?? null}
-            dirty={dirtyOf(node.def.key)}
-            sync={syncOf?.(node.def.key)}
-            syncDraft={syncDraftOf?.(node.def.key) ?? null}
-            onAdoptSync={onAdoptSync}
-            onHoldSync={onHoldSync}
-            onUseMyValue={onUseMyValue}
-            syncBusy={syncBusy}
-            blockedBy={blockedByOf(node.def.key)}
-            modeLocked={modeLockedOf?.(node.def.key)}
-            clientLocked={clientLockedOf?.(node.def.key)}
-            legacyField={legacyFieldOf?.(node.def.key) === true}
-            notInRelease={notInReleaseOf?.(node.def.key) === true}
-            valueMissing={valueMissingOf?.(node.def.key) === true}
-            writeFailed={failedKeysOf?.(node.def.key) === true}
-            suppressNote={suppressNote}
-            sep={i > 0}
-            expanded={expandedKey === node.def.key}
-            onToggleExpand={onToggleExpand}
-            onEdit={onEdit}
-            onRevertToSaved={onRevertToSaved}
-            readonly={readonly}
-            query={query}
-            valueOf={shownValueOf}
-          />
+        out.push(
+          node.def.field.control === 'gcode' && renderBlock !== undefined && !readonly ? (
+            <div key={node.def.key} className={s.block}>
+              {renderBlock(node.def)}
+            </div>
+          ) : (
+            <ParamRow
+              key={node.def.key}
+              def={node.def}
+              value={shownValueOf(node.def.key)}
+              savedValue={savedValueOf(node.def.key)}
+              prevSavedValue={prevSavedOf?.(node.def.key) ?? null}
+              dirty={dirtyOf(node.def.key)}
+              sync={syncOf?.(node.def.key)}
+              syncDraft={syncDraftOf?.(node.def.key) ?? null}
+              onAdoptSync={onAdoptSync}
+              onHoldSync={onHoldSync}
+              onUseMyValue={onUseMyValue}
+              syncBusy={syncBusy}
+              blockedBy={blockedByOf(node.def.key)}
+              modeLocked={modeLockedOf?.(node.def.key)}
+              clientLocked={clientLockedOf?.(node.def.key)}
+              legacyField={legacyFieldOf?.(node.def.key) === true}
+              notInRelease={notInReleaseOf?.(node.def.key) === true}
+              valueMissing={valueMissingOf?.(node.def.key) === true}
+              writeFailed={failedKeysOf?.(node.def.key) === true}
+              suppressNote={suppressNote}
+              sep={hasPrev}
+              expanded={expandedKey === node.def.key}
+              onToggleExpand={onToggleExpand}
+              onEdit={onEdit}
+              onRevertToSaved={onRevertToSaved}
+              readonly={readonly}
+              query={query}
+              valueOf={shownValueOf}
+            />
+          ),
         )
+        hasPrev = true
+        continue
       }
 
       /*
@@ -398,17 +416,25 @@ export default function ParamCard({
         node.on ||
         alwaysOpenCondKeys?.has(node.cond.key) === true ||
         (forceOpenKey !== null && treeHasKey(node.items, forceOpenKey))
-      const tagText = condTagOf(node.cond)
       const condDef = defByKey.get(node.cond.key)
+      if (open && node.on && node.cond.op === 'eq' && condDef?.field.control === 'switch') {
+        const children = renderList(node.items, false, hasPrev)
+        out.push(...children)
+        if (children.length > 0) hasPrev = true
+        continue
+      }
+      const tagText = condTagOf(node.cond)
       const valueLabel =
-        condDef !== undefined ? valueText(condDef, node.cond.value, tr) : String(node.cond.value)
+        condDef !== undefined
+          ? condValueText(condDef, node.cond.value)
+          : String(node.cond.value)
       const directRows = node.items.filter((it): it is RowNode => it.kind === 'row')
       const switchable =
         node.cond.op === 'eq' &&
         condDef !== undefined &&
         condDef.meta?.deprecated !== true &&
         blockedByOf(node.cond.key) === null
-      return (
+      out.push(
         <div
           key={`branch-${node.cond.key}-${node.cond.op}-${node.cond.value}`}
           className={s.tree}
@@ -442,9 +468,12 @@ export default function ParamCard({
               </div>
             </div>
           </div>
-        </div>
+        </div>,
       )
-    })
+      hasPrev = true
+    }
+    return out
+  }
 
   return (
     <section
