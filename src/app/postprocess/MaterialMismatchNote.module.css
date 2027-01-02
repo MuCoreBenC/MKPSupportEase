@@ -1,4 +1,4 @@
-/* 耗材情形说明页：已识别耗材 + 两句短说明 + 教程入口，沿用模态框正文色与字号。 */
+/* 耗材情形说明页：已识别耗材 + 一句操作说明（教程入口在页脚），沿用模态框正文色与字号。 */
 
 .note {
   display: flex;
@@ -22,22 +22,4 @@
 .line {
   margin: 0;
   line-height: 1.55;
-}
-
-.guideBtn {
-  align-self: flex-start;
-  margin-top: 2px;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--accent);
-  font-family: inherit;
-  font-size: var(--fs-label);
-  cursor: pointer;
-}
-
-.guideBtn:focus-visible {
-  border-color: var(--accent);
-  outline: none;
 }

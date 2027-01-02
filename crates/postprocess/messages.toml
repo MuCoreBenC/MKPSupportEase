@@ -412,6 +412,20 @@ text_en = "Continue anyway"
 text_zh_tw = "強制繼續"
 text_ja = "続行"
 
+["hook.support_question"]
+code = "Q_SUPPORT_001"
+text = "这次切片的支撑设置和当前涂胶模式对不上，涂胶可能受影响，建议改好再切片。继续还是停下？"
+text_en = "The support settings in this slice do not match the current glue mode. Gluing may be affected. Continue or stop?"
+text_zh_tw = "這次切片的支撐設定和目前塗膠模式對不上，塗膠可能受影響，建議改好再切片。繼續還是停下？"
+text_ja = "今回のスライスのサポート設定が現在の塗布モードと一致していません。塗布に影響する可能性があります。続けますか、停止しますか？"
+
+["hook.support_stopped"]
+code = "W_SUPPORT_STOPPED_001"
+text = "已停下（支撑设置需要确认），原文件没有被改动，详情见这一屏的说明"
+text_en = "Stopped (support settings need a check). The original file was not changed; see the note on this screen."
+text_zh_tw = "已停下（支撐設定需要確認），原檔案沒有被改動，詳情見這一屏的說明"
+text_ja = "停止しました（サポート設定の確認が必要です）。元ファイルは変更されていません。詳細はこの画面の説明を参照してください。"
+
 ["hook.calib_mode_question"]
 code = "Q_CALIB_MODE_001"
 text = "这份 G-code 是{kind}件。保留打印件一起后处理，还是只跑校准？"

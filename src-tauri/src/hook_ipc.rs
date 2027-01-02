@@ -216,6 +216,8 @@ pub const QKIND_TOWER_RELOCATION: &str = "tower-relocation";
 pub const QKIND_NO_SPARSE_TOWER: &str = "no-sparse-tower";
 /// 耗材情形提醒（2026-12-09）：多槽或筏层界面材料与主体不同，停下 / 强制继续。
 pub const QKIND_MATERIAL_NOTICE: &str = "material-notice";
+/// 支撑设置提醒（2027-01-02）：切片头里的支撑设置和当前涂胶模式对不上，停下 / 强制继续。
+pub const QKIND_SUPPORT_NOTICE: &str = "support-notice";
 /// 调试那一问（2026-11-11）：开跑前选「这一趟测哪些动作」。
 pub const QKIND_DEBUG_PLAN: &str = "debug-plan";
 /// V6 粗略校准板：是否顺便做一次 Z 偏移校准（二选一）。
@@ -280,6 +282,9 @@ pub struct FactsPayload {
     /// 耗材事实（每槽材料 / 实际用槽 / 界面槽 / 提醒档位），与归档同源。
     #[serde(default)]
     pub material_facts: postprocess::postproc::material_facts::MaterialFacts,
+    /// 支撑设置事实（顶部接触面层数 / 顶部 Z 距离 / 顶部接触面线距 / 提醒档位）。
+    #[serde(default)]
+    pub support_settings: postprocess::postproc::support_facts::SupportSettingsFacts,
     /// 输入 G-code 的字节数
     pub file_size_bytes: u64,
     /// 喷嘴直径（mm）

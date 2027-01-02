@@ -917,6 +917,34 @@
   border-radius: var(--r-md);
 }
 
+/*
+ * 失败 / 已停止结果卡上的长按反馈（与结果四格同一条「压深 + 底边进度线」）：
+ * `--lp` 由 `usePressFlash` 直写。线色不跟 currentcolor（已停止卡在浅色主题里
+ * 根色仍是白，浅底上会看不见）：停止卡用正文墨色，失败卡用警示红，深浅主题都可见。
+ */
+.resPress {
+  position: relative;
+  overflow: hidden;
+}
+
+.resPress > * {
+  position: relative;
+}
+
+.resPress .stripShade,
+.resPress .stripLine {
+  position: absolute;
+}
+
+.resPress .stripLine {
+  background: var(--text-1);
+  box-shadow: none;
+}
+
+.resPress.failWarn .stripLine {
+  background: var(--danger);
+}
+
 .resGlyph {
   flex: none;
   width: 46px;

@@ -93,32 +93,59 @@
 }
 
 .copy {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   text-align: left;
 }
 
 /*
- * 可滚的那一叠（题目 + 正文 + 兜底句）。
+ * 倒计时：绝对定位在卡右上角，叠在正文层上方、不占正文的布局空间 ——
+ * 题目 + 正文在整个卡高里垂直居中 / 溢出滚动，它都固定在那里。
+ */
+.hint {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  z-index: 1;
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  letter-spacing: 0.2px;
+  opacity: 0.72;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.title {
+  flex-shrink: 0;
+  /* 给右上角倒计时让出位置：正文顶到最上面时标题也不与它重叠 */
+  padding-right: 156px;
+  margin-bottom: 3px;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.2px;
+}
+
+/*
+ * 可滚的那一叠（正文）。
  *
  * `margin-block: auto` = 内容短就居中、超高**就从第一行开始滚**（溢出时 auto 边距
  * 自己归零，不会像 `justify-content: center` 那样把顶上一截裁掉看不见）。
  */
 .scroll {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  align-self: stretch;
-  max-height: 100%;
-  margin-block: auto;
+  overflow-y: auto;
   /* 右侧只留 8px：滚动条本身要占宽，别再让它挤掉正文的显示面积 */
   padding-right: 8px;
-  overflow-y: auto;
   /*
    * ★ 这里**不许挂 `mask-image` 做"上下褪色"**（作者 2026-10-17：「这些字的上边缘下边缘
    *   有点模糊」）：那一层渐变是**无条件**的，内容没有超高时也照样把第一行的上半截和
@@ -127,13 +154,11 @@
    */
 }
 
-.title {
-  flex-shrink: 0;
-  margin-bottom: 3px;
-  font-size: var(--fs-body);
-  font-weight: 600;
-  line-height: 1.4;
-  letter-spacing: 0.2px;
+.scrollInner {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-block: auto;
 }
 
 .line {
@@ -145,14 +170,4 @@
   word-break: break-word;
 }
 
-/* 最弱一档（倒计时 / "不答会怎样"）：比正文再轻一点，分隔靠间距不靠线 */
-.hint {
-  font-size: var(--fs-label);
-  line-height: 1.6;
-  letter-spacing: 0.2px;
-  opacity: 0.72;
-}
-
-.hint + .hint {
-  margin-top: 1px;
-}
+/* 最弱一档（倒计时 / "不答会怎样"）：比正文再轻一点，分隔靠间距不靠线 —— 见上面的 .hint */

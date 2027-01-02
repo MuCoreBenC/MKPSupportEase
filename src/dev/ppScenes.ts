@@ -59,6 +59,8 @@ export const PP_SCENES: PpScene[] = [
   { id: 'ask-error', name: '答晚了·逃生', note: '点答复报错，红字 + 停止并关闭', group: 'fail' },
   { id: 'replay', name: '回放', note: '回放副标题 + 关闭回放', group: 'done' },
   { id: 'calib-old', name: '校准件较旧', note: '处理成功，说明页纯文字提示命中历史/出厂旧档表', group: 'done' },
+  { id: 'support-layers-one', name: '支撑设置：顶部接触面 0 层', note: '红色危险提醒，说明页用箭头列当前值与建议值', group: 'flow' },
+  { id: 'support-settings-warn', name: '支撑设置：层数 / Z 距离 / 线距', note: '琥珀提醒，说明页用箭头列当前值与建议值', group: 'flow' },
 ]
 
 /**

@@ -15,6 +15,7 @@ import type {
   CompactTowerRecord,
   MaterialFacts,
   ReportBoundary,
+  SupportSettingsFacts,
   TowerTxnRecord,
 } from './contract'
 
@@ -790,7 +791,42 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
       finished: null,
       question: {
         questionKind: 'material-notice',
-        text: t('postproc.material.noteRule'),
+        text: t('mock.ask.material'),
+        deadlineUnixMs: Date.now() + 110_000,
+        choices: [
+          { id: 'stop', label: t('postproc.choice.stop'), accent: false },
+          { id: 'force-print', label: t('postproc.choice.keep'), accent: true },
+        ],
+      },
+    }
+  }
+
+  if (which === 'support-layers-one' || which === 'support-settings-warn') {
+    const danger = which === 'support-layers-one'
+    const supportFacts: SupportSettingsFacts = danger
+      ? {
+          supportsEnabled: true,
+          interfaceTopLayers: 0,
+          topZDistance: 0,
+          interfaceSpacing: 0,
+          contactRegionOnly: true,
+          notice: 'Danger',
+        }
+      : {
+          supportsEnabled: true,
+          interfaceTopLayers: 2,
+          topZDistance: 0.2,
+          interfaceSpacing: 0.5,
+          contactRegionOnly: true,
+          notice: 'Warn',
+        }
+    return {
+      ...base,
+      facts: { ...facts, supportSettings: supportFacts },
+      finished: null,
+      question: {
+        questionKind: 'support-notice',
+        text: t('mock.ask.support'),
         deadlineUnixMs: Date.now() + 110_000,
         choices: [
           { id: 'stop', label: t('postproc.choice.stop'), accent: false },

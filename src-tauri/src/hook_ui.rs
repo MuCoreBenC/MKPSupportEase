@@ -1597,6 +1597,7 @@ mod tests {
                     preset_machine: "A1".to_owned(),
                     filament_type: "PLA".to_owned(),
                     material_facts: Default::default(),
+                    support_settings: Default::default(),
                     file_size_bytes: 1024,
                     nozzle_diameter: 0.4,
                     layer_height: 0.2,

@@ -679,6 +679,19 @@ export interface MaterialFacts {
   notice: MaterialNotice
 }
 
+/** 支撑设置提醒档位：开启仅涂模型接触区域且顶部接触面层数为 1 升红，其余命中琥珀 */
+export type SupportSettingsNotice = 'None' | 'Warn' | 'Danger'
+
+/** 支撑设置事实（G-code 头里的顶部接触面层数 / 顶部 Z 距离 / 顶部接触面线距，内核单一真源） */
+export interface SupportSettingsFacts {
+  supportsEnabled: boolean | null
+  interfaceTopLayers: number | null
+  topZDistance: number | null
+  interfaceSpacing: number | null
+  contactRegionOnly?: boolean
+  notice: SupportSettingsNotice
+}
+
 /** 切片工艺组（`detail.slicer`） */
 export interface ReportSlicerFacts {
   slicerVersion?: string
@@ -4253,6 +4266,8 @@ export interface PostProcessFacts {
   filamentType: string
   /** 耗材事实；老钩子没有这一格 ⇒ 不摆多材料摘要 */
   materialFacts?: MaterialFacts
+  /** 支撑设置事实；老钩子没有这一格 ⇒ 不做支撑设置提醒 */
+  supportSettings?: SupportSettingsFacts
   /** 输入 G-code 的字节数 */
   fileSizeBytes: number
   /** 喷嘴直径（mm） */
@@ -4314,7 +4329,8 @@ export interface PostProcessQuestion {
   /**
    * 问题种类：`machine-mismatch` = 机型不匹配（「继续 / 停下」）；
    * `calibration-mode` = 校准件怎么跑；`calibration-not-a-model` = 校准 3MF 里这一盘
-   * 不是校准模型（答 `force-print` 按普通模型继续）；`tower-relocation` / `debug-plan` 同理。
+   * 不是校准模型（答 `force-print` 按普通模型继续）；`tower-relocation` / `debug-plan` 同理；
+   * `material-notice` = 耗材提醒；`support-notice` = 支撑设置提醒（两者都是停止处理 / 强制继续）。
    *
    * ★ 字段名是 `questionKind` 而不是 `kind`（2026-10-17 真机事故）：线上的枚举标签
    * 已经叫 `kind`（`{"kind":"question",…}`），payload 再来一个同名键，解析会报

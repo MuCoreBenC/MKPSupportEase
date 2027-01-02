@@ -51,6 +51,16 @@ pub struct MaterialFacts {
     pub notice: MaterialNotice,
 }
 
+impl MaterialFacts {
+    /// 开启「仅涂模型接触区域」时，支撑/筏层界面选哪一槽都不影响涂胶判定，耗材提醒清零；
+    /// 槽位与界面事实原样保留给开场表 / 报告。
+    pub fn clear_material_notice(&mut self, contact_region_only: bool) {
+        if contact_region_only {
+            self.notice = MaterialNotice::None;
+        }
+    }
+}
+
 impl Default for MaterialFacts {
     fn default() -> Self {
         Self {
@@ -316,5 +326,23 @@ T5
     fn unknown_facts_do_not_warn() {
         let f = read_material_facts("; BambuStudio 02.09.02.65\n; config_block_end\nG1 X1\n");
         assert_eq!(f, MaterialFacts::default());
+    }
+
+    #[test]
+    fn contact_region_only_clears_the_notice_but_keeps_slots() {
+        let mut f = read_material_facts(MIXED);
+        assert_eq!(f.notice, MaterialNotice::RaftMismatch);
+        f.clear_material_notice(true);
+        assert_eq!(f.notice, MaterialNotice::None);
+        assert_eq!(f.slots.len(), 4);
+        assert_eq!(f.interface_slot, Some(8));
+        assert_eq!(f.body_slot, Some(1));
+
+        let mut mixed = read_material_facts(
+            "; filament: 1,2\n; filament_type = PETG;PETG\n; support_interface_filament = 0\n; config_block_end\n",
+        );
+        assert_eq!(mixed.notice, MaterialNotice::Mixed);
+        mixed.clear_material_notice(false);
+        assert_eq!(mixed.notice, MaterialNotice::Mixed);
     }
 }

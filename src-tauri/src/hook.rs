@@ -149,6 +149,9 @@ pub(crate) mod keys {
     pub const MATERIAL_STOPPED: &str = "hook.material_stopped";
     pub const CHOICE_MATERIAL_STOP: &str = "hook.choice_material_stop";
     pub const CHOICE_MATERIAL_FORCE: &str = "hook.choice_material_force";
+    /* 支撑设置预检（2027-01-02）：问句只说"要调整"，细节在说明页 */
+    pub const SUPPORT_QUESTION: &str = "hook.support_question";
+    pub const SUPPORT_STOPPED: &str = "hook.support_stopped";
     /// 板上根本没有不撞的塔位 ⇒ 停下
     pub const TOWER_RELOCATE_UNAVAILABLE: &str = "hook.tower_relocate_unavailable";
     /* 无稀疏层（2026-12-21）：压缩塔撞了之后的问句 / 成功 / 停下，全部独立于旧碰撞 */
@@ -216,6 +219,8 @@ const ALL_KEYS: &[&str] = &[
     keys::MATERIAL_STOPPED,
     keys::CHOICE_MATERIAL_STOP,
     keys::CHOICE_MATERIAL_FORCE,
+    keys::SUPPORT_QUESTION,
+    keys::SUPPORT_STOPPED,
     keys::CALIB_DONE_PRINT,
     keys::CALIB_DONE_DIRECT,
     keys::CANCELLED,
@@ -700,6 +705,13 @@ pub trait Asker {
         true
     }
 
+    /// 支撑设置预检那一问：返回 `false` = 用户停下 / 超时。
+    ///
+    /// 默认实现给没有界面的路径：不替用户决定，按继续处理（那一路本来就没有问句）。
+    fn ask_support(&mut self, _question: &str, _danger: bool) -> bool {
+        true
+    }
+
     /// 校准件那一问：选「先打印，再校准」/「直接校准」。
     ///
     /// 返回被选中的 id（`print` / `direct`）；`None` = 没有界面 / 超时 / 用户按了停止 ——
@@ -865,7 +877,7 @@ fn facts_from(
     取值口径（谁优先）：**这份文件自报的**（头行）> IR（预设里的；真预设的 `[toolhead]`
     段本来就不含这两项，所以通常是 0）> `0`（界面摆 `—`，见 `baseGroup`）。 */
     let head = postprocess::postproc::head_facts::read_head_facts(raw);
-    let material_facts = postprocess::postproc::material_facts::read_material_facts(raw);
+    let material_facts = material_facts_for(ir, raw.lines());
     let filament_type = if material_facts.effective_material.is_empty() {
         ir.filament.filament_type.clone()
     } else {
@@ -876,6 +888,7 @@ fn facts_from(
         preset_machine: ir.machine.machine_type.clone(),
         filament_type,
         material_facts,
+        support_settings: support_settings_for(ir, raw),
         file_size_bytes,
         nozzle_diameter: head.nozzle_diameter.unwrap_or(ir.machine.nozzle_diameter),
         layer_height: head.layer_height.unwrap_or(ir.machine.typical_layer_height),
@@ -898,6 +911,30 @@ fn facts_from(
         /* 落点在 `run()` 里按 `--Toml` 补（`facts_from` 手里没有 job） */
         preset_path: None,
     }
+}
+
+/// 耗材事实的唯一出口：读 G-code 头 + 按「仅涂模型接触区域」开关清零提醒
+/// （开场表与成功 / 失败两笔归档都走这一条，结果屏与回放同口径）。
+fn material_facts_for<'a>(
+    ir: &postprocess::ir::Ir,
+    lines: impl IntoIterator<Item = &'a str>,
+) -> postprocess::postproc::material_facts::MaterialFacts {
+    let mut facts = postprocess::postproc::material_facts::read_material_facts_lines(lines);
+    facts.clear_material_notice(ir.glue.contact_region_only);
+    facts
+}
+
+/// 支撑设置事实的唯一出口：读 G-code 头 + 按开关写入提醒档位。
+fn support_settings_for(
+    ir: &postprocess::ir::Ir,
+    raw: &str,
+) -> postprocess::postproc::support_facts::SupportSettingsFacts {
+    let mut facts = postprocess::postproc::support_facts::read_support_settings(raw);
+    facts.contact_region_only = ir.glue.contact_region_only;
+    let issues =
+        postprocess::postproc::support_facts::support_issues(&facts, ir.glue.contact_region_only);
+    facts.notice = postprocess::postproc::support_facts::notice_of(&issues);
+    facts
 }
 
 /// 这一趟 `--Toml` 指的预设落点（界面长按结果 hero → 打开该预设「修改参数」时要认这份）：
@@ -1228,6 +1265,7 @@ pub fn run(
     let opening_layer_height = opening.layer_height;
     let opening_nozzle = opening.nozzle_diameter;
     let opening_material = opening.material_facts.clone();
+    let opening_support = opening.support_settings.clone();
     say_hello(Some(Box::new(opening)));
 
     /*
@@ -1244,8 +1282,41 @@ pub fn run(
      */
     let identity_probe = postprocess::gcode::probe_model_identity(&job.gcode);
 
+    /* 开场那两问（耗材 / 支撑设置）选停下时的共同收尾：写失败归档再返回 stopped。 */
+    let stop_on_precheck = |err: HookError| -> HookError {
+        let ff = FailureFacts::capture(
+            &ir,
+            &content,
+            &raw,
+            job,
+            "",
+            &opening_slicer,
+            opening_layer_height,
+            opening_nozzle,
+        );
+        archive_failure(
+            &archived,
+            job,
+            &ir.machine.machine_type,
+            &err,
+            true,
+            raw.len() as u64,
+            started_at,
+            started,
+            Vec::new(),
+            None,
+            Some(&ff),
+            relocation.as_ref(),
+            model_map_from(&content, Some(&ir)),
+            &identity_probe,
+            None,
+        );
+        err
+    };
+
     /*
      * 耗材情形那一问（2026-12-09）：多槽就提醒，筏层界面槽与主体不同升红。
+     * 开启「仅涂模型接触区域」时提醒已在事实层清零，这里不弹。
      * 这是选择、不是失败：停下 / 强制继续，120 秒超时默认停下；
      * 没有界面（CLI / 判据）时不替用户决定，按继续处理。
      */
@@ -1268,35 +1339,33 @@ pub fn run(
             MismatchPolicy::Refuse => true,
         };
         if !keep {
-            let err = HookError::stopped(Reason::new(keys::MATERIAL_STOPPED));
-            let ff = FailureFacts::capture(
-                &ir,
-                &content,
-                &raw,
-                job,
-                "",
-                &opening_slicer,
-                opening_layer_height,
-                opening_nozzle,
-            );
-            archive_failure(
-                &archived,
-                job,
-                &ir.machine.machine_type,
-                &err,
-                true,
-                raw.len() as u64,
-                started_at,
-                started,
-                Vec::new(),
-                None,
-                Some(&ff),
-                relocation.as_ref(),
-                model_map_from(&content, Some(&ir)),
-                &identity_probe,
-                None,
-            );
-            return Err(err);
+            return Err(stop_on_precheck(HookError::stopped(Reason::new(
+                keys::MATERIAL_STOPPED,
+            ))));
+        }
+    }
+
+    /*
+     * 支撑设置预检（2027-01-02）：切片头里的支撑设置和当前涂胶模式对不上就提醒。
+     * 问句只说"要调整"，具体哪项不对由说明页按事实列出（不在这张卡里重复细节）；
+     * 和耗材那一问同一条路：停下 / 强制继续，120 秒超时默认停下；
+     * 没有界面（CLI / 判据）时不替用户决定，按继续处理。
+     */
+    let support_issues = postprocess::postproc::support_facts::support_issues(
+        &opening_support,
+        ir.glue.contact_region_only,
+    );
+    if !support_issues.is_empty() {
+        let question = Reason::new(keys::SUPPORT_QUESTION).text();
+        let danger = opening_support.notice.is_danger();
+        let keep = match &mut mismatch {
+            MismatchPolicy::Ask(asker) => asker.ask_support(&question, danger),
+            MismatchPolicy::Refuse => true,
+        };
+        if !keep {
+            return Err(stop_on_precheck(HookError::stopped(Reason::new(
+                keys::SUPPORT_STOPPED,
+            ))));
         }
     }
 
@@ -2290,7 +2359,8 @@ fn archive_success(
         slicer_version: opening_slicer.to_string(),
         layer_height: opening_layer_height,
         nozzle_diameter: opening_nozzle,
-        material_facts: postprocess::postproc::material_facts::read_material_facts_lines(
+        material_facts: material_facts_for(
+            &done.detail_facts.ir,
             content.iter().map(String::as_str),
         ),
         header: &done.header_facts,
@@ -2496,9 +2566,7 @@ impl FailureFacts {
             slicer_version: slicer_version.to_string(),
             layer_height,
             nozzle_diameter,
-            material_facts: postprocess::postproc::material_facts::read_material_facts_lines(
-                content.iter().map(String::as_str),
-            ),
+            material_facts: material_facts_for(ir, content.iter().map(String::as_str)),
         }
     }
 
@@ -3390,6 +3458,25 @@ impl ChannelAsker<'_> {
         (answer != CHOICE_STOP).then_some(answer)
     }
 }
+/// 「停止处理 / 强制继续」两颗按钮（耗材提醒与支撑设置预检共用同一组 id 和文案）。
+fn stop_or_force_choices() -> Vec<crate::hook_ipc::QuestionChoice> {
+    use crate::hook_ipc::{QuestionChoice, CHOICE_FORCE_PRINT, CHOICE_STOP};
+    vec![
+        QuestionChoice {
+            id: CHOICE_STOP.to_owned(),
+            label: Reason::new(keys::CHOICE_MATERIAL_STOP).text(),
+            hint: None,
+            accent: false,
+        },
+        QuestionChoice {
+            id: CHOICE_FORCE_PRINT.to_owned(),
+            label: Reason::new(keys::CHOICE_MATERIAL_FORCE).text(),
+            hint: None,
+            accent: true,
+        },
+    ]
+}
+
 impl Asker for ChannelAsker<'_> {
     fn confirm(&mut self, question: &str) -> bool {
         /* 机型那一问：不摆选项表（界面用默认那两颗），超时 = 停下（`stop`） */
@@ -3405,25 +3492,27 @@ impl Asker for ChannelAsker<'_> {
     }
 
     fn ask_material(&mut self, question: &str, _danger: bool) -> bool {
-        use crate::hook_ipc::{
-            QuestionChoice, CHOICE_FORCE_PRINT, CHOICE_STOP, QKIND_MATERIAL_NOTICE,
-        };
-        let choices = vec![
-            QuestionChoice {
-                id: CHOICE_STOP.to_owned(),
-                label: Reason::new(keys::CHOICE_MATERIAL_STOP).text(),
-                hint: None,
-                accent: false,
-            },
-            QuestionChoice {
-                id: CHOICE_FORCE_PRINT.to_owned(),
-                label: Reason::new(keys::CHOICE_MATERIAL_FORCE).text(),
-                hint: None,
-                accent: true,
-            },
-        ];
+        use crate::hook_ipc::{CHOICE_FORCE_PRINT, CHOICE_STOP, QKIND_MATERIAL_NOTICE};
         matches!(
-            self.client.ask(QKIND_MATERIAL_NOTICE, question, choices, CHOICE_STOP),
+            self.client.ask(
+                QKIND_MATERIAL_NOTICE,
+                question,
+                stop_or_force_choices(),
+                CHOICE_STOP
+            ),
+            Some(id) if id == CHOICE_FORCE_PRINT
+        )
+    }
+
+    fn ask_support(&mut self, question: &str, _danger: bool) -> bool {
+        use crate::hook_ipc::{CHOICE_FORCE_PRINT, CHOICE_STOP, QKIND_SUPPORT_NOTICE};
+        matches!(
+            self.client.ask(
+                QKIND_SUPPORT_NOTICE,
+                question,
+                stop_or_force_choices(),
+                CHOICE_STOP
+            ),
             Some(id) if id == CHOICE_FORCE_PRINT
         )
     }
@@ -4006,6 +4095,8 @@ mod tests {
 
     use super::*;
     use postprocess::pipeline::{ProgressEvent, Step};
+    use postprocess::postproc::material_facts::MaterialNotice;
+    use postprocess::postproc::support_facts::SupportSettingsNotice;
 
     /// 第 7 盘矩形涂胶的调整摘要（按参照 STL 四档统一 9 槽位）：
     /// 0.2 → 9 槽位全画、左右最外 ±0.8；1.0/2.0 → 最右 1 格预留（实际 8 格）。
@@ -4288,6 +4379,7 @@ mod tests {
         assert_eq!(crate::hook_ipc::QKIND_MATERIAL_NOTICE, "material-notice");
         assert_eq!(crate::hook_ipc::CHOICE_STOP, "stop");
         assert_eq!(crate::hook_ipc::CHOICE_FORCE_PRINT, "force-print");
+        assert_eq!(crate::hook_ipc::QKIND_SUPPORT_NOTICE, "support-notice");
     }
 
     /// 强制模式开启与校准 3MF 里的非校准模型各有自己的码，报告与探针据此分开数。
@@ -4376,6 +4468,189 @@ mod tests {
             1,
         );
         assert_eq!(orca.slicer.as_deref(), Some("OrcaSlicer 2.6.0-dev"));
+    }
+
+    const MIXED_MATERIAL_HEAD: &str = "\
+; filament: 1,2
+; filament_type = PETG;PETG
+; filament_settings_id = \"Bambu PETG Basic @BBL A1M 0.4 nozzle\";\"Bambu PETG Basic @BBL A1M 0.4 nozzle\"
+; support_interface_filament = 0
+; config_block_end
+";
+
+    /// 开启「仅涂模型接触区域」⇒ 开场事实里的耗材提醒清零，槽位事实原样保留。
+    #[test]
+    fn contact_region_only_clears_material_notice_in_opening_facts() {
+        let mut ir = postprocess::ir::Ir::default();
+        ir.glue.contact_region_only = false;
+        let off = facts_from(&ir, MIXED_MATERIAL_HEAD, 1);
+        assert_eq!(off.material_facts.notice, MaterialNotice::Mixed);
+        assert_eq!(off.material_facts.slots.len(), 2);
+
+        ir.glue.contact_region_only = true;
+        let on = facts_from(&ir, MIXED_MATERIAL_HEAD, 1);
+        assert_eq!(on.material_facts.notice, MaterialNotice::None);
+        assert_eq!(on.material_facts.slots.len(), 2);
+        assert_eq!(on.material_facts.effective_material, "PETG");
+    }
+
+    /// 支撑设置预检：开关开着时顶部接触面层数 ≤1 是红档（0 层也算），2 是黄档；Z 距离 / 线距非 0 与开关无关。
+    #[test]
+    fn support_settings_facts_are_computed_at_opening() {
+        let mut ir = postprocess::ir::Ir::default();
+        ir.glue.contact_region_only = true;
+        for layers in [0, 1] {
+            let one = facts_from(
+                &ir,
+                &format!(
+                    "; enable_support = 1\n; support_interface_top_layers = {layers}\n; support_top_z_distance = 0\n; support_interface_spacing = 0\n"
+                ),
+                1,
+            );
+            assert_eq!(one.support_settings.notice, SupportSettingsNotice::Danger);
+            assert_eq!(one.support_settings.interface_top_layers, Some(layers));
+            assert!(one.support_settings.contact_region_only);
+        }
+
+        let two = facts_from(
+            &ir,
+            "; enable_support = 1\n; support_interface_top_layers = 2\n",
+            1,
+        );
+        assert_eq!(two.support_settings.notice, SupportSettingsNotice::Warn);
+
+        let spacing = facts_from(
+            &ir,
+            "; enable_support = 1\n; support_interface_top_layers = 4\n; support_top_z_distance = 0.2\n",
+            1,
+        );
+        assert_eq!(spacing.support_settings.notice, SupportSettingsNotice::Warn);
+
+        let clean = facts_from(
+            &ir,
+            "; enable_support = 1\n; support_interface_top_layers = 4\n; support_top_z_distance = 0\n; support_interface_spacing = 0\n",
+            1,
+        );
+        assert_eq!(clean.support_settings.notice, SupportSettingsNotice::None);
+
+        ir.glue.contact_region_only = false;
+        let off = facts_from(
+            &ir,
+            "; enable_support = 1\n; support_interface_top_layers = 1\n",
+            1,
+        );
+        assert_eq!(off.support_settings.notice, SupportSettingsNotice::None);
+    }
+
+    /// 支撑设置预检命中时走 ask_support：问句只说要调整（细节在说明页）、危险标记随档位；答停下就停在这一步。
+    #[test]
+    fn support_precheck_asks_a_short_question_and_honours_stop() {
+        let d = tempfile::tempdir().expect("临时目录");
+        let toml = d.path().join("A1-fast.toml");
+        fixture_preset(&toml);
+        let text = std::fs::read_to_string(&toml).expect("读夹具预设");
+        std::fs::write(
+            &toml,
+            text.replace("[wiping]\n", "[wiping]\nglue_contact_region_only = true\n"),
+        )
+        .expect("写开关后的预设");
+        let gcode = d.path().join("support.gcode");
+        std::fs::write(
+            &gcode,
+            "; printer_model = Bambu Lab A1\n\
+             ; enable_support = 1\n\
+             ; support_interface_top_layers = 1\n\
+             ; support_top_z_distance = 0.2\n\
+             ; support_interface_spacing = 0\n\
+             ; config_block_end\n\
+             G28\n",
+        )
+        .expect("写输入");
+
+        struct Refuser {
+            asked: Vec<(String, bool)>,
+        }
+        impl Asker for Refuser {
+            fn confirm(&mut self, _q: &str) -> bool {
+                panic!("不该走到机型那一问");
+            }
+            fn ask_support(&mut self, question: &str, danger: bool) -> bool {
+                self.asked.push((question.to_owned(), danger));
+                false
+            }
+        }
+        isolate_data_root();
+        let mut asker = Refuser { asked: Vec::new() };
+        let mut sink = NoProgress;
+        let err = run(
+            &job(&toml, &gcode),
+            &mut sink,
+            &CancelToken::new(),
+            MismatchPolicy::Ask(&mut asker),
+            false,
+            UiLine::Silent,
+        )
+        .expect_err("答了停下就该停");
+        assert_eq!(asker.asked.len(), 1);
+        let (question, danger) = &asker.asked[0];
+        assert!(danger, "顶部接触面层数 1 层是红档");
+        assert_eq!(
+            question,
+            &Reason::new(keys::SUPPORT_QUESTION).text(),
+            "卡上只摆那一句，细节在说明页"
+        );
+        assert!(!question.contains('\n'));
+        let (_, code) = err.describe();
+        assert_eq!(code.as_deref(), Some("W_SUPPORT_STOPPED_001"));
+    }
+
+    /// 开着「仅涂模型接触区域」时，多槽 / 界面槽不同的耗材提醒不再发问。
+    #[test]
+    fn contact_region_only_on_never_asks_the_material_question() {
+        let d = tempfile::tempdir().expect("临时目录");
+        let toml = d.path().join("A1-fast.toml");
+        fixture_preset(&toml);
+        let text = std::fs::read_to_string(&toml).expect("读夹具预设");
+        std::fs::write(
+            &toml,
+            text.replace("[wiping]\n", "[wiping]\nglue_contact_region_only = true\n"),
+        )
+        .expect("写开关后的预设");
+        let gcode = d.path().join("mixed.gcode");
+        std::fs::write(
+            &gcode,
+            format!(
+                "; printer_model = Bambu Lab A1\n{MIXED_MATERIAL_HEAD}; enable_support = 0\nG28\n"
+            ),
+        )
+        .expect("写输入");
+
+        struct Watcher {
+            material_asked: bool,
+        }
+        impl Asker for Watcher {
+            fn confirm(&mut self, _q: &str) -> bool {
+                true
+            }
+            fn ask_material(&mut self, _q: &str, _danger: bool) -> bool {
+                self.material_asked = true;
+                true
+            }
+        }
+        isolate_data_root();
+        let mut asker = Watcher {
+            material_asked: false,
+        };
+        let mut sink = NoProgress;
+        let _ = run(
+            &job(&toml, &gcode),
+            &mut sink,
+            &CancelToken::new(),
+            MismatchPolicy::Ask(&mut asker),
+            false,
+            UiLine::Silent,
+        );
+        assert!(!asker.material_asked, "开关开着不该再问耗材");
     }
 
     /// 仓库里那份**冻结的夹具预设**（与内置产物同构）—— 机型 A1 / 变体 fast。

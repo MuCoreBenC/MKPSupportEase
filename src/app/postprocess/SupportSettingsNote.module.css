@@ -1,0 +1,27 @@
+/* 支撑设置说明页：每行「当前值 → 建议值」+ 一句操作说明，沿用模态框正文色与字号。 */
+
+.note {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-1);
+  font-size: var(--fs-body);
+}
+
+.line {
+  margin: 0;
+  line-height: 1.55;
+}
+
+/* 需要改的当前值按档位着色：红档 ≤1 层，琥珀档 2 层或非 0 的毫米值 */
+.dangerVal {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.warnVal {
+  color: var(--warn-ink);
+  font-weight: 600;
+}

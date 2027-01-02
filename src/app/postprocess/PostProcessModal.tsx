@@ -45,6 +45,7 @@ import type {
   DebugPlan,
   MaterialFacts,
   PostProcessFacts,
+  SupportSettingsFacts,
   PostProcessFinished,
   PostProcessResult,
   RelocationRecord,
@@ -89,6 +90,8 @@ import CompactTowerBoards from '../report/CompactTowerBoards'
 import { compactRelocatePairOf, towerTxnViewOf } from '../report/towerTxn'
 import CompactTowerNote, { CompactClearance, CompactTowerZ } from './CompactTowerPanel'
 import MaterialMismatchNote from './MaterialMismatchNote'
+import NoteGuideButton from './NoteGuideButton'
+import SupportSettingsNote from './SupportSettingsNote'
 import s from './PostProcessModal.module.css'
 
 /**
@@ -1018,7 +1021,7 @@ function SquareMark() {
  *   下面仍是那两栏事实 —— 作者 2026-11-08：「出错的就显示在 HERO 里面……
  *   下面的那些内容不用变，变的是上面的 hero 那一个卡片」
  */
-type PageTab = 'note' | 'materialNote' | 'calibOld' | 'fail' | 'facts' | 'warn'
+type PageTab = 'note' | 'materialNote' | 'supportNote' | 'calibOld' | 'fail' | 'facts' | 'warn'
 
 /**
  * 每一页在**左下角那颗钮**上怎么写（钮上写的是**点它会去哪一页**）。
@@ -1045,6 +1048,11 @@ const TAB_META: Record<
     label: 'postproc.material.tab1',
     toAria: 'postproc.material.tab1Aria',
     toTip: 'postproc.material.tab1Aria',
+  },
+  supportNote: {
+    label: 'postproc.support.tab1',
+    toAria: 'postproc.support.tab1Aria',
+    toTip: 'postproc.support.tab1Aria',
   },
   /* 校准件较旧那一屏：默认信息，点这颗钮翻到「说明」看纯文字 */
   calibOld: {
@@ -1411,11 +1419,42 @@ function ResultHero({
   cancelled,
   title,
   lines,
+  onLongPress,
 }: {
   cancelled: boolean
   title: string
   lines: string[]
+  /** 长按满格 → 打开这一趟所用预设的「修改参数」（与成功四格 hero 同一套） */
+  onLongPress?: () => void
 }) {
+  const press = usePressFlash<HTMLDivElement>(
+    undefined,
+    onLongPress === undefined
+      ? undefined
+      : {
+          thresholdMs: LONG_PRESS_MS,
+          fillMs: LONG_PRESS_FILL_MS,
+          confirmMs: LONG_PRESS_CONFIRM_MS,
+          slopPx: LONG_PRESS_SLOP,
+          onComplete: onLongPress,
+        },
+  )
+  const pressProps = {
+    onPointerDown: press.onPointerDown,
+    onPointerUp: press.onPointerUp,
+    onPointerCancel: press.onPointerCancel,
+    onPointerLeave: press.onPointerLeave,
+    onPointerMove: press.onPointerMove,
+    onClick: press.onClick,
+  }
+  const tip = onLongPress === undefined ? undefined : t('postproc.longpress.edit')
+  const lpLayer =
+    onLongPress === undefined ? null : (
+      <>
+        <span className={s.stripShade} aria-hidden="true" />
+        <span className={s.stripLine} aria-hidden="true" />
+      </>
+    )
   const text = (
     <div className={s.resText}>
       <span className={s.resTitle}>{title}</span>
@@ -1439,7 +1478,14 @@ function ResultHero({
   if (cancelled) {
     /* 图标进板：板里是 [圈 + 文案列] 一行 */
     return (
-      <div className={`${s.resHero} ${s.resStop} ${s.smBase} ${s.smSunk}`} role="status">
+      <div
+        ref={press.ref}
+        className={`${s.resHero} ${s.resStop} ${s.smBase} ${s.smSunk} ${s.resPress}`}
+        role="status"
+        data-tip={tip}
+        {...pressProps}
+      >
+        {lpLayer}
         <div className={s.resCopy}>
           <span className={s.resGlyph}>{badge}</span>
           {text}
@@ -1448,7 +1494,14 @@ function ResultHero({
     )
   }
   return (
-    <div className={`${s.resHero} ${s.resBad} ${s.failWarn}`} role="alert">
+    <div
+      ref={press.ref}
+      className={`${s.resHero} ${s.resBad} ${s.failWarn} ${s.resPress}`}
+      role="alert"
+      data-tip={tip}
+      {...pressProps}
+    >
+      {lpLayer}
       <span className={s.resGlyph}>{badge}</span>
       <div className={s.resCopy}>{text}</div>
     </div>
@@ -2076,7 +2129,13 @@ export default function PostProcessModal({
   useEffect(() => {
     /* 换一问（或这一问结束）就翻回"说明"那页（问句正文住那儿），
        点位测试那两屏同时回到"信息"页 —— 别把上一轮的翻页状态带过来 */
-    setPageTab(questionKind === 'material-notice' ? 'materialNote' : 'note')
+    setPageTab(
+      questionKind === 'material-notice'
+        ? 'materialNote'
+        : questionKind === 'support-notice'
+          ? 'supportNote'
+          : 'note',
+    )
     setDebugFactsOpen(true)
   }, [questionKind])
   /*
@@ -2122,9 +2181,10 @@ export default function PostProcessModal({
     )
   }, [noticeKey, calibOldKey, calibAdjustKey])
 
-  /* 耗材那一问已答完、却因别的原因失败 ⇒ 默认回到失败说明（说明 2） */
+  /* 耗材 / 支撑设置那一问已答完、却因别的原因失败 ⇒ 默认回到失败说明（说明 2） */
   const tabFinished = run?.finished ?? null
   const tabMaterialNotice = run?.facts?.materialFacts?.notice ?? 'None'
+  const tabSupportNotice = run?.facts?.supportSettings?.notice ?? 'None'
   useEffect(() => {
     const boundary =
       tabFinished !== null &&
@@ -2132,8 +2192,10 @@ export default function PostProcessModal({
       !tabFinished.cancelled &&
       tabFinished.boundary != null &&
       (tabFinished.boundary.pieces?.length ?? 0) > 0
-    if (tabMaterialNotice !== 'None' && boundary) setPageTab('note')
-  }, [tabFinished, tabMaterialNotice])
+    if ((tabMaterialNotice !== 'None' || tabSupportNotice !== 'None') && boundary) {
+      setPageTab('note')
+    }
+  }, [tabFinished, tabMaterialNotice, tabSupportNotice])
 
   if (run === null || view.dismissed) return null
 
@@ -2164,6 +2226,11 @@ export default function PostProcessModal({
   const isMaterialAsking = run.question?.questionKind === 'material-notice'
   const hasMaterialNotice =
     isMaterialAsking || (materialFacts !== null && materialFacts.notice !== 'None')
+  /** 支撑设置预检那一问 / 那份归档（显示层只消费内核事实） */
+  const supportSettings: SupportSettingsFacts | null = facts?.supportSettings ?? null
+  const isSupportAsking = run.question?.questionKind === 'support-notice'
+  const hasSupportNotice =
+    isSupportAsking || (supportSettings !== null && supportSettings.notice !== 'None')
 
   /**
    * **调试那一屏**（`debug-plan`）：这一趟只走路、不打印模型。
@@ -2303,9 +2370,11 @@ export default function PostProcessModal({
    */
   /* 耗材说明插在原有说明**前面**：说明 1 = 耗材，说明 2 = 这一趟原本的失败说明 */
   const materialPages: PageTab[] = hasMaterialNotice ? ['materialNote'] : []
+  const supportPages: PageTab[] = hasSupportNotice ? ['supportNote'] : []
+  const noticePages: PageTab[] = [...materialPages, ...supportPages]
   const warnPages: PageTab[] = hasNotice ? ['warn'] : []
   /* 成功但命中历史 / 出厂旧档表：默认信息页，多挂一页「说明」放纯文字提示，
-   * 由左下角那颗钮切换（不再用琥珀色卡片，免得误以为这一趟失败了）。 */
+  * 由左下角那颗钮切换（不再用琥珀色卡片，免得误以为这一趟失败了）。 */
   const hasCalibOldNotice =
     finished !== null &&
     finished.ok &&
@@ -2316,17 +2385,17 @@ export default function PostProcessModal({
   const pages: PageTab[] = isAskingPrecision
     ? ['note']
     : isBoundaryFail
-    ? [...materialPages, 'note', 'fail', ...warnPages]
+    ? [...noticePages, 'note', 'fail', ...warnPages]
     : isCompactFail
-      ? [...materialPages, 'note', 'fail', ...warnPages]
+      ? [...noticePages, 'note', 'fail', ...warnPages]
       : isCollisionFail
-        ? [...materialPages, 'fail', 'note', ...warnPages]
+        ? [...noticePages, 'fail', 'note', ...warnPages]
         : isDebugResult
-          ? [...materialPages, 'note', 'facts', ...warnPages]
+          ? [...noticePages, 'note', 'facts', ...warnPages]
           : showsRelocateMaps || isAskingCompact
-            ? [...materialPages, 'facts', 'note', ...warnPages]
-            : hasMaterialNotice
-              ? ['facts', 'materialNote', ...warnPages]
+            ? [...noticePages, 'facts', 'note', ...warnPages]
+            : hasMaterialNotice || hasSupportNotice
+              ? ['facts', ...noticePages, ...warnPages]
               : finished !== null && !finished.ok
                 ? warnPages.length > 0 ? ['facts', ...warnPages] : []
                 : warnPages.length > 0
@@ -2362,7 +2431,7 @@ export default function PostProcessModal({
   /**
    * 钮上的词（`TAB_META` 一张表）：写**当前这一页**的名字，点击翻到下一页。
    */
-  const tabMeta = pages.includes('materialNote') && pages.includes('note')
+  const tabMeta = (pages.includes('materialNote') || pages.includes('supportNote')) && pages.includes('note')
     ? TAB_META_TWO_NOTES
     : TAB_META
 
@@ -2471,6 +2540,27 @@ export default function PostProcessModal({
   }
 
 
+  /**
+   * 长按结果 hero 满格 → 停驻本屏成胶囊 + 打开**这一趟所用预设**的「修改参数」（外壳出口）。
+   * 成功四格 hero 与失败 / 停止红卡共用同一条；预览 / 回放 / 老钩子（没有 `presetPath`）不接：
+   * 猜一份预设去改比不给更糟。
+   */
+  const longPressEditPreset =
+    onOpenPresetParams === undefined ||
+    preview ||
+    replay ||
+    facts?.presetPath === undefined ||
+    facts.presetPath === ''
+      ? undefined
+      : () => {
+          /* 停驻成胶囊 + 打开参数框；收起起手先留住幕、等参数框挂上来再交（不和它抢幕） */
+          if (!collapseForPageModal()) return
+          onOpenPresetParams({
+            path: facts.presetPath ?? null,
+            fileName: run.presetName,
+          })
+        }
+
   /*
    * 顶部那一块（跑着 hero / 问句提示卡 / 结果 hero / 警告卡）——几种长相收成一个变量，
    * 下面那一格（两栏事实 / 说明页）是它们**共用**的尾巴。
@@ -2520,9 +2610,16 @@ export default function PostProcessModal({
             ? 'ask'
             : run.question.questionKind === 'material-notice'
               ? materialFacts?.notice === 'RaftMismatch' ? 'danger' : 'warn'
-              : 'warn'
+              : run.question.questionKind === 'support-notice'
+                ? supportSettings?.notice === 'Danger' ? 'danger' : 'warn'
+                : 'warn'
         }
-        role={run.question.questionKind === 'material-notice' && materialFacts?.notice === 'RaftMismatch' ? 'alert' : 'status'}
+        role={
+          (run.question.questionKind === 'material-notice' && materialFacts?.notice === 'RaftMismatch') ||
+          (run.question.questionKind === 'support-notice' && supportSettings?.notice === 'Danger')
+            ? 'alert'
+            : 'status'
+        }
         title={tr(
           run.question.questionKind === 'debug-plan'
             ? 'postproc.ask.debugTitle'
@@ -2534,14 +2631,17 @@ export default function PostProcessModal({
                   ? 'postproc.ask.calibTitle'
                   : run.question.questionKind === 'material-notice'
                     ? 'postproc.ask.materialTitle'
-                    : 'postproc.ask.machineTitle',
+                    : run.question.questionKind === 'support-notice'
+                      ? 'postproc.ask.supportTitle'
+                      : 'postproc.ask.machineTitle',
         )}
         lines={run.question.text.split('\n')}
         hint={countdownText(run.question.deadlineUnixMs) ?? undefined}
         /* 圈里那枚 `✦` 是**画出来的 SVG**：字体符号自带基线偏移，几何坐标不会 */
         glyph={
           run.question.questionKind === 'machine-mismatch' ||
-          run.question.questionKind === 'material-notice'
+          run.question.questionKind === 'material-notice' ||
+          run.question.questionKind === 'support-notice'
             ? undefined
             : <SparkMark />
         }
@@ -2634,26 +2734,7 @@ export default function PostProcessModal({
             res={finished.result}
             debug={isDebugResult}
             onDoubleTap={() => startFlip('hero')}
-            /*
-             * 长按满格 → 停驻本屏成胶囊 + 打开**这一趟所用预设**的「修改参数」（外壳出口）。
-             * 预览 / 回放 / 老钩子（没有 `presetPath`）不接：猜一份预设去改比不给更糟。
-             */
-            onLongPress={
-              onOpenPresetParams === undefined ||
-              preview ||
-              replay ||
-              facts?.presetPath === undefined ||
-              facts.presetPath === ''
-                ? undefined
-                : () => {
-                    /* 停驻成胶囊 + 打开参数框；收起起手先留住幕、等参数框挂上来再交（不和它抢幕） */
-                    if (!collapseForPageModal()) return
-                    onOpenPresetParams({
-                      path: facts.presetPath ?? null,
-                      fileName: run.presetName,
-                    })
-                  }
-            }
+            onLongPress={longPressEditPreset}
           />
           {/*
             校准件那一趟：**两种跑法都是成功**，同一屏，只有这一句按选择分开说
@@ -2712,6 +2793,7 @@ export default function PostProcessModal({
                 finished.cancelled ? tr('postproc.result.stopped') : tr('postproc.result.failed')
               }
               lines={failLines}
+              onLongPress={longPressEditPreset}
             />
           </div>
         )
@@ -2804,6 +2886,7 @@ export default function PostProcessModal({
     warn: factsBody,
     note: failureNote,
     materialNote: materialFacts !== null ? <MaterialMismatchNote facts={materialFacts} /> : null,
+    supportNote: supportSettings !== null ? <SupportSettingsNote facts={supportSettings} /> : null,
     calibOld:
       hasCalibOldNotice || hasCalibAdjustNote ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18, minHeight: 0 }}>
@@ -2896,6 +2979,12 @@ export default function PostProcessModal({
                 }}
               />
             ) : null}
+            {/*
+              说明页（耗材 / 支撑设置）当前页上那颗「教程」小钮：跟翻页钮同一排、同一档高，
+              不再塞在说明正文底部（那里超过一屏会被裁掉，要滚动才看得见）。
+            */}
+            {activeTab === 'materialNote' && <NoteGuideButton tutorialId="material" />}
+            {activeTab === 'supportNote' && <NoteGuideButton tutorialId="support-guide" />}
             {isAskingPrecision && (
               <span className={s.previewTag}>
                 {tr('postproc.v6ZCalib.selected', {

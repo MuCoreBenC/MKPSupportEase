@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "13671cb946ad0424",
+  "revision": "e158b5aa194216c4",
   "publishedAt": "2027-01-02T04:40:17Z",
   "brands": [
     {
@@ -1344,16 +1344,16 @@
       "titleEn": "Raft filament setup",
       "titleJa": "ラフト耗材の設定",
       "titleTw": "筏層耗材設定",
-      "lead": "给每个模型单独设置支撑/筏层界面用的耗材。",
-      "leadEn": "Set the support/raft interface filament for each model separately.",
-      "leadJa": "モデルごとにサポート/ラフト界面の耗材を設定します。",
-      "leadTw": "為每個模型單獨設定支撐/筏層界面用的耗材。",
+      "lead": "开启「仅涂模型接触区域」时不用设置支撑/筏层界面；没有开启时，要把每个模型的支撑/筏层界面设成主体那一槽。",
+      "leadEn": "Glue only at model contact skips this setting. With it off, set the Support/Raft Interface of each model to the body slot.",
+      "leadJa": "「モデル接触領域のみに塗布」がオンの場合、この設定は不要です。オフの場合、各モデルのサポート/ラフト界面を本体スロットに設定します。",
+      "leadTw": "開啟「僅在模型接觸區域塗膠」時不用設定支撐/筏層界面；沒有開啟時，要把每個模型的支撐/筏層界面設成主體那一槽。",
       "steps": [
         {
-          "text": "选中模型 → 支撑 → 支撑/筏层界面。",
-          "textEn": "Select the model → Support → Support/Raft Interface.",
-          "textJa": "モデルを選択 → サポート → サポート/ラフト界面。",
-          "textTw": "選取模型 → 支撐 → 支撐/筏層界面。"
+          "text": "开启「仅涂模型接触区域」时不用改；没有开启时，选中模型 → 支撑 → 支撑/筏层界面。",
+          "textEn": "Skip when Glue only at model contact is on. When it is off, select the model → Support → Support/Raft Interface.",
+          "textJa": "「モデル接触領域のみに塗布」がオンの場合は変更不要です。オフの場合、モデルを選択 → サポート → サポート/ラフト界面。",
+          "textTw": "開啟「僅在模型接觸區域塗膠」時不用改；沒有開啟時，選取模型 → 支撐 → 支撐/筏層界面。"
         },
         {
           "text": "把这一项改成该模型主体用的那一槽。",

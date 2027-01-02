@@ -65,16 +65,24 @@ export function NoticeHero({ tone, title, lines = [], hint, glyph, role = 'statu
         <span className={s.badge}>{glyph ?? '!'}</span>
       </span>
       <div className={s.copy}>
-        {/* 一叠（题目 + 正文 + 兜底句）在卡内滚：内容短就居中，超高**从第一行开始滚** */}
-        <div className={s.scroll}>
-          {title !== undefined && <span className={s.title}>{title}</span>}
-          {lines.map((line, i) => (
-            <span className={s.line} key={`${i}:${line}`}>
-              {line}
-            </span>
-          ))}
-          {hint !== undefined && <span className={s.hint}>{hint}</span>}
-        </div>
+        {/* 倒计时固定在卡右上角（叠在正文上方，不占正文的居中高度、不跟着正文滚） */}
+        {hint !== undefined && <span className={s.hint}>{hint}</span>}
+        {/*
+         * 题目 + 正文作为一叠：内容短就整块在卡里垂直居中、行数多就从第一行开始滚；
+         * 间距由行数自然决定，不再把题目单独钉在卡顶。
+         */}
+        {(title !== undefined || lines.length > 0) && (
+          <div className={s.scroll}>
+            <div className={s.scrollInner}>
+              {title !== undefined && <span className={s.title}>{title}</span>}
+              {lines.map((line, i) => (
+                <span className={s.line} key={`${i}:${line}`}>
+                  {line}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

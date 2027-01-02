@@ -32,5 +32,6 @@ pub mod pen_template;
 pub mod prime_tower;
 pub mod printtime;
 pub mod support;
+pub mod support_facts;
 pub mod tower;
 pub mod tower_txn;

@@ -1,0 +1,27 @@
+/*
+ * 说明页页脚那颗「教程」小钮：与左下角翻页钮（PageToggle）同尺寸同胶囊，字用绿色 accent。
+ */
+
+.guide {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.guide:hover {
+  color: var(--accent-deep);
+  border-color: var(--accent);
+}
+
+.guide:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
