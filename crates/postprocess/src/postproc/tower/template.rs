@@ -308,12 +308,24 @@ fn cross_layer_lines(nozzle: f64, rotation: u8) -> Vec<LayerLine> {
 /// 按样式、喷嘴直径与旋转档取出一份塔片模板行。
 ///
 /// - `TowerStyle::Cross`：`rotation` 为 90° 的整数倍（0 = 原样从南侧起笔）。
-/// - `TowerStyle::Slicer`：忽略 `rotation`，生成矩形外圈加直线填充的塔片。
+/// - `TowerStyle::Slicer`：默认单材料密打模板（兼容旧调用；pass2 用
+///   [`slicer_layer_lines`] 按层类型/材料块/起笔档取模板）。
 pub fn layer_lines(style: TowerStyle, nozzle_diameter: f64, rotation: u8) -> Vec<LayerLine> {
     match style {
         TowerStyle::Cross => cross_layer_lines(nozzle_diameter, rotation),
-        TowerStyle::Slicer => slicer_layer::generate(nozzle_diameter),
+        TowerStyle::Slicer => slicer_layer::generate(nozzle_diameter, true, 0, 1, rotation),
     }
+}
+
+/// 切片器式塔片：按层类型（稀疏/密打）、材料块与起笔轮换档生成。
+pub fn slicer_layer_lines(
+    nozzle_diameter: f64,
+    dense: bool,
+    block_index: usize,
+    block_count: usize,
+    rotation: u8,
+) -> Vec<LayerLine> {
+    slicer_layer::generate(nozzle_diameter, dense, block_index, block_count, rotation)
 }
 
 #[cfg(test)]
@@ -443,5 +455,54 @@ mod tests {
         // 换喷嘴后填充线距与 E 跟着缩放。
         let thin = layer_lines(TowerStyle::Slicer, 0.2, 0);
         assert_ne!(thin.len(), lines.len());
+    }
+
+    #[test]
+    fn slicer_sparse_layer_is_vertical_grid_and_rotates_start() {
+        let sparse = slicer_layer_lines(0.4, false, 0, 1, 0);
+        let extrusions = sparse
+            .iter()
+            .filter(|l| l.text.starts_with("G1 ") && l.text.contains('E') && !l.text.contains("E-"))
+            .count();
+        assert_eq!(extrusions, 7, "外圈 4 条 + 3 条竖直稀疏线");
+        assert_eq!(sparse[2].text, "G1 X10.21 Y10.21");
+        for (rot, expected) in [
+            (0u8, "G1 X10.21 Y10.21"),
+            (1, "G1 X29.79 Y10.21"),
+            (2, "G1 X29.79 Y29.79"),
+            (3, "G1 X10.21 Y29.79"),
+        ] {
+            let lines = slicer_layer_lines(0.4, false, 0, 1, rot);
+            assert_eq!(lines[2].text, expected, "起笔角按层号 mod 4 轮换");
+        }
+    }
+
+    #[test]
+    fn slicer_material_blocks_are_disjoint() {
+        let fill_range = |lines: &[LayerLine]| -> (f64, f64) {
+            let mut ys: Vec<f64> = lines
+                .iter()
+                .filter(|l| {
+                    l.text.starts_with("G1 ") && l.text.contains('E') && !l.text.contains("E-")
+                })
+                .skip(4)
+                .filter_map(|l| {
+                    l.text
+                        .split_whitespace()
+                        .find_map(|tok| tok.strip_prefix('Y').and_then(|v| v.parse::<f64>().ok()))
+                })
+                .collect();
+            ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            (ys[0], *ys.last().unwrap())
+        };
+        let lower = slicer_layer_lines(0.4, true, 0, 2, 0);
+        let upper = slicer_layer_lines(0.4, true, 1, 2, 0);
+        let (lower_min, lower_max) = fill_range(&lower);
+        let (upper_min, upper_max) = fill_range(&upper);
+        assert!(lower_min < lower_max && upper_min < upper_max);
+        assert!(
+            lower_max + 0.8 < upper_min,
+            "不同材料块之间必须留不粘连间隔：lower_max={lower_max}, upper_min={upper_min}"
+        );
     }
 }

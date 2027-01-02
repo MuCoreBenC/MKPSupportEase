@@ -1,0 +1,3 @@
+/* AppKit のシステムファイルダイアログの文言は OS 側のローカライズで供給される。
+   この .lproj は、パッケージ化したアプリを日本語対応としてマークするためのもの
+   （Info.plist の CFBundleLocalizations とセット）。 */

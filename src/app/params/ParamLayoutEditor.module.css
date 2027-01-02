@@ -1,6 +1,7 @@
 .layer {
   position: fixed;
-  inset: 0;
+  /* 顶部让出自绘标题栏（ZoomLayer 同一条）：面板在标题栏以下的内容区里居中 */
+  inset: var(--titlebar-h, 38px) 0 0 0;
   z-index: 2200;
   display: flex;
   align-items: center;
@@ -14,7 +15,7 @@
   display: flex;
   flex-direction: column;
   width: min(960px, 96vw);
-  max-height: min(86vh, 900px);
+  max-height: min(calc(100vh - var(--titlebar-h, 38px) - 48px), 900px);
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -482,7 +483,7 @@
     padding: 10px;
   }
   .panel {
-    max-height: 94vh;
+    max-height: calc(100vh - var(--titlebar-h, 38px) - 20px);
   }
   .row,
   .secHead {

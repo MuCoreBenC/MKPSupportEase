@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use postprocess::diag::messages;
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
@@ -118,6 +119,53 @@ pub fn reset(root: &Path) -> Result<(), AppError> {
     }
 }
 
+/// 把一份「本程序导出的排序 JSON」写进用户挑的目录，返回落点。
+///
+/// 文件名带时刻（`mkpse-param-order-20270102_153045.json`），不覆盖已有文件；
+/// 内容先按个人布局解析并清洗，不是本程序导出的格式（schema 对不上）当场报错。
+pub fn export_json(dir: &Path, json: &str) -> Result<PathBuf, AppError> {
+    let layout: PersonalParamLayout =
+        serde_json::from_str(json.trim()).map_err(|err| {
+            let detail = err.to_string();
+            AppError::invalid_argument(messages::text("ui.ipc.layout.003", &[("v1", detail.as_str())]))
+        })?;
+    if layout.schema != PERSONAL_LAYOUT_SCHEMA {
+        return Err(AppError::invalid_argument(messages::text(
+            "ui.ipc.layout.004",
+            &[("v1", &layout.schema.to_string())],
+        )));
+    }
+    let path = dir.join(format!(
+        "mkpse-param-order-{}.json",
+        crate::archive::file_stamp(crate::archive::now_local())
+    ));
+    atomic_write_json(&path, &layout.sanitize())?;
+    Ok(path)
+}
+
+/// 读用户挑的那份排序 JSON，校验后存成本机个人排序，返回生效的那份。
+pub fn import_from_file(path: &Path, root: &Path) -> Result<PersonalParamLayout, AppError> {
+    let bytes = std::fs::read(path).map_err(|err| {
+        let detail = err.to_string();
+        AppError::not_found(messages::text("ui.ipc.layout.003", &[("v1", detail.as_str())]))
+    })?;
+    let layout: PersonalParamLayout =
+        serde_json::from_slice(&bytes).map_err(|err| {
+            let detail = err.to_string();
+            AppError::invalid_argument(messages::text(
+                "ui.ipc.layout.003",
+                &[("v1", detail.as_str())],
+            ))
+        })?;
+    if layout.schema != PERSONAL_LAYOUT_SCHEMA {
+        return Err(AppError::invalid_argument(messages::text(
+            "ui.ipc.layout.004",
+            &[("v1", &layout.schema.to_string())],
+        )));
+    }
+    save(root, layout)
+}
+
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod tests {
@@ -197,5 +245,39 @@ mod tests {
         .unwrap();
         assert_eq!(saved.moved_items.len(), 1);
         assert_eq!(saved.moved_items["toolhead.offset.y"], "space_offset");
+    }
+
+    #[test]
+    fn export_writes_a_stamped_copy_and_import_reads_it_back() {
+        let d = tempfile::tempdir().unwrap();
+        let json = serde_json::to_string(&PersonalParamLayout {
+            schema: PERSONAL_LAYOUT_SCHEMA,
+            tab_order: vec!["wiping".into(), " offset ".into(), "wiping".into()],
+            ..PersonalParamLayout::default()
+        })
+        .unwrap();
+        let path = export_json(d.path(), &json).unwrap();
+        assert!(
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("mkpse-param-order-") && n.ends_with(".json")),
+            "文件名带时刻：{path:?}"
+        );
+        /* 导出落盘的是清洗后的那份（重复 / 空白 id 不进文件） */
+        let text = std::fs::read_to_string(&path).unwrap();
+        let back: PersonalParamLayout = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.schema, PERSONAL_LAYOUT_SCHEMA);
+        assert_eq!(back.tab_order, vec!["wiping", "offset"]);
+
+        /* 导入：读回并保存为本机覆盖 */
+        let root = tempfile::tempdir().unwrap();
+        let saved = import_from_file(&path, root.path()).unwrap();
+        assert_eq!(load(root.path()), saved);
+
+        /* schema 对不上当场报错，本机覆盖不动 */
+        let old_path = d.path().join("old.json");
+        std::fs::write(&old_path, r#"{"schema":1,"tabOrder":["wiping"]}"#).unwrap();
+        assert!(import_from_file(&old_path, root.path()).is_err());
+        assert_eq!(load(root.path()), saved);
     }
 }

@@ -5207,6 +5207,20 @@ export interface MkpApi {
   savePersonalParamLayout(layout: PersonalParamLayout): Promise<PersonalParamLayout>
   /** 恢复默认参数排序（删除个人覆盖文件） */
   resetPersonalParamLayout(): Promise<void>
+  /**
+   * 挑一份排序 JSON（导入用）。走系统文件选择器，与 `pickExportDir` 同一条插件权限；
+   * **取消给 `null`，不是错误**。
+   */
+  pickLayoutJson(): Promise<string | null>
+  /**
+   * 把当前草稿的排序 JSON 写进用户挑的目录，返回落点。
+   * 文件名带时刻（不覆盖已有文件）；内容不是本程序导出的格式（schema 对不上）当场报错。
+   */
+  exportPersonalLayout(destDir: string, json: string): Promise<string>
+  /** 读用户挑的那份排序 JSON，校验后存成本机排序，返回生效的那份 */
+  importPersonalLayout(path: string): Promise<PersonalParamLayout>
+  /** 在文件管理器里选中刚导出的那份排序 JSON（「打开位置」） */
+  revealPersonalLayoutExport(path: string): Promise<void>
 
   /**
    * **「哪份预设用得最多」的本机学习账**（2026-10-17）。

@@ -3233,6 +3233,22 @@ export const mockApi: MkpApi = {
     mockPersonalLayout.movedItems = {}
   },
 
+  /* 排序面板的导入 / 导出（假后端没有文件系统：流程走通，落点给演示路径） */
+  async pickLayoutJson() {
+    return '/（文件选择器演示）/参数排序.json'
+  },
+  async exportPersonalLayout(destDir, json) {
+    JSON.parse(json) // 与真机同一条：不是合法 JSON 当场报错
+    return `${destDir}/mkpse-param-order-demo.json`
+  },
+  async importPersonalLayout(_path) {
+    /* 假后端读不到盘上那份：按"导入后与当前一致"处理，流程照常走完 */
+    return { ...mockPersonalLayout }
+  },
+  async revealPersonalLayoutExport(path) {
+    throw new Error(t('mock.reveal.finder', { path }))
+  },
+
   /* 学习账：真机读 `run/usage.json`；浏览器里读内存（上面 `mockUsage`） */
   async getPresetUsage() {
     return [...mockUsage.entries()].map(([key, e]) => ({

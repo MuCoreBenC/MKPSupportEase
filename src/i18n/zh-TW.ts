@@ -2910,6 +2910,7 @@ export const zhTW: Record<StringKey, string> = {
   'dialog.import.title': '選擇要匯入的檔案',
   'dialog.filter.preset': '預設檔案',
   'dialog.filter.all': '所有檔案',
+  'dialog.filter.json': 'JSON 檔案',
   'dialog.exportDir.title': '選擇儲存位置',
   'bundle.missingCombo': '目錄裡沒有 {key} 這個組合',
   'bundle.incomplete': '{key} 的套餐沒配齊',

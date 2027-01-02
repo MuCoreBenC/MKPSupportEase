@@ -51,7 +51,7 @@ fn synth_gcode() -> String {
         lines.push("; LAYER_HEIGHT: 0.2".into());
         lines.push(format!("; layer num/total_layer_count: {i}/10"));
         lines.push("; update layer progress".into());
-        if i == 2 || i == 4 || i == 6 || i == 8 {
+        if i == 2 || i == 8 {
             lines.push("; FEATURE: Support interface".into());
             lines.push(format!("G1 Z{z:.3}"));
             lines.push("G1 X90 Y90".into());
@@ -70,11 +70,11 @@ fn synth_gcode() -> String {
     lines.join("\n") + "\n"
 }
 
-fn run(tag: &str, mut ir: Ir) -> Vec<String> {
+fn run_with_gcode(tag: &str, mut ir: Ir, gcode: &str) -> (Vec<String>, pipeline::ProcessResult) {
     let input = std::env::temp_dir().join(format!("mkpse-tower-style-{tag}.gcode"));
     let output = std::env::temp_dir().join(format!("mkpse-tower-style-{tag}-out.gcode"));
     let _ = std::fs::remove_file(&output);
-    std::fs::write(&input, synth_gcode()).expect("写输入");
+    std::fs::write(&input, gcode).expect("写输入");
     ir.prefs.auto_tower_position = TowerRelocateModeIr::Off;
     let mut sink = Sink;
     let cancel = CancelToken::new();
@@ -90,8 +90,67 @@ fn run(tag: &str, mut ir: Ir) -> Vec<String> {
         &mut sink,
         &cancel,
     );
-    result.unwrap_or_else(|e| panic!("管线跑失败: {e}"));
-    read_lines(&output)
+    let result = result.unwrap_or_else(|e| panic!("管线跑失败: {e}"));
+    (read_lines(&output), result)
+}
+
+fn run(tag: &str, ir: Ir) -> Vec<String> {
+    run_with_gcode(tag, ir, &synth_gcode()).0
+}
+
+/// 多材料合成输入：`materials` 驱动头部 `filament_type`，每层给出当前 T 槽。
+fn synth_multimaterial_gcode(
+    materials: &[&str],
+    glue_layers: &[usize],
+    layer_tools: &[usize],
+) -> String {
+    let slot_list = (1..=materials.len())
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut lines: Vec<String> = vec![
+        format!("; filament: {slot_list}"),
+        format!("; filament_type = {}", materials.join(";")),
+        "; enable_wrapping_detection = 0".into(),
+        "; extruder_clearance_dist_to_rod = 56.5".into(),
+        "; extruder_clearance_height_to_lid = 256".into(),
+        "; extruder_clearance_height_to_rod = 25".into(),
+        "; extruder_clearance_max_radius = 73".into(),
+        "; nozzle_height = 4.76".into(),
+        "; z_hop = 0.4".into(),
+        "; printable_area = 0x0,256x0,256x256,0x256".into(),
+        "; max_z_height: 2.0".into(),
+        "; config_block_end".into(),
+    ];
+    for (idx, &slot) in layer_tools.iter().enumerate() {
+        let i = idx + 1;
+        let z = i as f64 * 0.2;
+        lines.push("; CHANGE_LAYER".into());
+        lines.push(format!("; Z_HEIGHT: {z}"));
+        lines.push("; LAYER_HEIGHT: 0.2".into());
+        lines.push(format!(
+            "; layer num/total_layer_count: {i}/{}",
+            layer_tools.len()
+        ));
+        lines.push(format!("T{slot}"));
+        lines.push("; update layer progress".into());
+        if glue_layers.contains(&i) {
+            lines.push("; FEATURE: Support interface".into());
+            lines.push(format!("G1 Z{z:.3}"));
+            lines.push("G1 X90 Y90".into());
+            lines.push("G1 X90 Y90 E0.5".into());
+            lines.push("G1 X110 Y90 E0.5".into());
+            lines.push("G1 X110 Y110 E0.5".into());
+            lines.push("G1 X90 Y110 E0.5".into());
+            lines.push("G1 X90 Y90 E0.5".into());
+        }
+        lines.push("; FEATURE: Outer wall".into());
+        lines.push(format!("G1 Z{z:.3}"));
+        lines.push("G1 X100 Y50".into());
+        lines.push("G1 X100 Y50 E0.5".into());
+        lines.push("G1 X110 Y50 E0.5".into());
+    }
+    lines.join("\n") + "\n"
 }
 
 fn read_lines(path: &Path) -> Vec<String> {
@@ -211,8 +270,70 @@ fn cross_tower_wipe_switch_off_skips_moves_but_keeps_refill() {
     }
 }
 
+fn extrude_count(block: &[String]) -> usize {
+    block
+        .iter()
+        .filter(|l| {
+            let t = l.trim();
+            t.starts_with("G1 ") && t.contains('E') && !t.contains("E-")
+        })
+        .count()
+}
+
+fn entry_line(block: &[String]) -> Option<String> {
+    block
+        .iter()
+        .find(|l| {
+            let t = l.trim();
+            t.starts_with("G1 X") && t.contains(" Y") && !t.contains(" E") && !t.contains(" Z")
+        })
+        .cloned()
+}
+
+/// 外圈之后的填充挤出点（跳过外圈四条边的前 4 个挤出终点）。
+fn fill_points(block: &[String]) -> Vec<(f64, f64)> {
+    let mut x = None;
+    let mut y = None;
+    let mut all = Vec::new();
+    for l in block {
+        let t = l.trim();
+        if !t.starts_with("G1 ") {
+            continue;
+        }
+        let mut nx = None;
+        let mut ny = None;
+        let mut ne = None;
+        for tok in t.split_whitespace() {
+            if let Some(v) = tok.strip_prefix('X').and_then(|s| s.parse::<f64>().ok()) {
+                nx = Some(v);
+            } else if let Some(v) = tok.strip_prefix('Y').and_then(|s| s.parse::<f64>().ok()) {
+                ny = Some(v);
+            } else if let Some(v) = tok.strip_prefix('E').and_then(|s| s.parse::<f64>().ok()) {
+                ne = Some(v);
+            }
+        }
+        let has_xy = nx.is_some() || ny.is_some();
+        if nx.is_some() {
+            x = nx;
+        }
+        if ny.is_some() {
+            y = ny;
+        }
+        if has_xy && ne.is_some_and(|e| e > 0.0) {
+            if let (Some(px), Some(py)) = (x, y) {
+                all.push((px, py));
+            }
+        }
+    }
+    if all.len() > 4 {
+        all[4..].to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
 #[test]
-fn slicer_tower_has_no_cross_and_no_tower_wipe() {
+fn slicer_tower_is_sparse_off_swap_and_dense_on_swap() {
     let mut ir = config_ir();
     ir.tower.tower_style = "slicer".to_string();
     let lines = run("slicer", ir);
@@ -222,25 +343,113 @@ fn slicer_tower_has_no_cross_and_no_tower_wipe() {
         lines.iter().all(|l| !l.contains(";START_HERE")),
         "切片器式不应出现十字起笔标记"
     );
+    let mut sparse_blocks = 0usize;
+    let mut dense_blocks = 0usize;
+    let mut entries = std::collections::BTreeSet::new();
     for b in &blocks {
         let joined = b.join("\n");
         assert!(!joined.contains(";WIPE_START"), "塔片内不应有擦嘴标记");
         assert!(!joined.contains(";END_HERE"));
-        let extrudes = b
+        let extrudes = extrude_count(b);
+        let pts = fill_points(b);
+        let xs: std::collections::BTreeSet<i64> = pts
             .iter()
-            .filter(|l| {
-                let t = l.trim();
-                t.starts_with("G1 ") && t.contains('E') && !t.contains("E-")
-            })
-            .count();
-        assert!(extrudes > 20, "应有外圈与多行直线填充：{extrudes}");
+            .map(|(x, _)| (x * 1000.0).round() as i64)
+            .collect();
+        if extrudes <= 12 {
+            sparse_blocks += 1;
+            assert_eq!(pts.len(), 3, "稀疏层应是外圈 + 3 条竖直稀疏线");
+            assert_eq!(xs.len(), 3, "稀疏线应是 3 列竖直方向");
+        } else if extrudes > 20 {
+            dense_blocks += 1;
+            assert!(pts.len() > 20, "换笔层应密打足够恢复压力");
+        }
+        if let Some(entry) = entry_line(b) {
+            entries.insert(entry);
+        }
     }
+    assert!(sparse_blocks >= 2, "普通层应为稀疏：{sparse_blocks}");
+    assert!(dense_blocks >= 2, "换笔前/当层应密打：{dense_blocks}");
+    assert_eq!(
+        entries.len(),
+        4,
+        "每层起笔点应按 mod 4 轮换四角：{entries:?}"
+    );
     let windows = prepare_windows(&lines);
     assert!(!windows.is_empty());
     for w in &windows {
         assert!(!has_xy_move(w), "切片器式不应有塔上擦嘴移动：{w:?}");
         assert!(has_positive_e_line(w), "换笔补料必须保留：{w:?}");
     }
+}
+
+#[test]
+fn slicer_tower_multi_material_blocks_do_not_touch() {
+    let mut ir = config_ir();
+    ir.tower.tower_style = "slicer".to_string();
+    let gcode = synth_multimaterial_gcode(&["PETG", "PLA"], &[2, 4], &[0, 1, 0, 1, 0]);
+    let (lines, res) = run_with_gcode("slicer-mm2", ir, &gcode);
+    assert!(
+        !res.warnings
+            .iter()
+            .any(|w| w.key == "postproc.tower_material_overflow")
+    );
+    let blocks = tower_blocks(&lines);
+    let fills: Vec<Vec<(f64, f64)>> = blocks
+        .iter()
+        .map(|b| fill_points(b))
+        .filter(|p| !p.is_empty())
+        .collect();
+    assert!(fills.len() >= 2, "两种材料应各自产出填充");
+    let mut ys: Vec<f64> = fills
+        .iter()
+        .flatten()
+        .map(|(_, y)| (*y * 1000.0).round() / 1000.0)
+        .collect();
+    ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    ys.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    let mut gap = 0.0f64;
+    let mut boundary = 0.0f64;
+    for pair in ys.windows(2) {
+        let d = pair[1] - pair[0];
+        if d > gap {
+            gap = d;
+            boundary = (pair[0] + pair[1]) / 2.0;
+        }
+    }
+    assert!(gap > 0.8, "两种材料块之间应有不粘连间隔：gap={gap}");
+    let mut lower = 0;
+    let mut upper = 0;
+    for block in &fills {
+        let all_lower = block.iter().all(|(_, y)| *y < boundary);
+        let all_upper = block.iter().all(|(_, y)| *y > boundary);
+        assert!(
+            all_lower || all_upper,
+            "同一片塔片不应跨两种材料块：{block:?}"
+        );
+        if all_lower {
+            lower += 1;
+        } else {
+            upper += 1;
+        }
+    }
+    assert!(lower > 0 && upper > 0, "两种材料应各自落在自己的块内");
+}
+
+#[test]
+fn slicer_tower_three_materials_warns_needs_enlarging() {
+    let mut ir = config_ir();
+    ir.tower.tower_style = "slicer".to_string();
+    let gcode = synth_multimaterial_gcode(&["PETG", "PLA", "ABS"], &[2, 4], &[0, 1, 2, 0, 1]);
+    let (lines, res) = run_with_gcode("slicer-mm3", ir, &gcode);
+    assert!(
+        res.warnings
+            .iter()
+            .any(|w| w.key == "postproc.tower_material_overflow"),
+        "三种材料应在模态框提示需要放大：{:?}",
+        res.warnings
+    );
+    assert!(!tower_blocks(&lines).is_empty(), "警告后仍应正常产出塔片");
 }
 
 #[test]

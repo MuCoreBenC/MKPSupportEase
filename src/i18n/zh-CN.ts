@@ -2948,6 +2948,7 @@ export const zhCN = {
   'dialog.import.title': '选择要导入的文件',
   'dialog.filter.preset': '预设文件',
   'dialog.filter.all': '所有文件',
+  'dialog.filter.json': 'JSON 文件',
   'dialog.exportDir.title': '选择保存位置',
   'bundle.missingCombo': '目录里没有 {key} 这个组合',
   'bundle.incomplete': '{key} 的套餐没配齐',

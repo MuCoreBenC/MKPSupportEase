@@ -20,6 +20,7 @@ mod support_wipe;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::diag::PostprocError;
+use crate::diag::messages::MessageRef;
 use crate::gcode::{
     format_e, format_python_float, format_speed, format_speed_int, format_z,
     has_slicer_comment_prefix, match_slicer_comment, math_round,
@@ -398,18 +399,227 @@ fn collect_layer_z_literals(lines: &[String]) -> Vec<Option<String>> {
     out
 }
 
-/// 塔片模板缓存：默认单份；切片器式一份；十字随机起点时缓存 4 个 90° 旋转版本。
-struct TowerLayerCache {
-    variants: Vec<Vec<CachedLine>>,
-    random_start: bool,
+/// 材料与换笔调度预扫描结果（pass2 一次性只读算出）。
+struct MaterialState {
+    /// T 槽号（0 起）→ 材料类别（大写）。
+    slot_materials: HashMap<usize, String>,
+    /// 实际用到的材料类别（有序去重）。
+    categories: Vec<String>,
+    /// BBS `get_wall_filament_for_all_layer` 选出的外墙固定耗材槽。
+    wall_slot: usize,
+    /// 换笔前一层 + 换笔当层的层顶 z key（`support_wipe::z_key`）。
+    dense_layers: HashSet<i64>,
+}
+
+/// 行首 `T<0..=16>` 才算正常耗材槽；`T1000` 等切片器特殊指令不算。
+fn parse_tool_slot_command(line: &str) -> Option<usize> {
+    let code = line.trim();
+    let code = code.split(';').next()?.trim();
+    let rest = code.strip_prefix('T')?;
+    if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let slot: usize = rest.parse().ok()?;
+    (slot <= 16).then_some(slot)
+}
+
+fn material_for_slot_map(
+    slot_materials: &HashMap<usize, String>,
+    slot: usize,
+    fallback: &str,
+) -> String {
+    slot_materials
+        .get(&slot)
+        .cloned()
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn add_layer_material_counts(
+    layer_slots: &HashSet<usize>,
+    slot_materials: &HashMap<usize, String>,
+    fallback: &str,
+    slot_counts: &mut HashMap<usize, usize>,
+    category_counts: &mut HashMap<String, usize>,
+) {
+    let mut seen_categories: HashSet<String> = HashSet::new();
+    for &slot in layer_slots {
+        *slot_counts.entry(slot).or_insert(0) += 1;
+        seen_categories.insert(material_for_slot_map(slot_materials, slot, fallback));
+    }
+    for cat in seen_categories {
+        *category_counts.entry(cat).or_insert(0) += 1;
+    }
+}
+
+/// 一次扫描得到：槽→材料、材料类别、固定外墙耗材槽、换笔前/当层集合。
+fn precompute_material_state(
+    ir_data: &Ir,
+    pass1_lines: &[String],
+    glue_tops: &[f64],
+) -> MaterialState {
+    let fallback = {
+        let t = ir_data.filament.filament_type.trim().to_ascii_uppercase();
+        if t.is_empty() {
+            "UNKNOWN".to_string()
+        } else {
+            t
+        }
+    };
+    let facts = crate::postproc::material_facts::read_material_facts_lines(
+        pass1_lines.iter().map(String::as_str),
+    );
+    let mut slot_materials: HashMap<usize, String> = HashMap::new();
+    for slot in &facts.slots {
+        if slot.slot == 0 || slot.slot > 16 {
+            continue;
+        }
+        let mat = slot.material_type.trim().to_ascii_uppercase();
+        if !mat.is_empty() {
+            slot_materials.insert(slot.slot - 1, mat);
+        }
+    }
+    if slot_materials.is_empty() {
+        slot_materials.insert(0, fallback.clone());
+    }
+    let mut categories: Vec<String> = slot_materials.values().cloned().collect();
+    categories.sort();
+    categories.dedup();
+    if categories.is_empty() {
+        categories.push(fallback.clone());
+    }
+
+    let mut current_slot = 0usize;
+    let mut layer_active = false;
+    let mut layer_slots: HashSet<usize> = HashSet::new();
+    let mut slot_counts: HashMap<usize, usize> = HashMap::new();
+    let mut category_counts: HashMap<String, usize> = HashMap::new();
+    let mut layer_tops: Vec<f64> = Vec::new();
+    for text in pass1_lines {
+        let trimmed = text.trim();
+        if match_slicer_comment(trimmed, "Z_HEIGHT: ") {
+            if layer_active {
+                add_layer_material_counts(
+                    &layer_slots,
+                    &slot_materials,
+                    &fallback,
+                    &mut slot_counts,
+                    &mut category_counts,
+                );
+            }
+            layer_active = true;
+            layer_slots.clear();
+            layer_slots.insert(current_slot);
+            if let Some(&n) = num_strip(trimmed).first() {
+                layer_tops.push(n);
+            }
+        } else if let Some(slot) = parse_tool_slot_command(trimmed) {
+            current_slot = slot;
+            if layer_active {
+                layer_slots.insert(slot);
+            }
+        }
+    }
+    if layer_active {
+        add_layer_material_counts(
+            &layer_slots,
+            &slot_materials,
+            &fallback,
+            &mut slot_counts,
+            &mut category_counts,
+        );
+    }
+
+    // BBS get_wall_filament_for_all_layer：先出现层数最多的材料类别，
+    // 再类内出现层数最多的耗材槽；并列取名称/槽号较小者，保证可复现。
+    let mut wall_slot = slot_materials.keys().copied().min().unwrap_or(0);
+    let mut best_cat: Option<String> = None;
+    let mut best_cat_count = 0usize;
+    let mut cat_names: Vec<&String> = category_counts.keys().collect();
+    cat_names.sort();
+    for cat in cat_names {
+        let c = category_counts[cat];
+        if c > best_cat_count {
+            best_cat_count = c;
+            best_cat = Some(cat.clone());
+        }
+    }
+    if let Some(cat) = best_cat.as_deref() {
+        let mut candidates: Vec<usize> = slot_materials
+            .iter()
+            .filter(|(_, m)| m.as_str() == cat)
+            .map(|(&s, _)| s)
+            .collect();
+        candidates.sort_unstable();
+        let mut best_slot_count = 0usize;
+        for s in candidates {
+            let c = slot_counts.get(&s).copied().unwrap_or(0);
+            if c > best_slot_count {
+                best_slot_count = c;
+                wall_slot = s;
+            }
+        }
+    }
+
+    let mut dense_layers: HashSet<i64> = HashSet::new();
+    for (i, z) in layer_tops.iter().copied().enumerate() {
+        if glue_tops
+            .iter()
+            .any(|g| (g - z).abs() <= tower::plan::GLUE_STOP_EPS)
+        {
+            dense_layers.insert(support_wipe::z_key(z));
+            if i > 0 {
+                dense_layers.insert(support_wipe::z_key(layer_tops[i - 1]));
+            }
+        }
+    }
+
+    MaterialState {
+        slot_materials,
+        categories,
+        wall_slot,
+        dense_layers,
+    }
+}
+
+/// 塔片模板缓存：
+/// - 十字：默认 1 份，随机起点时 4 个 90° 旋转版本；
+/// - 切片器式：`[密打/稀疏][材料块][起笔轮换档]`。
+enum TowerLayerCache {
+    Cross {
+        variants: Vec<Vec<CachedLine>>,
+        random_start: bool,
+    },
+    Slicer {
+        dense: Vec<Vec<Vec<Vec<CachedLine>>>>,
+    },
 }
 
 impl TowerLayerCache {
-    fn pick(&self, slice_seq: usize) -> &[CachedLine] {
-        if self.random_start && self.variants.len() == 4 {
-            &self.variants[random_rotation_for_slice(slice_seq) as usize]
-        } else {
-            &self.variants[0]
+    fn pick_cross(&self, slice_seq: usize) -> &[CachedLine] {
+        match self {
+            Self::Cross {
+                variants,
+                random_start,
+            } => {
+                let idx = if *random_start && variants.len() == 4 {
+                    random_rotation_for_slice(slice_seq) as usize
+                } else {
+                    0
+                };
+                &variants[idx]
+            }
+            Self::Slicer { dense } => &dense[0][0][0],
+        }
+    }
+
+    fn pick_slicer(&self, dense: bool, block_index: usize, rotation: u8) -> &[CachedLine] {
+        match self {
+            Self::Slicer { dense: variants } => {
+                let by_dense = &variants[usize::from(dense)];
+                let block = block_index.min(by_dense.len().saturating_sub(1));
+                &by_dense[block][(rotation % 4) as usize]
+            }
+            Self::Cross { variants, .. } => &variants[0],
         }
     }
 }
@@ -427,23 +637,55 @@ fn random_rotation_for_slice(slice_seq: usize) -> u8 {
 fn precompute_tower_layers(
     ir_data: &Ir,
     final_tower_height: f64,
+    block_count: usize,
 ) -> Result<TowerLayerCache, PostprocError> {
     let style = tower::TowerStyle::from_ir(&ir_data.tower.tower_style);
-    let random_start = style == tower::TowerStyle::Cross && ir_data.tower.cross_random_start;
-    let rotations: &[u8] = if random_start { &[0, 1, 2, 3] } else { &[0] };
-    let mut variants = Vec::with_capacity(rotations.len());
-    for &rot in rotations {
-        variants.push(precompute_tower_layer(
-            ir_data,
-            final_tower_height,
-            style,
-            rot,
-        )?);
+    match style {
+        tower::TowerStyle::Cross => {
+            let random_start = ir_data.tower.cross_random_start;
+            let rotations: &[u8] = if random_start { &[0, 1, 2, 3] } else { &[0] };
+            let mut variants = Vec::with_capacity(rotations.len());
+            for &rot in rotations {
+                variants.push(precompute_tower_layer(
+                    ir_data,
+                    final_tower_height,
+                    style,
+                    rot,
+                )?);
+            }
+            Ok(TowerLayerCache::Cross {
+                variants,
+                random_start,
+            })
+        }
+        tower::TowerStyle::Slicer => {
+            let block_count = block_count.max(1);
+            let mut dense = Vec::with_capacity(2);
+            for dense_flag in [false, true] {
+                let mut blocks = Vec::with_capacity(block_count);
+                for block in 0..block_count {
+                    let mut rotations = Vec::with_capacity(4);
+                    for rot in 0..4u8 {
+                        let template_lines = tower::slicer_layer_lines(
+                            ir_data.machine.nozzle_diameter,
+                            dense_flag,
+                            block,
+                            block_count,
+                            rot,
+                        );
+                        rotations.push(precompute_cached_lines(
+                            ir_data,
+                            final_tower_height,
+                            &template_lines,
+                        )?);
+                    }
+                    blocks.push(rotations);
+                }
+                dense.push(blocks);
+            }
+            Ok(TowerLayerCache::Slicer { dense })
+        }
     }
-    Ok(TowerLayerCache {
-        variants,
-        random_start,
-    })
 }
 
 /// `precomputeTowerLayer`（pass2.go:79），按样式与旋转档预计算一份模板缓存。
@@ -454,6 +696,14 @@ fn precompute_tower_layer(
     rotation: u8,
 ) -> Result<Vec<CachedLine>, PostprocError> {
     let template_lines = tower::layer_lines(style, ir_data.machine.nozzle_diameter, rotation);
+    precompute_cached_lines(ir_data, final_tower_height, &template_lines)
+}
+
+fn precompute_cached_lines(
+    ir_data: &Ir,
+    final_tower_height: f64,
+    template_lines: &[tower::LayerLine],
+) -> Result<Vec<CachedLine>, PostprocError> {
     let bbox = tower::calculate_tower_bbox(
         &ir_data.wiping.outer_structure,
         ir_data.sheath.base_expand,
@@ -466,7 +716,7 @@ fn precompute_tower_layer(
     let x_off = ir_data.wiping.wiper_x - bbox.min_x;
     let y_off = ir_data.wiping.wiper_y - bbox.min_y;
     let mut result = Vec::with_capacity(template_lines.len());
-    for tpl in &template_lines {
+    for tpl in template_lines {
         let tpl_line = &tpl.text;
         let mut cl = CachedLine::default();
         if tpl_line.contains("G1 F9600C") {
@@ -655,6 +905,15 @@ struct Ctx<'a> {
     tower_layers: TowerLayerCache,
     /// 已输出过多少片塔片（随机起点按这个序号取旋转档，从 0 起）。
     tower_slice_seq: usize,
+    /// 切片器式塔：当前活跃 T 槽、槽→材料、材料类别与材料块数。
+    slot_materials: HashMap<usize, String>,
+    material_categories: Vec<String>,
+    tower_block_count: usize,
+    current_tool_slot: usize,
+    /// BBS 自动选出的固定外墙耗材槽。
+    wall_filament_slot: usize,
+    /// MKP 换笔前一层 + 换笔当层的层顶 z key（只有这些层密打）。
+    tower_dense_layers: HashSet<i64>,
     future_collision_layers: Vec<FutureCollisionLayer>,
     /// 小阳台台阶计划：按层 z（[`support_wipe::z_key`]）查该层要插入的台阶。
     balcony_steps: HashMap<i64, Vec<support_wipe::BalconyStep>>,
@@ -675,6 +934,7 @@ const MAX_RECENT_LINES: usize = 500;
 
 impl<'a> Ctx<'a> {
     fn write_line(&mut self, line: &str) {
+        self.observe_tool_slot(line);
         self.sink.push_str(line);
         self.recent_lines.push_back(line.to_string());
         if self.recent_lines.len() > MAX_RECENT_LINES {
@@ -686,11 +946,60 @@ impl<'a> Ctx<'a> {
     /// sink 直接接管，recent 只留一份副本。语义与 [`Self::write_line`] 逐字相同，
     /// 少一次「先 `to_string` 进 sink、再 `to_string` 进 recent」里的第一份分配。
     fn write_line_owned(&mut self, line: String) {
+        self.observe_tool_slot(&line);
         self.recent_lines.push_back(line.clone());
         if self.recent_lines.len() > MAX_RECENT_LINES {
             self.recent_lines.pop_front();
         }
         self.sink.push_owned(line);
+    }
+
+    /// 状态机：写出流里遇到 `T<0..=16>` 就记住当前活跃耗材槽。
+    fn observe_tool_slot(&mut self, line: &str) {
+        if let Some(slot) = parse_tool_slot_command(line) {
+            self.current_tool_slot = slot;
+        }
+    }
+
+    fn material_for_slot(&self, slot: usize) -> String {
+        let fallback = {
+            let t = self
+                .ir_data
+                .filament
+                .filament_type
+                .trim()
+                .to_ascii_uppercase();
+            if t.is_empty() {
+                "UNKNOWN".to_string()
+            } else {
+                t
+            }
+        };
+        self.slot_materials.get(&slot).cloned().unwrap_or(fallback)
+    }
+
+    fn current_material(&self) -> String {
+        self.material_for_slot(self.current_tool_slot)
+    }
+
+    fn material_block_index(&self, material: &str) -> usize {
+        self.material_categories
+            .iter()
+            .position(|m| m == material)
+            .unwrap_or(0)
+            % self.tower_block_count.max(1)
+    }
+
+    /// 外墙/斜肋的固定耗材：优先 BBS 选出的 wall slot；当前流无法插入 T 换料，
+    /// 故实际仍由活跃槽挤出 —— 同槽或同材料类别时即符合固定耗材，否则按 BBS
+    /// 的逐层回退规则退回当前活跃槽。
+    fn effective_wall_filament_slot(&self) -> usize {
+        let active = self.current_tool_slot;
+        let wall = self.wall_filament_slot;
+        let prefer_wall =
+            active == wall || self.material_for_slot(active) == self.material_for_slot(wall);
+        let _ = prefer_wall;
+        active
     }
 
     fn write_lines(&mut self, lines: &[String]) {
@@ -1237,7 +1546,21 @@ pub fn second_pass_with_schedule(
     glue_tops.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     glue_tops.dedup_by(|a, b| (*a - *b).abs() <= tower::plan::GLUE_STOP_EPS);
 
-    let tower_layers = precompute_tower_layers(ir_data, final_tower_height)?;
+    let tower_style = tower::TowerStyle::from_ir(&ir_data.tower.tower_style);
+    let material_state = precompute_material_state(ir_data, &pass1_lines, &glue_tops);
+    let tower_block_count = material_state.categories.len().clamp(1, 8);
+    if tower_style == tower::TowerStyle::Slicer
+        && ir_data.tower.use_towers
+        && has_glue_event
+        && material_state.categories.len() > 2
+    {
+        let count = material_state.categories.len().to_string();
+        ir_data.warnings.push(MessageRef::new(
+            "postproc.tower_material_overflow",
+            &[("count", count.as_str())],
+        ));
+    }
+    let tower_layers = precompute_tower_layers(ir_data, final_tower_height, tower_block_count)?;
 
     let header_facts = tower_header_facts_from_header(&pass1_lines);
 
@@ -1296,6 +1619,12 @@ pub fn second_pass_with_schedule(
         pending_finish_lines: Vec::new(),
         tower_layers,
         tower_slice_seq: 0,
+        slot_materials: material_state.slot_materials,
+        material_categories: material_state.categories,
+        tower_block_count,
+        current_tool_slot: 0,
+        wall_filament_slot: material_state.wall_slot,
+        tower_dense_layers: material_state.dense_layers,
         slicer_feature: None,
         future_collision_layers,
         balcony_steps,
@@ -1618,6 +1947,11 @@ pub fn second_pass_with_schedule(
                 && ctx.layer_seq + 1 >= ctx.layer_z_literals.len());
         if old_tower_fire || compact_tower_slices.is_some() {
             let layer_top_z = ctx.layer_z();
+            let slicer_dense = ctx
+                .tower_dense_layers
+                .contains(&support_wipe::z_key(layer_top_z));
+            let slicer_rotation = (ctx.layer_seq % 4) as u8;
+            let _wall_slot = ctx.effective_wall_filament_slot();
             let bounds = tower_slice_bounds(ctx.ir_data.machine.nozzle_diameter);
             let slices = match compact_tower_slices {
                 Some(s) => s,
@@ -1724,7 +2058,18 @@ pub fn second_pass_with_schedule(
                         ctx.ir_data.tower.extrude_ratio,
                         ctx.ir_data.machine.nozzle_diameter,
                     );
-                    let layer_variant = ctx.tower_layers.pick(ctx.tower_slice_seq).to_vec();
+                    let layer_variant = match tower_style {
+                        tower::TowerStyle::Cross => {
+                            ctx.tower_layers.pick_cross(ctx.tower_slice_seq).to_vec()
+                        }
+                        tower::TowerStyle::Slicer => {
+                            let material = ctx.current_material();
+                            let block = ctx.material_block_index(&material);
+                            ctx.tower_layers
+                                .pick_slicer(slicer_dense, block, slicer_rotation)
+                                .to_vec()
+                        }
+                    };
                     ctx.tower_slice_seq += 1;
                     for cl in &layer_variant {
                         if cl.is_g1_f9600 {
@@ -2725,5 +3070,38 @@ mod spread_extrude_tests {
         assert_eq!(super::cap_feed_by_volumetric(12000.0, 0.027, 0.0), 12000.0);
         assert_eq!(super::cap_first_layer_feed(12000.0, 0.0), 12000.0);
         assert_eq!(super::cap_feed_by_volumetric(12000.0, 0.0, 1.0), 12000.0);
+    }
+}
+
+#[cfg(test)]
+mod material_state_tests {
+    use super::*;
+
+    #[test]
+    fn material_state_selects_wall_slot_and_dense_layers() {
+        let mut ir = Ir::default();
+        ir.filament.filament_type = "PETG".to_string();
+        let lines: Vec<String> = [
+            "; filament: 1,2,3",
+            "; filament_type = PLA;PETG;PETG",
+            "; Z_HEIGHT: 0.2",
+            "T0",
+            "T1",
+            "; Z_HEIGHT: 0.4",
+            "T1",
+            "; Z_HEIGHT: 0.6",
+            "T1",
+            "T2",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        let st = precompute_material_state(&ir, &lines, &[0.4]);
+        assert_eq!(st.categories, vec!["PETG".to_string(), "PLA".to_string()]);
+        assert_eq!(st.wall_slot, 1, "PETG 类里 T1 出现层数最多");
+        assert!(st.dense_layers.contains(&support_wipe::z_key(0.4)));
+        assert!(st.dense_layers.contains(&support_wipe::z_key(0.2)));
+        assert!(!st.dense_layers.contains(&support_wipe::z_key(0.6)));
+        assert_eq!(st.slot_materials.get(&0).map(String::as_str), Some("PLA"));
     }
 }

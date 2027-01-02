@@ -2878,6 +2878,7 @@ export const en: Record<StringKey, string> = {
   'dialog.import.title': 'Choose files to import',
   'dialog.filter.preset': 'Preset files',
   'dialog.filter.all': 'All files',
+  'dialog.filter.json': 'JSON files',
   'dialog.exportDir.title': 'Choose save location',
   'bundle.missingCombo': 'The catalog has no such machine/version: {key}',
   'bundle.incomplete': 'The bundle for {key} is incomplete',

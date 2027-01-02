@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <!--
+      声明这份 App 的界面语言（与前端四语一致）。AppKit 的系统对话框（打开 / 保存
+      文件面板、侧栏、Cancel / Open 等按钮）按"系统语言 ∩ 这份清单"挑语言：
+      不声明时面板永远走英文，声明后中文系统出中文面板、日文系统出日文面板。
+    -->
+    <key>CFBundleLocalizations</key>
+    <array>
+      <string>en</string>
+      <string>zh-Hans</string>
+      <string>zh-Hant</string>
+      <string>ja</string>
+    </array>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <!-- 允许面板 chrome 与正文混排（系统语言没有对应译文时不硬切英文） -->
+    <key>CFBundleAllowMixedLocalizations</key>
+    <true/>
+  </dict>
+</plist>

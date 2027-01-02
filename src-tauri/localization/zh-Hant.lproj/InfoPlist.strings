@@ -1,0 +1,2 @@
+/* AppKit 的系統檔案對話框文案由系統自帶本地化提供；這個 .lproj 只用來把
+   打包後的 App 標記成繁體中文界面語言（與 Info.plist 的 CFBundleLocalizations 配套）。 */

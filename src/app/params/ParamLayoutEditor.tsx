@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FocusScope } from '@radix-ui/react-focus-scope'
 import { applyBackgroundInert } from '../../components/a11y/focusBoundary'
-import { api } from '../../api'
+import { api, errorText } from '../../api'
 import type {
   ParamTab,
   ParamUsageStats,
@@ -71,6 +71,10 @@ export default function ParamLayoutEditor({
   const [activeTab, setActiveTab] = useState(() => baseTabs[0]?.id ?? '')
   const [saving, setSaving] = useState(false)
   const [note, setNote] = useState('')
+  /** 导出落点（「更改位置」记住上次挑的目录；默认桌面，问不到就空着让选择器自己开） */
+  const [exportDir, setExportDir] = useState('')
+  /** 刚导出的那份排序 JSON（有值才摆「打开位置」） */
+  const [exportedPath, setExportedPath] = useState<string | null>(null)
   const layerRef = useRef<HTMLDivElement>(null)
   const returnTo = useRef<HTMLElement | null>(null)
   const closeRef = useRef<() => void>(() => {})
@@ -113,6 +117,20 @@ export default function ParamLayoutEditor({
       alive = false
     }
   }, [windowDays])
+
+  /* 导出框的默认落点：桌面（与日志导出同一个算法），问不到就空着 */
+  useEffect(() => {
+    let alive = true
+    api.defaultLogDir().then(
+      (dir) => {
+        if (alive) setExportDir((prev) => (prev === '' ? dir : prev))
+      },
+      () => {},
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const view = useMemo(() => buildLayoutView(baseTabs, defs, draft), [baseTabs, defs, draft])
   const usage = useMemo(() => usageMapOf(stats), [stats])
@@ -215,14 +233,55 @@ export default function ParamLayoutEditor({
     )
   }
 
+  /**
+   * 导出排序 JSON：先挑目录（取消 = 什么都不做），再把当前草稿写进那份落点。
+   * 文件名带时刻（Rust 侧定），不覆盖已有文件；成功后给「打开位置」。
+   */
   const exportJson = () => {
-    const blob = new Blob([exportLayoutJson(draft)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'mkpse-param-order.json'
-    a.click()
-    URL.revokeObjectURL(url)
+    void api.pickExportDir(exportDir).then((dir) => {
+      if (dir === null) return
+      setExportDir(dir)
+      /* 换了位置就是"再导一份"这件事重新开始 */
+      setExportedPath(null)
+      void api.exportPersonalLayout(dir, exportLayoutJson(draft)).then(
+        (path) => {
+          setExportedPath(path)
+          setNote('已导出到所选位置')
+        },
+        (err) => {
+          console.error(err)
+          setNote(errorText(err))
+        },
+      )
+    })
+  }
+
+  /** 导入排序 JSON：读回、校验、存成本机覆盖；有未保存改动先问一句 */
+  const importJson = () => {
+    if (dirty && !window.confirm('导入会覆盖当前未保存的排序改动，确定继续？')) return
+    void api.pickLayoutJson().then((path) => {
+      if (path === null) return
+      void api.importPersonalLayout(path).then(
+        (saved) => {
+          setDraft(cloneLayout(saved))
+          setExportedPath(null)
+          setNote('已导入，本机排序立即生效')
+          onSave(saved)
+        },
+        (err) => {
+          console.error(err)
+          setNote(errorText(err))
+        },
+      )
+    })
+  }
+
+  const openExported = () => {
+    if (exportedPath === null) return
+    void api.revealPersonalLayoutExport(exportedPath).catch((err) => {
+      console.error(err)
+      setNote(errorText(err))
+    })
   }
 
   const close = () => {
@@ -289,6 +348,10 @@ export default function ParamLayoutEditor({
             按常用频率预览排序
           </button>
           <button type="button" className={s.actionBtn} onClick={exportJson}>导出排序 JSON</button>
+          {exportedPath !== null && (
+            <button type="button" className={s.actionBtn} onClick={openExported}>打开位置</button>
+          )}
+          <button type="button" className={s.actionBtn} onClick={importJson}>导入排序 JSON</button>
           <button type="button" className={s.actionBtn} onClick={reset}>恢复默认</button>
           <span className={s.grow} />
           <span className={s.note}>{note || (dirty ? '有未保存的排序改动' : '当前与已保存一致')}</span>

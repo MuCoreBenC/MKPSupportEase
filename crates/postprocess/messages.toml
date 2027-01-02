@@ -281,6 +281,15 @@ text_ja = "パージタワーに {max} mm を超える層が {count} 層あり�
 params = ["count", "max", "worst"]
 note = "塔片的层高上限是 0.7 × 喷嘴（0.4 → 0.28、0.2 → 0.14）。塔片按本层 Z 增量打，只有模型层本身比上限还厚时才会触发 —— 那是切片那边的层高，不是塔的问题，所以只说后果（留缝），不指方向、不给处置"
 
+["postproc.tower_material_overflow"]
+code = "W_TOWER_MATERIAL_OVERFLOW_001"
+text = "擦料塔里用到了 {count} 种材料，20×20 的塔框只适合两种，需要放大擦料塔"
+text_en = "The wipe tower uses {count} materials; the 20×20 tower footprint only fits two, so the tower needs to be enlarged"
+text_zh_tw = "擦料塔裡用到了 {count} 種材料，20×20 的塔框只適合兩種，需要放大擦料塔"
+text_ja = "パージタワーに {count} 種類の材料が使われています。20×20 の塔枠は 2 種類向けなので、パージタワーを大きくする必要があります"
+params = ["count"]
+note = "切片器式塔按材料类型分块；两种材料能放进 20×20，超过两种时提示需要放大（本轮不自动放大塔框，只警告）"
+
 ["postproc.range_check.first_pen"]
 code = "W_RANGE_FIRST_PEN_001"
 text = "涂胶的路径超出了这台机器能走到的范围"
@@ -1069,6 +1078,33 @@ text = "日志目录建不出来"
 text_en = "Couldn't create the log folder"
 text_zh_tw = "日誌目錄建不出來"
 text_ja = "ログフォルダーを作成できませんでした"
+
+["ui.ipc.layout.001"]
+text = "定位排序文件要给一个 JSON 文件的绝对路径"
+text_en = "Locating the layout file needs an absolute path to a JSON file"
+text_zh_tw = "定位排序檔案要給一個 JSON 檔案的絕對路徑"
+text_ja = "並び順ファイルを特定するには JSON ファイルの絶対パスが必要です"
+
+["ui.ipc.layout.002"]
+text = "这份排序文件不在了（{v1}）"
+text_en = "That layout file is gone ({v1})"
+text_zh_tw = "這份排序檔案不在了（{v1}）"
+text_ja = "その並び順ファイルは存在しません（{v1}）"
+params = ["v1"]
+
+["ui.ipc.layout.003"]
+text = "这份排序 JSON 读不出来（{v1}）"
+text_en = "Couldn't read this layout JSON ({v1})"
+text_zh_tw = "這份排序 JSON 讀不出來（{v1}）"
+text_ja = "この並び順 JSON を読み取れませんでした（{v1}）"
+params = ["v1"]
+
+["ui.ipc.layout.004"]
+text = "这份排序 JSON 的版本对不上（{v1}），请用本程序导出的那份"
+text_en = "This layout JSON has a mismatched version ({v1}); use one exported by this app"
+text_zh_tw = "這份排序 JSON 的版本對不上（{v1}），請用本程式匯出的那份"
+text_ja = "この並び順 JSON はバージョンが一致しません（{v1}）。本アプリで書き出したものをお使いください"
+params = ["v1"]
 
 ["ui.ipc.bbs.041"]
 text = "{v1} —— 先在 Bambu Studio 里另存一份工艺预设，再回来重扫"

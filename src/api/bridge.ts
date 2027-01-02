@@ -287,6 +287,28 @@ export const bridgeApi: MkpApi = {
   resetPersonalParamLayout: () =>
     call('resetPersonalParamLayout', 'reset_personal_param_layout'),
   /*
+   * 排序面板的导入 / 导出（2027-01-02）：与报告导出同一套「更改位置」交互。
+   * 选择器走 plugin-dialog 的 `open`（同一半权限 `dialog:allow-open`），取消给 `null`；
+   * 写盘 / 读盘 / 校验都在 Rust 侧（`export_personal_layout` / `import_personal_layout`）。
+   */
+  pickLayoutJson: async () => {
+    const picked = await open({
+      multiple: false,
+      title: t('dialog.import.title'),
+      filters: [
+        { name: t('dialog.filter.json'), extensions: ['json'] },
+        { name: t('dialog.filter.all'), extensions: ['*'] },
+      ],
+    })
+    return typeof picked === 'string' ? picked : null
+  },
+  exportPersonalLayout: (destDir, json) =>
+    call('exportPersonalLayout', 'export_personal_layout', { destDir, json }),
+  importPersonalLayout: (path) =>
+    call('importPersonalLayout', 'import_personal_layout', { path }),
+  revealPersonalLayoutExport: (path) =>
+    call('revealPersonalLayoutExport', 'reveal_personal_layout_export', { path }),
+  /*
    * 备份与恢复（2026-10-17）：设置页，zip 快照 + 全量覆盖。
    *
    * 两条都要挂一条 Channel（Rust 侧是必填参数，见 `withTick` 头注）—— 备份几百 MB

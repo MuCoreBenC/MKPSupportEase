@@ -2874,6 +2874,7 @@ export const ja: Record<StringKey, string> = {
   'dialog.import.title': 'インポートするファイルを選択',
   'dialog.filter.preset': 'プリセットファイル',
   'dialog.filter.all': 'すべてのファイル',
+  'dialog.filter.json': 'JSON ファイル',
   'dialog.exportDir.title': '保存先を選択',
   'bundle.missingCombo': 'カタログに {key} の組み合わせがありません',
   'bundle.incomplete': '{key} のプランが揃っていません',
