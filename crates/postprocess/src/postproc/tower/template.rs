@@ -1,21 +1,62 @@
-//! 塔层模板（对照 embed_templates.go，Go:embed 的 include_str! 等价）。
+//! 塔片模板：十字模板（默认）与切片器式矩形填充模板。
 //!
-//! 0.4 喷嘴继续逐字节使用静态模板（既有黄金不动）；其它口径按同一拓扑
-//! （两条嵌套方形回路 + 四条辐条）缩放回路间距、线宽对应的 E 与坐标，
-//! 保持塔体 20×20 占位不膨胀，避免 0.6/0.8 喷嘴沿 0.4 的 0.39mm 线距重复压料。
+//! 十字模板对照旧实现：0.4 喷嘴零度旋转继续逐字节使用内嵌静态模板；
+//! 其它喷嘴按同一拓扑（两条嵌套方形回路 + 四条辐条）缩放回路间距、线宽
+//! 对应的 E 与坐标；随机起点通过把整套坐标绕中心 (20, 20) 旋转 90° 的整数倍
+//! 实现，不对 G-code 文本做替换。
+//!
+//! 切片器式模板见 `slicer_layer`：外圈加直线填充，无十字、无塔上擦嘴。
+
+use super::slicer_layer;
 
 const TOWER_LAYER_GCODE: &str = include_str!("../../../templates/tower_layer.gcode");
 
 /// 模板的参数基准喷嘴（0.4）。其它喷嘴按比例缩放几何间距与挤出量。
-const TEMPLATE_REF_NOZZLE: f64 = 0.4;
-const TEMPLATE_CENTER: f64 = 20.0;
-const TEMPLATE_OUTER_HALF: f64 = 9.79;
-const TEMPLATE_SPOKE_HALF: f64 = 9.81;
-const TEMPLATE_REF_GAP: f64 = 0.392;
+pub(super) const TEMPLATE_REF_NOZZLE: f64 = 0.4;
+pub(super) const TEMPLATE_CENTER: f64 = 20.0;
+pub(super) const TEMPLATE_OUTER_HALF: f64 = 9.79;
+pub(super) const TEMPLATE_SPOKE_HALF: f64 = 9.81;
+pub(super) const TEMPLATE_REF_GAP: f64 = 0.392;
 /// 模板内圈/外圈/辐条在基准喷嘴下的单位长度 E（mm 耗材 / mm 路径）。
-const REF_INNER_E_PER_MM: f64 = 0.60441 / 18.796;
+pub(super) const REF_INNER_E_PER_MM: f64 = 0.60441 / 18.796;
 const REF_OUTER_E_PER_MM: f64 = 0.58322 / 19.58;
 const REF_SPOKE_E_PER_MM: f64 = 0.25658 / 9.81;
+
+/// 塔片样式（`wiping.tower_style`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TowerStyle {
+    Cross,
+    Slicer,
+}
+
+impl TowerStyle {
+    /// IR 里的样式字面量：空串 / 非法值按默认的十字模板处理。
+    pub fn from_ir(raw: &str) -> Self {
+        if raw == "slicer" {
+            Self::Slicer
+        } else {
+            Self::Cross
+        }
+    }
+}
+
+/// 模板行语义锚点：换笔后首片的 `;MoreExtrusion` 只落在十字模板的这些行上。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TemplateAnchor {
+    #[default]
+    None,
+    /// 穿过中心的 `G1 X20 Y20 E...`（旋转后仍在中心）。
+    MoreExtrudeCenter,
+    /// 辐条端点的挤出线（旋转后坐标随模板一起转）。
+    MoreExtrudeSpoke,
+}
+
+/// 一行塔片模板：文本 + 语义锚点。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayerLine {
+    pub text: String,
+    pub anchor: TemplateAnchor,
+}
 
 fn split_template(s: &str) -> Vec<String> {
     let mut result: Vec<String> = s.split('\n').map(|l| l.to_string()).collect();
@@ -32,7 +73,7 @@ pub fn get_wiping_gcode_lines() -> Vec<String> {
     split_template(TOWER_LAYER_GCODE)
 }
 
-fn coord(v: f64) -> String {
+pub(super) fn coord(v: f64) -> String {
     let s = format!("{v:.3}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -191,6 +232,90 @@ pub fn get_wiping_gcode_lines_for_nozzle(nozzle_diameter: f64) -> Vec<String> {
     scaled_template(nozzle_diameter)
 }
 
+fn rotate_point(x: f64, y: f64, rotation: u8) -> (f64, f64) {
+    let dx = x - TEMPLATE_CENTER;
+    let dy = y - TEMPLATE_CENTER;
+    match rotation % 4 {
+        1 => (TEMPLATE_CENTER - dy, TEMPLATE_CENTER + dx),
+        2 => (TEMPLATE_CENTER - dx, TEMPLATE_CENTER - dy),
+        3 => (TEMPLATE_CENTER + dy, TEMPLATE_CENTER - dx),
+        _ => (x, y),
+    }
+}
+
+/// 把一行带 X/Y 的 G1 坐标绕 (20, 20) 旋转 90°×rotation，其余 token 与注释原样保留。
+fn rotate_line(line: &str, rotation: u8) -> String {
+    if !line.starts_with("G1 ") && !line.starts_with("G0 ") {
+        return line.to_string();
+    }
+    let (code, suffix) = match line.find(';') {
+        Some(i) => (&line[..i], &line[i..]),
+        None => (line, ""),
+    };
+    let mut x: Option<f64> = None;
+    let mut y: Option<f64> = None;
+    for tok in code.split_whitespace() {
+        if let Some(v) = tok.strip_prefix('X').and_then(|s| s.parse::<f64>().ok()) {
+            x = Some(v);
+        }
+        if let Some(v) = tok.strip_prefix('Y').and_then(|s| s.parse::<f64>().ok()) {
+            y = Some(v);
+        }
+    }
+    let (Some(x), Some(y)) = (x, y) else {
+        return line.to_string();
+    };
+    let (nx, ny) = rotate_point(x, y, rotation);
+    let mut parts: Vec<String> = Vec::new();
+    for tok in code.split_whitespace() {
+        if tok.starts_with('X') {
+            parts.push(format!("X{}", coord(nx)));
+        } else if tok.starts_with('Y') {
+            parts.push(format!("Y{}", coord(ny)));
+        } else {
+            parts.push(tok.to_string());
+        }
+    }
+    format!("{}{}", parts.join(" "), suffix)
+}
+
+fn anchor_of(line: &str) -> TemplateAnchor {
+    if line.starts_with("G1 X20 Y20 E") {
+        TemplateAnchor::MoreExtrudeCenter
+    } else if line.starts_with("G1 X29.81 Y20 E") || line.starts_with("G1 X10.19 Y20 E") {
+        TemplateAnchor::MoreExtrudeSpoke
+    } else {
+        TemplateAnchor::None
+    }
+}
+
+fn cross_layer_lines(nozzle: f64, rotation: u8) -> Vec<LayerLine> {
+    let base = get_wiping_gcode_lines_for_nozzle(nozzle);
+    let rot = rotation % 4;
+    base.into_iter()
+        .map(|line| {
+            let anchor = anchor_of(&line);
+            let text = if rot == 0 {
+                line
+            } else {
+                rotate_line(&line, rot)
+            };
+            LayerLine { text, anchor }
+        })
+        .collect()
+}
+
+/// 按样式、喷嘴直径与旋转档取出一份塔片模板行。
+///
+/// - `TowerStyle::Cross`：`rotation` 为 90° 的整数倍（0 = 原样从南侧起笔）。
+/// - `TowerStyle::Slicer`：忽略 `rotation`，生成矩形外圈加直线填充的塔片。
+pub fn layer_lines(style: TowerStyle, nozzle_diameter: f64, rotation: u8) -> Vec<LayerLine> {
+    match style {
+        TowerStyle::Cross => cross_layer_lines(nozzle_diameter, rotation),
+        TowerStyle::Slicer => slicer_layer::generate(nozzle_diameter),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,5 +370,78 @@ mod tests {
             coord(20.0 - (TEMPLATE_OUTER_HALF - TEMPLATE_REF_GAP * 0.5)),
             coord(20.0 - (TEMPLATE_OUTER_HALF - TEMPLATE_REF_GAP * 0.5))
         )));
+    }
+
+    #[test]
+    fn zero_rotation_keeps_embedded_template_lines() {
+        let lines = layer_lines(TowerStyle::Cross, 0.4, 0);
+        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        let embedded = get_wiping_gcode_lines();
+        assert_eq!(
+            texts,
+            embedded.iter().map(String::as_str).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| l.anchor == TemplateAnchor::MoreExtrudeCenter)
+                .count(),
+            2
+        );
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| l.anchor == TemplateAnchor::MoreExtrudeSpoke)
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn quarter_rotation_moves_start_from_south_to_east() {
+        let south = layer_lines(TowerStyle::Cross, 0.4, 0);
+        let east = layer_lines(TowerStyle::Cross, 0.4, 1);
+        assert_eq!(south[2].text, "G1 X20 Y10.19");
+        assert_eq!(east[2].text, "G1 X29.81 Y20");
+        let north = layer_lines(TowerStyle::Cross, 0.4, 2);
+        assert_eq!(north[2].text, "G1 X20 Y29.81");
+        let west = layer_lines(TowerStyle::Cross, 0.4, 3);
+        assert_eq!(west[2].text, "G1 X10.19 Y20");
+        // 锚点随旋转一起转：东侧辐条在 90° 后落到北侧。
+        assert!(east.iter().any(|l| {
+            l.anchor == TemplateAnchor::MoreExtrudeSpoke && l.text == "G1 X20 Y29.81 E.25658"
+        }));
+        assert_eq!(
+            east.iter()
+                .filter(|l| l.anchor == TemplateAnchor::MoreExtrudeCenter)
+                .map(|l| l.text.as_str())
+                .collect::<Vec<_>>(),
+            vec!["G1 X20 Y20 E.25658", "G1 X20 Y20 E.25658"]
+        );
+    }
+
+    #[test]
+    fn slicer_style_has_perimeter_and_fill_without_cross() {
+        let lines = layer_lines(TowerStyle::Slicer, 0.4, 0);
+        let joined = lines
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(joined.contains(";Tower_Layer_Gcode"));
+        assert!(joined.contains(";Tower_Layer_Gcode Finished"));
+        assert!(!joined.contains(";START_HERE"));
+        assert!(!joined.contains(";WIPE_START"));
+        assert!(!joined.contains("G1 X20 Y10.19"));
+        assert!(lines.iter().all(|l| l.anchor == TemplateAnchor::None));
+        // 外圈四条边 + 直线填充，线数远多于空模板。
+        let extruding = lines
+            .iter()
+            .filter(|l| l.text.starts_with("G1 ") && l.text.contains('E'))
+            .count();
+        assert!(extruding > 20, "应有外圈与多行填充：{extruding}");
+        // 换喷嘴后填充线距与 E 跟着缩放。
+        let thin = layer_lines(TowerStyle::Slicer, 0.2, 0);
+        assert_ne!(thin.len(), lines.len());
     }
 }

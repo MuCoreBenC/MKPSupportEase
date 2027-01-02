@@ -310,6 +310,8 @@ struct CachedLine {
     is_travel_f30000: bool,
     offset_applied_t: String,
     raw_line: String,
+    /// 模板行语义锚点（换笔后首片 `;MoreExtrusion` 的落点）；切片器式模板全为 `None`。
+    more_extrude_anchor: tower::TemplateAnchor,
 }
 
 /// 按 `; Z_HEIGHT:` 分批，取出每层**切片器自己写过的**那个 Z 字面量。
@@ -396,12 +398,62 @@ fn collect_layer_z_literals(lines: &[String]) -> Vec<Option<String>> {
     out
 }
 
-/// `precomputeTowerLayer`（pass2.go:79）。
+/// 塔片模板缓存：默认单份；切片器式一份；十字随机起点时缓存 4 个 90° 旋转版本。
+struct TowerLayerCache {
+    variants: Vec<Vec<CachedLine>>,
+    random_start: bool,
+}
+
+impl TowerLayerCache {
+    fn pick(&self, slice_seq: usize) -> &[CachedLine] {
+        if self.random_start && self.variants.len() == 4 {
+            &self.variants[random_rotation_for_slice(slice_seq) as usize]
+        } else {
+            &self.variants[0]
+        }
+    }
+}
+
+/// 每片塔片的确定性随机旋转档（固定盐值的 splitmix64，取模 4）。
+/// 不消费 `get_pseudo_random()` 的全局序列，避免挪动擦嘴伪随机取值。
+fn random_rotation_for_slice(slice_seq: usize) -> u8 {
+    let mut z = (slice_seq as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z % 4) as u8
+}
+
+fn precompute_tower_layers(
+    ir_data: &Ir,
+    final_tower_height: f64,
+) -> Result<TowerLayerCache, PostprocError> {
+    let style = tower::TowerStyle::from_ir(&ir_data.tower.tower_style);
+    let random_start = style == tower::TowerStyle::Cross && ir_data.tower.cross_random_start;
+    let rotations: &[u8] = if random_start { &[0, 1, 2, 3] } else { &[0] };
+    let mut variants = Vec::with_capacity(rotations.len());
+    for &rot in rotations {
+        variants.push(precompute_tower_layer(
+            ir_data,
+            final_tower_height,
+            style,
+            rot,
+        )?);
+    }
+    Ok(TowerLayerCache {
+        variants,
+        random_start,
+    })
+}
+
+/// `precomputeTowerLayer`（pass2.go:79），按样式与旋转档预计算一份模板缓存。
 fn precompute_tower_layer(
     ir_data: &Ir,
     final_tower_height: f64,
+    style: tower::TowerStyle,
+    rotation: u8,
 ) -> Result<Vec<CachedLine>, PostprocError> {
-    let template_lines = tower::get_wiping_gcode_lines_for_nozzle(ir_data.machine.nozzle_diameter);
+    let template_lines = tower::layer_lines(style, ir_data.machine.nozzle_diameter, rotation);
     let bbox = tower::calculate_tower_bbox(
         &ir_data.wiping.outer_structure,
         ir_data.sheath.base_expand,
@@ -414,7 +466,8 @@ fn precompute_tower_layer(
     let x_off = ir_data.wiping.wiper_x - bbox.min_x;
     let y_off = ir_data.wiping.wiper_y - bbox.min_y;
     let mut result = Vec::with_capacity(template_lines.len());
-    for tpl_line in &template_lines {
+    for tpl in &template_lines {
+        let tpl_line = &tpl.text;
         let mut cl = CachedLine::default();
         if tpl_line.contains("G1 F9600C") {
             cl.is_g1_f9600c = true;
@@ -453,6 +506,7 @@ fn precompute_tower_layer(
         } else if tpl_line.contains("G1 ") && tpl_line.contains('E') {
             cl.is_g1_with_e = true;
             cl.template_line = tpl_line.trim().to_string();
+            cl.more_extrude_anchor = tpl.anchor;
             if let Some(e_idx) = tpl_line.rfind('E') {
                 let mut e_str = &tpl_line[e_idx + 1..];
                 if let Some(space_idx) = e_str.find(' ') {
@@ -498,6 +552,20 @@ fn scale_cached_e_value(line: &str, template_e: f64, ratio: f64) -> String {
     let new_e = math_round(template_e * ratio, 5);
     let e_str = crate::gcode::format_e_value(new_e);
     format!("{}{}", &line[..e_idx + 1], e_str)
+}
+
+/// 把模板行里的 E 值换成新值，其余 token 原样保留。
+fn replace_template_e_value(line: &str, new_e: &str) -> String {
+    let Some(e_idx) = line.rfind(" E") else {
+        return line.to_string();
+    };
+    let value_start = e_idx + 2;
+    let rest = &line[value_start..];
+    let end = rest
+        .find(' ')
+        .map(|i| value_start + i)
+        .unwrap_or(line.len());
+    format!("{}E{}{}", &line[..=e_idx], new_e, &line[end..])
 }
 
 /// 未来碰撞层（pass2.go:55）：预扫描收集的单层碰撞墙体。
@@ -584,7 +652,9 @@ struct Ctx<'a> {
     last_selected_disk: Option<DiskPosition>,
     pending_paint_lines: Vec<String>,
     pending_finish_lines: Vec<String>,
-    cached_layer_lines: Vec<CachedLine>,
+    tower_layers: TowerLayerCache,
+    /// 已输出过多少片塔片（随机起点按这个序号取旋转档，从 0 起）。
+    tower_slice_seq: usize,
     future_collision_layers: Vec<FutureCollisionLayer>,
     /// 小阳台台阶计划：按层 z（[`support_wipe::z_key`]）查该层要插入的台阶。
     balcony_steps: HashMap<i64, Vec<support_wipe::BalconyStep>>,
@@ -924,18 +994,31 @@ impl<'a> Ctx<'a> {
                 format_speed(self.ir_data.machine.travel_speed * MM_PER_MINUTE)
             ));
         } else if self.ir_data.tower.use_towers {
-            let wipe = tower::wipe::TowerWipe::build(
-                self.ir_data,
-                &self.tower_bbox,
-                self.nominal_tower_height,
-                self.pen_change_flag,
-            )?;
+            let style = tower::TowerStyle::from_ir(&self.ir_data.tower.tower_style);
+            let no_wipe =
+                style == tower::TowerStyle::Slicer || self.ir_data.tower.tower_wipe_disabled;
+            let wipe = if no_wipe {
+                tower::wipe::TowerWipe::build_without_wipe(
+                    self.ir_data,
+                    &self.tower_bbox,
+                    self.nominal_tower_height,
+                    self.pen_change_flag,
+                )?
+            } else {
+                tower::wipe::TowerWipe::build(
+                    self.ir_data,
+                    &self.tower_bbox,
+                    self.nominal_tower_height,
+                    self.pen_change_flag,
+                )?
+            };
             self.write_lines(&wipe.entry);
             /* 无稀疏层：擦嘴段发生在回塔路上，之前刚离开模型段；不切 FEATURE 的话
              * 这批带 E 的擦嘴移动会被 Bambu 预览按上一层模型特征上色（每层不同）。
              * 切到塔片同一档内墙色，段尾把切片器当前特征还回去。 */
-            let tower_feature =
-                self.compact.is_some() && self.slicer_feature.as_deref() != Some("Inner wall");
+            let tower_feature = !no_wipe
+                && self.compact.is_some()
+                && self.slicer_feature.as_deref() != Some("Inner wall");
             if tower_feature {
                 self.write_line("; FEATURE: Inner wall");
             }
@@ -1154,7 +1237,7 @@ pub fn second_pass_with_schedule(
     glue_tops.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     glue_tops.dedup_by(|a, b| (*a - *b).abs() <= tower::plan::GLUE_STOP_EPS);
 
-    let cached_layer_lines = precompute_tower_layer(ir_data, final_tower_height)?;
+    let tower_layers = precompute_tower_layers(ir_data, final_tower_height)?;
 
     let header_facts = tower_header_facts_from_header(&pass1_lines);
 
@@ -1211,7 +1294,8 @@ pub fn second_pass_with_schedule(
         last_selected_disk: None,
         pending_paint_lines: Vec::new(),
         pending_finish_lines: Vec::new(),
-        cached_layer_lines,
+        tower_layers,
+        tower_slice_seq: 0,
         slicer_feature: None,
         future_collision_layers,
         balcony_steps,
@@ -1640,7 +1724,9 @@ pub fn second_pass_with_schedule(
                         ctx.ir_data.tower.extrude_ratio,
                         ctx.ir_data.machine.nozzle_diameter,
                     );
-                    for cl in &ctx.cached_layer_lines.clone() {
+                    let layer_variant = ctx.tower_layers.pick(ctx.tower_slice_seq).to_vec();
+                    ctx.tower_slice_seq += 1;
+                    for cl in &layer_variant {
                         if cl.is_g1_f9600 {
                             let need_speed_limit = match ctx.ir_data.tower.fast_mode.as_str() {
                                 "fast" => ctx.after_swap,
@@ -1736,43 +1822,21 @@ pub fn second_pass_with_schedule(
                             if ctx.more_extrude_flag
                                 && ctx.current_layer_height >= TOWER_HEIGHT_THRESHOLD
                             {
-                                if cl.template_line.starts_with("G1 X20 Y20 E") {
-                                    let more_e = ctx.leave().more_extrude_e.unwrap();
-                                    let more_s = crate::gcode::format_float(more_e);
-                                    let more_s = more_s.strip_prefix('0').unwrap_or(&more_s);
+                                if cl.more_extrude_anchor != tower::TemplateAnchor::None {
+                                    let more_s = match cl.more_extrude_anchor {
+                                        tower::TemplateAnchor::MoreExtrudeCenter => {
+                                            let more_e = ctx.leave().more_extrude_e.unwrap();
+                                            let more_s = crate::gcode::format_float(more_e);
+                                            more_s.strip_prefix('0').unwrap_or(&more_s).to_string()
+                                        }
+                                        tower::TemplateAnchor::MoreExtrudeSpoke => ".34".into(),
+                                        tower::TemplateAnchor::None => unreachable!(),
+                                    };
+                                    let line = replace_template_e_value(&cl.template_line, &more_s);
                                     let processed = process_gcode_offset(
                                         &format!(
-                                            "G1 X20 Y20 E{more_s} {}",
-                                            crate::gcode::MARKER_MORE_EXTRUSION
-                                        ),
-                                        PathFact::tower_move(),
-                                        ctx.tower_x_off(),
-                                        ctx.tower_y_off(),
-                                        0.0,
-                                        crate::gcode::OffsetMode::Tower,
-                                        ctx.ir_data,
-                                    )?;
-                                    ctx.write_line(&processed);
-                                    ctx.corner_extra_flow_active = false;
-                                } else if cl.template_line.starts_with("G1 X29.81 Y20 E") {
-                                    let processed = process_gcode_offset(
-                                        &format!(
-                                            "G1 X29.81 Y20 E.34 {}",
-                                            crate::gcode::MARKER_MORE_EXTRUSION
-                                        ),
-                                        PathFact::tower_move(),
-                                        ctx.tower_x_off(),
-                                        ctx.tower_y_off(),
-                                        0.0,
-                                        crate::gcode::OffsetMode::Tower,
-                                        ctx.ir_data,
-                                    )?;
-                                    ctx.write_line(&processed);
-                                    ctx.corner_extra_flow_active = false;
-                                } else if cl.template_line.starts_with("G1 X10.19 Y20 E") {
-                                    let processed = process_gcode_offset(
-                                        &format!(
-                                            "G1 X10.19 Y20 E.34 {}",
+                                            "{} {}",
+                                            line,
                                             crate::gcode::MARKER_MORE_EXTRUSION
                                         ),
                                         PathFact::tower_move(),

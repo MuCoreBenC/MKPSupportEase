@@ -246,6 +246,9 @@ pub fn build(
         tower_wipe_mode = reg_string(&defaults, "TowerWipeMode", "auto");
     }
     ir.tower.wipe_mode = tower_wipe_mode;
+    ir.tower.tower_style = normalize_tower_style(&cfg.wiping.tower_style).to_string();
+    ir.tower.cross_random_start = cfg.wiping.tower_cross_random_start;
+    ir.tower.tower_wipe_disabled = !cfg.wiping.tower_wipe_enabled;
     ir.tower.first_layer_flow = cfg.wiping.tower_first_layer_flow;
     if ir.tower.first_layer_flow == 0.0 {
         ir.tower.first_layer_flow = reg_float(&defaults, "TowerFirstLayerFlow", 1.0);
@@ -670,6 +673,7 @@ fn new_default_ir() -> Ir {
             // 新生成的预设会把这个值原样写进 TOML。
             smooth_transition: true,
             wipe_mode: TOWER_WIPE_MODE_OFF.to_string(),
+            tower_style: "cross".to_string(),
             first_layer_flow: 1.0,
             ..Default::default()
         },
@@ -1220,6 +1224,13 @@ pub(crate) fn normalize_fast_tower_mode(v: &str) -> &str {
     if v.is_empty() { "fast" } else { v }
 }
 
+pub(crate) fn normalize_tower_style(v: &str) -> &str {
+    match v {
+        "slicer" => "slicer",
+        _ => "cross",
+    }
+}
+
 pub(crate) fn normalize_tower_custom_layer_height(v: &str) -> &str {
     match v {
         "min" | "max" | "auto" => v,
@@ -1598,6 +1609,27 @@ mod tests {
             seen += 1;
         }
         assert!(seen >= 9, "反空转：IR 判据预设被读漏了，实测 {seen} 份");
+    }
+
+    #[test]
+    fn tower_style_and_wipe_switch_map_to_ir() {
+        let mut cfg = minimal_cfg();
+        let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
+        assert_eq!(ir.tower.tower_style, "cross");
+        assert!(!ir.tower.cross_random_start);
+        assert!(!ir.tower.tower_wipe_disabled);
+
+        cfg.wiping.tower_style = "slicer".into();
+        cfg.wiping.tower_cross_random_start = true;
+        cfg.wiping.tower_wipe_enabled = false;
+        let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
+        assert_eq!(ir.tower.tower_style, "slicer");
+        assert!(ir.tower.cross_random_start);
+        assert!(ir.tower.tower_wipe_disabled);
+
+        cfg.wiping.tower_style = "bogus".into();
+        let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
+        assert_eq!(ir.tower.tower_style, "cross");
     }
 
     /// NumStrip：孤立 -/. 不算、多数字提取按序。

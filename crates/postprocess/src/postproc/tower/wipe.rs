@@ -176,6 +176,43 @@ impl TowerWipe {
         })
     }
 
+    /// 无擦嘴版本：保留入口速度与下探 Z、出口速度，跳过擦嘴移动与回填分摊；
+    /// 换笔后仍需要单笔补料（`mkp_extrude`），除非自定义卸笔 G-code 自己带挤出。
+    pub(crate) fn build_without_wipe(
+        ir: &Ir,
+        tower_bbox: &TowerBBox,
+        nominal_tower_height: f64,
+        pen_change: bool,
+    ) -> Result<Self, PostprocError> {
+        let _ = tower_bbox;
+        let entry = vec![
+            format!(
+                "G1 F{}",
+                format_speed(ir.tower.travel_speed * MM_PER_MINUTE)
+            ),
+            format!("G1 Z{}", format_z(nominal_tower_height)),
+        ];
+        let mut refill: Vec<String> = Vec::new();
+        if pen_change && !custom_unmount_gcode_has_extrude(ir) {
+            refill.push(format!(
+                "G1 E{} F{}",
+                format_e(ir.gcode.mkp_extrude),
+                format_speed(ir.gcode.mkp_extrude_speed * MM_PER_MINUTE)
+            ));
+        }
+        let exit = vec![format!(
+            "G1 F{}",
+            format_speed(ir.machine.travel_speed * MM_PER_MINUTE)
+        )];
+        Ok(Self {
+            entry,
+            spread_head: Vec::new(),
+            moves: Vec::new(),
+            refill,
+            exit,
+        })
+    }
+
     /// 摊平后的完整序列（校准件用：没有压缩塔那种 feature 插入）。
     pub(crate) fn into_lines(self) -> Vec<String> {
         let mut out = self.entry;

@@ -247,6 +247,16 @@ pub struct TowerIr {
     /// 精确档 → 喷嘴档（`0.4@*`）→ 空档（`*`）→ 标量字段。现在只放空表。
     #[serde(default)]
     pub leave_profiles: std::collections::HashMap<String, LeaveProfile>,
+    /// 塔片样式（`wiping.tower_style`）：空 / `cross` = 十字模板，`slicer` = 切片器式。
+    /// 旧 IR 缺键 = 空串，按 `cross` 处理。
+    #[serde(default)]
+    pub tower_style: String,
+    /// 十字塔每层随机起点（`wiping.tower_cross_random_start`）。旧 IR 缺键 = 关。
+    #[serde(default)]
+    pub cross_random_start: bool,
+    /// 关闭回塔后的塔上擦嘴（`wiping.tower_wipe_enabled = false`）。旧 IR 缺键 = 开。
+    #[serde(default)]
+    pub tower_wipe_disabled: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]

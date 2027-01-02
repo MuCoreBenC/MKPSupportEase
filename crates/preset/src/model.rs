@@ -350,6 +350,15 @@ pub struct WipingConfig {
     pub glue_z_comp_patch_br: f64,
     #[serde(default)]
     pub fast_tower_mode: String,
+    /// 擦料塔塔片样式（`cross` / `slicer`）。缺键按 `cross`。
+    #[serde(default = "default_tower_style")]
+    pub tower_style: String,
+    /// 十字塔每层随机起点。缺键默认关。
+    #[serde(default)]
+    pub tower_cross_random_start: bool,
+    /// 十字塔回塔后的塔上擦嘴开关。缺键默认开。
+    #[serde(default = "default_true")]
+    pub tower_wipe_enabled: bool,
     #[serde(default)]
     pub tower_glue_layer_speed: f64,
     #[serde(default)]
@@ -740,6 +749,10 @@ fn default_ironing_e_sum_limit() -> f64 {
 /// 两边必须是同一个数，否则开关写着开、内核按关跑。
 fn default_tower_smooth_transition() -> bool {
     true
+}
+
+fn default_tower_style() -> String {
+    "cross".to_string()
 }
 
 fn default_true() -> bool {

@@ -66,6 +66,9 @@ pub fn fill_defaults(ir: &mut Ir) {
     if ir.gcode.mkp_retract_at.is_empty() {
         ir.gcode.mkp_retract_at = "model".to_string();
     }
+    if ir.tower.tower_style.is_empty() {
+        ir.tower.tower_style = "cross".to_string();
+    }
     /* 无稀疏层小阳台/擦料线新参数：0 的速度/宽度/线距/倍率只可能是「没配」，
      * 按各自默认值处理；长度与回抽量的 0 是合法取值，不在这里改。 */
     if ir.tower.no_sparse_support_balcony_speed <= 0.0 {

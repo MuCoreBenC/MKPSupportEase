@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "0b555a61c0897eb5",
+  "revision": "afeacd308f3cfa0e",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -8774,6 +8774,161 @@
         "serialization": null
       },
       {
+        "key": "wiping.tower_style",
+        "configKey": "TowerStyle",
+        "tomlKey": "tower_style",
+        "jsonKey": "tower_style",
+        "label": "擦料塔：塔片样式",
+        "labelEn": "Tower layer style",
+        "labelJa": "タワー層のパターン",
+        "labelTw": "塔片樣式",
+        "desc": "选择擦料塔每层的走线：十字 = 现在的十字模板；切片器式 = 矩形外圈加直线填充，中间没有十字，也不做塔上擦嘴。",
+        "descEn": "Layer pattern for the wipe tower: cross uses the current cross template; slicer style uses a rectangular perimeter with straight infill, no cross and no wipe moves on the tower.",
+        "descJa": "ワイプタワーの層パターンです。十字は現在の十字テンプレート、スライサー式は長方形の外周と直線充填で、中央の十字とタワー上の拭き動作はありません。",
+        "descTw": "選擇擦拭塔每層的走線：十字 = 現在的十字模板；切片器式 = 矩形外圈加直線填充，中間沒有十字，也不做塔上擦嘴。",
+        "tomlComment": "擦料塔塔片样式",
+        "valueType": "string",
+        "uiComponent": "segmented",
+        "defaultValue": "cross",
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 6.0,
+          "sectionId": "tower_behavior"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": "wiping.have_wiping_components",
+        "showWhen": {
+          "key": "wiping.have_wiping_components",
+          "op": "eq",
+          "value": "tower"
+        },
+        "choices": [
+          {
+            "label": "十字",
+            "labelEn": "Cross",
+            "labelJa": "十字",
+            "labelTw": "十字",
+            "value": "cross",
+            "deprecated": false
+          },
+          {
+            "label": "切片器式",
+            "labelEn": "Slicer style",
+            "labelJa": "スライサー式",
+            "labelTw": "切片器式",
+            "value": "slicer",
+            "deprecated": false
+          }
+        ],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
+        "key": "wiping.tower_cross_random_start",
+        "configKey": "TowerCrossRandomStart",
+        "tomlKey": "tower_cross_random_start",
+        "jsonKey": "tower_cross_random_start",
+        "label": "擦料塔：十字随机起点",
+        "labelEn": "Random cross start",
+        "labelJa": "十字の開始方向をランダム",
+        "labelTw": "十字隨機起點",
+        "desc": "打开后每层十字塔片随机从南、东、北、西之一开始画；关闭时固定从南侧开始。同一份 G-code 每次生成的结果相同。",
+        "descEn": "Start drawing the cross from a random side (south, east, north, or west) on every layer. Off always starts from the south. Output is repeatable for the same G-code.",
+        "descJa": "有効にすると、各層の十字を南・東・北・西のいずれかからランダムに描き始めます。無効時は常に南側から描きます。同じ G-code なら結果は毎回同じです。",
+        "descTw": "開啟後每層十字塔片隨機從南、東、北、西之一開始畫；關閉時固定從南側開始。同一份 G-code 每次產生的結果相同。",
+        "tomlComment": "十字塔随机起点(开关)",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": false,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 7.0,
+          "sectionId": "tower_behavior"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": "wiping.tower_style",
+        "showWhen": {
+          "key": "wiping.tower_style",
+          "op": "eq",
+          "value": "cross"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
+        "key": "wiping.tower_wipe_enabled",
+        "configKey": "TowerWipeEnabled",
+        "tomlKey": "tower_wipe_enabled",
+        "jsonKey": "tower_wipe_enabled",
+        "label": "擦料塔：回塔擦嘴",
+        "labelEn": "Wipe on tower",
+        "labelJa": "タワー上で拭く",
+        "labelTw": "回塔擦嘴",
+        "desc": "打开时换笔回塔后照现在在塔上擦嘴；关闭后跳过回塔后的塔上擦嘴移动，只保留换笔必要的回抽与补料。",
+        "descEn": "On keeps the wipe moves on the tower after returning. Off skips those wipe moves and keeps only the retract and refill needed for the pen swap.",
+        "descJa": "有効時は戻った後にタワー上で拭きます。無効時はタワー上の拭き移動を省き、ペン交換に必要な引き戻しと補給だけを行います。",
+        "descTw": "開啟時換筆回塔後照現在在塔上擦嘴；關閉後跳過回塔後的塔上擦嘴移動，只保留換筆必要的回抽與補料。",
+        "tomlComment": "回塔擦嘴(开关)",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": true,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 8.0,
+          "sectionId": "tower_behavior"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": "wiping.tower_style",
+        "showWhen": {
+          "key": "wiping.tower_style",
+          "op": "eq",
+          "value": "cross"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
         "key": "wiping.use_ironing_path",
         "configKey": "UseIroningPath",
         "tomlKey": "use_ironing_path",
@@ -10001,6 +10156,18 @@
               {
                 "id": "item_wiping_tower_leave_wipe_speed",
                 "paramKey": "wiping.tower_leave_wipe_speed"
+              },
+              {
+                "id": "item_wiping_tower_style",
+                "paramKey": "wiping.tower_style"
+              },
+              {
+                "id": "item_wiping_tower_cross_random_start",
+                "paramKey": "wiping.tower_cross_random_start"
+              },
+              {
+                "id": "item_wiping_tower_wipe_enabled",
+                "paramKey": "wiping.tower_wipe_enabled"
               }
             ],
             "component": null,
@@ -11287,14 +11454,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2026-12-31T18:09:44+08:00",
-    "A1-fast261111.toml": "2026-12-31T18:09:44+08:00",
-    "A1-standard.toml": "2026-12-31T18:09:44+08:00",
-    "A1_MINI-fast260326.toml": "2026-12-31T18:09:44+08:00",
-    "A1_MINI-fast261111.toml": "2026-12-31T18:09:44+08:00",
-    "A1_MINI-standard.toml": "2026-12-31T18:09:44+08:00",
-    "P1S-lite.toml": "2026-12-31T18:09:44+08:00",
-    "X1C-lite.toml": "2026-12-31T18:09:44+08:00"
+    "A1-fast260326.toml": "2027-01-02T12:30:57+08:00",
+    "A1-fast261111.toml": "2027-01-02T12:30:57+08:00",
+    "A1-standard.toml": "2027-01-02T12:30:57+08:00",
+    "A1_MINI-fast260326.toml": "2027-01-02T12:30:57+08:00",
+    "A1_MINI-fast261111.toml": "2027-01-02T12:30:57+08:00",
+    "A1_MINI-standard.toml": "2027-01-02T12:30:57+08:00",
+    "P1S-lite.toml": "2027-01-02T12:30:57+08:00",
+    "X1C-lite.toml": "2027-01-02T12:30:57+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "fieldManifest": {
