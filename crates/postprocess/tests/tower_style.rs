@@ -378,9 +378,266 @@ fn slicer_tower_is_sparse_off_swap_and_dense_on_swap() {
     let windows = prepare_windows(&lines);
     assert!(!windows.is_empty());
     for w in &windows {
-        assert!(!has_xy_move(w), "切片器式不应有塔上擦嘴移动：{w:?}");
+        let xy_count = w
+            .iter()
+            .filter(|l| {
+                let t = l.trim();
+                t.starts_with("G1 ") && t.contains('X') && t.contains('Y') && !t.contains('E')
+            })
+            .count();
+        assert_eq!(
+            xy_count, 1,
+            "切片器式回塔只应有一次到起笔点的定位移动（不是擦嘴）：{w:?}"
+        );
+        assert!(has_xy_move(w), "切片器式应直接落到塔片起笔点：{w:?}");
         assert!(has_positive_e_line(w), "换笔补料必须保留：{w:?}");
     }
+    assert!(
+        lines.iter().all(|l| l.trim() != "TOWER_ZP_ST"),
+        "切片器式不应输出裸 TOWER_ZP_ST"
+    );
+}
+
+fn parse_tokens(line: &str) -> (Option<f64>, Option<f64>, Option<f64>, Option<f64>) {
+    let mut x = None;
+    let mut y = None;
+    let mut z = None;
+    let mut e = None;
+    for tok in line.split_whitespace() {
+        if let Some(v) = tok.strip_prefix('X').and_then(|s| s.parse::<f64>().ok()) {
+            x = Some(v);
+        } else if let Some(v) = tok.strip_prefix('Y').and_then(|s| s.parse::<f64>().ok()) {
+            y = Some(v);
+        } else if let Some(v) = tok.strip_prefix('Z').and_then(|s| s.parse::<f64>().ok()) {
+            z = Some(v);
+        } else if let Some(v) = tok.strip_prefix('E').and_then(|s| s.parse::<f64>().ok()) {
+            e = Some(v);
+        }
+    }
+    (x, y, z, e)
+}
+
+#[test]
+fn slicer_bbs_u_shape_z_lift_landing_and_speed_ramp() {
+    let mut ir = config_ir();
+    ir.tower.tower_style = "slicer".to_string();
+    let lines = run("slicer-bbs", ir.clone());
+    assert!(lines.iter().all(|l| l.trim() != "TOWER_ZP_ST"));
+
+    // 每个塔片前必须先单独抬 Z（不能 XY+Z 合并）；离塔也先单独抬 Z，再水平空驶。
+    let mut starts = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        if l.trim() == ";Tower_Layer_Gcode" {
+            starts.push(i);
+            let mut found_lift = false;
+            let mut found_combined = false;
+            for p in lines[i.saturating_sub(10)..i].iter() {
+                let t = p.trim();
+                if t.starts_with("G1 ") {
+                    let (x, y, z, _) = parse_tokens(t);
+                    if z.is_some() && x.is_none() && y.is_none() {
+                        found_lift = true;
+                    }
+                    if z.is_some() && (x.is_some() || y.is_some()) {
+                        found_combined = true;
+                    }
+                }
+            }
+            assert!(found_lift, "进塔前应先单独抬 Z：line {i}");
+            assert!(!found_combined, "进塔前不应有 XY+Z 合并空驶：line {i}");
+        }
+    }
+    assert!(!starts.is_empty());
+    for (i, l) in lines.iter().enumerate() {
+        if l.contains(";Leaving Wiping Tower") {
+            let (_, _, z, _) = parse_tokens(l);
+            assert!(z.is_none(), "离塔横移不应带 Z（先前应先抬 Z）：{l}");
+            let prev = lines[i - 1].trim();
+            let (x, y, pz, _) = parse_tokens(prev);
+            assert!(
+                pz.is_some() && x.is_none() && y.is_none(),
+                "离塔前一行应是单独抬 Z：{prev}"
+            );
+        }
+    }
+
+    // 稀疏层几何：竖线贴外圈上下边，横移连接贴外圈上下边走；外圈仍闭合。
+    let blocks = tower_blocks(&lines);
+    let mut sparse_seen = 0;
+    let mut dense_seen = 0;
+    for b in &blocks {
+        let ex = extrude_count(b);
+        let pts = fill_points(b);
+        assert!(!pts.is_empty());
+        let mut outer = Vec::new();
+        let mut x = None;
+        let mut y = None;
+        for l in b {
+            let t = l.trim();
+            if !t.starts_with("G1 ") {
+                continue;
+            }
+            let (nx, ny, _, ne) = parse_tokens(t);
+            if nx.is_some() {
+                x = nx;
+            }
+            if ny.is_some() {
+                y = ny;
+            }
+            if nx.is_some() && ny.is_some() && ne.is_some_and(|e| e > 0.0) {
+                outer.push((x.unwrap(), y.unwrap()));
+                if outer.len() == 4 {
+                    break;
+                }
+            }
+        }
+        assert_eq!(outer.len(), 4);
+        let min_x = outer.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+        let max_x = outer.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
+        let min_y = outer.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+        let max_y = outer.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+        if ex <= 12 {
+            sparse_seen += 1;
+            let ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
+            assert!(
+                ys.iter().any(|v| (v - min_y).abs() < 1e-3)
+                    && ys.iter().any(|v| (v - max_y).abs() < 1e-3),
+                "稀疏竖线必须贴到外圈上下边：y={ys:?} outer=[{min_y},{max_y}]"
+            );
+            // 竖线之间的横移连接必须沿外圈上下边走（y=min_y 或 max_y）。
+            let mut started = false;
+            for l in b {
+                let t = l.trim();
+                if t.contains("F30000") {
+                    started = true;
+                    continue;
+                }
+                if !started || !t.starts_with("G1 ") {
+                    continue;
+                }
+                let (nx, ny, _, ne) = parse_tokens(t);
+                if let (Some(px), Some(py)) = (nx, ny) {
+                    if ne.is_none() {
+                        assert!(
+                            (py - min_y).abs() < 1e-3 || (py - max_y).abs() < 1e-3,
+                            "稀疏层横移连接应贴外圈上下边：{t}"
+                        );
+                        assert!(px >= min_x - 1e-3 && px <= max_x + 1e-3);
+                    }
+                }
+            }
+        } else {
+            dense_seen += 1;
+            // 密打水平线必须贴到外圈左右边，行覆盖到上下边。
+            let xs: Vec<f64> = pts.iter().map(|p| p.0).collect();
+            let ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
+            assert!(
+                xs.iter().any(|v| (v - min_x).abs() < 1e-3)
+                    && xs.iter().any(|v| (v - max_x).abs() < 1e-3),
+                "密打线必须贴左右外圈"
+            );
+            assert!(
+                ys.iter().any(|v| (v - min_y).abs() < 1e-3)
+                    && ys.iter().any(|v| (v - max_y).abs() < 1e-3),
+                "密打行覆盖上下外圈"
+            );
+            // BBS WipeSpeedMap：前 5 档 3960/4500/5496/10500/10550，之后保持。
+            let fs: Vec<i64> = b
+                .iter()
+                .filter_map(|l| {
+                    let t = l.trim();
+                    t.strip_prefix("G1 F")
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .map(|v| v.round() as i64)
+                })
+                .collect();
+            assert!(
+                fs.windows(5).any(|w| w == [3960, 4500, 5496, 10500, 10550]),
+                "换笔密打层应按 BBS 曲线提速：{fs:?}"
+            );
+            assert!(fs.iter().filter(|v| **v == 10550).count() >= 10);
+            assert!(!fs.contains(&2100), "默认开启提速后不应继续 35mm/s：{fs:?}");
+        }
+    }
+    assert!(sparse_seen >= 2 && dense_seen >= 2);
+
+    // 稀疏层维持塔体速度（不是 35mm/s 慢速）。
+    let sparse_speed = blocks
+        .iter()
+        .find(|b| extrude_count(b) <= 12)
+        .and_then(|b| {
+            b.iter().find_map(|l| {
+                let t = l.trim();
+                t.strip_prefix("G1 F")
+                    .and_then(|v| v.parse::<f64>().ok())
+            })
+        })
+        .unwrap();
+    assert!(sparse_speed > 2100.0, "稀疏层应保持塔体速度：{sparse_speed}");
+
+    // 收笔后落点 = 下一片塔片真实起笔点。
+    let mut prep_count = 0;
+    for (i, l) in lines.iter().enumerate() {
+        if !l.contains(";Prepare for next tower") {
+            continue;
+        }
+        prep_count += 1;
+        let window_xy = lines[i + 1..]
+            .iter()
+            .take_while(|w| {
+                let t = w.trim();
+                !t.starts_with("; layer num") && t != ";Tower_Layer_Gcode"
+            })
+            .find_map(|w| {
+                let t = w.trim();
+                if t.starts_with("G1 ") && t.contains('X') && t.contains('Y') && !t.contains('E') {
+                    Some(parse_tokens(t))
+                } else {
+                    None
+                }
+            });
+        let entry = lines[i + 1..]
+            .iter()
+            .skip_while(|w| w.trim() != ";Tower_Layer_Gcode")
+            .nth(1)
+            .and_then(|w| {
+                let t = w.trim();
+                if t.starts_with("G1 ") && t.contains('X') && t.contains('Y') && !t.contains('E') {
+                    Some(parse_tokens(t))
+                } else {
+                    None
+                }
+            });
+        let wxy = window_xy.unwrap();
+        let e = entry.unwrap();
+        let (wx, wy) = (wxy.0.unwrap(), wxy.1.unwrap());
+        let (ex, ey) = (e.0.unwrap(), e.1.unwrap());
+        assert!(
+            (wx - ex).abs() < 1e-3 && (wy - ey).abs() < 1e-3,
+            "收笔后落点应为下一片起笔点：window=({wx},{wy}) entry=({ex},{ey})"
+        );
+    }
+    assert!(prep_count > 0);
+
+    // 开关关闭：密打层回退旧的 35mm/s（F2100）慢速。
+    let mut ir_off = ir;
+    ir_off.tower.tower_speed_ramp = false;
+    let lines_off = run("slicer-bbs-noramp", ir_off);
+    let dense_off = tower_blocks(&lines_off)
+        .into_iter()
+        .find(|b| extrude_count(b) > 20)
+        .expect("应有密打块");
+    let fs_off: Vec<i64> = dense_off
+        .iter()
+        .filter_map(|l| {
+            l.trim()
+                .strip_prefix("G1 F")
+                .and_then(|v| v.parse::<f64>().ok())
+                .map(|v| v.round() as i64)
+        })
+        .collect();
+    assert!(fs_off.contains(&2100), "关闭提速应恢复 35mm/s：{fs_off:?}");
+    assert!(!fs_off.contains(&10550), "关闭提速不应出现提速值：{fs_off:?}");
 }
 
 #[test]

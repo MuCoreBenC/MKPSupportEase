@@ -258,6 +258,7 @@ pub fn config_value(cfg: &TomlConfig, config_key: &str) -> Option<ConfigVal> {
         "TowerStyle" => ConfigVal::Str(w.tower_style.clone()),
         "TowerCrossRandomStart" => ConfigVal::Bool(w.tower_cross_random_start),
         "TowerWipeEnabled" => ConfigVal::Bool(w.tower_wipe_enabled),
+        "TowerSpeedRamp" => ConfigVal::Bool(w.tower_speed_ramp),
         "TowerSafeZOffset" => ConfigVal::F64(w.tower_safe_z_offset),
         "TowerLeaveWipeSpeed" => ConfigVal::F64(w.tower_leave_wipe_speed),
         "TowerTravelSpeed" => ConfigVal::F64(w.tower_travel_speed),

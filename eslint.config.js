@@ -165,6 +165,40 @@ const LOCATE_SINGLE_ENTRY = [
   },
 ]
 
+/*
+ * **界面文案写死中文一律硬拦**（2027-01-02 作者：「凡是涉及到语言的，一定要复用四语化，
+ * 就是说你都不能直接把中文写进去，写进去直接报错」）。
+ *
+ * 判据是 AST 级的三条选择器（注释不在 AST 里，天然豁免 —— 全仓的中文注释不受影响）：
+ *   ① `JSXText`        —— JSX 正文里手写的中文；
+ *   ② `Literal`        —— 字符串字面量（含 JSX 属性的字符串值，如 `title="上移"`）；
+ *   ③ `TemplateElement` —— 模板串。带变量的句子走 `t(key, { 占位符 })`，不走模板拼接。
+ *
+ * ★ 范围只盖 **MKP 客户端**（src/app + src/components + src/api）；`src/workbench` 是
+ *   内部工具、界面本来就是中文，不在这条闸里。白名单（数据 / 演示 / 测试文件，中文是
+ *   "内容"不是"文案"）在文件末尾那块统一关掉本规则 —— 例外要成清单，不许悄悄放行。
+ */
+const RAW_CJK = [
+  {
+    selector:
+      "JSXText[value=/[\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff]/]",
+    message:
+      '界面文案写死了中文 —— 一律走 i18n（t()/msg()，键进 src/i18n 四语）；注释不受这条管',
+  },
+  {
+    selector:
+      "Literal[value=/[\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff]/]:not(CallExpression[callee.object.name='console'] Literal)",
+    message:
+      '字符串字面量写死了中文 —— 一律走 i18n（console.* 的开发日志豁免；数据 / 演示文件在 eslint.config.js 末尾的白名单里显式列出）',
+  },
+  {
+    selector:
+      "TemplateElement[value.raw=/[\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff]/]:not(CallExpression[callee.object.name='console'] TemplateElement)",
+    message:
+      '模板串写死了中文 —— 带变量的句子走 t(key, { 占位符 })，不走模板拼接（console.* 的开发日志豁免）',
+  },
+]
+
 export default tseslint.config(
   /* 构建产物一律不扫。
      target 是 `tauri build` 之后才出现的 —— 里面有 tauri-codegen 生成的资产 .js
@@ -218,6 +252,24 @@ export default tseslint.config(
         ...NATIVE_SELECT,
         ...NATIVE_CHOICE,
         ...LOCATE_SINGLE_ENTRY,
+        ...RAW_CJK,
+      ],
+    },
+  },
+  /*
+   * API 层（bridge / contract / mock）也有用户可见句子（错误回执、演示数据），
+   * 同样进 CJK 闸；mock / mockServer 在末尾白名单里关。
+   */
+  {
+    files: ['src/api/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...INLINE_OVERFLOW,
+        ...NATIVE_SELECT,
+        ...NATIVE_CHOICE,
+        ...LOCATE_SINGLE_ENTRY,
+        ...RAW_CJK,
       ],
     },
   },
@@ -235,6 +287,7 @@ export default tseslint.config(
         ...NATIVE_CHOICE,
         ...POSTPROC_FIXED_HEIGHTS,
         ...LOCATE_SINGLE_ENTRY,
+        ...RAW_CJK,
       ],
     },
   },
@@ -252,7 +305,30 @@ export default tseslint.config(
         ...NATIVE_CHOICE,
         ...SETTINGS_TITLE_NEEDS_TIP,
         ...LOCATE_SINGLE_ENTRY,
+        ...RAW_CJK,
       ],
     },
-  }
+  },
+  /*
+   * **CJK 硬闸的白名单**（2027-01-02）：下面这些文件里的中文是**内容**（演示数据、
+   * 测试夹具、语言自己写自己），不是界面文案 —— 整条语法闸关掉。新增文件要进来，
+   * 必须在这里显式列名；"忘了这条闸存在"不是进白名单的理由。
+   */
+  {
+    files: [
+      'src/i18n/**/*.{ts,tsx}',
+      'src/api/mock.ts',
+      'src/api/mockServer/**/*.{ts,tsx}',
+      'src/dev/**/*.{ts,tsx}',
+      /* 涂胶实验室（内部调试页，不在客户端路由里，界面本来就是中文） */
+      'src/app/glueLab/**/*.{ts,tsx}',
+      /* 单位 token 的键 = 解析出来的数据原文（'层' / '次' / '秒'），必须与数据一致 */
+      'src/app/shared/dataLabel.ts',
+      'src/**/*.test.ts',
+      'src/**/*.test.tsx',
+    ],
+    rules: {
+      'no-restricted-syntax': 'off',
+    },
+  },
 )

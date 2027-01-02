@@ -328,6 +328,11 @@ pub fn slicer_layer_lines(
     slicer_layer::generate(nozzle_diameter, dense, block_index, block_count, rotation)
 }
 
+/// 切片器式塔片起笔角（模板局部坐标）：给收笔后落点与进出塔使用。
+pub fn slicer_entry_point(rotation: u8) -> (f64, f64) {
+    slicer_layer::entry_point(rotation)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,7 +470,7 @@ mod tests {
             .filter(|l| l.text.starts_with("G1 ") && l.text.contains('E') && !l.text.contains("E-"))
             .count();
         assert_eq!(extrusions, 7, "外圈 4 条 + 3 条竖直稀疏线");
-        assert_eq!(sparse[2].text, "G1 X10.21 Y10.21");
+        assert_eq!(sparse[1].text, "G1 X10.21 Y10.21");
         for (rot, expected) in [
             (0u8, "G1 X10.21 Y10.21"),
             (1, "G1 X29.79 Y10.21"),
@@ -473,8 +478,24 @@ mod tests {
             (3, "G1 X10.21 Y29.79"),
         ] {
             let lines = slicer_layer_lines(0.4, false, 0, 1, rot);
-            assert_eq!(lines[2].text, expected, "起笔角按层号 mod 4 轮换");
+            assert_eq!(lines[1].text, expected, "起笔角按层号 mod 4 轮换");
         }
+        // BBS：竖线 x 在外墙左右各内缩 2*线宽，y 贴外墙上下边；3 条线在 17.58mm 跨度均分。
+        let xs: Vec<&str> = sparse
+            .iter()
+            .filter(|l| l.text.starts_with("G1 X") && l.text.contains('E') && !l.text.contains("E-"))
+            .skip(4)
+            .map(|l| {
+                l.text
+                    .split_whitespace()
+                    .find(|t| t.starts_with('X'))
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(xs, vec!["X11.21", "X20", "X28.79"]);
+        assert!(sparse.iter().any(|l| l.text == "G1 X20 Y29.79"));
+        assert!(sparse.iter().any(|l| l.text == "G1 X20 Y10.21 E.35222" || l.text.starts_with("G1 X20 Y10.21 E")));
+        assert!(!sparse.iter().any(|l| l.text.contains("TOWER_ZP_ST")));
     }
 
     #[test]

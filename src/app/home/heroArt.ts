@@ -55,6 +55,7 @@ export interface HeroArt {
 
 /** 键是 `Machine.brand`（品牌显示名）。目录里目前只有这一家 */
 export const BRAND_ART: Record<string, string> = {
+  // eslint-disable-next-line no-restricted-syntax -- 键必须与目录数据里的品牌显示名逐字一致
   '拓竹 (Bambu Lab)': BAMBU_LOGO_DARK,
 }
 

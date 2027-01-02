@@ -10,6 +10,7 @@ import {
   downloadedReleasesByFileOf,
   familyLayoutOf,
   filterCountsOf,
+  localFileRowKeyOf,
   localInUsePathsOf,
   localRows,
   originCellOf,
@@ -934,7 +935,7 @@ describe('云端行的本机文件', () => {
     expect(row?.localLocate).toEqual({
       scope: 'local',
       kind: 'mkp',
-      rowKey: `local::${f.path}`,
+      rowKey: `local::${f.path}:${f.path}`,
       fileName: f.fileName,
     })
     /* 时间与指纹跟着实际认领的 -2 那份，不是目录按云端名查出来的旧那份 */
@@ -949,7 +950,7 @@ describe('云端行的本机文件', () => {
       ...input,
       local: [{ ...f, contentId: 'claim-id' } as LocalPresetFile],
     }).rows.find((r) => r.fileName === 'A1_MINI-fast260326.toml')
-    expect(withContent?.localLocate?.rowKey).toBe('local::claim-id')
+    expect(withContent?.localLocate?.rowKey).toBe(`local::claim-id:${f.path}`)
   })
 
   it('客户端升级后解析不再回落，旧的 V7 恢复有新版', () => {
@@ -1264,5 +1265,15 @@ describe('稳定身份键不随内容哈希变化', () => {
     }
     const row = localRows(((k: string) => k) as Tr, input).rows[0]
     expect(row.live).toBe(true)
+  })
+
+  it('全部机型那一档的本地行键与 localFileRowKeyOf 同源（定位跳转按它查行）', () => {
+    const f = fileOf('mkp/A1/FAST/v1/oldsha')
+    const row = localRows(((k: string) => k) as Tr, {
+      ...inputOf(f),
+      machineId: '',
+    }).rows[0]
+    expect(row?.rowKey).toBe(localFileRowKeyOf(f))
+    expect(row?.rowKey).toBe(`local::pid_stable:${f.path}`)
   })
 })

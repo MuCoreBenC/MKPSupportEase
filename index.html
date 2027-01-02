@@ -409,7 +409,7 @@
        *
        *   现在这几个数是**量出来的**：在 1080×928 / 1080×768 / 900×700 / 1280×900
        *   四种窗口下各量一遍真首页的 `.info` 与它里面的块，取同一组相对关系 ——
-       *   机型名行高 3.6vw → 9 → 版本胶囊 29 → 9 → 文件名 → 20 → 复制钮 48 → 14 →
+       *   机型名与版本胶囊同一行（居中、间距 10）→ 9 → 文件名 → 20 → 复制钮 48 → 14 →
        *   四行 4×33（行高与真 `.row` 一致）。整叠在竖直中线上再抬 3.6vh
        *   （真首页 `--home-lift` 的等效值，四种尺寸实测误差 ≤1px）。
        *
@@ -429,6 +429,14 @@
         transform: translateY(calc(-1 * var(--boot-lift)));
       }
 
+      /* 机型名与版本胶囊同一行（与真首页 `.titleRow` 对应：居中、间距 10） */
+      #boot .boot-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+
       /*
        * 机型名（截图里那枚 `A1`）：真页面的字号是 `clamp(26px, 3.6cqw, 48px)`、
        * line-height 1，`A1` 这种大写+数字的墨高约为字号的 0.72
@@ -446,7 +454,6 @@
       #boot .boot-picker {
         width: 124px;
         height: 27px;
-        margin-top: 13px;
       }
 
       /* 文件名那一行（真 `.path`，11px 等宽） */
@@ -913,8 +920,10 @@
           <div class="boot-left">
             <!-- 信息那一叠：整叠一起抬（真首页 `--home-lift` 那一档），左下角那颗不跟着动 -->
             <div class="boot-stack">
-              <i class="boot-line boot-model"></i>
-              <i class="boot-pill boot-picker"></i>
+              <div class="boot-title">
+                <i class="boot-line boot-model"></i>
+                <i class="boot-pill boot-picker"></i>
+              </div>
               <i class="boot-line boot-file"></i>
               <i class="boot-pill boot-action"></i>
               <div class="boot-params">

@@ -1460,8 +1460,8 @@ function buildGroups(
                   actions.calibrationBlocks,
               ),
             ],
-            [tr('report.actions.zDwell'), actionNumber(actions.zCalibrationDwellSec, ' 秒')],
-            [tr('report.actions.xyDwell'), actionNumber(actions.xyCalibrationDwellSec, ' 秒')],
+            [tr('report.actions.zDwell'), actionNumber(actions.zCalibrationDwellSec, tr('report.actions.unitSeconds'))],
+            [tr('report.actions.xyDwell'), actionNumber(actions.xyCalibrationDwellSec, tr('report.actions.unitSeconds'))],
           ] as [string, string][])
         : []),
   ]

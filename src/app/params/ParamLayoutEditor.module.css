@@ -1,66 +1,7 @@
-.layer {
-  position: fixed;
-  /* 顶部让出自绘标题栏（ZoomLayer 同一条）：面板在标题栏以下的内容区里居中 */
-  inset: var(--titlebar-h, 38px) 0 0 0;
-  z-index: 2200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgb(16 24 32 / 46%);
-  backdrop-filter: blur(3px);
-}
-
-.panel {
-  display: flex;
-  flex-direction: column;
-  width: min(960px, 96vw);
-  max-height: min(calc(100vh - var(--titlebar-h, 38px) - 48px), 900px);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-solid);
-  color: var(--text-1);
-  box-shadow: 0 24px 70px rgb(15 23 42 / 28%);
-}
-
-.head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 18px 20px 10px;
-  border-bottom: 1px solid var(--line);
-}
-
-.title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.sub {
-  margin: 5px 0 0;
-  color: var(--text-2);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.close {
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface-solid);
-  color: var(--text-2);
-  cursor: pointer;
-}
-
-.close:hover {
-  border-color: var(--accent);
-  color: var(--text-1);
-}
+/*
+ * 「排序」编辑器的内容样式：框壳（遮罩 / 标题 / 底栏）归共用件 `Modal`，
+ * 这里只管框身里那几条 —— 工具行、说明、页签行、可滚的工作区。
+ */
 
 .toolbar {
   display: flex;
@@ -70,11 +11,16 @@
   padding: 12px 20px 6px;
 }
 
+/*
+ * 深浅两套都只从 token 取色：面板面是 `--surface-solid`（浅 #fff / 深 #303030），
+ * 条带 / 井底用 `--surface-sunken-solid`（浅 #f7f9fa / 深 #2b2b2b）—— 比框面轻压
+ * 一档。别用 `--bg-1`：深色里它是窗底 #1c1c1c，比框面暗一大截，会变成一条黑带。
+ */
 .seg {
   display: inline-flex;
   padding: 2px;
   border-radius: 7px;
-  background: var(--bg-2, #f2f4f6);
+  background: var(--surface-sunken-solid);
 }
 
 .segBtn,
@@ -92,9 +38,9 @@
 
 .segOn {
   background: var(--surface-solid);
-  color: var(--accent-deep, #17924a);
+  color: var(--accent-deep);
   font-weight: 600;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 8%);
+  box-shadow: 0 0 0 1px var(--line), 0 1px 4px rgb(0 0 0 / 8%);
 }
 
 .actionBtn,
@@ -113,6 +59,21 @@
 
 .actionBtn:hover {
   border-color: var(--accent);
+}
+
+/* 页脚那句说明顶到最左（Modal 的 .foot 是右对齐的一行），完成钮留在右边 */
+.footHint {
+  margin-right: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 确认框正文（共用 Modal sm 档里的一段话） */
+.confirmBody {
+  margin: 0;
+  line-height: 1.65;
 }
 
 .primary {
@@ -151,7 +112,7 @@
   padding: 8px 20px;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  background: var(--bg-1, #f7f9fa);
+  background: var(--surface-sunken-solid);
 }
 
 .tabBtn,
@@ -172,8 +133,8 @@
 
 .tabOn {
   border-color: var(--accent);
-  background: var(--accent-soft, #e8f7ee);
-  color: var(--accent-deep, #17924a);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
   font-weight: 600;
 }
 
@@ -182,11 +143,14 @@
   opacity: 0.7;
 }
 
-.body {
+/* 工作区：撑满框身剩下的高度，自己管滚动（Modal 的 bodyFill 把外层滚动交回给我们） */
+.work {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: 12px 20px 20px;
+  /* 比框面轻压一档，里面的白 / 深灰卡片才立得住 */
+  background: var(--surface-sunken-solid);
 }
 
 .tabRow {
@@ -225,12 +189,12 @@
 }
 
 .ghostBtn:hover:not(:disabled) {
-  background: rgb(15 23 42 / 6%);
-  color: var(--accent-deep, #17924a);
+  background: var(--hover-1);
+  color: var(--accent-deep);
 }
 
 .ghostBtn:active:not(:disabled) {
-  background: rgb(15 23 42 / 10%);
+  background: var(--hover-2);
 }
 
 .ghostBtn:disabled {
@@ -241,10 +205,10 @@
 .dangerTag {
   margin-left: auto;
   padding: 3px 8px;
-  border: 1px solid rgb(220 38 38 / 30%);
+  border: 1px solid var(--danger-soft);
   border-radius: 999px;
-  background: rgb(220 38 38 / 8%);
-  color: #b91c1c;
+  background: var(--danger-surface);
+  color: var(--danger);
   font-size: 11px;
   font-weight: 600;
 }
@@ -258,8 +222,7 @@
 }
 
 .sectionDanger {
-  border-color: rgb(220 38 38 / 35%);
-  background: rgb(220 38 38 / 3%);
+  border-color: var(--danger-soft);
 }
 
 /* 分组头与行共用同一套网格列，保证频率、箭头、下拉按钮纵向对齐 */
@@ -269,7 +232,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 10px 8px 12px;
-  background: var(--bg-1, #f7f9fa);
+  background: var(--surface-sunken-solid);
   border-bottom: 1px solid var(--line);
 }
 
@@ -341,11 +304,11 @@
 }
 
 .row:hover {
-  background: var(--accent-soft, #e8f7ee);
+  background: var(--accent-soft);
 }
 
 .rowDanger {
-  background: rgb(220 38 38 / 4%);
+  background: var(--danger-soft);
 }
 
 .rowLabel {
@@ -423,7 +386,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-solid);
-  box-shadow: 0 14px 36px rgb(15 23 42 / 22%);
+  box-shadow: var(--modal-shadow);
   color: var(--text-1);
 }
 
@@ -446,11 +409,11 @@
 }
 
 .moveOption:hover {
-  background: var(--accent-soft, #e8f7ee);
+  background: var(--accent-soft);
 }
 
 .moveOptionOn {
-  color: var(--accent-deep, #17924a);
+  color: var(--accent-deep);
   font-weight: 600;
 }
 
@@ -467,23 +430,18 @@
   text-align: center;
 }
 
-.foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 20px;
-  border-top: 1px solid var(--line);
-  color: var(--text-2);
-  font-size: 11.5px;
-}
-
 @media (width <= 760px) {
-  .layer {
-    padding: 10px;
+  .toolbar {
+    padding: 10px 14px 4px;
   }
-  .panel {
-    max-height: calc(100vh - var(--titlebar-h, 38px) - 20px);
+  .hint {
+    padding: 0 14px 8px;
+  }
+  .tabBar {
+    padding: 8px 14px;
+  }
+  .work {
+    padding: 10px 14px 14px;
   }
   .row,
   .secHead {

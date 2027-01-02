@@ -3458,6 +3458,21 @@ export function localInUsePathsOf(
   return new Set()
 }
 
+/**
+ * 本地文件行的行键（与 `localHalf` 里那一行 `local:${machineId}:${stableKey}:${path}` 同源）。
+ *
+ * 定位跳转（首页版本胶囊 / 文件记录 / 云端行「已下载」）都在「全部机型」那一档下找人，
+ * 此时 `machineId === ''` ⇒ 形如 `local::<stableKey>:<path>`。别再手拼一段
+ * `local::<stableKey>` —— 缺了 `:path` 的那一截永远对不上 DOM 里的真实行键。
+ */
+export function localFileRowKeyOf(
+  f: { identityId?: string | null; contentId?: string | null; path: string },
+  machineId = '',
+): string {
+  const stableKey = f.identityId ?? f.contentId ?? f.path
+  return `local:${machineId}:${stableKey}:${f.path}`
+}
+
 function localHalf(input: PresetRowsInput): PresetLocalRow[] {
   const {
     machines,
@@ -3536,7 +3551,7 @@ function localHalf(input: PresetRowsInput): PresetLocalRow[] {
       return {
         ...resolutionMeta,
         /* rowKey 带上当前那一档机型与物理路径：换机型要重画，同名旧副本共用同一身份时行键也不能撞 */
-        rowKey: `local:${machineId}:${stableKey}:${f.path}`,
+        rowKey: localFileRowKeyOf(f, machineId),
         contentId: f.contentId ?? null,
         identityId,
         logicalKey: f.logicalKey ?? null,
@@ -4198,6 +4213,8 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
       facts: BasedOnFacts
       fileName: string
       path: string
+      /** 稳定身份（本地行键的 stableKey 优先认它） */
+      identityId: string | null
       /** 本地行键认它；老文件没有才用 path */
       contentId: string | null
       /** 认领者自己的时间 / 指纹 —— 云端卡「本地修改时间」跟着它，不是云端那份 */
@@ -4247,6 +4264,7 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
         /* 云端行要知道认领者实际叫什么、落在哪 —— 另存 `-2` 时名字与云端原名不同 */
         fileName: f.fileName,
         path: f.path,
+        identityId: f.identityId ?? null,
         contentId: f.contentId ?? null,
         modifiedUnix: f.modifiedUnix,
         obtainedUnix: f.obtainedUnix,
@@ -4396,8 +4414,8 @@ export function cloudRows(tr: Tr, input: PresetRowsInput): PresetTableData<Prese
             : {
                 scope: 'local',
                 kind: 'mkp',
-                /* 定位会先切到「全部机型」，行键按那一档算 */
-                rowKey: `local::${claim.contentId ?? claim.path}`,
+                /* 定位会先切到「全部机型」，行键按那一档算（与 localHalf 同源） */
+                rowKey: localFileRowKeyOf(claim),
                 fileName: claim.fileName,
               },
         /* 这一行的 `path` 是展示文案（下面那行）—— 真正的落点在 `p.path`，钥匙从它来 */

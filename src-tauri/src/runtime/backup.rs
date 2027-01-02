@@ -234,6 +234,8 @@ pub struct Progress {
     pub stage: Stage,
     /// 正在处理的那一份（相对内部根；清点阶段是空串）
     pub file: String,
+    /// 当前这一份的大小（字节）：备份 = 源文件字节数（压缩前），恢复 = zip 条目解压后大小；清点阶段 0
+    pub file_bytes: u64,
     pub done: u64,
     /// 总量。**清点阶段是 0**（还不知道）—— 界面据此不画百分比，不拿 0 当分母
     pub total: u64,
@@ -244,6 +246,7 @@ impl Progress {
         Self {
             stage: Stage::Scan,
             file: String::new(),
+            file_bytes: 0,
             done: 0,
             total: 0,
         }
@@ -436,9 +439,36 @@ pub fn create(
     include_history: bool,
     on_progress: &mut dyn FnMut(&Progress),
 ) -> Result<BackupSummary, AppError> {
+    create_cancellable(
+        internal,
+        dest_dir,
+        include_settings,
+        include_presets,
+        include_history,
+        on_progress,
+        &|| false,
+    )
+}
+
+/// 可取消的 [`create`]：`cancel` 返回 true 就在下一个块 / 文件边界收手。
+///
+/// 取消时闭包返回 Err，`atomic_write_stream` 的临时文件随之被删掉 ——
+/// 落点里既没有半截 zip，也不会留下临时文件（"中间产物全部清理掉"）。
+pub fn create_cancellable(
+    internal: &Path,
+    dest_dir: &Path,
+    include_settings: bool,
+    include_presets: bool,
+    include_history: bool,
+    on_progress: &mut dyn FnMut(&Progress),
+    cancel: &dyn Fn() -> bool,
+) -> Result<BackupSummary, AppError> {
     let created_unix = OffsetDateTime::now_utc().unix_timestamp();
     /* 清点要一个个 stat（几千个文件时不是一瞬间）—— 先报一句，界面才不是"点了没反应" */
     on_progress(&Progress::scanning());
+    if cancel() {
+        return Err(cancelled_err());
+    }
     let scan_start = Instant::now();
 
     let mut names: Vec<String> = Vec::new();
@@ -451,6 +481,9 @@ pub fn create(
         }
     }
     for d in MANAGED_DIRS {
+        if cancel() {
+            return Err(cancelled_err());
+        }
         /* 「不连同预设 / 不连同执行记录」：那几棵整个不进（界面上那两颗开关就是这两格） */
         if !include_presets && PRESET_DIRS.contains(&d) {
             continue;
@@ -502,8 +535,12 @@ pub fn create(
         zip.write_all(&info_bytes).map_err(io_err)?;
         let mut written = 0u64;
         for (i, name) in names.iter().enumerate() {
+            if cancel() {
+                return Err(cancelled_err());
+            }
             safe_rel(name)?;
             let modified = metas[i].as_ref().and_then(|m| m.modified().ok());
+            let file_bytes = metas[i].as_ref().map(|m| m.len()).unwrap_or(0);
             zip.start_file(name.as_str(), entry_options(name, modified))
                 .map_err(zip_err)?;
             let mut reader = std::fs::File::open(internal.join(name)).map_err(|e| {
@@ -518,10 +555,15 @@ pub fn create(
                 &mut reader,
                 &mut zip,
                 name,
+                file_bytes,
                 &mut written,
                 total_bytes,
                 on_progress,
+                cancel,
             )?;
+        }
+        if cancel() {
+            return Err(cancelled_err());
         }
         zip.finish().map_err(zip_err)?;
         pack_ms = pack_start.elapsed().as_millis();
@@ -562,13 +604,18 @@ fn copy_into_zip(
     from: &mut std::fs::File,
     to: &mut zip::ZipWriter<&mut std::fs::File>,
     name: &str,
+    file_bytes: u64,
     written: &mut u64,
     total: u64,
     on_progress: &mut dyn FnMut(&Progress),
+    cancel: &dyn Fn() -> bool,
 ) -> Result<(), AppError> {
     let mut buf = vec![0u8; COPY_CHUNK];
     let mut last = Instant::now();
     loop {
+        if cancel() {
+            return Err(cancelled_err());
+        }
         let n = from.read(&mut buf).map_err(|e| {
             AppError::io(messages::text("ui.runtime.backup.358", &[("name", name)]))
                 .with_detail(e.to_string())
@@ -586,6 +633,7 @@ fn copy_into_zip(
             on_progress(&Progress {
                 stage: Stage::Pack,
                 file: name.to_owned(),
+                file_bytes,
                 done: *written,
                 total,
             });
@@ -594,10 +642,16 @@ fn copy_into_zip(
     on_progress(&Progress {
         stage: Stage::Pack,
         file: name.to_owned(),
+        file_bytes,
         done: *written,
         total,
     });
     Ok(())
+}
+
+/// 用户中途取消：稳定错误码 `CANCELLED`，界面据此走中性「已取消」态而不是报失败。
+fn cancelled_err() -> AppError {
+    AppError::cancelled(messages::text("ui.runtime.backup.370", &[]))
 }
 
 /// **从一份备份恢复**：按 [`Scope`] 只动选中的那一块。
@@ -659,7 +713,18 @@ pub fn restore(
     scope: Scope,
     on_progress: &mut dyn FnMut(&Progress),
 ) -> Result<BackupSummary, AppError> {
-    restore_inner(internal, zip_path, scope, None, on_progress)
+    restore_inner(internal, zip_path, scope, None, on_progress, &|| false)
+}
+
+/// 可取消的 [`restore`]（同上，底层走同一套可回滚事务）。
+pub fn restore_cancellable(
+    internal: &Path,
+    zip_path: &Path,
+    scope: Scope,
+    on_progress: &mut dyn FnMut(&Progress),
+    cancel: &dyn Fn() -> bool,
+) -> Result<BackupSummary, AppError> {
+    restore_inner(internal, zip_path, scope, None, on_progress, cancel)
 }
 
 /// 按块恢复：三桶（设置 / 预设 / 执行记录）各自独立勾选，只解选中的那些。
@@ -672,13 +737,152 @@ pub fn restore_blocks(
     history: bool,
     on_progress: &mut dyn FnMut(&Progress),
 ) -> Result<BackupSummary, AppError> {
+    restore_blocks_cancellable(
+        internal,
+        zip_path,
+        settings,
+        presets,
+        history,
+        on_progress,
+        &|| false,
+    )
+}
+
+/// 可取消的 [`restore_blocks`]：取消 / 出错都回滚到恢复前的原样。
+pub fn restore_blocks_cancellable(
+    internal: &Path,
+    zip_path: &Path,
+    settings: bool,
+    presets: bool,
+    history: bool,
+    on_progress: &mut dyn FnMut(&Progress),
+    cancel: &dyn Fn() -> bool,
+) -> Result<BackupSummary, AppError> {
     restore_inner(
         internal,
         zip_path,
         Scope::All,
         Some((settings, presets, history)),
         on_progress,
+        cancel,
     )
+}
+
+/// 恢复的事务回滚位：动手前把这次要替换的受管目录 / 文件**改名挪走**（同分区 rename），
+/// 取消或出错时删掉这次新写的、把它们改名挪回来；成功后随临时目录一起删掉。
+///
+/// 回滚目录用 `tempfile` 建在内部根下（前缀 `.restore-rollback-`），不在任何受管清单里，
+/// 不会被备份扫描到；正常路径结束就随 `TempDir` 消失 —— 不留中间产物。
+struct RestoreRollback {
+    dir: Option<tempfile::TempDir>,
+    entries: Vec<RollbackEntry>,
+}
+
+struct RollbackEntry {
+    orig: PathBuf,
+    parked: Option<PathBuf>,
+    is_dir: bool,
+}
+
+impl RestoreRollback {
+    fn new(internal: &Path) -> Result<Self, AppError> {
+        std::fs::create_dir_all(internal).map_err(|e| {
+            AppError::io(messages::text(
+                "ui.runtime.backup.371",
+                &[("v1", &internal.display().to_string())],
+            ))
+            .with_detail(e.to_string())
+        })?;
+        let dir = tempfile::Builder::new()
+            .prefix(".restore-rollback-")
+            .tempdir_in(internal)
+            .map_err(|e| {
+                AppError::io(messages::text(
+                    "ui.runtime.backup.371",
+                    &[("v1", &internal.display().to_string())],
+                ))
+                .with_detail(e.to_string())
+            })?;
+        Ok(Self {
+            dir: Some(dir),
+            entries: Vec::new(),
+        })
+    }
+
+    /// 把 `orig` 挪进回滚目录（同分区 rename）；本来不存在就只记一笔"新建的"。
+    fn park(&mut self, orig: &Path, is_dir: bool) -> Result<(), AppError> {
+        let exists = if is_dir { orig.is_dir() } else { orig.is_file() };
+        let parked = if exists {
+            let dir = self
+                .dir
+                .as_ref()
+                .expect("rollback dir is alive until commit / rollback");
+            let slot = dir.path().join(format!("{}", self.entries.len()));
+            std::fs::rename(orig, &slot).map_err(|e| {
+                AppError::io(messages::text(
+                    "ui.runtime.backup.371",
+                    &[("v1", &orig.display().to_string())],
+                ))
+                .with_detail(e.to_string())
+            })?;
+            Some(slot)
+        } else {
+            None
+        };
+        self.entries.push(RollbackEntry {
+            orig: orig.to_path_buf(),
+            parked,
+            is_dir,
+        });
+        Ok(())
+    }
+
+    /// 回滚：删掉这次新写的受管路径，把挪走的原物改名放回原处。
+    /// 任何一步失败只记 warn 并把回滚目录留下来（不能把它删掉把旧数据一起丢了）。
+    fn rollback(mut self) {
+        let mut failed = false;
+        for e in self.entries.iter().rev() {
+            let removed = if e.is_dir {
+                if e.orig.is_dir() {
+                    std::fs::remove_dir_all(&e.orig).map(|_| ())
+                } else {
+                    Ok(())
+                }
+            } else if e.orig.is_file() {
+                std::fs::remove_file(&e.orig)
+            } else {
+                Ok(())
+            };
+            if let Err(err) = removed {
+                failed = true;
+                tracing::warn!(path = %e.orig.display(), error = %err, "恢复回滚：清不掉新写的那一份");
+            }
+            let Some(parked) = &e.parked else { continue };
+            if let Some(parent) = e.orig.parent() {
+                if let Err(err) = std::fs::create_dir_all(parent) {
+                    failed = true;
+                    tracing::warn!(path = %parent.display(), error = %err, "恢复回滚：建不回父目录");
+                    continue;
+                }
+            }
+            if let Err(err) = std::fs::rename(parked, &e.orig) {
+                failed = true;
+                tracing::warn!(
+                    from = %parked.display(),
+                    to = %e.orig.display(),
+                    error = %err,
+                    "恢复回滚：原物挪不回原位"
+                );
+            }
+        }
+        if failed {
+            if let Some(dir) = self.dir.take() {
+                let kept = dir.keep();
+                tracing::warn!(path = %kept.display(), "恢复回滚没有全部还原，原物留在该目录");
+            }
+        }
+        /* 成功回滚时 `dir` 仍归 self，离开作用域被 TempDir 删干净（空目录） */
+    }
 }
 
 fn restore_inner(
@@ -687,6 +891,7 @@ fn restore_inner(
     scope: Scope,
     blocks: Option<(bool, bool, bool)>,
     on_progress: &mut dyn FnMut(&Progress),
+    cancel: &dyn Fn() -> bool,
 ) -> Result<BackupSummary, AppError> {
     on_progress(&Progress::scanning());
     let file = std::fs::File::open(zip_path).map_err(|e| {
@@ -756,35 +961,31 @@ fn restore_inner(
         None => (take_settings, take_presets, take_history),
     };
 
-    /* ② 整棵换掉（"回到那一刻"的语义）：只换这一档管的那几棵 */
-    for d in MANAGED_DIRS {
-        let want = if PRESET_DIRS.contains(&d) {
-            take_presets
-        } else if d == HISTORY_DIR {
-            take_history
-        } else {
-            take_settings
-        };
-        if !want {
-            continue;
-        }
-        let at = internal.join(d);
-        if at.is_dir() {
-            std::fs::remove_dir_all(&at).map_err(|e| {
-                AppError::io(messages::text("ui.runtime.backup.363", &[("d", d)]))
-                    .with_detail(e.to_string())
-            })?;
-        }
-    }
-
     /*
-     * ③ 先数分母：**这一档**真正会解开的条目数。
+     * ② 只读清点：这一档真正会解开的条目数（进度分母），以及包里会覆盖的受管单文件。
      *
      * 不用说明书里的 `files` —— 那是全包的份数，按范围恢复时那条会永远走不满。
      * 这一趟只读 zip 头（名字 / 是不是目录），不解压、不进内存。
      */
+    let touched_dirs: Vec<&str> = MANAGED_DIRS
+        .iter()
+        .copied()
+        .filter(|d| {
+            if PRESET_DIRS.contains(d) {
+                take_presets
+            } else if *d == HISTORY_DIR {
+                take_history
+            } else {
+                take_settings
+            }
+        })
+        .collect();
     let mut total_files = 0u64;
+    let mut managed_files_in_archive: Vec<String> = Vec::new();
     for i in 0..archive.len() {
+        if cancel() {
+            return Err(cancelled_err());
+        }
         let entry = archive.by_index(i).map_err(zip_err)?;
         let name = entry.name();
         if name == INFO_FILE || entry.is_dir() {
@@ -792,47 +993,101 @@ fn restore_inner(
         }
         if wanted(name, take_presets, take_history, take_settings) {
             total_files += 1;
+            if take_settings && MANAGED_FILES.contains(&name) {
+                managed_files_in_archive.push(name.to_owned());
+            }
         }
+    }
+    if cancel() {
+        return Err(cancelled_err());
+    }
+
+    /*
+     * ③ 事务位：把要整棵换掉的受管目录、以及会被覆盖的受管单文件先改名挪进回滚目录
+     * （同分区 rename，不复制大文件）。之后取消或任一步出错都从这里恢复原样；
+     * 成功就随临时目录一起删掉。
+     */
+    let mut rollback = RestoreRollback::new(internal)?;
+    let parked = (|| -> Result<(), AppError> {
+        for d in &touched_dirs {
+            if cancel() {
+                return Err(cancelled_err());
+            }
+            rollback.park(&internal.join(d), true)?;
+        }
+        for f in &managed_files_in_archive {
+            if cancel() {
+                return Err(cancelled_err());
+            }
+            rollback.park(&internal.join(f), false)?;
+        }
+        Ok(())
+    })();
+    if let Err(e) = parked {
+        rollback.rollback();
+        return Err(e);
     }
 
     /* ④ 逐条解开（只解这一档管的那些；范围外一个都不碰） */
-    let mut count = 0usize;
-    let mut source_bytes = 0u64;
-    for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(zip_err)?;
-        let name = entry.name().to_owned();
-        if name == INFO_FILE || entry.is_dir() {
-            continue;
+    let extracted = (|| -> Result<(usize, u64), AppError> {
+        let mut count = 0usize;
+        let mut source_bytes = 0u64;
+        for i in 0..archive.len() {
+            if cancel() {
+                return Err(cancelled_err());
+            }
+            let mut entry = archive.by_index(i).map_err(zip_err)?;
+            let name = entry.name().to_owned();
+            if name == INFO_FILE || entry.is_dir() {
+                continue;
+            }
+            if !wanted(&name, take_presets, take_history, take_settings) {
+                continue;
+            }
+            let rel = safe_rel(&name)?;
+            let target = internal.join(rel);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    AppError::io(messages::text(
+                        "ui.runtime.backup.364",
+                        &[("v1", &parent.display().to_string())],
+                    ))
+                    .with_detail(e.to_string())
+                })?;
+            }
+            /* 备份里记着这一份的时间（老备份是 1980 哨兵 ⇒ `None`，那就按写入时刻） */
+            let modified = entry.last_modified().and_then(file_time);
+            let file_bytes = entry.size();
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).map_err(io_err)?;
+            /* 写盘仍走唯一出口；时间在 persist 之前钉上（见 `atomic_write_stamped`） */
+            atomic_write_stamped(&target, &bytes, modified)?;
+            source_bytes += bytes.len() as u64;
+            count += 1;
+            on_progress(&Progress {
+                stage: Stage::Pack,
+                file: rel.to_owned(),
+                file_bytes,
+                done: count as u64,
+                total: total_files,
+            });
         }
-        if !wanted(&name, take_presets, take_history, take_settings) {
-            continue;
+        if cancel() {
+            return Err(cancelled_err());
         }
-        let rel = safe_rel(&name)?;
-        let target = internal.join(rel);
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                AppError::io(messages::text(
-                    "ui.runtime.backup.364",
-                    &[("v1", &parent.display().to_string())],
-                ))
-                .with_detail(e.to_string())
-            })?;
+        Ok((count, source_bytes))
+    })();
+    let (count, source_bytes) = match extracted {
+        Ok(v) => {
+            /* 成功了：旧的那份随回滚目录一起删掉 */
+            drop(rollback);
+            v
         }
-        /* 备份里记着这一份的时间（老备份是 1980 哨兵 ⇒ `None`，那就按写入时刻） */
-        let modified = entry.last_modified().and_then(file_time);
-        let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).map_err(io_err)?;
-        /* 写盘仍走唯一出口；时间在 persist 之前钉上（见 `atomic_write_stamped`） */
-        atomic_write_stamped(&target, &bytes, modified)?;
-        source_bytes += bytes.len() as u64;
-        count += 1;
-        on_progress(&Progress {
-            stage: Stage::Pack,
-            file: rel.to_owned(),
-            done: count as u64,
-            total: total_files,
-        });
-    }
+        Err(e) => {
+            rollback.rollback();
+            return Err(e);
+        }
+    };
 
     Ok(BackupSummary {
         path: zip_path.display().to_string(),
@@ -1392,6 +1647,7 @@ mod tests {
             last.done, last.total,
             "最后一跳要走满（盘上那个包确实写完了）"
         );
+        assert!(last.file_bytes > 0, "当前这一份的大小要报出来");
     }
 
     /// 恢复也报进度：一条文件一跳，最后一条走满说明书里的份数
@@ -1422,6 +1678,7 @@ mod tests {
         let last = packed.last().expect("至少一份");
         assert_eq!(last.done, sum.files as u64);
         assert_eq!(last.total, sum.files as u64);
+        assert!(last.file_bytes > 0, "恢复也报当前这一份的大小");
     }
 
     /// 按块恢复：只勾执行记录，设置那份坏掉的 catalog 不动
@@ -1459,5 +1716,105 @@ mod tests {
         assert!(safe_rel("../../etc/passwd").is_err());
         assert!(safe_rel("/etc/passwd").is_err());
         assert!(safe_rel("user/presets-local/A1.toml").is_ok());
+    }
+
+    /// 备份中途取消：返回 `CANCELLED`，落点里**不留半截 zip 也不留临时文件**。
+    #[test]
+    fn a_cancelled_backup_leaves_nothing_behind() {
+        let d = tempfile::tempdir().unwrap();
+        let internal = d.path().join("appdata");
+        seed(&internal);
+        let out = d.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let err = create_cancellable(
+            &internal,
+            &out,
+            true,
+            true,
+            true,
+            &mut |p| {
+                if p.stage == Stage::Pack && p.done > 0 {
+                    cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            },
+            &|| cancel.load(std::sync::atomic::Ordering::SeqCst),
+        )
+        .expect_err("取消就该报错");
+        assert_eq!(err.code, crate::error::ErrorCode::Cancelled);
+
+        let leftovers: Vec<String> = std::fs::read_dir(&out)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "取消后不许留半截 zip 或临时文件：{leftovers:?}"
+        );
+    }
+
+    /// 恢复中途取消：**回滚到取消前的原样**（改坏 / 删掉 / 多加的都在），回滚目录也清掉。
+    #[test]
+    fn a_cancelled_restore_rolls_back_to_the_original_state() {
+        let d = tempfile::tempdir().unwrap();
+        let internal = d.path().join("appdata");
+        seed(&internal);
+        let zip_at = {
+            let out = d.path().join("out");
+            std::fs::create_dir_all(&out).unwrap();
+            create(&internal, &out, true, true, true, &mut |_| {})
+                .unwrap()
+                .path
+        };
+
+        /* 备份之后把现状改得和备份不一样：删一份、改坏一份、多加一份 */
+        std::fs::remove_file(internal.join("user/presets-local/A1 涂胶.toml")).unwrap();
+        atomic_write(&internal.join("catalog.json"), b"{\"catalogSchema\":9}").unwrap();
+        atomic_write(
+            &internal.join("user/presets-local/只有现在才有.toml"),
+            b"# keep\n",
+        )
+        .unwrap();
+
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let err = restore_blocks_cancellable(
+            &internal,
+            Path::new(&zip_at),
+            true,
+            true,
+            true,
+            &mut |p| {
+                if p.stage == Stage::Pack && p.done >= 1 {
+                    cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            },
+            &|| cancel.load(std::sync::atomic::Ordering::SeqCst),
+        )
+        .expect_err("取消就该报错");
+        assert_eq!(err.code, crate::error::ErrorCode::Cancelled);
+
+        assert_eq!(
+            std::fs::read_to_string(internal.join("catalog.json")).unwrap(),
+            "{\"catalogSchema\":9}",
+            "取消后 catalog 要回到恢复前那一份"
+        );
+        assert!(
+            internal.join("user/presets-local/只有现在才有.toml").is_file(),
+            "恢复前才有的那份不能被删掉"
+        );
+        assert!(
+            !internal.join("user/presets-local/A1 涂胶.toml").exists(),
+            "恢复前已经删掉的那份不能复活"
+        );
+        let leftovers: Vec<String> = std::fs::read_dir(&internal)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(".restore-rollback-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "回滚目录要清干净，不留中间产物：{leftovers:?}"
+        );
     }
 }

@@ -123,6 +123,7 @@
   "wiping.tower_rib_speed_value": 40.0,
   "wiping.tower_safe_z_offset": 0.7,
   "wiping.tower_smooth_transition": true,
+  "wiping.tower_speed_ramp": true,
   "wiping.tower_spiral_lift_speed": 90.0,
   "wiping.tower_style": "cross",
   "wiping.tower_travel_accel_floor": 10000.0,

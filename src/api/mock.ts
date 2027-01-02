@@ -3241,7 +3241,7 @@ export const mockApi: MkpApi = {
     JSON.parse(json) // 与真机同一条：不是合法 JSON 当场报错
     return `${destDir}/mkpse-param-order-demo.json`
   },
-  async importPersonalLayout(_path) {
+  async importPersonalLayout() {
     /* 假后端读不到盘上那份：按"导入后与当前一致"处理，流程照常走完 */
     return { ...mockPersonalLayout }
   },
@@ -3267,6 +3267,10 @@ export const mockApi: MkpApi = {
       'createBackup',
       t('mock.preview.noBackup'),
     )
+  },
+
+  async cancelBackup() {
+    /* 浏览器里没有真在跑的备份：取消是幂等的空动作 */
   },
 
   async inspectBackup() {

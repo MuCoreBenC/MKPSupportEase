@@ -896,8 +896,8 @@ export function usePresetData(importRevision = 0): PresetData {
         resolutions.map((r) => [`${r.assetKind}:${r.assetKey}`, r]),
       ),
       structureSignature: catalog.structureSignature ?? null,
-      clientRangeText: clientRangeTextOf(catalog),
-      clientPreviewRangeText: clientPreviewRangeTextOf(catalog),
+      clientRangeText: clientRangeTextOf(tr, catalog),
+      clientPreviewRangeText: clientPreviewRangeTextOf(tr, catalog),
       generatedAtByFile: catalog.generatedAtByFile ?? {},
       sourceUpdatedAt: catalog.sourceUpdatedAt ?? null,
       sourceUpdatedCommit: catalog.sourceUpdatedCommit ?? null,
@@ -911,7 +911,7 @@ export function usePresetData(importRevision = 0): PresetData {
       stale: staleList,
       localUids: localList.map((p) => p.uid),
     }
-  }, [])
+  }, [tr])
 
   /*
    * **「读一遍 + 写快照」的唯一出口，带代次守卫（后发者优先）**。

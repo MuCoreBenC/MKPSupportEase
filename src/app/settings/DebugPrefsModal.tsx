@@ -9,7 +9,7 @@ import { Switch } from '../../components/switch'
 import { Tip } from '../../components/tooltip'
 import { useModalHeadSlot } from '../../components/modal/modalHeadSlot'
 import { Btn } from '../ui/Controls'
-import { useT } from '../../i18n'
+import { useT, type Tr } from '../../i18n'
 import { api, errorText } from '../../api'
 import { DWELL_DEFAULT_SEC, usePostprocPrefs } from '../state/usePostprocPrefs'
 import type { DebugAnchorMachine, DebugAnchorRow, ResolvedPostprocPrefs } from '../../api/contract'
@@ -54,7 +54,7 @@ export default function DebugPrefsModal({ open, onClose }: { open: boolean; onCl
   if (!open && snapshot.current !== null) snapshot.current = null
 
   /* 高级模式那段代码的毛病（空 = 没问题）：只认 G / M / L / 注释 / 空行 */
-  const codeIssue = r.debugCustomGcode === null ? null : firstBadLine(r.debugCustomGcode)
+  const codeIssue = r.debugCustomGcode === null ? null : firstBadLine(tr, r.debugCustomGcode)
 
   const on = r.debugModeEnabled
   const yOn = on && r.debugMoveY
@@ -817,12 +817,12 @@ const RESET_PATCH = {
  * 手抖多打的字）会在产物里变成一行没人认的垃圾，BBS 打开时那一行被忽略，
  * 作者看到的是"动作没执行"，比直接拦下来难查得多。
  */
-function firstBadLine(text: string): string | null {
+function firstBadLine(tr: Tr, text: string): string | null {
   const lines = text.split('\n')
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i].trim()
     if (t === '' || t.startsWith(';')) continue
-    if (!/^[GML]/i.test(t)) return `第 ${i + 1} 行不认识：${t.slice(0, 24)}`
+    if (!/^[GML]/i.test(t)) return tr('settings.debug.lineUnknown', { n: i + 1, text: t.slice(0, 24) })
   }
   return null
 }

@@ -320,6 +320,7 @@ export const bridgeApi: MkpApi = {
       'create_backup',
       withTick({ destDir, includeSettings, includePresets, includeHistory }, onTick),
     ),
+  cancelBackup: () => call('cancelBackup', 'cancel_backup'),
   inspectBackup: (zipPath) => call('inspectBackup', 'inspect_backup', { zipPath }),
   restoreBackup: (zipPath, scope, onTick) =>
     call('restoreBackup', 'restore_backup', withTick({ zipPath, scope }, onTick)),

@@ -291,14 +291,35 @@
   gap: 8px;
 }
 
+/* 进度上面那一行：左边是阶段与百分比，右边是大小 / 文件数（贴右） */
+.stageRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
 .stage {
   margin: 0;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   font-size: var(--fs-label);
   line-height: 1.5;
   color: var(--text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.stageMeta {
+  flex: none;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--text-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 成了：这一行换成强调色 */
@@ -329,16 +350,32 @@
   transition: width 0.16s ease;
 }
 
-/* 细那一行：正在处理哪一份（等宽、可拖选 —— 排查时有人会想抄它） */
+/* 细那一行：左边正在处理哪一份（省略号），右边是该文件大小（等宽、可拖选） */
 .detail {
   margin: -2px 0 0;
-  overflow: hidden;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
   font-family: ui-monospace, Consolas, monospace;
   font-size: var(--fs-label);
   line-height: 1.5;
   color: var(--text-3);
-  text-overflow: ellipsis;
-  white-space: nowrap;
   user-select: text;
   -webkit-user-select: text;
+}
+
+.detailFile {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detailSize {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }

@@ -257,6 +257,13 @@ pub struct TowerIr {
     /// 关闭回塔后的塔上擦嘴（`wiping.tower_wipe_enabled = false`）。旧 IR 缺键 = 开。
     #[serde(default)]
     pub tower_wipe_disabled: bool,
+    /// 切片器式塔换笔密打块提速开关（`wiping.tower_speed_ramp`）。旧 IR 缺键 = 开。
+    #[serde(default = "default_tower_speed_ramp")]
+    pub tower_speed_ramp: bool,
+}
+
+fn default_tower_speed_ramp() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]

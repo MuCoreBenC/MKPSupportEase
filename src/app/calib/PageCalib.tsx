@@ -38,7 +38,7 @@ import { localizeTutorial, tutorialById, tutorialFigures, type TutorialViewDef }
 import { HeadNote, Modal } from '../../components/modal'
 import { api, uiErrorOf } from '../../api'
 import type { CalibModel, UiError } from '../../api'
-import { useLocale, useT, type StringKey } from '../../i18n'
+import { useLocale, useT, type StringKey, type Tr } from '../../i18n'
 import {
   activeForSelection,
   localActiveForSelection,
@@ -84,7 +84,8 @@ import s from './PageCalib.module.css'
  * 真值（`useIsDark()` = 用户那一档 + 系统深浅），不能只靠 `<html data-theme>`。
  */
 /* ★ 这两个是**生成器里的键**（`THEMES['浅色' | '深色']`），不是界面上给人看的字 ——
-   它必须原样是中文，换语言也不能动。界面上的说法另走 `calib.theme.*`。 */
+  它必须原样是中文，换语言也不能动。界面上的说法另走 `calib.theme.*`。 */
+// eslint-disable-next-line no-restricted-syntax -- 生成器主题键，必须与 src/calib/*.generated.ts 的键逐字一致
 const PLATE_THEME_OF = { dark: '深色', light: '浅色' } as { dark: string; light: string }
 
 type Step = 'z' | 'xy' | 'models'
@@ -127,36 +128,36 @@ const TEST_MODEL_TUTORIAL_ID = 'test-model'
 const POSTPROC_TUTORIAL_ID = 'postproc'
 const VISION_TUTORIAL_ID = 'vision-calib'
 
-/** 旧目录 / 还没同步时后处理脚本教程退回的纯文字版（与 tutorials.toml 同内容） */
-const POSTPROC_TUTORIAL_FALLBACK: TutorialViewDef = {
-  title: '后处理脚本怎么填',
-  lead: '切片软件不会自己跑后处理，要在这个框里填一次命令；第一次校准按下面顺序走。',
+/** 旧目录 / 还没同步时后处理脚本教程退回的纯文字版（与 tutorials.toml 同内容，四语键同源） */
+const postprocTutorialFallback = (tr: Tr): TutorialViewDef => ({
+  title: tr('calib.guidePostproc.title'),
+  lead: tr('calib.guidePostproc.lead'),
   steps: [
-    { text: '回本软件点「复制脚本」' },
-    { text: '切片软件里切到「工艺」，点「高级」，参数列表切到「其他」' },
-    { text: '找到「后处理脚本」，把命令粘进去' },
-    { text: '点「切片单盘」切片，再回到 MKP 点「先打印，再校准」' },
+    { text: tr('calib.guidePostproc.step1') },
+    { text: tr('calib.guidePostproc.step2') },
+    { text: tr('calib.guidePostproc.step3') },
+    { text: tr('calib.guidePostproc.step4') },
   ],
   profilesVisible: true,
   pages: [],
-}
+})
 
-/** 旧目录 / 还没同步时视觉粗校准退回的纯文字版教程（与 `tutorials.toml` 同内容） */
-const VISION_TUTORIAL_FALLBACK: TutorialViewDef = {
-  title: 'XY 笔尖视觉粗校准怎么用',
-  lead: '只打一块「粗略校准」板，多角度拍照导进来，让软件量出笔尖相对板子的偏移。',
+/** 旧目录 / 还没同步时视觉粗校准退回的纯文字版教程（与 `tutorials.toml` 同内容，四语键同源） */
+const visionTutorialFallback = (tr: Tr): TutorialViewDef => ({
+  title: tr('calib.guideVision.title'),
+  lead: tr('calib.guideVision.lead'),
   steps: [
-    { text: '在切片软件里只打印「粗略校准」这一盘（校准板）即可。' },
-    { text: '打完后按打印机屏幕的「居中」；喷嘴还热，可能要等一会降温。' },
-    { text: '居中后按 Z 降低一点，再用手把笔尖轻轻拨下去，让它伸出来。' },
-    { text: '按住时笔尖可能一直在漏胶水：趁机从多个角度拍几张不同的照片（拍清四角和中心孔、板子对齐机器），传到电脑上。' },
-    { text: '回到这个窗口点「导入照片」把图片导进去，等软件识别出校准板。' },
-    { text: '点「点击放大预览」，用手点选笔尖的位置，再点「测量偏移」，确认建议补偿后「保存偏移」。' },
+    { text: tr('calib.guideVision.step1') },
+    { text: tr('calib.guideVision.step2') },
+    { text: tr('calib.guideVision.step3') },
+    { text: tr('calib.guideVision.step4') },
+    { text: tr('calib.guideVision.step5') },
+    { text: tr('calib.guideVision.step6') },
   ],
-  note: '这套校准很不准确，只是粗略校准：适合自己改的模型（比如朱雀这类没有提供参考偏移值的）先取个大概；用正常机型时开发者已给参考偏移值，在上面微调就够了。',
+  note: tr('calib.guideVision.note'),
   profilesVisible: true,
   pages: [],
-}
+})
 
 /**
  * 开发台「打开模型 · 校验码对不上」那一格的对照样例（只摆出来给看，不动真缓存）。
@@ -239,7 +240,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
     tutorialWhich === 'postproc'
       ? postprocTutorial !== null && postprocTutorialView !== null
         ? postprocTutorialView
-        : POSTPROC_TUTORIAL_FALLBACK
+        : postprocTutorialFallback(tr)
       : testTutorialForModal
   const modalFigures =
     tutorialWhich === 'postproc'
@@ -266,7 +267,7 @@ export default function PageCalib({ initialStep }: PageCalibProps) {
   const visionTutorialForModal: TutorialViewDef =
     visionTutorial !== null && visionTutorialView !== null
       ? visionTutorialView
-      : VISION_TUTORIAL_FALLBACK
+      : visionTutorialFallback(tr)
   const visionTutorialFigures =
     visionTutorial !== null && visionTutorialView !== null
       ? tutorialFigures(

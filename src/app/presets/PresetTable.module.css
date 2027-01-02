@@ -1535,6 +1535,16 @@ button.unsavedTag:focus-visible {
   line-height: 1.5;
 }
 
+/* 同名两份：展开详情里的「来源地址 / 分支」两行只把字改成绿色，不加底色（与未保存的琥珀色区分） */
+.dRowSame .dKey,
+.dRowSame .dVal {
+  color: var(--accent-deep);
+}
+
+.dRowSame .dVal {
+  font-weight: 600;
+}
+
 /*
  * 键宽**定死、且不许换行**（2026-10-27 作者："字段不要换行，就一行显示完整名字"）：
  * 56px 放不下「配方版本时间」那种六字键，一换行就把那一行撑成两倍高，

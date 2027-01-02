@@ -39,6 +39,6 @@ export const ImportContext = createContext<ImportEntry | null>(null)
 /** 消费者（预设页是第一个）从这儿拿入口；没套 provider 是接线错误，直接报 */
 export function useFileImport(): ImportEntry {
   const entry = useContext(ImportContext)
-  if (entry === null) throw new Error('useFileImport 要在 FileImportProvider 里用')
+  if (entry === null) throw new Error('useFileImport must be used within FileImportProvider')
   return entry
 }

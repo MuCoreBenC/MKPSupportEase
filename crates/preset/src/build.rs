@@ -249,6 +249,7 @@ pub fn build(
     ir.tower.tower_style = normalize_tower_style(&cfg.wiping.tower_style).to_string();
     ir.tower.cross_random_start = cfg.wiping.tower_cross_random_start;
     ir.tower.tower_wipe_disabled = !cfg.wiping.tower_wipe_enabled;
+    ir.tower.tower_speed_ramp = cfg.wiping.tower_speed_ramp;
     ir.tower.first_layer_flow = cfg.wiping.tower_first_layer_flow;
     if ir.tower.first_layer_flow == 0.0 {
         ir.tower.first_layer_flow = reg_float(&defaults, "TowerFirstLayerFlow", 1.0);
@@ -1614,18 +1615,23 @@ mod tests {
     #[test]
     fn tower_style_and_wipe_switch_map_to_ir() {
         let mut cfg = minimal_cfg();
+        cfg.wiping.tower_wipe_enabled = true;
+        cfg.wiping.tower_speed_ramp = true;
         let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
         assert_eq!(ir.tower.tower_style, "cross");
         assert!(!ir.tower.cross_random_start);
         assert!(!ir.tower.tower_wipe_disabled);
+        assert!(ir.tower.tower_speed_ramp);
 
         cfg.wiping.tower_style = "slicer".into();
         cfg.wiping.tower_cross_random_start = true;
         cfg.wiping.tower_wipe_enabled = false;
+        cfg.wiping.tower_speed_ramp = false;
         let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();
         assert_eq!(ir.tower.tower_style, "slicer");
         assert!(ir.tower.cross_random_start);
         assert!(ir.tower.tower_wipe_disabled);
+        assert!(!ir.tower.tower_speed_ramp);
 
         cfg.wiping.tower_style = "bogus".into();
         let ir = build(&cfg, None, CalibrationExecMode::Fallback).unwrap();

@@ -2,7 +2,7 @@
 # variant: fast260326
 # preset_tag: unpublished
 # schema_version: 2
-# generated_at: 2027-01-02T12:30:57+08:00
+# generated_at: 2027-01-02T15:55:56+08:00
 
 [toolhead]
 # 落笔 G-code
@@ -148,6 +148,7 @@ tower_rib_speed = "follow" # 斜肋打印速度模式
 tower_rib_speed_value = 40 # 斜肋自定义打印速度
 tower_safe_z_offset = 0.7 # 塔安全Z偏移(0.3~5.0mm)
 tower_smooth_transition = true # 塔片层高平滑过渡
+tower_speed_ramp = true # 换笔密打提速(开关)
 tower_spiral_lift_speed = 90 # 离塔螺旋速度(mm/s)
 tower_style = "cross" # 擦料塔塔片样式
 tower_travel_accel_floor = 10000 # 离塔横跨加速度下限(mm/s²)

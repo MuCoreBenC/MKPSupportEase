@@ -122,6 +122,7 @@ export function FileImportProvider({ children }: { children: ReactNode }) {
     setModal({
       rows: [
         {
+          // eslint-disable-next-line no-restricted-syntax -- 开发台演示数据：路径是编出来的内容，不是文案
           source: '/（开发台）A1_MINI-fast.toml',
           fileName: 'A1_MINI-fast.toml',
           name: 'A1_MINI-fast.toml',
@@ -142,7 +143,9 @@ export function FileImportProvider({ children }: { children: ReactNode }) {
           path: 'presets-local/A1_MINI-fast.toml',
         }),
         msg('import.line.done', {
+          // eslint-disable-next-line no-restricted-syntax -- 开发台演示数据：文件名是编出来的内容，不是文案
           name: 'A1_涂胶.toml',
+          // eslint-disable-next-line no-restricted-syntax -- 开发台演示数据：路径是编出来的内容，不是文案
           path: 'presets-local/A1_涂胶.toml',
         }),
       ],
@@ -381,7 +384,11 @@ export function FileImportProvider({ children }: { children: ReactNode }) {
       e.preventDefault()
       setDragging(false)
       const files = [...(e.dataTransfer?.files ?? [])]
-      if (files.length > 0) void importPaths(files.map((f) => `/（拖入）/${f.name}`))
+      if (files.length > 0)
+        void importPaths(
+          // eslint-disable-next-line no-restricted-syntax -- 假路径标记（/（拖入）/…）：浏览器演示认文件名用的前缀，不是文案
+          files.map((f) => `/（拖入）/${f.name}`),
+        )
     }
     window.addEventListener('dragover', onOver)
     window.addEventListener('dragleave', onLeave)

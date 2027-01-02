@@ -20,6 +20,7 @@
 use postprocess::diag::messages;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -27,6 +28,29 @@ use tauri::{AppHandle, Manager};
 
 use crate::error::AppError;
 use crate::runtime::backup::{BackupSummary, Progress, Stage};
+
+/// 备份 / 恢复的取消开关（进程内一把：界面同一时刻只会跑一趟）。
+static BACKUP_CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// 界面那颗「取消」：只置位；正在跑的那一趟在下一个块 / 条目边界收手。
+/// 取消是协作式的，落盘仍走原子路径（备份不留半截 zip，恢复回滚到原样）。
+#[tauri::command]
+pub fn cancel_backup() -> Result<(), AppError> {
+    crate::ipc::traced("cancelBackup", |_| {
+        BACKUP_CANCEL.store(true, Ordering::SeqCst);
+        Ok(())
+    })
+}
+
+/// 一趟开始前把取消位复位（放在进入线程池之前：避免吞掉刚点下的取消）。
+fn reset_cancel() {
+    BACKUP_CANCEL.store(false, Ordering::SeqCst);
+}
+
+/// 把进程内取消位交给 runtime 的协作式检查。
+fn cancel_flag() -> bool {
+    BACKUP_CANCEL.load(Ordering::SeqCst)
+}
 
 /// 一次备份 / 恢复的水位（走 Channel 送回**这一次调用**，不是全局广播）。
 ///
@@ -39,6 +63,8 @@ pub struct BackupTick {
     pub stage: String,
     /// 正在处理的那一份（清点阶段是空串）
     pub file: String,
+    /// 当前这一份的大小（字节；备份 = 压缩前源文件大小，恢复 = zip 条目解压后大小）
+    pub file_bytes: u64,
     pub done: u64,
     pub total: u64,
 }
@@ -53,6 +79,7 @@ fn send_tick(on_tick: &Channel<BackupTick>, at: &Progress) {
         }
         .to_owned(),
         file: at.file.clone(),
+        file_bytes: at.file_bytes,
         done: at.done,
         total: at.total,
     }) {
@@ -81,6 +108,7 @@ pub async fn create_backup(
     include_history: bool,
     on_tick: Channel<BackupTick>,
 ) -> Result<BackupSummary, AppError> {
+    reset_cancel();
     let task = tauri::async_runtime::spawn_blocking(move || {
         crate::ipc::traced("createBackup", |_| {
             let internal = crate::fsx::paths::internal_root(&app)?;
@@ -98,13 +126,14 @@ pub async fn create_backup(
                 )));
             }
             let mut forward = |at: &Progress| send_tick(&on_tick, at);
-            let sum = crate::runtime::backup::create(
+            let sum = crate::runtime::backup::create_cancellable(
                 &internal,
                 dest,
                 include_settings,
                 include_presets,
                 include_history,
                 &mut forward,
+                &cancel_flag,
             )?;
             tracing::info!(
                 path = %sum.path,
@@ -137,6 +166,7 @@ pub async fn restore_backup(
     scope: String,
     on_tick: Channel<BackupTick>,
 ) -> Result<BackupSummary, AppError> {
+    reset_cancel();
     let task = tauri::async_runtime::spawn_blocking(move || {
         crate::ipc::traced("restoreBackup", |_| {
             let internal = crate::fsx::paths::internal_root(&app)?;
@@ -159,7 +189,13 @@ pub async fn restore_backup(
                 }
             };
             let mut forward = |tick: &Progress| send_tick(&on_tick, tick);
-            let sum = crate::runtime::backup::restore(&internal, at, scope, &mut forward)?;
+            let sum = crate::runtime::backup::restore_cancellable(
+                &internal,
+                at,
+                scope,
+                &mut forward,
+                &cancel_flag,
+            )?;
             tracing::info!(
                 path = %sum.path,
                 files = sum.files,
@@ -185,6 +221,7 @@ pub async fn restore_backup_blocks(
     include_history: bool,
     on_tick: Channel<BackupTick>,
 ) -> Result<BackupSummary, AppError> {
+    reset_cancel();
     let task = tauri::async_runtime::spawn_blocking(move || {
         crate::ipc::traced("restoreBackupBlocks", |_| {
             let internal = crate::fsx::paths::internal_root(&app)?;
@@ -196,13 +233,14 @@ pub async fn restore_backup_blocks(
                 )));
             }
             let mut forward = |tick: &Progress| send_tick(&on_tick, tick);
-            let sum = crate::runtime::backup::restore_blocks(
+            let sum = crate::runtime::backup::restore_blocks_cancellable(
                 &internal,
                 at,
                 include_settings,
                 include_presets,
                 include_history,
                 &mut forward,
+                &cancel_flag,
             )?;
             tracing::info!(
                 path = %sum.path,

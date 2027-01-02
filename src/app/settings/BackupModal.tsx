@@ -37,11 +37,12 @@ import { useEffect, useState } from 'react'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 
 import {
-  api,
-  errorText,
-  type BackupInfo,
-  type BackupSummary,
-  type BackupTick,
+ api,
+ errorText,
+ isAppError,
+ type BackupInfo,
+ type BackupSummary,
+ type BackupTick,
 } from '../../api'
 import { HeadNote, Modal, PageToggle } from '../../components/modal'
 import AutoHeight from '../../components/motion/AutoHeight'
@@ -139,6 +140,10 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
   const [restorePresets, setRestorePresets] = useState(true)
   const [restoreHistory, setRestoreHistory] = useState(true)
   const [busy, setBusy] = useState(false)
+  /** 已经点过「取消」、等后端在下一个块 / 条目边界收手（按钮变「正在取消…」防连点） */
+  const [cancelling, setCancelling] = useState(false)
+  /** 中性回执：这一趟是用户自己取消的，不是失败 */
+  const [cancelled, setCancelled] = useState(false)
   /** 最近一跳（见文件头「进度怎么读」） */
   const [tick, setTick] = useState<BackupTick | null>(null)
   /** 后端原话走标题右边那一格 —— 只放失败 */
@@ -159,6 +164,8 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
     setRestorePresets(true)
     setRestoreHistory(true)
     setBusy(false)
+    setCancelling(false)
+    setCancelled(false)
     setTick(null)
     setFail(null)
     setDone(null)
@@ -188,6 +195,8 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
   const switchMode = (next: Mode) => {
     if (busy || next === mode) return
     setMode(next)
+    setCancelling(false)
+    setCancelled(false)
     setTick(null)
     setFail(null)
     setDone(null)
@@ -248,20 +257,38 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
     )
   }
 
+  /** 跑着的时候点「取消」：只置取消开关，真正的收手与回滚由后端在边界上做 */
+  const cancelRun = () => {
+    if (!busy || cancelling) return
+    setCancelling(true)
+    api.cancelBackup().catch(() => {
+      setCancelling(false)
+    })
+  }
+
   const startBackup = () => {
     if (busy || dir === null) return
     setBusy(true)
+    setCancelling(false)
+    setCancelled(false)
     setFail(null)
     setDone(null)
     setTick(null)
     api.createBackup(dir, includeSettings, includePresets, includeHistory, (t) => setTick(t)).then(
       (sum) => {
         setBusy(false)
+        setCancelling(false)
         setDone(sum)
       },
       (e: unknown) => {
         setBusy(false)
+        setCancelling(false)
         setTick(null)
+        if (isAppError(e) && e.code === 'CANCELLED') {
+          setCancelled(true)
+          setFail(null)
+          return
+        }
         setFail(msg('settings.backupModal.failed', { detail: errorText(e) }))
       },
     )
@@ -270,19 +297,28 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
   const confirmRestore = () => {
     if (busy || zip === null || info === null) return
     setBusy(true)
+    setCancelling(false)
+    setCancelled(false)
     setFail(null)
     setDone(null)
     setTick(null)
     api.restoreBackupBlocks(zip, restoreSettings, restorePresets, restoreHistory, (t) => setTick(t)).then(
       (sum) => {
         setBusy(false)
+        setCancelling(false)
         setDone(sum)
         /* 盘上的数据换过了，内存里的都不算数 ⇒ 整窗重载 */
         window.setTimeout(() => window.location.reload(), RELOAD_MS)
       },
       (e: unknown) => {
         setBusy(false)
+        setCancelling(false)
         setTick(null)
+        if (isAppError(e) && e.code === 'CANCELLED') {
+          setCancelled(true)
+          setFail(null)
+          return
+        }
         setFail(msg('settings.restoreModal.failed', { detail: errorText(e) }))
       },
     )
@@ -318,9 +354,22 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
             size: sizeText(done.bytes),
           })
         : tr('settings.restoreModal.done')
-      : tick?.stage === 'pack'
-        ? `${tr(backup ? 'settings.backupModal.pack' : 'settings.restoreModal.pack')} · ${pct ?? 0}%`
-        : tr(backup ? 'settings.backupModal.scan' : 'settings.restoreModal.scan')
+      : cancelled
+        ? tr(backup ? 'settings.backupModal.cancelled' : 'settings.restoreModal.cancelled')
+        : tick?.stage === 'pack'
+          ? `${tr(backup ? 'settings.backupModal.pack' : 'settings.restoreModal.pack')} · ${pct ?? 0}%`
+          : tr(backup ? 'settings.backupModal.scan' : 'settings.restoreModal.scan')
+
+  /**
+   * 进度行右边那一格：备份 = 压缩前已处理 / 总大小（`done`/`total` 本来就是源文件字节），
+   * 恢复 = 已处理 / 总文件数（恢复的单位是文件条数，不混用字节）。
+   */
+  const progressInfo =
+    busy && tick !== null && tick.stage === 'pack' && tick.total > 0
+      ? backup
+        ? `${sizeText(tick.done)} / ${sizeText(tick.total)}`
+        : tr('settings.restoreModal.fileCount', { done: tick.done, total: tick.total })
+      : null
 
   /** 路径胶囊里那一串：备份 = 落点文件夹（打完后是那个 zip）；恢复 = 挑好的那份 */
   const shownPath = backup ? (done !== null ? done.path : (dir ?? '')) : (zip ?? '')
@@ -349,15 +398,25 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
   )
 
   /*
-   * 进度那一块：**有才出现**（跑着 / 成了），不再拿空白行占位。
+   * 进度那一块：**有才出现**（跑着 / 成了 / 已取消），不再拿空白行占位。
    * 条只在"知道分母、且真在搬"时画；当前文件那一行只在跑着时画。
    */
   const progress =
-    busy || done !== null ? (
+    busy || done !== null || cancelled ? (
       <div className={s.progress}>
-        <p className={s.stage} data-done={done !== null}>
-          {stageLine}
-        </p>
+        <div className={s.stageRow}>
+          <p className={s.stage} data-done={done !== null}>
+            {stageLine}
+          </p>
+          {progressInfo !== null && (
+            <span
+              className={s.stageMeta}
+              data-tip={backup ? tr('settings.backupModal.sizeTip') : undefined}
+            >
+              {progressInfo}
+            </span>
+          )}
+        </div>
         {busy && pct !== null && (
           <div
             className={s.bar}
@@ -370,9 +429,12 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
           </div>
         )}
         {busy && tick !== null && tick.file !== '' && (
-          <p className={s.detail} data-tip={tick.file}>
-            {tick.file}
-          </p>
+          <div className={s.detail} data-tip={tick.file}>
+            <span className={s.detailFile}>{tick.file}</span>
+            {tick.fileBytes > 0 && (
+              <span className={s.detailSize}>{sizeText(tick.fileBytes)}</span>
+            )}
+          </div>
         )}
       </div>
     ) : null
@@ -414,8 +476,14 @@ export default function BackupModal({ open, host = null, onClose }: BackupModalP
                 />
               </span>
             )}
-            <Btn onClick={onClose} disabled={busy}>
-              {tr(backup ? 'settings.backupModal.cancel' : 'settings.restoreModal.cancel')}
+            <Btn onClick={busy ? cancelRun : onClose} disabled={cancelling}>
+              {cancelling
+                ? tr(
+                    backup
+                      ? 'settings.backupModal.cancelling'
+                      : 'settings.restoreModal.cancelling',
+                  )
+                : tr(backup ? 'settings.backupModal.cancel' : 'settings.restoreModal.cancel')}
             </Btn>
             {backup ? (
               <Btn

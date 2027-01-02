@@ -1222,7 +1222,7 @@ export default function PresetTable({
                 (isPreviewClient(clientIdentity.buildKind, appVersion) && clientPreviewRangeText
                   ? clientPreviewRangeText
                   : null) ??
-                rangeText(snapshot) ??
+                rangeText(tr, snapshot) ??
                 clientRangeText ??
                 null
               const releaseRangeRow = !hasLocalCompatSituation(situation) ? null : (
@@ -2159,29 +2159,35 @@ export default function PresetTable({
                                 row.provenanceKind !== 'copy' &&
                                 row.provenanceKind !== 'import' && (
                                   <>
-                                    <div className={s.dRow}>
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.key.sourceAddress')}
-                                      </span>
-                                      <span
-                                        className={`${s.dVal} ${s.dMono}`}
-                                        title={origin.full ?? undefined}
-                                      >
-                                        {sourceLabelOf(origin.full) ?? origin.full}
-                                      </span>
-                                    </div>
-                                    <div className={s.dRow}>
-                                      <span className={s.dKey}>
-                                        {tr('presets.table.detail.key.branch')}
-                                      </span>
-                                      <span
-                                        className={s.dVal}
-                                        title={identityRefOf(origin.full) ?? undefined}
-                                      >
-                                        {shortBranchOf(identityRefOf(origin.full)) ??
-                                          tr('presets.table.detail.branch.none')}
-                                      </span>
-                                    </div>
+                                   <div
+                                     className={`${s.dRow}${row.duplicateName === true ? ` ${s.dRowSame}` : ''}`}
+                                     data-same-name={row.duplicateName === true ? 'true' : undefined}
+                                   >
+                                     <span className={s.dKey}>
+                                       {tr('presets.table.detail.key.sourceAddress')}
+                                     </span>
+                                     <span
+                                       className={`${s.dVal} ${s.dMono}`}
+                                       title={origin.full ?? undefined}
+                                     >
+                                       {sourceLabelOf(origin.full) ?? origin.full}
+                                     </span>
+                                   </div>
+                                   <div
+                                     className={`${s.dRow}${row.duplicateName === true ? ` ${s.dRowSame}` : ''}`}
+                                     data-same-name={row.duplicateName === true ? 'true' : undefined}
+                                   >
+                                     <span className={s.dKey}>
+                                       {tr('presets.table.detail.key.branch')}
+                                     </span>
+                                     <span
+                                       className={s.dVal}
+                                       title={identityRefOf(origin.full) ?? undefined}
+                                     >
+                                       {shortBranchOf(identityRefOf(origin.full)) ??
+                                         tr('presets.table.detail.branch.none')}
+                                     </span>
+                                   </div>
                                   </>
                                 )}
 

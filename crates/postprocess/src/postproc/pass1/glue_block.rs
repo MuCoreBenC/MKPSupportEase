@@ -1899,25 +1899,34 @@ pub(crate) fn emit_glue_block(
     sink.push_str(&marks::end("swap"));
 
     if ir_data.tower.use_towers {
-        let tower_bbox = crate::postproc::tower::calculate_tower_bbox(
-            &ir_data.wiping.outer_structure,
-            ir_data.sheath.base_expand,
-            ir_data.rib.extra_length,
-            ir_data.rib.width,
-            stats.max_z_height,
-            ir_data.machine.nozzle_diameter,
-            ir_data.machine.first_layer_height,
-        );
-        let offset_result = crate::postproc::offset::process_gcode_offset(
-            "G1 X20 Y10.19",
-            PathFact::tower_move(),
-            ir_data.wiping.wiper_x - tower_bbox.min_x,
-            ir_data.wiping.wiper_y - tower_bbox.min_y,
-            current_layer_height + 3.0,
-            crate::gcode::OffsetMode::Normal,
-            ir_data,
-        )?;
-        sink.push_str(&offset_result);
+        /* 切片器式塔：收笔后的落点由 pass2 移到下一片塔片真实起笔角并补料，
+         * 这里不再先写固定南中锚点（否则会多一次南中落点）。 */
+        let slicer_style = ir_data
+            .tower
+            .tower_style
+            .trim()
+            .eq_ignore_ascii_case("slicer");
+        if !slicer_style {
+            let tower_bbox = crate::postproc::tower::calculate_tower_bbox(
+                &ir_data.wiping.outer_structure,
+                ir_data.sheath.base_expand,
+                ir_data.rib.extra_length,
+                ir_data.rib.width,
+                stats.max_z_height,
+                ir_data.machine.nozzle_diameter,
+                ir_data.machine.first_layer_height,
+            );
+            let offset_result = crate::postproc::offset::process_gcode_offset(
+                "G1 X20 Y10.19",
+                PathFact::tower_move(),
+                ir_data.wiping.wiper_x - tower_bbox.min_x,
+                ir_data.wiping.wiper_y - tower_bbox.min_y,
+                current_layer_height + 3.0,
+                crate::gcode::OffsetMode::Normal,
+                ir_data,
+            )?;
+            sink.push_str(&offset_result);
+        }
         sink.push_str(";Prepare for next tower");
         if ir_data.wiping.nozzle_cooling {
             /* 有涂胶后等待时不用等喷嘴降到换笔温度：等待期间它会自然降温。 */

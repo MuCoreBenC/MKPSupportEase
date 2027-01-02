@@ -313,6 +313,9 @@ struct CachedLine {
     raw_line: String,
     /// 模板行语义锚点（换笔后首片 `;MoreExtrusion` 的落点）；切片器式模板全为 `None`。
     more_extrude_anchor: tower::TemplateAnchor,
+    /// 切片器式密打行的速度档位（`RAMP_F <i>`）：由 pass2 按 BBS WipeSpeedMap 写 F。
+    is_speed_ramp: bool,
+    ramp_index: usize,
 }
 
 /// 按 `; Z_HEIGHT:` 分批，取出每层**切片器自己写过的**那个 Z 字面量。
@@ -719,7 +722,10 @@ fn precompute_cached_lines(
     for tpl in template_lines {
         let tpl_line = &tpl.text;
         let mut cl = CachedLine::default();
-        if tpl_line.contains("G1 F9600C") {
+        if let Some(rest) = tpl_line.strip_prefix("RAMP_F ") {
+            cl.is_speed_ramp = true;
+            cl.ramp_index = rest.trim().parse().unwrap_or(0);
+        } else if tpl_line.contains("G1 F9600C") {
             cl.is_g1_f9600c = true;
         } else if tpl_line.contains("G1 F9600") {
             cl.is_g1_f9600 = true;
@@ -1304,8 +1310,57 @@ impl<'a> Ctx<'a> {
             ));
         } else if self.ir_data.tower.use_towers {
             let style = tower::TowerStyle::from_ir(&self.ir_data.tower.tower_style);
-            let no_wipe =
-                style == tower::TowerStyle::Slicer || self.ir_data.tower.tower_wipe_disabled;
+            if style == tower::TowerStyle::Slicer {
+                /* BBS 口径：收笔回塔后落点直接去下一片塔片的真实起笔角，
+                 * 不再停在固定南中锚点；补料留在该起笔点完成。先在当前位置
+                 * 水平移动到起笔点（换笔收回时 Z 仍在安全高度），再降到塔顶补料。 */
+                let rotation = (self.layer_seq % 4) as u8;
+                let (lx, ly) = tower::slicer_entry_point(rotation);
+                let entry = process_gcode_offset(
+                    &format!(
+                        "G1 X{} Y{}",
+                        crate::gcode::format_float(lx),
+                        crate::gcode::format_float(ly)
+                    ),
+                    PathFact::tower_move(),
+                    self.tower_x_off(),
+                    self.tower_y_off(),
+                    0.0,
+                    crate::gcode::OffsetMode::Tower,
+                    self.ir_data,
+                )?;
+                self.write_line(&format!(
+                    "G1 F{}",
+                    format_speed(self.ir_data.tower.travel_speed * MM_PER_MINUTE)
+                ));
+                self.write_line(&entry);
+                self.write_line(&format!("G1 Z{}", format_z(self.nominal_tower_height)));
+                if self.pen_change_flag
+                    && !crate::postproc::pass1::custom_unmount_gcode_has_extrude(self.ir_data)
+                {
+                    self.write_line(&format!(
+                        "G1 E{} F{}",
+                        format_e(self.ir_data.gcode.mkp_extrude),
+                        format_speed(
+                            self.ir_data.gcode.mkp_extrude_speed * MM_PER_MINUTE
+                        )
+                    ));
+                }
+                self.pen_change_flag = false;
+                self.write_line(&format!(
+                    "G1 F{}",
+                    format_speed(self.ir_data.machine.travel_speed * MM_PER_MINUTE)
+                ));
+                if self.compact.is_some() {
+                    let safe_z =
+                        self.nominal_tower_height + self.ir_data.tower.safe_z_offset;
+                    self.write_line(&format!(
+                        "G1 Z{} ;Ascend from compacted wipe",
+                        format_z(safe_z)
+                    ));
+                }
+            } else {
+            let no_wipe = self.ir_data.tower.tower_wipe_disabled;
             let wipe = if no_wipe {
                 tower::wipe::TowerWipe::build_without_wipe(
                     self.ir_data,
@@ -1357,6 +1412,7 @@ impl<'a> Ctx<'a> {
                     "G1 Z{} ;Ascend from compacted wipe",
                     format_z(safe_z)
                 ));
+            }
             }
         }
 
@@ -2012,6 +2068,7 @@ pub fn second_pass_with_schedule(
                 let switch_tower_type = ctx.switch_tower_type;
                 // 层高折算（模板是按 0.2 层高写的）× 用户填的「擦料塔挤出倍率」。
                 let user_ratio = ctx.ir_data.wiping.tower_extrude_ratio;
+                let is_slicer = tower_style == tower::TowerStyle::Slicer;
                 for slice in &slices {
                     let slice_z = slice.z;
                     let slice_h = slice.height;
@@ -2031,7 +2088,16 @@ pub fn second_pass_with_schedule(
                         "G1 F{}",
                         format_speed(ctx.ir_data.machine.travel_speed * MM_PER_MINUTE)
                     ));
-                    if ctx.compact.is_some() {
+                    if is_slicer {
+                        /* 切片器式（BBS 口径）：进出塔先抬 Z 再水平空驶。
+                         * 非压缩塔先在当前 XY 抬到 safe_z；随后模板入口的
+                         * `G1 X.. Y..` 在 safe_z 水平到起笔角，再降 slice_z。
+                         * 压缩塔当前已在模型层高，模板入口在模型高度横移到塔位，
+                         * 再竖直下探到压缩塔片高度。 */
+                        if ctx.compact.is_none() {
+                            ctx.write_line(&format!("G1 Z{}", format_z(safe_z)));
+                        }
+                    } else if ctx.compact.is_some() {
                         /* 压缩塔：先在当前（模型）高度横移到塔上方，再在塔上方下探/抬到
                          * safe_z；绝不在模型上方直接写低 Z（Bambu crash guard 同义）。 */
                         ctx.write_line(&processed);
@@ -2071,32 +2137,93 @@ pub fn second_pass_with_schedule(
                         }
                     };
                     ctx.tower_slice_seq += 1;
+                    let slicer_outer_speed =
+                        ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE;
+                    let slicer_slow_speed = ctx
+                        .ir_data
+                        .wiping
+                        .tower_print_speed
+                        .min(ctx.ir_data.tower.glue_layer_speed)
+                        * MM_PER_MINUTE;
+                    let speed_ramp = ctx.ir_data.tower.tower_speed_ramp;
                     for cl in &layer_variant {
-                        if cl.is_g1_f9600 {
-                            let need_speed_limit = match ctx.ir_data.tower.fast_mode.as_str() {
-                                "fast" => ctx.after_swap,
-                                "follow" => switch_tower_type <= 3,
-                                "custom" => ctx.after_swap,
-                                _ => false,
-                            };
-                            if need_speed_limit {
+                        if cl.is_speed_ramp {
+                            if is_slicer && slicer_dense {
+                                let raw = if speed_ramp {
+                                    // BBS WipeSpeedMap：密打前 5 条水平线逐档提速，之后保持末档。
+                                    match cl.ramp_index {
+                                        0 => 0.33 * slicer_outer_speed,
+                                        1 => 0.375 * slicer_outer_speed,
+                                        2 => 0.458 * slicer_outer_speed,
+                                        3 => 0.875 * slicer_outer_speed,
+                                        _ => slicer_outer_speed
+                                            .min(0.875 * slicer_outer_speed + 50.0),
+                                    }
+                                } else {
+                                    slicer_slow_speed
+                                };
                                 let speed = cap_feed_by_volumetric(
-                                    ctx.ir_data
-                                        .wiping
-                                        .tower_print_speed
-                                        .min(ctx.ir_data.tower.glue_layer_speed)
-                                        * MM_PER_MINUTE,
+                                    raw,
                                     template_volume_per_mm,
                                     ctx.header_facts.max_volumetric_speed_mm3_s,
                                 );
                                 ctx.write_line(&format!("G1 F{}", format_speed_int(speed)));
                             } else {
                                 let speed = cap_feed_by_volumetric(
-                                    ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE,
+                                    slicer_outer_speed,
                                     template_volume_per_mm,
                                     ctx.header_facts.max_volumetric_speed_mm3_s,
                                 );
                                 ctx.write_line(&format!("G1 F{}", format_speed(speed)));
+                            }
+                        } else if cl.is_g1_f9600 {
+                            if is_slicer {
+                                let raw = if slicer_dense {
+                                    if speed_ramp {
+                                        slicer_outer_speed
+                                    } else {
+                                        slicer_slow_speed
+                                    }
+                                } else {
+                                    slicer_outer_speed
+                                };
+                                let speed = cap_feed_by_volumetric(
+                                    raw,
+                                    template_volume_per_mm,
+                                    ctx.header_facts.max_volumetric_speed_mm3_s,
+                                );
+                                if slicer_dense {
+                                    ctx.write_line(&format!("G1 F{}", format_speed_int(speed)));
+                                } else {
+                                    ctx.write_line(&format!("G1 F{}", format_speed(speed)));
+                                }
+                            } else {
+                                let need_speed_limit = match ctx.ir_data.tower.fast_mode.as_str()
+                                {
+                                    "fast" => ctx.after_swap,
+                                    "follow" => switch_tower_type <= 3,
+                                    "custom" => ctx.after_swap,
+                                    _ => false,
+                                };
+                                if need_speed_limit {
+                                    let speed = cap_feed_by_volumetric(
+                                        ctx.ir_data
+                                            .wiping
+                                            .tower_print_speed
+                                            .min(ctx.ir_data.tower.glue_layer_speed)
+                                            * MM_PER_MINUTE,
+                                        template_volume_per_mm,
+                                        ctx.header_facts.max_volumetric_speed_mm3_s,
+                                    );
+                                    ctx.write_line(&format!("G1 F{}", format_speed_int(speed)));
+                                } else {
+                                    let speed = cap_feed_by_volumetric(
+                                        ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE,
+                                        template_volume_per_mm,
+                                        ctx.header_facts.max_volumetric_speed_mm3_s,
+                                    );
+                                    ctx.write_line(&format!("G1 F{}", format_speed(speed)));
+                                }
                             }
                         } else if cl.is_g1_f9600c {
                             let mut corner_speed = ctx.ir_data.wiping.tower_print_speed
@@ -2408,11 +2535,19 @@ pub fn second_pass_with_schedule(
                     crate::gcode::OffsetMode::Tower,
                     ctx.ir_data,
                 )?;
-                ctx.write_line(&format!(
-                    "{} Z{} ;Leaving Wiping Tower ;MKP_STAGE: LeaveTower ; 离开擦料塔",
-                    leaving,
-                    format_z(safe_z)
-                ));
+                if is_slicer {
+                    ctx.write_line(&format!("G1 Z{}", format_z(safe_z)));
+                    ctx.write_line(&format!(
+                        "{} ;Leaving Wiping Tower ;MKP_STAGE: LeaveTower ; 离开擦料塔",
+                        leaving
+                    ));
+                } else {
+                    ctx.write_line(&format!(
+                        "{} Z{} ;Leaving Wiping Tower ;MKP_STAGE: LeaveTower ; 离开擦料塔",
+                        leaving,
+                        format_z(safe_z)
+                    ));
+                }
                 /* 实验开关：无稀疏层离塔回模型前，在当前层支撑体外缘做一段外伸回擦；
                  * 只认 Support / Support body，延伸段避开整层挤出线与塔框，找不到合法点
                  * 就保持原路径。用 `remaining` 预读，**不消费**任何输入行。 */

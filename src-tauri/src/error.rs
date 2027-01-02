@@ -35,6 +35,8 @@ pub enum ErrorCode {
     /// 这一档说的是"这份数据是新结构，当前客户端还不具备读它的能力"——
     /// 用户要做的是**去升级客户端**，而不是"重下一份"或"重试"。
     NotSupported,
+    /// 用户中途取消了这一趟（备份 / 恢复的协作式取消）。
+    Cancelled,
 }
 
 /// 跨 IPC 边界的错误结构。
@@ -116,6 +118,11 @@ impl AppError {
     /// （作者定的禁区）。技术细节放 [`AppError::with_detail`]。
     pub fn not_supported(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::NotSupported, message)
+    }
+
+    /// 用户中途取消（备份 / 恢复）。
+    pub fn cancelled(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Cancelled, message)
     }
 
     /// 附技术细节
@@ -265,6 +272,7 @@ mod tests {
             (ErrorCode::NotImplemented, "NOT_IMPLEMENTED"),
             (ErrorCode::Internal, "INTERNAL"),
             (ErrorCode::NotSupported, "NOT_SUPPORTED"),
+            (ErrorCode::Cancelled, "CANCELLED"),
         ];
         for (code, want) in cases {
             assert_eq!(serde_json::to_value(code).unwrap(), want);

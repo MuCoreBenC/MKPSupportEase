@@ -717,6 +717,8 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::backup::restore_backup,
         ipc::backup::restore_backup_blocks,
         ipc::backup::inspect_backup,
+        // 备份 / 恢复的「取消」（协作式：备份不留半截 zip，恢复回滚原样）
+        ipc::backup::cancel_backup,
         ipc::about::show_about,
         ipc::about::get_about_info,
         // 备份框的默认落点（桌面）与成功之后那颗「打开位置」（2026-11-09）
@@ -987,6 +989,7 @@ fn with_commands(b: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         ipc::backup::restore_backup,
         ipc::backup::restore_backup_blocks,
         ipc::backup::inspect_backup,
+        ipc::backup::cancel_backup,
         ipc::about::show_about,
         ipc::about::get_about_info,
         ipc::backup::default_backup_dir,

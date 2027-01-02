@@ -83,26 +83,6 @@ id = "tower_speed_flow"
 id = "item_wiping_tower_first_layer_flow"
 paramKey = "wiping.tower_first_layer_flow"
 
-[[tabs.sections.items]]
-id = "item_wiping_wipetower_speed"
-paramKey = "wiping.wipetower_speed"
-
-[[tabs.sections.items]]
-id = "item_wiping_tower_glue_layer_speed"
-paramKey = "wiping.tower_glue_layer_speed"
-
-[[tabs.sections.items]]
-id = "item_wiping_tower_sheath_speed"
-paramKey = "wiping.tower_sheath_speed"
-
-[[tabs.sections.items]]
-id = "item_wiping_tower_rib_speed"
-paramKey = "wiping.tower_rib_speed"
-
-[[tabs.sections.items]]
-id = "item_wiping_tower_rib_speed_value"
-paramKey = "wiping.tower_rib_speed_value"
-
 [[tabs.sections]]
 id = "tower_behavior"
 
@@ -121,6 +101,14 @@ paramKey = "wiping.tower_smooth_transition"
 [[tabs.sections.items]]
 id = "item_wiping_tower_wipe_mode"
 paramKey = "wiping.tower_wipe_mode"
+
+[[tabs.sections.items]]
+id = "item_wiping_wipetower_speed"
+paramKey = "wiping.wipetower_speed"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_glue_layer_speed"
+paramKey = "wiping.tower_glue_layer_speed"
 
 [[tabs.sections.items]]
 id = "item_wiping_tower_safe_z_offset"
@@ -142,6 +130,10 @@ paramKey = "wiping.tower_cross_random_start"
 id = "item_wiping_tower_wipe_enabled"
 paramKey = "wiping.tower_wipe_enabled"
 
+[[tabs.sections.items]]
+id = "item_wiping_tower_speed_ramp"
+paramKey = "wiping.tower_speed_ramp"
+
 [[tabs.sections]]
 id = "tower_structure"
 
@@ -162,6 +154,14 @@ id = "item_wiping_rib_fillet_wall"
 paramKey = "wiping.rib_fillet_wall"
 
 [[tabs.sections.items]]
+id = "item_wiping_tower_rib_speed"
+paramKey = "wiping.tower_rib_speed"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_rib_speed_value"
+paramKey = "wiping.tower_rib_speed_value"
+
+[[tabs.sections.items]]
 id = "item_wiping_sheath_enable_height"
 paramKey = "wiping.sheath_enable_height"
 
@@ -176,6 +176,10 @@ paramKey = "wiping.sheath_wall_width"
 [[tabs.sections.items]]
 id = "item_wiping_sheath_converge_layers"
 paramKey = "wiping.sheath_converge_layers"
+
+[[tabs.sections.items]]
+id = "item_wiping_tower_sheath_speed"
+paramKey = "wiping.tower_sheath_speed"
 
 [[tabs.sections]]
 id = "tower_no_sparse"

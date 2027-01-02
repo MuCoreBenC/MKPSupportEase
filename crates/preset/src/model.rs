@@ -359,6 +359,9 @@ pub struct WipingConfig {
     /// 十字塔回塔后的塔上擦嘴开关。缺键默认开。
     #[serde(default = "default_true")]
     pub tower_wipe_enabled: bool,
+    /// 切片器式塔换笔密打块提速开关（BBS WipeSpeedMap）。缺键默认开。
+    #[serde(default = "default_true")]
+    pub tower_speed_ramp: bool,
     #[serde(default)]
     pub tower_glue_layer_speed: f64,
     #[serde(default)]

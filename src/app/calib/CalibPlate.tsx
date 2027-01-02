@@ -129,6 +129,7 @@ const VAR_PATCHES: Record<string, Record<string, string>> = {
    *   整段来路（含两次"沉底"尝试的截图与量到的坐标）记在 `lab/xy-plate/HANDOVER.md`，
    *   别再走一遍。
    */
+  // eslint-disable-next-line no-restricted-syntax -- 生成器主题键（THEMES['浅色'|'深色'] 系），必须与数据逐字一致
   'precise/深色': {
     '--calib-plate-fill': '#2c2c2e',
     /* 第九轮定稿 02：22 条没被选中的线从 #8e8e93 退到 #4a4a4c
@@ -145,6 +146,7 @@ const VAR_PATCHES: Record<string, Record<string, string>> = {
     '--calib-sel-fill': '#f2f2f7',
     '--calib-sel-width': '0',
   },
+  // eslint-disable-next-line no-restricted-syntax -- 生成器主题键（THEMES['浅色'|'深色'] 系），必须与数据逐字一致
   'precise/浅色': {
     '--calib-plate-fill': '#e9e9ec',
     /* 同深色那条：第九轮定稿 02，22 条线从 #8e8e93 退到 #c7c7cc */
@@ -177,6 +179,7 @@ const VAR_PATCHES: Record<string, Record<string, string>> = {
    *     所以两套主题的描边现在都挑"在各自板面上看得见的"那个色 —— 见文件头。
    *   · 悬停 → **2026-10-13 第三轮整条删掉**（见文件头）
    */
+  // eslint-disable-next-line no-restricted-syntax -- 生成器主题键（THEMES['浅色'|'深色'] 系），必须与数据逐字一致
   'zoffset/深色': {
     /*
      * ★★★ 2026-10-15 第十轮（作者：「这背景11个方块啊，还有选中的那一个亮着的，看着不舒服」）
@@ -212,6 +215,7 @@ const VAR_PATCHES: Record<string, Record<string, string>> = {
     '--calib-sel-stroke': '#9c9c9c',
     '--calib-sel-width': '0.18',
   },
+  // eslint-disable-next-line no-restricted-syntax -- 生成器主题键（THEMES['浅色'|'深色'] 系），必须与数据逐字一致
   'zoffset/浅色': {
     /*
      * ★★★ 2026-10-15 浅色这一档**改了三版**才落定，三版的来路都记在这儿（别再走一遍）。

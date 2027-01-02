@@ -22,7 +22,7 @@
     "check:remotes": "node scripts/check-remote-parity.mjs",
     "repro:legacy:fixture": "node scripts/make-legacy-repro.mjs",
     "debug-ids": "node scripts/gen-debug-ids.mjs",
-    "lint": "eslint . && stylelint \"src/**/*.css\" && node scripts/check-locate.mjs && node scripts/check-release-readiness.mjs --static && node scripts/check-pr.mjs && node scripts/check-copy.mjs && node scripts/check-modal-layers.mjs && node scripts/check-no-factory-defaults.mjs && node scripts/check-window-config.mjs && node scripts/check-data-spaces.mjs && node scripts/check-file-truth.mjs && node scripts/check-catalog-compat.mjs && node scripts/check-debug-ids.mjs && npm run check:policy",
+    "lint": "eslint . && stylelint \"src/**/*.css\" && node scripts/check-locate.mjs && node scripts/check-release-readiness.mjs --static && node scripts/check-pr.mjs && node scripts/check-copy.mjs && node scripts/check-modal-layers.mjs && node scripts/check-reuse.mjs && node scripts/check-no-factory-defaults.mjs && node scripts/check-window-config.mjs && node scripts/check-data-spaces.mjs && node scripts/check-file-truth.mjs && node scripts/check-catalog-compat.mjs && node scripts/check-debug-ids.mjs && npm run check:i18n && npm run check:policy",
     "test": "vitest run",
     "qa": "node scripts/qa/run.mjs",
     "qa:legacy": "node scripts/qa/run.mjs --legacy",

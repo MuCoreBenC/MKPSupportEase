@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useT } from '../../i18n'
 import s from './ParamLayoutEditor.module.css'
 
 interface Option {
@@ -24,6 +25,7 @@ interface Pos {
 const MENU_WIDTH = 184
 
 export default function ParamMoveMenu({ rowLabel, current, options, onMove }: Props) {
+  const tr = useT()
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState<Pos | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -83,7 +85,7 @@ export default function ParamMoveMenu({ rowLabel, current, options, onMove }: Pr
         className={open ? `${s.moveBtn} ${s.moveBtnOpen}` : s.moveBtn}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${rowLabel}：移动到分组`}
+        aria-label={tr('params.layout.moveAria', { row: rowLabel })}
         onClick={() => {
           if (open) {
             close()
@@ -92,7 +94,7 @@ export default function ParamMoveMenu({ rowLabel, current, options, onMove }: Pr
           setOpen(true)
         }}
       >
-        <span>移动到分组</span>
+        <span>{tr('params.layout.moveToGroup')}</span>
         <span className={s.moveChevron} aria-hidden="true">▾</span>
       </button>
       {open &&
@@ -102,7 +104,7 @@ export default function ParamMoveMenu({ rowLabel, current, options, onMove }: Pr
             ref={menuRef}
             className={s.moveMenu}
             role="menu"
-            aria-label={`移动 ${rowLabel} 到分组`}
+            aria-label={tr('params.layout.moveAria', { row: rowLabel })}
             style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width }}
           >
             {options.map((opt) => {

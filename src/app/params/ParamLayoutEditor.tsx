@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { FocusScope } from '@radix-ui/react-focus-scope'
-import { applyBackgroundInert } from '../../components/a11y/focusBoundary'
+/*
+ * 「排序」编辑器（参数页）：接在统一 `Modal` 上 —— 模态框事务、切页隐藏、Esc、
+ * 焦点归还全由共用件管（此前是自建 portal，成了"切页不消失"的例外）。
+ * 只消费内核事实与本机统计；文案全走 i18n。
+ */
+
+import { useEffect, useMemo, useState } from 'react'
+import { Modal } from '../../components/modal'
+import { msg, useT, useText, type StringKey, type Text } from '../../i18n'
 import { api, errorText } from '../../api'
 import type {
   ParamTab,
@@ -26,14 +31,16 @@ interface Props {
   defs: ParamDef[]
   layout: PersonalParamLayout
   tower?: TowerSlot
+  /** 遮罩宿主（标题栏以下整块），与这一页其它模态框同一个落点 */
+  host: HTMLElement | null
   onSave: (next: PersonalParamLayout) => void
   onClose: () => void
 }
 
-const WINDOWS: Array<[number, string]> = [
-  [7, '近 7 天'],
-  [30, '近 30 天'],
-  [0, '全部'],
+const WINDOWS: Array<[number, StringKey]> = [
+  [7, 'params.layout.window7'],
+  [30, 'params.layout.window30'],
+  [0, 'params.layout.windowAll'],
 ]
 
 function cloneLayout(layout: PersonalParamLayout): PersonalParamLayout {
@@ -61,46 +68,26 @@ export default function ParamLayoutEditor({
   defs,
   layout,
   tower,
+  host,
   onSave,
   onClose,
 }: Props) {
+  const tr = useT()
+  const say = useText()
   const initial = useMemo(() => cloneLayout(layout), [layout])
   const [draft, setDraft] = useState<PersonalParamLayout>(initial)
   const [windowDays, setWindowDays] = useState(30)
   const [stats, setStats] = useState<ParamUsageStats | null>(null)
   const [activeTab, setActiveTab] = useState(() => baseTabs[0]?.id ?? '')
   const [saving, setSaving] = useState(false)
-  const [note, setNote] = useState('')
+  /** 一句状态：存键（`msg`）不存翻好的句子，切语言跟着翻；后端原话以 `string` 存 */
+  const [note, setNote] = useState<Text | null>(null)
   /** 导出落点（「更改位置」记住上次挑的目录；默认桌面，问不到就空着让选择器自己开） */
   const [exportDir, setExportDir] = useState('')
   /** 刚导出的那份排序 JSON（有值才摆「打开位置」） */
   const [exportedPath, setExportedPath] = useState<string | null>(null)
-  const layerRef = useRef<HTMLDivElement>(null)
-  const returnTo = useRef<HTMLElement | null>(null)
-  const closeRef = useRef<() => void>(() => {})
-
-  /* 排序面板虽是自建 portal，也是模态：Esc 关、焦点锁在框内、打开聚焦、关闭还焦、背景 inert */
-  useEffect(() => {
-    const active = document.activeElement
-    returnTo.current = active instanceof HTMLElement ? active : null
-    layerRef.current?.focus()
-    applyBackgroundInert(layerRef.current)
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        closeRef.current()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      applyBackgroundInert(null)
-      const back = returnTo.current
-      returnTo.current = null
-      if (back !== null && document.body.contains(back)) back.focus()
-    }
-  }, [])
+  /** 二次确认（共用 Modal sm）：恢复默认 / 导入覆盖 / 带脏改动关闭，答了才动手 */
+  const [confirm, setConfirm] = useState<'reset' | 'import' | 'close' | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -140,7 +127,9 @@ export default function ParamLayoutEditor({
   }, [active, view.tabs])
 
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(initial), [draft, initial])
-  const windowLabel = WINDOWS.find(([d]) => d === windowDays)?.[1] ?? ''
+  const windowLabel = tr(
+    WINDOWS.find(([d]) => d === windowDays)?.[1] ?? 'params.layout.windowAll',
+  )
 
   const setSectionOrder = (tabId: string, ids: string[]) =>
     setDraft((prev) => ({
@@ -209,24 +198,25 @@ export default function ParamLayoutEditor({
     api.savePersonalParamLayout(draft).then(
       (saved) => {
         setSaving(false)
-        setNote('已保存，本机排序立即生效')
+        setNote(msg('params.layout.savedNote'))
         onSave(saved)
       },
       (err) => {
         console.error(err)
         setSaving(false)
-        setNote('保存失败，请稍后重试')
+        setNote(errorText(err))
       },
     )
   }
 
-  const reset = () => {
-    if (!window.confirm('恢复默认排序？本机保存的个人顺序会被清除（参数值不变）。')) return
+  const reset = () => setConfirm('reset')
+
+  const doReset = () => {
     api.resetPersonalParamLayout().then(
       () => {
         const empty = emptyPersonalLayout()
         setDraft(empty)
-        setNote('已恢复默认排序')
+        setNote(msg('params.layout.resetNote'))
         onSave(empty)
       },
       (err) => console.error(err),
@@ -246,7 +236,7 @@ export default function ParamLayoutEditor({
       void api.exportPersonalLayout(dir, exportLayoutJson(draft)).then(
         (path) => {
           setExportedPath(path)
-          setNote('已导出到所选位置')
+          setNote(msg('params.layout.exportedNote'))
         },
         (err) => {
           console.error(err)
@@ -256,16 +246,17 @@ export default function ParamLayoutEditor({
     })
   }
 
-  /** 导入排序 JSON：读回、校验、存成本机覆盖；有未保存改动先问一句 */
-  const importJson = () => {
-    if (dirty && !window.confirm('导入会覆盖当前未保存的排序改动，确定继续？')) return
+  /** 导入排序 JSON：读回、校验、存成本机覆盖；有未保存改动先经确认框 */
+  const importJson = () => (dirty ? setConfirm('import') : startImport())
+
+  const startImport = () => {
     void api.pickLayoutJson().then((path) => {
       if (path === null) return
       void api.importPersonalLayout(path).then(
         (saved) => {
           setDraft(cloneLayout(saved))
           setExportedPath(null)
-          setNote('已导入，本机排序立即生效')
+          setNote(msg('params.layout.importedNote'))
           onSave(saved)
         },
         (err) => {
@@ -284,233 +275,283 @@ export default function ParamLayoutEditor({
     })
   }
 
-  const close = () => {
-    if (dirty && !window.confirm('还有未保存的排序改动，确定关闭？')) return
-    onClose()
+  const close = () => (dirty ? setConfirm('close') : onClose())
+
+  const confirmBody =
+    confirm === 'reset'
+      ? tr('params.layout.resetConfirm')
+      : confirm === 'import'
+        ? tr('params.layout.importConfirm')
+        : confirm === 'close'
+          ? tr('params.layout.closeConfirm')
+          : ''
+
+  const onConfirmOk = () => {
+    const kind = confirm
+    setConfirm(null)
+    if (kind === 'reset') doReset()
+    else if (kind === 'import') startImport()
+    else if (kind === 'close') onClose()
   }
-  closeRef.current = close
 
   const badgeText = (key: string): { text: string; title: string } => {
     const e = usage.get(key)
-    if (e === undefined || e.batches <= 0) return { text: '未调整', title: '本机历史里暂无保存过的调整' }
+    if (e === undefined || e.batches <= 0) {
+      return {
+        text: tr('params.layout.badgeNone'),
+        title: tr('params.layout.badgeNoneTip'),
+      }
+    }
     return {
-      text: `${windowLabel} ${e.batches} 批`,
-      title: `原始改值 ${e.rawChanges} 条；最近 ${formatDay(e.lastTs)}；仅本机统计，不上传`,
+      text: tr('params.layout.badgeBatches', { window: windowLabel, n: e.batches }),
+      title: tr('params.layout.badgeTip', {
+        raw: e.rawChanges,
+        day: formatDay(e.lastTs),
+      }),
     }
   }
 
   const tabIndex = active === undefined ? -1 : view.tabs.findIndex((t) => t.id === active.id)
 
-  return createPortal(
-    <FocusScope
-      ref={layerRef}
-      className={s.layer}
-      role="dialog"
-      aria-modal="true"
-      aria-label="排序"
-      tabIndex={-1}
-      trapped
-      loop
-      onMountAutoFocus={(e) => e.preventDefault()}
-      onUnmountAutoFocus={(e) => e.preventDefault()}
+  return (
+    <>
+    <Modal
+      open
+      host={host}
+      size="xl"
+      bodyFill
+      title={tr('params.layout.title')}
+      subtitle={tr('params.layout.sub')}
+      closeTitle={tr('params.layout.closeAria')}
+      onClose={close}
+      footer={
+        <>
+          <span className={s.footHint}>{tr('params.layout.footHint')}</span>
+          <button type="button" className={s.actionBtn} onClick={close}>
+            {tr('params.layout.done')}
+          </button>
+        </>
+      }
     >
-      <div className={s.panel}>
-        <header className={s.head}>
-          <div>
-            <h2 className={s.title}>排序</h2>
-            <p className={s.sub}>调整本机显示顺序，不修改参数值；未保存退出会提示。</p>
-          </div>
-          <button type="button" className={s.close} onClick={close} aria-label="关闭排序面板">✕</button>
-        </header>
-
-        <div className={s.toolbar}>
-          <div className={s.seg} role="group" aria-label="统计时间窗口">
-            {WINDOWS.map(([days, label]) => (
-              <button
-                key={days}
-                type="button"
-                className={days === windowDays ? s.segOn : s.segBtn}
-                aria-pressed={days === windowDays}
-                onClick={() => setWindowDays(days)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className={s.actionBtn}
-            onClick={() => {
-              setDraft(previewOrderByUsage(view, stats))
-              setNote('已按使用频率预览，确认后请点“保存为我的顺序”')
-            }}
-          >
-            按常用频率预览排序
-          </button>
-          <button type="button" className={s.actionBtn} onClick={exportJson}>导出排序 JSON</button>
-          {exportedPath !== null && (
-            <button type="button" className={s.actionBtn} onClick={openExported}>打开位置</button>
-          )}
-          <button type="button" className={s.actionBtn} onClick={importJson}>导入排序 JSON</button>
-          <button type="button" className={s.actionBtn} onClick={reset}>恢复默认</button>
-          <span className={s.grow} />
-          <span className={s.note}>{note || (dirty ? '有未保存的排序改动' : '当前与已保存一致')}</span>
-          <button type="button" className={s.primary} disabled={saving} onClick={save}>
-            {saving ? '保存中…' : '保存为我的顺序'}
-          </button>
-        </div>
-        <p className={s.hint}>
-          使用频率来自本机修改历史按保存批次去重，仅供个人参考；它不会自动改全局默认。
-        </p>
-
-        <div className={s.tabBar}>
-          {view.tabs.map((tab) => (
+      <div className={s.toolbar}>
+        <div className={s.seg} role="group" aria-label={tr('params.layout.windowGroup')}>
+          {WINDOWS.map(([days, key]) => (
             <button
-              key={tab.id}
+              key={days}
               type="button"
-              className={tab.id === active?.id ? s.tabOn : s.tabBtn}
-              aria-pressed={tab.id === active?.id}
-              onClick={() => setActiveTab(tab.id)}
+              className={days === windowDays ? s.segOn : s.segBtn}
+              aria-pressed={days === windowDays}
+              onClick={() => setWindowDays(days)}
             >
-              {tab.label}
-              <span className={s.tabCount}>{tab.count}</span>
+              {tr(key)}
             </button>
           ))}
         </div>
-
-        {active !== undefined && (
-          <div className={s.body}>
-            <div className={s.tabRow}>
-              <strong>{active.label}</strong>
-              <span className={s.tabArrows}>
-                <button
-                  type="button"
-                  className={s.ghostBtn}
-                  disabled={tabIndex <= 0}
-                  title="页签上移"
-                  aria-label="页签上移"
-                  onClick={() => moveTab(active.id, -1)}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className={s.ghostBtn}
-                  disabled={tabIndex < 0 || tabIndex >= view.tabs.length - 1}
-                  title="页签下移"
-                  aria-label="页签下移"
-                  onClick={() => moveTab(active.id, 1)}
-                >
-                  ↓
-                </button>
-              </span>
-              {active.id === 'internal' && (
-                <span className={s.dangerTag}>开发者参数 · 不建议修改（默认已是最适合）</span>
-              )}
-            </div>
-
-            {active.sections.map((sec, secIndex) => {
-              const isTower = sec.id === 'tower_position' && tower !== undefined
-              const towerX = isTower ? sec.fields.find((d) => d.key === tower.xKey) : undefined
-              const towerY = isTower ? sec.fields.find((d) => d.key === tower.yKey) : undefined
-              const danger = active.id === 'internal'
-              return (
-                <section
-                  key={sec.id}
-                  className={danger ? `${s.section} ${s.sectionDanger}` : s.section}
-                >
-                  <div className={s.secHead}>
-                    <h3 className={s.secTitle}>{sec.label}</h3>
-                    <span className={s.secCount}>{sec.count} 项</span>
-                    <span className={s.secArrows}>
-                      <button
-                        type="button"
-                        className={s.ghostBtn}
-                        disabled={secIndex === 0}
-                        title="分组上移"
-                        aria-label={`分组上移 ${sec.label}`}
-                        onClick={() => moveSection(active.id, sec.id, -1)}
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        className={s.ghostBtn}
-                        disabled={secIndex === active.sections.length - 1}
-                        title="分组下移"
-                        aria-label={`分组下移 ${sec.label}`}
-                        onClick={() => moveSection(active.id, sec.id, 1)}
-                      >
-                        ↓
-                      </button>
-                    </span>
-                  </div>
-
-                  {tower !== undefined && towerX !== undefined && towerY !== undefined && (
-                    <div className={s.towerPreview}>
-                      {tower.render(
-                        towerX,
-                        towerY,
-                        <div className={s.towerPreviewSide}>
-                          <strong>擦料塔画布</strong>
-                          <span>只读预览 · 排序不改塔位置</span>
-                        </div>,
-                      )}
-                    </div>
-                  )}
-
-                  <div className={s.rows}>
-                    {sec.fields.map((def, i) => {
-                      const badge = badgeText(def.key)
-                      return (
-                        <div key={def.key} className={danger ? `${s.row} ${s.rowDanger}` : s.row}>
-                          <span className={s.rowLabel} title={def.key}>{def.label}</span>
-                          <span className={s.key} title={def.key}>{def.key}</span>
-                          <span className={s.badge} title={badge.title}>{badge.text}</span>
-                          <span className={s.rowArrows}>
-                            <button
-                              type="button"
-                              className={s.ghostBtn}
-                              disabled={i === 0}
-                              title="上移"
-                              aria-label={`上移 ${def.label}`}
-                              onClick={() => moveItemStep(def.key, sec.id, -1)}
-                            >
-                              ↑
-                            </button>
-                            <button
-                              type="button"
-                              className={s.ghostBtn}
-                              disabled={i === sec.fields.length - 1}
-                              title="下移"
-                              aria-label={`下移 ${def.label}`}
-                              onClick={() => moveItemStep(def.key, sec.id, 1)}
-                            >
-                              ↓
-                            </button>
-                          </span>
-                          <ParamMoveMenu
-                            rowLabel={def.label}
-                            current={sec.id}
-                            options={active.sections.map((x) => ({ id: x.id, label: x.label }))}
-                            onMove={(target) => moveItem(def.key, target)}
-                          />
-                        </div>
-                      )
-                    })}
-                  </div>
-                </section>
-              )
-            })}
-          </div>
+        <button
+          type="button"
+          className={s.actionBtn}
+          onClick={() => {
+            setDraft(previewOrderByUsage(view, stats))
+            setNote(msg('params.layout.previewNote'))
+          }}
+        >
+          {tr('params.layout.previewByUsage')}
+        </button>
+        <button type="button" className={s.actionBtn} onClick={exportJson}>
+          {tr('params.layout.export')}
+        </button>
+        {exportedPath !== null && (
+          <button type="button" className={s.actionBtn} onClick={openExported}>
+            {tr('params.layout.openAt')}
+          </button>
         )}
-
-        <footer className={s.foot}>
-          <span>用 ↑↓ 或「移动到分组」调整顺序；未保存退出会提示。</span>
-          <button type="button" className={s.actionBtn} onClick={close}>完成</button>
-        </footer>
+        <button type="button" className={s.actionBtn} onClick={importJson}>
+          {tr('params.layout.import')}
+        </button>
+        <button type="button" className={s.actionBtn} onClick={reset}>
+          {tr('params.layout.reset')}
+        </button>
+        <span className={s.grow} />
+        <span className={s.note}>
+          {note === null
+            ? dirty
+              ? tr('params.layout.dirtyNote')
+              : tr('params.layout.inSyncNote')
+            : say(note)}
+        </span>
+        <button type="button" className={s.primary} disabled={saving} onClick={save}>
+          {saving ? tr('params.layout.saving') : tr('params.layout.save')}
+        </button>
       </div>
-    </FocusScope>,
-    document.body,
+      <p className={s.hint}>{tr('params.layout.usageHint')}</p>
+
+      <div className={s.tabBar}>
+        {view.tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            className={tab.id === active?.id ? s.tabOn : s.tabBtn}
+            aria-pressed={tab.id === active?.id}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+            <span className={s.tabCount}>{tab.count}</span>
+          </button>
+        ))}
+      </div>
+
+      {active !== undefined && (
+        <div className={s.work}>
+          <div className={s.tabRow}>
+            <strong>{active.label}</strong>
+            <span className={s.tabArrows}>
+              <button
+                type="button"
+                className={s.ghostBtn}
+                disabled={tabIndex <= 0}
+                title={tr('params.layout.tabUp')}
+                aria-label={tr('params.layout.tabUp')}
+                onClick={() => moveTab(active.id, -1)}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                className={s.ghostBtn}
+                disabled={tabIndex < 0 || tabIndex >= view.tabs.length - 1}
+                title={tr('params.layout.tabDown')}
+                aria-label={tr('params.layout.tabDown')}
+                onClick={() => moveTab(active.id, 1)}
+              >
+                ↓
+              </button>
+            </span>
+            {active.id === 'internal' && (
+              <span className={s.dangerTag}>{tr('params.layout.devTag')}</span>
+            )}
+          </div>
+
+          {active.sections.map((sec, secIndex) => {
+            const isTower = sec.id === 'tower_position' && tower !== undefined
+            const towerX = isTower ? sec.fields.find((d) => d.key === tower.xKey) : undefined
+            const towerY = isTower ? sec.fields.find((d) => d.key === tower.yKey) : undefined
+            const danger = active.id === 'internal'
+            return (
+              <section
+                key={sec.id}
+                className={danger ? `${s.section} ${s.sectionDanger}` : s.section}
+              >
+                <div className={s.secHead}>
+                  <h3 className={s.secTitle}>{sec.label}</h3>
+                  <span className={s.secCount}>{tr('params.layout.itemsCount', { n: sec.count })}</span>
+                  <span className={s.secArrows}>
+                    <button
+                      type="button"
+                      className={s.ghostBtn}
+                      disabled={secIndex === 0}
+                      title={tr('params.layout.secUp')}
+                      aria-label={tr('params.layout.secUpAria', { group: sec.label })}
+                      onClick={() => moveSection(active.id, sec.id, -1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className={s.ghostBtn}
+                      disabled={secIndex === active.sections.length - 1}
+                      title={tr('params.layout.secDown')}
+                      aria-label={tr('params.layout.secDownAria', { group: sec.label })}
+                      onClick={() => moveSection(active.id, sec.id, 1)}
+                    >
+                      ↓
+                    </button>
+                  </span>
+                </div>
+
+                {tower !== undefined && towerX !== undefined && towerY !== undefined && (
+                  <div className={s.towerPreview}>
+                    {tower.render(
+                      towerX,
+                      towerY,
+                      <div className={s.towerPreviewSide}>
+                        <strong>{tr('params.layout.towerCanvas')}</strong>
+                        <span>{tr('params.layout.towerNote')}</span>
+                      </div>,
+                    )}
+                  </div>
+                )}
+
+                <div className={s.rows}>
+                  {sec.fields.map((def, i) => {
+                    const badge = badgeText(def.key)
+                    return (
+                      <div key={def.key} className={danger ? `${s.row} ${s.rowDanger}` : s.row}>
+                        <span className={s.rowLabel} title={def.key}>{def.label}</span>
+                        <span className={s.key} title={def.key}>{def.key}</span>
+                        <span className={s.badge} title={badge.title}>{badge.text}</span>
+                        <span className={s.rowArrows}>
+                          <button
+                            type="button"
+                            className={s.ghostBtn}
+                            disabled={i === 0}
+                            title={tr('params.layout.rowUp')}
+                            aria-label={tr('params.layout.rowUpAria', { row: def.label })}
+                            onClick={() => moveItemStep(def.key, sec.id, -1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            className={s.ghostBtn}
+                            disabled={i === sec.fields.length - 1}
+                            title={tr('params.layout.rowDown')}
+                            aria-label={tr('params.layout.rowDownAria', { row: def.label })}
+                            onClick={() => moveItemStep(def.key, sec.id, 1)}
+                          >
+                            ↓
+                          </button>
+                        </span>
+                        <ParamMoveMenu
+                          rowLabel={def.label}
+                          current={sec.id}
+                          options={active.sections.map((x) => ({ id: x.id, label: x.label }))}
+                          onMove={(target) => moveItem(def.key, target)}
+                        />
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            )
+          })}
+        </div>
+      )}
+    </Modal>
+    {/*
+      * 二次确认（共用 Modal sm，同一宿主）：native confirm 的替身 —— 语言、外观、
+      * 层级事务都归共用件管；Esc 只关最上面这一层（栈顶规则）。
+      */}
+    {confirm !== null && (
+      <Modal
+        open
+        size="sm"
+        host={host}
+        title={tr('params.layout.confirmTitle')}
+        onClose={() => setConfirm(null)}
+        footer={
+          <>
+            <button type="button" className={s.actionBtn} onClick={() => setConfirm(null)}>
+              {tr('params.layout.confirmCancel')}
+            </button>
+            <button type="button" className={s.primary} onClick={onConfirmOk}>
+              {tr('params.layout.confirmOk')}
+            </button>
+          </>
+        }
+      >
+        <p className={s.confirmBody}>{confirmBody}</p>
+      </Modal>
+    )}
+    </>
   )
 }

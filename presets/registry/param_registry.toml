@@ -72,14 +72,14 @@ order = 1.0
 
 [[tabs.sections]]
 id = "tower_speed_flow"
-label = "擦料塔速度与流量"
-labelEn = "Tower speed and flow"
-labelJa = "ワイプタワーの速度と流量"
-labelTw = "擦拭塔速度與流量"
-description = "擦料塔流量、速度与斜肋/护套速度来源等高频参数。"
-descriptionEn = "Tower flow, speed, and rib/sheath speed sources (common tuning)."
-descriptionJa = "ワイプタワーの流量・速度・リブ/シース速度設定。"
-descriptionTw = "擦拭塔流量、速度與斜肋／護套速度來源等高頻參數。"
+label = "擦料塔出料"
+labelEn = "Tower flow"
+labelJa = "ワイプタワーの押し出し"
+labelTw = "擦拭塔出料"
+description = "擦料塔首层出料比例。"
+descriptionEn = "First-layer flow ratio of the wipe tower."
+descriptionJa = "ワイプタワー首層の押し出し比率。"
+descriptionTw = "擦拭塔首層出料比例。"
 order = 2.0
 
 [[tabs.sections]]
@@ -3491,7 +3491,7 @@ uiComponent = "number"
 defaultValue = 5.0
 scope = "universal"
 section = "wiping"
-layout = { order = 5.0, sectionId = "tower_structure" }
+layout = { order = 7.0, sectionId = "tower_structure" }
 min = 0.0
 max = 20.0
 step = 0.5
@@ -3524,7 +3524,7 @@ uiComponent = "number"
 defaultValue = 50
 scope = "universal"
 section = "wiping"
-layout = { order = 7.0, sectionId = "tower_structure" }
+layout = { order = 9.0, sectionId = "tower_structure" }
 min = 1.0
 max = 200.0
 step = 1.0
@@ -3557,7 +3557,7 @@ uiComponent = "number"
 defaultValue = 70.0
 scope = "universal"
 section = "wiping"
-layout = { order = 4.0, sectionId = "tower_structure" }
+layout = { order = 6.0, sectionId = "tower_structure" }
 min = 0.0
 max = 300.0
 step = 5.0
@@ -3590,7 +3590,7 @@ uiComponent = "number"
 defaultValue = 0.8
 scope = "universal"
 section = "wiping"
-layout = { order = 6.0, sectionId = "tower_structure" }
+layout = { order = 8.0, sectionId = "tower_structure" }
 min = 0.2
 max = 3.0
 step = 0.1
@@ -4575,7 +4575,7 @@ uiComponent = "number"
 defaultValue = 35.0
 scope = "universal"
 section = "wiping"
-layout = { order = 2.0, sectionId = "tower_speed_flow" }
+layout = { order = 5.0, sectionId = "tower_behavior" }
 min = 5.0
 max = 200.0
 step = 5.0
@@ -4608,7 +4608,7 @@ uiComponent = "segmented"
 defaultValue = "follow"
 scope = "universal"
 section = "wiping"
-layout = { order = 4.0, sectionId = "tower_speed_flow" }
+layout = { order = 4.0, sectionId = "tower_structure" }
 parentKey = "wiping.outer_structure"
 showWhen = { "key" = "wiping.outer_structure", "op" = "eq", "value" = "rib" }
 choices = [{ "label" = "跟随塔", "labelEn" = "Follow tower", "labelJa" = "タワーに追従", "labelTw" = "跟隨塔", "value" = "follow", "deprecated" = false }, { "label" = "自定义", "labelEn" = "Custom", "labelJa" = "カスタム", "labelTw" = "自訂", "value" = "custom", "deprecated" = false }]
@@ -4637,7 +4637,7 @@ uiComponent = "number"
 defaultValue = 40.0
 scope = "universal"
 section = "wiping"
-layout = { order = 5.0, sectionId = "tower_speed_flow" }
+layout = { order = 5.0, sectionId = "tower_structure" }
 min = 5.0
 max = 200.0
 step = 5.0
@@ -4670,7 +4670,7 @@ uiComponent = "number"
 defaultValue = 0.7
 scope = "universal"
 section = "wiping"
-layout = { order = 4.0, sectionId = "tower_behavior" }
+layout = { order = 6.0, sectionId = "tower_behavior" }
 min = 0.3
 max = 5.0
 step = 0.1
@@ -4703,7 +4703,7 @@ uiComponent = "number"
 defaultValue = 40.0
 scope = "universal"
 section = "wiping"
-layout = { order = 3.0, sectionId = "tower_speed_flow" }
+layout = { order = 10.0, sectionId = "tower_structure" }
 min = 5.0
 max = 200.0
 step = 5.0
@@ -4736,7 +4736,7 @@ uiComponent = "number"
 defaultValue = 80.0
 scope = "universal"
 section = "wiping"
-layout = { order = 5.0, sectionId = "tower_behavior" }
+layout = { order = 7.0, sectionId = "tower_behavior" }
 min = 5.0
 max = 200.0
 step = 5.0
@@ -4831,7 +4831,7 @@ uiComponent = "segmented"
 defaultValue = "cross"
 scope = "universal"
 section = "wiping"
-layout = { order = 6.0, sectionId = "tower_behavior" }
+layout = { order = 8.0, sectionId = "tower_behavior" }
 parentKey = "wiping.have_wiping_components"
 showWhen = { "key" = "wiping.have_wiping_components", "op" = "eq", "value" = "tower" }
 choices = [{ "label" = "十字", "labelEn" = "Cross", "labelJa" = "十字", "labelTw" = "十字", "value" = "cross", "deprecated" = false }, { "label" = "切片器式", "labelEn" = "Slicer style", "labelJa" = "スライサー式", "labelTw" = "切片器式", "value" = "slicer", "deprecated" = false }]
@@ -4860,7 +4860,7 @@ uiComponent = "switch"
 defaultValue = false
 scope = "universal"
 section = "wiping"
-layout = { order = 7.0, sectionId = "tower_behavior" }
+layout = { order = 9.0, sectionId = "tower_behavior" }
 parentKey = "wiping.tower_style"
 showWhen = { "key" = "wiping.tower_style", "op" = "eq", "value" = "cross" }
 choices = []
@@ -4889,9 +4889,38 @@ uiComponent = "switch"
 defaultValue = true
 scope = "universal"
 section = "wiping"
-layout = { order = 8.0, sectionId = "tower_behavior" }
+layout = { order = 10.0, sectionId = "tower_behavior" }
 parentKey = "wiping.tower_style"
 showWhen = { "key" = "wiping.tower_style", "op" = "eq", "value" = "cross" }
+choices = []
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "NotApplicable"
+
+[[params]]
+key = "wiping.tower_speed_ramp"
+configKey = "TowerSpeedRamp"
+tomlKey = "tower_speed_ramp"
+jsonKey = "tower_speed_ramp"
+label = "擦料塔：换笔密打提速"
+labelEn = "Speed up swap wipe"
+labelJa = "ペン交換時の密打ちを加速"
+labelTw = "換筆密打提速"
+desc = "切片器式擦料塔在换笔前一层和换笔当层密打时，按 BBS 曲线从慢到快逐步提速（上限为塔体速度，仍受体积流量限制）；关闭后保持原来的较慢恒速。"
+descEn = "On slicer-style towers, speed up the dense recovery passes on the layer before and the layer of a pen swap using the BBS ramp curve (capped by the tower print speed and volumetric flow). Off keeps the original slow constant speed."
+descJa = "スライサー式タワーで、ペン交換の前後層の密打ちを BBS のカーブで徐々に加速します（上限はタワー印刷速度と体積流量で制限）。オフでは従来の遅い一定速度のままです。"
+descTw = "切片器式擦料塔在換筆前一層與換筆當層密打時，按 BBS 曲線由慢到快逐步提速（上限為塔體速度，仍受體積流量限制）；關閉後維持原本較慢的恆速。"
+tomlComment = "换笔密打提速(开关)"
+valueType = "bool"
+uiComponent = "switch"
+defaultValue = true
+scope = "universal"
+section = "wiping"
+layout = { order = 11.0, sectionId = "tower_behavior" }
+parentKey = "wiping.tower_style"
+showWhen = { "key" = "wiping.tower_style", "op" = "eq", "value" = "slicer" }
 choices = []
 deprecated = false
 machineMinVariants = {  }
@@ -5015,7 +5044,7 @@ uiComponent = "number"
 defaultValue = 200.0
 scope = "universal"
 section = "wiping"
-layout = { order = 1.0, sectionId = "tower_speed_flow" }
+layout = { order = 4.0, sectionId = "tower_behavior" }
 min = 10.0
 max = 500.0
 step = 10.0

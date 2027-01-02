@@ -1,6 +1,6 @@
 {
   "catalogSchema": 1,
-  "revision": "05feb3ded67c786a",
+  "revision": "5e5f99c7baba098b",
   "brands": [
     {
       "id": "Bambu Lab",
@@ -6754,7 +6754,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 5.0,
+          "order": 7.0,
           "sectionId": "tower_structure"
         },
         "min": 0.0,
@@ -6800,7 +6800,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 7.0,
+          "order": 9.0,
           "sectionId": "tower_structure"
         },
         "min": 1.0,
@@ -6846,7 +6846,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 4.0,
+          "order": 6.0,
           "sectionId": "tower_structure"
         },
         "min": 0.0,
@@ -6892,7 +6892,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6.0,
+          "order": 8.0,
           "sectionId": "tower_structure"
         },
         "min": 0.2,
@@ -8383,8 +8383,8 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 2.0,
-          "sectionId": "tower_speed_flow"
+          "order": 5.0,
+          "sectionId": "tower_behavior"
         },
         "min": 5.0,
         "max": 200.0,
@@ -8430,7 +8430,7 @@
         "section": "wiping",
         "layout": {
           "order": 4.0,
-          "sectionId": "tower_speed_flow"
+          "sectionId": "tower_structure"
         },
         "min": null,
         "max": null,
@@ -8493,7 +8493,7 @@
         "section": "wiping",
         "layout": {
           "order": 5.0,
-          "sectionId": "tower_speed_flow"
+          "sectionId": "tower_structure"
         },
         "min": 5.0,
         "max": 200.0,
@@ -8538,7 +8538,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 4.0,
+          "order": 6.0,
           "sectionId": "tower_behavior"
         },
         "min": 0.3,
@@ -8584,8 +8584,8 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 3.0,
-          "sectionId": "tower_speed_flow"
+          "order": 10.0,
+          "sectionId": "tower_structure"
         },
         "min": 5.0,
         "max": 200.0,
@@ -8630,7 +8630,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 5.0,
+          "order": 7.0,
           "sectionId": "tower_behavior"
         },
         "min": 5.0,
@@ -8793,7 +8793,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 6.0,
+          "order": 8.0,
           "sectionId": "tower_behavior"
         },
         "min": null,
@@ -8856,7 +8856,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 7.0,
+          "order": 9.0,
           "sectionId": "tower_behavior"
         },
         "min": null,
@@ -8902,7 +8902,7 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 8.0,
+          "order": 10.0,
           "sectionId": "tower_behavior"
         },
         "min": null,
@@ -8914,6 +8914,52 @@
           "key": "wiping.tower_style",
           "op": "eq",
           "value": "cross"
+        },
+        "choices": [],
+        "variantMode": null,
+        "machineFilter": [],
+        "deprecated": false,
+        "machineVariants": {},
+        "machineMinVariants": {},
+        "machineMaxVariants": {},
+        "mergeGroup": null,
+        "pinned": false,
+        "omitWhenUnset": false,
+        "zeroSemantics": "NotApplicable",
+        "serialization": null
+      },
+      {
+        "key": "wiping.tower_speed_ramp",
+        "configKey": "TowerSpeedRamp",
+        "tomlKey": "tower_speed_ramp",
+        "jsonKey": "tower_speed_ramp",
+        "label": "擦料塔：换笔密打提速",
+        "labelEn": "Speed up swap wipe",
+        "labelJa": "ペン交換時の密打ちを加速",
+        "labelTw": "換筆密打提速",
+        "desc": "切片器式擦料塔在换笔前一层和换笔当层密打时，按 BBS 曲线从慢到快逐步提速（上限为塔体速度，仍受体积流量限制）；关闭后保持原来的较慢恒速。",
+        "descEn": "On slicer-style towers, speed up the dense recovery passes on the layer before and the layer of a pen swap using the BBS ramp curve (capped by the tower print speed and volumetric flow). Off keeps the original slow constant speed.",
+        "descJa": "スライサー式タワーで、ペン交換の前後層の密打ちを BBS のカーブで徐々に加速します（上限はタワー印刷速度と体積流量で制限）。オフでは従来の遅い一定速度のままです。",
+        "descTw": "切片器式擦料塔在換筆前一層與換筆當層密打時，按 BBS 曲線由慢到快逐步提速（上限為塔體速度，仍受體積流量限制）；關閉後維持原本較慢的恆速。",
+        "tomlComment": "换笔密打提速(开关)",
+        "valueType": "bool",
+        "uiComponent": "switch",
+        "defaultValue": true,
+        "scope": "universal",
+        "section": "wiping",
+        "layout": {
+          "order": 11.0,
+          "sectionId": "tower_behavior"
+        },
+        "min": null,
+        "max": null,
+        "step": null,
+        "unit": null,
+        "parentKey": "wiping.tower_style",
+        "showWhen": {
+          "key": "wiping.tower_style",
+          "op": "eq",
+          "value": "slicer"
         },
         "choices": [],
         "variantMode": null,
@@ -9133,8 +9179,8 @@
         "scope": "universal",
         "section": "wiping",
         "layout": {
-          "order": 1.0,
-          "sectionId": "tower_speed_flow"
+          "order": 4.0,
+          "sectionId": "tower_behavior"
         },
         "min": 10.0,
         "max": 500.0,
@@ -9702,14 +9748,14 @@
           },
           {
             "id": "tower_speed_flow",
-            "label": "擦料塔速度与流量",
-            "labelEn": "Tower speed and flow",
-            "labelJa": "ワイプタワーの速度と流量",
-            "labelTw": "擦拭塔速度與流量",
-            "description": "擦料塔流量、速度与斜肋/护套速度来源等高频参数。",
-            "descriptionEn": "Tower flow, speed, and rib/sheath speed sources (common tuning).",
-            "descriptionJa": "ワイプタワーの流量・速度・リブ/シース速度設定。",
-            "descriptionTw": "擦拭塔流量、速度與斜肋／護套速度來源等高頻參數。",
+            "label": "擦料塔出料",
+            "labelEn": "Tower flow",
+            "labelJa": "ワイプタワーの押し出し",
+            "labelTw": "擦拭塔出料",
+            "description": "擦料塔首层出料比例。",
+            "descriptionEn": "First-layer flow ratio of the wipe tower.",
+            "descriptionJa": "ワイプタワー首層の押し出し比率。",
+            "descriptionTw": "擦拭塔首層出料比例。",
             "order": 2.0
           },
           {
@@ -10102,26 +10148,6 @@
               {
                 "id": "item_wiping_tower_first_layer_flow",
                 "paramKey": "wiping.tower_first_layer_flow"
-              },
-              {
-                "id": "item_wiping_wipetower_speed",
-                "paramKey": "wiping.wipetower_speed"
-              },
-              {
-                "id": "item_wiping_tower_glue_layer_speed",
-                "paramKey": "wiping.tower_glue_layer_speed"
-              },
-              {
-                "id": "item_wiping_tower_sheath_speed",
-                "paramKey": "wiping.tower_sheath_speed"
-              },
-              {
-                "id": "item_wiping_tower_rib_speed",
-                "paramKey": "wiping.tower_rib_speed"
-              },
-              {
-                "id": "item_wiping_tower_rib_speed_value",
-                "paramKey": "wiping.tower_rib_speed_value"
               }
             ],
             "component": null,
@@ -10150,6 +10176,14 @@
                 "paramKey": "wiping.tower_wipe_mode"
               },
               {
+                "id": "item_wiping_wipetower_speed",
+                "paramKey": "wiping.wipetower_speed"
+              },
+              {
+                "id": "item_wiping_tower_glue_layer_speed",
+                "paramKey": "wiping.tower_glue_layer_speed"
+              },
+              {
                 "id": "item_wiping_tower_safe_z_offset",
                 "paramKey": "wiping.tower_safe_z_offset"
               },
@@ -10168,6 +10202,10 @@
               {
                 "id": "item_wiping_tower_wipe_enabled",
                 "paramKey": "wiping.tower_wipe_enabled"
+              },
+              {
+                "id": "item_wiping_tower_speed_ramp",
+                "paramKey": "wiping.tower_speed_ramp"
               }
             ],
             "component": null,
@@ -10196,6 +10234,14 @@
                 "paramKey": "wiping.rib_fillet_wall"
               },
               {
+                "id": "item_wiping_tower_rib_speed",
+                "paramKey": "wiping.tower_rib_speed"
+              },
+              {
+                "id": "item_wiping_tower_rib_speed_value",
+                "paramKey": "wiping.tower_rib_speed_value"
+              },
+              {
                 "id": "item_wiping_sheath_enable_height",
                 "paramKey": "wiping.sheath_enable_height"
               },
@@ -10210,6 +10256,10 @@
               {
                 "id": "item_wiping_sheath_converge_layers",
                 "paramKey": "wiping.sheath_converge_layers"
+              },
+              {
+                "id": "item_wiping_tower_sheath_speed",
+                "paramKey": "wiping.tower_sheath_speed"
               }
             ],
             "component": null,
@@ -11454,14 +11504,14 @@
     }
   ],
   "generatedAtByFile": {
-    "A1-fast260326.toml": "2027-01-02T12:30:57+08:00",
-    "A1-fast261111.toml": "2027-01-02T12:30:57+08:00",
-    "A1-standard.toml": "2027-01-02T12:30:57+08:00",
-    "A1_MINI-fast260326.toml": "2027-01-02T12:30:57+08:00",
-    "A1_MINI-fast261111.toml": "2027-01-02T12:30:57+08:00",
-    "A1_MINI-standard.toml": "2027-01-02T12:30:57+08:00",
-    "P1S-lite.toml": "2027-01-02T12:30:57+08:00",
-    "X1C-lite.toml": "2027-01-02T12:30:57+08:00"
+    "A1-fast260326.toml": "2027-01-02T15:55:56+08:00",
+    "A1-fast261111.toml": "2027-01-02T15:55:56+08:00",
+    "A1-standard.toml": "2027-01-02T15:55:56+08:00",
+    "A1_MINI-fast260326.toml": "2027-01-02T15:55:56+08:00",
+    "A1_MINI-fast261111.toml": "2027-01-02T15:55:56+08:00",
+    "A1_MINI-standard.toml": "2027-01-02T15:55:56+08:00",
+    "P1S-lite.toml": "2027-01-02T15:55:56+08:00",
+    "X1C-lite.toml": "2027-01-02T15:55:56+08:00"
   },
   "structureSignature": "2242174c52e8a9b6",
   "fieldManifest": {

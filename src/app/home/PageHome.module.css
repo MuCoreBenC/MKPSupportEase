@@ -1452,8 +1452,17 @@
   }
 }
 
+/* 机型名 + 版本胶囊同一行（版本徽章紧跟在机型后面，可折行） */
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .variant {
-  align-self: flex-start;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1470,6 +1479,7 @@
   border-color: var(--text-3);
 }
 .path {
+  position: relative;
   margin: 0;
   font-size: 11px;
   color: var(--text-3);
@@ -1478,6 +1488,16 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/*
+ * 接长按的那一份（首页文件名 → 修改参数）：按住时文字从本色渐变到绿
+ * （`--lp` 0→1 由手势直写，按得越久绿得越深），松手后随缩回动画变回本色。
+ */
+.path[data-lpable='true'] {
+  user-select: none;
+  -webkit-user-select: none;
+  color: color-mix(in srgb, var(--accent-deep) calc(var(--lp, 0) * 100%), var(--text-3));
 }
 
 /* ---------- 参数行 ---------- */

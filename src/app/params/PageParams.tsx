@@ -1469,10 +1469,10 @@ export default function PageParams({
     <button
       type="button"
       className={s.historyBtn}
-      data-tip="调整参数显示顺序（不改参数值）"
+      data-tip={tr('params.layout.entryTip')}
       onClick={() => setLayoutEditorOpen(true)}
     >
-      排序
+      {tr('params.layout.title')}
     </button>
   )
 
@@ -1582,6 +1582,7 @@ export default function PageParams({
           defs={u.defs}
           layout={personalLayout}
           tower={towerPreview}
+          host={syncLayer}
           onSave={(next) => setPersonalLayout(next)}
           onClose={() => setLayoutEditorOpen(false)}
         />
@@ -1849,10 +1850,8 @@ export default function PageParams({
             {developerArea && (
               <div className={s.devBanner} role="alert">
                 <div className={s.devBannerText}>
-                  <strong>开发者参数 · 默认参数已经是最适合的，不建议修改</strong>
-                  <span>
-                    这里是内部 / 预留 / 开发者选项；改动可能影响打印安全或稳定性。普通使用请保持默认值。
-                  </span>
+                  <strong>{tr('params.dev.tag')}</strong>
+                  <span>{tr('params.dev.banner')}</span>
                 </div>
                 {devLocked ? (
                   devUnlockConfirm ? (
@@ -1866,14 +1865,14 @@ export default function PageParams({
                           setEditMode(true)
                         }}
                       >
-                        确认解锁（本次会话可编辑）
+                        {tr('params.dev.unlockConfirm')}
                       </button>
                       <button
                         type="button"
                         className={s.devCancelBtn}
                         onClick={() => setDevUnlockConfirm(false)}
                       >
-                        取消
+                        {tr('params.dev.cancel')}
                       </button>
                     </div>
                   ) : (
@@ -1882,18 +1881,18 @@ export default function PageParams({
                       className={s.devUnlockBtn}
                       onClick={() => setDevUnlockConfirm(true)}
                     >
-                      解锁开发者参数
+                      {tr('params.dev.unlock')}
                     </button>
                   )
                 ) : (
                   <div className={s.devBannerActions}>
-                    <span className={s.devUnlockedTag}>本次会话已解锁</span>
+                    <span className={s.devUnlockedTag}>{tr('params.dev.unlockedTag')}</span>
                     <button
                       type="button"
                       className={s.devCancelBtn}
                       onClick={() => setDevUnlocked(false)}
                     >
-                      重新锁定
+                      {tr('params.dev.relock')}
                     </button>
                   </div>
                 )}

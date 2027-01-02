@@ -258,6 +258,7 @@ import {
   defaultNameOf,
   duplicateNameOf,
   isMainCopy,
+  localFileRowKeyOf,
   localCountOfAxis,
   treeCountOfAxis,
   STATUS_TEXT,
@@ -351,8 +352,12 @@ interface Props {
    */
   pending?: {
     nonce: number
-    /** 要定位的那一份本地文件名（首页版本胶囊跳转）；不填 = 切片器 → 云端 */
-    locate?: string
+    /**
+     * 要定位的那一份（首页版本胶囊跳转）：带 `path` 就精确命中正在用的那份本地预设
+     * （同名分属不同来源 / 分支时也不会认错）；`fileName` 只在没有 path 时兜底。
+     * 不填 = 切片器 → 云端
+     */
+    locate?: { fileName: string; path: string | null }
     /**
      * 后处理长按满格跳过来：直接打开**这一份本地预设**的「修改参数」模态框。
      * `path` 优先（相对用户根 `presets-local/…`，或绝对路径取尾段）；`fileName` 只在没有 path 时兜底。
@@ -566,10 +571,12 @@ function keepOwnIdentity(cur: string, next: string): string {
   const withHead = keepHead(cur, next)
   const tailAt = cur.indexOf('[mkp_source]')
   if (tailAt < 0) return withHead
+  // eslint-disable-next-line no-restricted-syntax -- 解析标记：匹配文件里既有的一行中文横幅，不是文案
   const bannerAt = cur.lastIndexOf('# ===== 来源记录', tailAt)
   const tail = cur.slice(bannerAt >= 0 ? bannerAt : tailAt)
   const nextTailAt = withHead.indexOf('[mkp_source]')
   const body = nextTailAt >= 0 ? withHead.slice(0, nextTailAt) : withHead
+  // eslint-disable-next-line no-restricted-syntax -- 解析标记：匹配文件里既有的一行中文横幅，不是文案
   const nextBannerAt = body.lastIndexOf('# ===== 来源记录')
   const bodyOnly = nextBannerAt >= 0 ? body.slice(0, nextBannerAt) : body
   return `${bodyOnly.trimEnd()}\n\n${tail}`
@@ -1799,10 +1806,11 @@ export default function PagePresets({ density, onOpenSettings, pending }: Props)
   }
 
   /*
-   * **首页版本胶囊跳过来的定位**（`pending.locate`）：目标行是那一份本地预设。
-   * 数据可能还没读回来（懒加载后首次挂载 / 刚切到本页）—— 等 `data.local` 里找得到它
-   * 再滚过去闪一下；找不到就停在清完筛选的本地 MKP 表上（不猜一个行键，同 `goLocal`）。
-   * 一次跳转只闪一下（按 `nonce` 记账，同一次跳转里 `data.local` 变几次都不重复闪）。
+   * **首页版本胶囊跳过来的定位**（`pending.locate`）：目标行是**正在用**的那一份本地预设
+   * （同名分属不同来源 / 分支时，带 `path` 精确认它，不按文件名取第一条）。
+   * 数据可能还没读回来（懒加载后首次挂载 / 刚切到本页）—— 等 `data.local` 里找得到它、
+   * 且当前本地表里真有那一行再滚过去闪一下；找不到就停在清完筛选的本地 MKP 表上
+   * （不猜一个行键，同 `goLocal`）。一次跳转只闪一下（按 `nonce` 记账）。
    */
   const pendingLocate = pending?.locate ?? null
   const pendingLocateNonce = pending?.nonce ?? null
@@ -1813,18 +1821,44 @@ export default function PagePresets({ density, onOpenSettings, pending }: Props)
       return
     }
     if (pendingLocateSeen.current === pendingLocateNonce) return
-    const file = data.local.find((f) => f.fileName === pendingLocate)
+    const norm = (p: string): string => p.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+    const wantPath = pendingLocate.path === null ? '' : norm(pendingLocate.path)
+    const samePath = (a: string): boolean => {
+      const b = norm(a)
+      return b === wantPath || wantPath.endsWith('/' + b) || b.endsWith('/' + wantPath)
+    }
+    let file: LocalPresetFile | undefined
+    if (wantPath !== '') {
+      file = data.local.find((f) => samePath(f.path))
+    }
+    if (file === undefined) {
+      const named = data.local.filter((f) => f.fileName === pendingLocate.fileName)
+      if (named.length === 1) {
+        file = named[0]
+      } else if (named.length > 1) {
+        /* 没有 path 兜底时：多个同名先认在用的（底账路径 → 行上的 live），仍不唯一才取第一条 */
+        const activePath = data.active?.path ?? null
+        file =
+          (activePath !== null
+            ? named.find((f) => norm(f.path) === norm(activePath))
+            : undefined) ??
+          named.find((f) => page.local.rows.some((r) => r.path === f.path && r.live)) ??
+          named[0]
+      }
+    }
     if (file === undefined) return
+    /* 行键从当前本地表里按路径取真实那一条（与 `localHalf` 同源，不手拼） */
+    const hit = page.local.rows.find((r) => r.path === file.path)
+    if (hit === undefined) return
     pendingLocateSeen.current = pendingLocateNonce
-    /* 行键按「全部机型」那一档算（与 `locateRow` 同一条规则） */
-    const rowKey = `local::${file.identityId ?? file.contentId ?? file.path}`
+    const rowKey = hit.rowKey
     window.setTimeout(() => {
       const row = rootRef.current?.querySelector(
         `tr[data-rowkey="${CSS.escape(rowKey)}"]`,
       ) as HTMLElement | null
       if (row !== null) flashRow(row)
     }, 60)
-  }, [pendingLocateNonce, pendingLocate, data.local, flashRow])
+  }, [pendingLocateNonce, pendingLocate, data.local, data.active, page.local.rows, flashRow])
 
   /*
    * **后处理长按满格跳过来开「修改参数」**（2026-12-26，`pending.openParams`）：
@@ -1934,8 +1968,7 @@ export default function PagePresets({ density, onOpenSettings, pending }: Props)
         (ref.path != null && f.path === ref.path),
     )
     if (file === undefined) return
-    const localKeyOf = (f: LocalPresetFile) =>
-      `local::${f.identityId ?? f.contentId ?? f.path}`
+    const localKeyOf = (f: LocalPresetFile) => localFileRowKeyOf(f)
     const targetKey = localKeyOf(file)
     const origin =
       historyTarget?.scope === 'local'
@@ -1971,7 +2004,7 @@ export default function PagePresets({ density, onOpenSettings, pending }: Props)
     if (hit === undefined) return null
     /* 本地行键认内容身份（全部机型那一档机型段为空）；老文件没有才退回路径 */
     const local = data.local.find((f) => f.path === hit.path)
-    return `local::${local?.identityId ?? local?.contentId ?? hit.path}`
+    return localFileRowKeyOf(local ?? { path: hit.path })
   }
 
   /*

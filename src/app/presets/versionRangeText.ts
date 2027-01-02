@@ -4,6 +4,7 @@
  * 边界按 SemVer 比，不做字符串排序；预览版按真实先后参与。
  * 无法安全简化时返回原始范围，不猜一个「差不多」的号。
  */
+import type { Tr } from '../../i18n'
 
 interface SemVer {
   major: number
@@ -123,49 +124,60 @@ export interface VersionRange {
 }
 
 /** 从当前结构签名对应的规则取适用范围文本；缺签名/规则就如实没有。 */
-export function clientRangeTextOf(catalog: {
-  structureSignature?: string
-  compatibilityRules?: Array<{
-    signature: string
-    minClient: string
-    maxClientExclusive?: string | null
-  }>
-}): string | null {
+export function clientRangeTextOf(
+  tr: Tr,
+  catalog: {
+    structureSignature?: string
+    compatibilityRules?: Array<{
+      signature: string
+      minClient: string
+      maxClientExclusive?: string | null
+    }>
+  },
+): string | null {
   const signature = catalog.structureSignature
   if (signature === undefined || signature === '') return null
   const rule = (catalog.compatibilityRules ?? []).find((r) => r.signature === signature)
   return rule === undefined
     ? null
-    : formatVersionRange({ min: rule.minClient, maxExclusive: rule.maxClientExclusive ?? null })
+    : formatVersionRange(tr, {
+        min: rule.minClient,
+        maxExclusive: rule.maxClientExclusive ?? null,
+      })
 }
 
 /** 测试版 / dev 客户端展示的适用范围文本；规则没登记 preview 范围时如实没有。 */
-export function clientPreviewRangeTextOf(catalog: {
-  structureSignature?: string
-  compatibilityRules?: Array<{
-    signature: string
-    previewMinClient?: string | null
-    previewMaxClientExclusive?: string | null
-  }>
-}): string | null {
+export function clientPreviewRangeTextOf(
+  tr: Tr,
+  catalog: {
+    structureSignature?: string
+    compatibilityRules?: Array<{
+      signature: string
+      previewMinClient?: string | null
+      previewMaxClientExclusive?: string | null
+    }>
+  },
+): string | null {
   const signature = catalog.structureSignature
   if (signature === undefined || signature === '') return null
   const rule = (catalog.compatibilityRules ?? []).find((r) => r.signature === signature)
   const min = rule?.previewMinClient ?? null
   const max = rule?.previewMaxClientExclusive ?? null
   if (min === null || min === '') return null
-  return formatVersionRange({ min, maxExclusive: max === '' ? null : max })
+  return formatVersionRange(tr, { min, maxExclusive: max === '' ? null : max })
 }
 
 /**
  * `>=min <max` → `min ～ max-1`；只有下限 → `≥ min`；
  * 不含下界 / 预览边界 / 无法解析 → 返回原始范围字符串。
  */
-export function formatVersionRange(range: VersionRange): string {
+export function formatVersionRange(tr: Tr, range: VersionRange): string {
   const { min, maxExclusive } = range
-  if (!min) return maxExclusive ? `< ${maxExclusive}` : '未限定'
+  if (!min) return maxExclusive ? `< ${maxExclusive}` : tr('presets.version.unbounded')
   const minV = parse(min)
-  if (!minV) return `${min}${maxExclusive ? ` ≤ v < ${maxExclusive}` : ' 起'}`
+  if (!minV) {
+    return maxExclusive ? `${min} ≤ v < ${maxExclusive}` : tr('presets.version.minOnly', { v: min })
+  }
   if (!maxExclusive) return `≥ ${min}`
   const maxV = parse(maxExclusive)
   if (!maxV) return `${min} ≤ v < ${maxExclusive}`

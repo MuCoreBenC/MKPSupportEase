@@ -5,6 +5,8 @@ import type {
   LocalSituation,
   PresetCompatSnapshot,
 } from '../../api/contract'
+import { zhCN } from '../../i18n/zh-CN'
+import type { StringKey, Tr, Vars } from '../../i18n'
 import {
   compatOfVerdict,
   detailModelOf,
@@ -14,6 +16,15 @@ import {
   requirementTextOf,
   type DetailInput,
 } from './presetDetailModel'
+
+/* 断言锁的是中文口径 → 用中文表的 tr（CJK 闸对本文件已关，这里只是取值） */
+const tr: Tr = ((key: StringKey, vars?: Vars): string => {
+  let s: string = zhCN[key]
+  if (vars !== undefined) {
+    for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v))
+  }
+  return s
+}) as Tr
 
 describe('localVersionLabelOf', () => {
   it('开发快照没有发布版本时给快照标签，不伪造版本号', () => {
@@ -74,6 +85,7 @@ function situation(over: Partial<LocalSituation> = {}): LocalSituation {
 
 function input(over: Partial<DetailInput> = {}): DetailInput {
   return {
+    tr,
     fileName: 'A1_MINI-compat-delbc.toml',
     badge: '有新版本',
     situation: situation(),
@@ -213,12 +225,12 @@ describe('兼容只翻后端四段结论', () => {
   })
 
   it('区间显示成闭区间；预览上界保留完整版本', () => {
-    expect(rangeText(snapshot())).toBe('0.0.6 ～ 0.0.21')
-    expect(rangeText(snapshot({ maxClientExclusive: null }))).toBe('0.0.6 起')
-    expect(rangeText(snapshot({ maxClientExclusive: '0.0.20-preview.9' }))).toBe(
+    expect(rangeText(tr, snapshot())).toBe('0.0.6 ～ 0.0.21')
+    expect(rangeText(tr, snapshot({ maxClientExclusive: null }))).toBe('0.0.6 起')
+    expect(rangeText(tr, snapshot({ maxClientExclusive: '0.0.20-preview.9' }))).toBe(
       '0.0.6 ～ 0.0.20-preview.9',
     )
-    expect(rangeText(null)).toBeNull()
+    expect(rangeText(tr, null)).toBeNull()
   })
 
   it('兼容性要求完整显示 prerelease 版本', () => {

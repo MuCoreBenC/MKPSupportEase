@@ -12,7 +12,7 @@
  */
 
 import type { ClientBuildKind, CompatVerdict, LocalSituation, PresetCompatSnapshot } from '../../api/contract'
-import type { StringKey } from '../../i18n'
+import type { StringKey, Tr } from '../../i18n'
 
 export type CompatState = 'compatible' | 'incompatible' | 'unknown'
 /** 兼容三行只属于本地下载事实；未下载的云端行没有 situation，就不画。 */
@@ -23,6 +23,8 @@ export function hasLocalCompatSituation(situation: LocalSituation | null | undef
 export type CompatBlockedBy = 'version' | 'schema' | 'capability' | 'field' | null
 
 export interface DetailInput {
+  /** 取文案用（版本范围那几句跟随界面语言） */
+  tr: Tr
   fileName: string
   /** 行徽章（已由 `updateStatusOf` 判好） */
   badge: string
@@ -112,7 +114,7 @@ function isPrereleaseVersion(version: string): boolean {
   return version.includes('-')
 }
 
-export function rangeText(snapshot: PresetCompatSnapshot | null): string | null {
+export function rangeText(tr: Tr, snapshot: PresetCompatSnapshot | null): string | null {
   if (snapshot === null) return null
   const { minClient, maxClientExclusive } = snapshot
   const upper =
@@ -124,8 +126,8 @@ export function rangeText(snapshot: PresetCompatSnapshot | null): string | null 
   if (minClient !== null && upper !== null) {
     return `${minClient} ～ ${upper}`
   }
-  if (minClient !== null) return `${minClient} 起`
-  if (upper !== null) return `到 ${upper}`
+  if (minClient !== null) return tr('presets.version.minOnly', { v: minClient })
+  if (upper !== null) return tr('presets.version.upTo', { v: upper })
   return null
 }
 
@@ -237,7 +239,7 @@ export function detailModelOf(input: DetailInput): PresetDetailModel {
     compat: {
       clientVersion: input.clientVersion,
       /* 本份快照优先；没有快照时退回目录级区间，并明确写进 missing */
-      range: snapshot !== null ? rangeText(snapshot) : input.pageClientRange,
+      range: snapshot !== null ? rangeText(input.tr, snapshot) : input.pageClientRange,
       state: compat.state,
       blockedBy: compat.blockedBy,
       missing: compat.missing,

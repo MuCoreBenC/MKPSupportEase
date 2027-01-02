@@ -441,10 +441,13 @@ export default function App() {
    */
   const [pendingPresets, setPendingPresets] = useState<{
     nonce: number
-    /** 要定位的那一份本地文件名（首页版本胶囊跳转） */
-    locate?: string
     /**
-     * 后处理结果四格「长按满格」跳过来（2026-12-26）：打开这一份本地预设的「修改参数」。
+     * 要定位的那一份本地预设（首页版本胶囊跳转）：带 `path` 就精确命中正在用的那份
+     * （同名分属不同来源 / 分支时也不会认错）。
+     */
+    locate?: { fileName: string; path: string | null }
+    /**
+     * 后处理结果四格 / 首页文件名「长按」跳过来（2026-12-26）：打开这一份本地预设的「修改参数」。
      * `path` 是钩子报的 `--Toml` 落点（相对用户根 `presets-local/…`，或绝对路径），`fileName` 兜底。
      */
     openParams?: { path: string | null; fileName: string }
@@ -452,19 +455,19 @@ export default function App() {
 
   /** 首页版本胶囊 → 预设页并定位到当前这份预设（清筛选后滚动 + 闪行，见 `PagePresets`） */
   const openPresetAt = useCallback(
-    (fileName: string) => {
-      setPendingPresets((prev) => ({ nonce: (prev?.nonce ?? 0) + 1, locate: fileName }))
+    (target: { fileName: string; path: string | null }) => {
+      setPendingPresets((prev) => ({ nonce: (prev?.nonce ?? 0) + 1, locate: target }))
       switchTab('preset')
     },
     [switchTab],
   )
 
   /**
-   * 后处理结果四格「长按满格」→ 预设页打开**这一趟所用预设**的「修改参数」模态框（2026-12-26）。
+   * 后处理结果四格「长按满格」/ 首页文件名长按 → 预设页打开**这一份预设**的「修改参数」模态框。
    * 与 `openPresetAt` 同一形状：出口由外壳给，带 `openParams` 意图交给 `PagePresets` 认
    * （清筛选 → 等那一行本地预设出现 → 走 `openParams` 开框；找不到就不猜、不开）。
    */
-  const openPresetParamsFromPostProcess = useCallback(
+  const openPresetParams = useCallback(
     (req: { path: string | null; fileName: string }) => {
       setPendingPresets((prev) => ({
         nonce: (prev?.nonce ?? 0) + 1,
@@ -721,7 +724,12 @@ export default function App() {
 
             <main className={s.body}>
               <PageSlot hidden={tab !== 'machine'} owner="machine">
-                <PageHome density={density} pendingGuide={pendingGuide} onOpenPreset={openPresetAt} />
+                <PageHome
+                  density={density}
+                  pendingGuide={pendingGuide}
+                  onOpenPreset={openPresetAt}
+                  onOpenPresetParams={openPresetParams}
+                />
               </PageSlot>
               <PageSlot hidden={tab !== 'preset'} page="presets" owner="preset" layout="list">
                 <PagePresets
@@ -755,7 +763,7 @@ export default function App() {
               onOpenReport={openReport}
               onOpenSettings={openSettings}
               onOpenCalib={() => switchTab('calib')}
-              onOpenPresetParams={openPresetParamsFromPostProcess}
+              onOpenPresetParams={openPresetParams}
               onRegisterCollapse={registerPostProcessCollapse}
               onCollapseStart={cancelTabSwitchCollapse}
             />

@@ -282,7 +282,8 @@ export function captureMark(event: CaptureEvent): void {
 
   const params = new URLSearchParams(location.search)
   const port = params.get('capturePort') || '8765'
-  const label = params.get('label') || '真代码 · 当前实现'
+  /* 调试覆盖层（?perf=1）的标签：只给开发者看，不进界面文案 */
+  const label = params.get('label') || 'live code · current impl'
   void fetch(`http://127.0.0.1:${port}/api/marker`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

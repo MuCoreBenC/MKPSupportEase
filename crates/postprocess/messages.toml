@@ -3621,6 +3621,19 @@ text_zh_tw = "這份備份來自更新的版本（{v1}），目前是 {v2} —�
 text_ja = "このバックアップは新しいバージョン（{v1}）のものです。現在は {v2} です — アプリを更新してから復元してください"
 params = ["v1", "v2"]
 
+["ui.runtime.backup.370"]
+text = "已取消"
+text_en = "Cancelled"
+text_zh_tw = "已取消"
+text_ja = "キャンセルしました"
+
+["ui.runtime.backup.371"]
+text = "恢复前挪不开旧数据：{v1}"
+text_en = "Cannot move the old data aside before restoring: {v1}"
+text_zh_tw = "還原前挪不開舊資料：{v1}"
+text_ja = "復元前に古いデータを退避できません：{v1}"
+params = ["v1"]
+
 ["ui.runtime.baseline.368"]
 text = "血统里的摘要不是一个 sha256：{sha256}"
 text_en = "The digest in the lineage is not a sha256: {sha256}"

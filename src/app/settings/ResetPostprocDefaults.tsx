@@ -143,7 +143,7 @@ const LOCALE_LABEL: Record<string, StringKey> = {
 /** 一格的值怎么写成一行 */
 function valueText(tr: Tr, v: boolean | number | string | null | undefined, dash: string): string {
   if (v === null || v === undefined) return dash
-  if (typeof v === 'boolean') return v ? '开' : '关'
+  if (typeof v === 'boolean') return v ? tr('settings.valueOn') : tr('settings.valueOff')
   if (typeof v === 'number') return Number.isInteger(v) ? String(v) : v.toFixed(2)
   if (typeof v === 'string') {
     const key = TOWER_LABEL[v] ?? UI_MODE_LABEL[v]
@@ -154,7 +154,7 @@ function valueText(tr: Tr, v: boolean | number | string | null | undefined, dash
 
 /** 客户端壳那一格的值怎么写成一行（主题 / 语言走各自那套档位名，数据源原样） */
 function clientValueText(tr: Tr, key: keyof ClientPrefsSlice, v: string | boolean): string {
-  if (typeof v === 'boolean') return v ? '开' : '关'
+  if (typeof v === 'boolean') return v ? tr('settings.valueOn') : tr('settings.valueOff')
   if (key === 'theme') {
     const k = THEME_LABEL[v]
     return k === undefined ? v : tr(k)

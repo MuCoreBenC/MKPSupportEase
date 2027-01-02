@@ -64,6 +64,7 @@ import CalibPlate from '../calib/CalibPlate'
 import PresetPickerDrawer from '../params/PresetPickerDrawer'
 import type { PresetPickerRow } from '../params/PresetPickerDrawer'
 import { useLocalPickerRows, useLocalPresetFiles } from '../presets/localPickerRows'
+import { useLongPress } from './useLongPress'
 import { useDrawerWidth } from '../shared/useDrawerWidth'
 import { StaleCatalogHelp } from '../shared/StaleCatalogHelp'
 import { isStaleCatalogError } from '../shared/staleCatalog'
@@ -108,6 +109,7 @@ import p from './PageHome.module.css'
  * 板子的配色**跟着应用主题走**（2026-10-12 深色模式那一刀落地）——
  * 同校准页：那块 SVG 的配色是生成器里写死的两套，读不到 CSS 变量，要真值。
  */
+// eslint-disable-next-line no-restricted-syntax -- 生成器主题键（THEMES['浅色'|'深色'] 系），必须与数据逐字一致
 const PLATE_THEME_OF = { dark: '深色', light: '浅色' } as { dark: string; light: string }
 
 /** 两张校准卡在 sheets 里的位置：按页拦截换页要认它们 */
@@ -166,13 +168,23 @@ interface PageHomeProps {
    */
   pendingGuide?: { nonce: number } | null
   /**
-   * 版本胶囊「快拆版261111 ›」→ 预设页并定位到这一份（作者 2026-12-21）。
-   * 跳转出口由外壳给（页签状态住在那儿），本页只把文件名交出去。
+   * 版本胶囊「快拆版261111 ›」→ 预设页并定位到正在用的这一份（作者 2026-12-21）。
+   * 跳转出口由外壳给（页签状态住在那儿），本页只把目标（文件名 + 落点）交出去。
    */
-  onOpenPreset?: (fileName: string) => void
+  onOpenPreset?: (target: { fileName: string; path: string | null }) => void
+  /**
+   * 文件名**长按** → 预设页打开这一份的「修改参数」（与后处理四格长按同一条出口）。
+   * 不给就不接长按（也不挂进度线动效）。
+   */
+  onOpenPresetParams?: (req: { path: string | null; fileName: string }) => void
 }
 
-export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHomeProps) {
+export default function PageHome({
+  density,
+  pendingGuide,
+  onOpenPreset,
+  onOpenPresetParams,
+}: PageHomeProps) {
   /* 这一页所有用户能读到的字都走字典（2026-10-26） */
   const tr = useT()
   const say = useText()
@@ -1135,6 +1147,22 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
       ? (activeForSel.path ?? presetInfo?.path ?? null)
       : (presetInfo?.path ?? null)
   /*
+   * 文件名**长按** → 打开这一份的「修改参数」。版本胶囊仍只做点击定位（两者不混）；
+   * 只在取到预设且外壳给了出口时接手势（不给就不挂进度线、也不拦按压）。
+   */
+  const longPressEnabled =
+    onOpenPresetParams !== undefined &&
+    presetReady &&
+    displayName !== null &&
+    displayName !== ''
+  const longPressHandlers = useLongPress<HTMLParagraphElement>({
+    enabled: longPressEnabled,
+    onComplete: () => {
+      if (displayName === null || displayName === '') return
+      onOpenPresetParams?.({ path: displayPath, fileName: displayName })
+    },
+  })
+  /*
    * 「复制后处理脚本」那一整条命令 —— **由后端现拼**（`getPostProcessCommand`）：
    * 可执行物 = 本程序自己（壳那一侧的 `current_exe()`），预设 = 那台机器上真实的绝对
    * 落点（本地那份优先，其次是云端那份——**必须真在盘上**）。前端**不拼任何一段路径**：
@@ -1296,31 +1324,48 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
           >
             <div className={p.info} data-scroll>
               <div className={p.ident}>
-                {modelName && <h1 className={p.name}>{modelName}</h1>}
-
-                <button
-                  type="button"
-                  className={p.variant}
-                  onClick={() => {
-                    if (displayName !== null && displayName !== '' && onOpenPreset !== undefined) {
-                      onOpenPreset(displayName)
-                    } else {
-                      deckRef.current?.jumpTo(1)
+                {/* 机型名与版本胶囊同一行：版本徽章紧跟在机型后面 */}
+                <div className={p.titleRow}>
+                  {modelName && <h1 className={p.name}>{modelName}</h1>}
+                  <button
+                    type="button"
+                    className={p.variant}
+                    onClick={() => {
+                      if (
+                        displayName !== null &&
+                        displayName !== '' &&
+                        onOpenPreset !== undefined
+                      ) {
+                        onOpenPreset({ fileName: displayName, path: displayPath })
+                      } else {
+                        deckRef.current?.jumpTo(1)
+                      }
+                    }}
+                    data-tip={
+                      displayName !== null && displayName !== '' && onOpenPreset !== undefined
+                        ? tr('home.entry.locatePreset')
+                        : tr('home.entry.changeTitle')
                     }
-                  }}
-                  data-tip={
-                    displayName !== null && displayName !== '' && onOpenPreset !== undefined
-                      ? tr('home.entry.locatePreset')
-                      : tr('home.entry.changeTitle')
-                  }
-                >
-                  {variantName ?? entryLabel}
-                  <span aria-hidden="true">›</span>
-                </button>
+                  >
+                    {variantName ?? entryLabel}
+                    <span aria-hidden="true">›</span>
+                  </button>
+                </div>
 
                 {ready && (
                   <>
-                    <p className={p.path} data-tip={displayPath ?? undefined}>
+                    <p
+                      className={p.path}
+                      data-lpable={longPressEnabled ? 'true' : undefined}
+                      data-tip={
+                        longPressEnabled
+                          ? displayPath !== null
+                            ? `${displayPath} · ${tr('home.entry.longPressParams')}`
+                            : tr('home.entry.longPressParams')
+                          : (displayPath ?? undefined)
+                      }
+                      {...longPressHandlers}
+                    >
                       {displayName ?? '—'}
                     </p>
                     {/* 按钮**常驻**（2026-10-10）：这条命令能不能给由后端的两条真事实
@@ -1771,6 +1816,8 @@ export default function PageHome({ density, pendingGuide, onOpenPreset }: PageHo
       dirty,
       displayName,
       displayPath,
+      longPressEnabled,
+      longPressHandlers,
       onOpenPreset,
       draft,
       drop,
