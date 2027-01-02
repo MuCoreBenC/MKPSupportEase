@@ -130,6 +130,26 @@ export interface ReportPrintTime {
   startupOverheadSeconds?: number
   segments?: number
   byType?: Record<string, { seconds?: number; count?: number; percent?: number }>
+  /** 切换笔运动耗时（s）—— 内核按 `;MKP_BEGIN/END swap` 标记统计；旧记录缺键 */
+  penSwitchSeconds?: number
+  /** 涂胶运动耗时（s）—— 内核按 `;MKP_BEGIN/END paint` 标记统计；旧记录缺键 */
+  glueSeconds?: number
+  /** 等待总耗时（s）—— 全部 G4/M400 停留，与 byType.non-motion-wait 同源 */
+  waitSeconds?: number
+  /** 模型运动耗时（s）—— 不在塔/支撑/切笔/涂胶区间里的运动段，含空驶与回抽 */
+  modelSeconds?: number
+  /** 支撑运动耗时（s）—— `; FEATURE: Support*` 区间 */
+  supportSeconds?: number
+  /** MKP 擦料塔运动耗时（s）—— 塔层/塔底/护套/斜肋标记区间 */
+  towerMkpSeconds?: number
+  /** 切片软件擦料塔运动耗时（s）—— `; FEATURE: Prime tower` 区间 */
+  towerSlicerSeconds?: number
+  /** 等待细分：涂胶组静置（涂胶区间内的 G4） */
+  waitGlueSeconds?: number
+  /** 等待细分：换料擦嘴（M400 等待，切片器换料/校准流程） */
+  waitFilamentSeconds?: number
+  /** 等待细分：其它等待（waitSeconds 减去上面两项） */
+  waitOtherSeconds?: number
 }
 
 /** 管线一步的计时（`pipeline[]`） */

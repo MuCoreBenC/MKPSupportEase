@@ -96,6 +96,8 @@ interface Props {
   values: Record<string, string>
   dirty: boolean
   savingKey: string | null
+  /** 已点强制继续 / 已提交答复：控件立即变虚线禁用，防止钩子清问句前继续改 */
+  disabled?: boolean
   error: string | null
   onChange?: (key: string, next: string, label: string) => void
 }
@@ -104,6 +106,7 @@ export default function TowerStyleNoticeNote({
   values,
   dirty,
   savingKey,
+  disabled: disabledProp = false,
   error,
   onChange,
 }: Props) {
@@ -155,7 +158,7 @@ export default function TowerStyleNoticeNote({
           return testCondition(d.showWhen.op, values[d.showWhen.key] ?? '', d.showWhen.value)
         })
   const rows = [parent, ...children]
-  const disabled = savingKey !== null || onChange === undefined
+  const disabled = disabledProp === true || savingKey !== null || onChange === undefined
 
   return (
     <div className={s.note}>

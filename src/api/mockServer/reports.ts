@@ -563,6 +563,16 @@ function firstDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
     printTime: {
       totalSeconds: 13140,
       segments: 893809,
+      penSwitchSeconds: 214.6,
+      glueSeconds: 486.3,
+      waitSeconds: 62.4,
+      modelSeconds: 9200,
+      supportSeconds: 1500,
+      towerMkpSeconds: 800,
+      towerSlicerSeconds: 600,
+      waitGlueSeconds: 24,
+      waitFilamentSeconds: 30,
+      waitOtherSeconds: 8.4,
     },
     printTimeStatus: 'ready',
     estimatedPrintSeconds: 13140,
@@ -794,7 +804,20 @@ function genericDetail(summary: ReportSummary, r: FixtureRow): ReportDetail {
       : {},
     /* 成功记录给一个估算；取消的记录没有（页面显示「—」） */
     printTime: r.ok
-      ? { totalSeconds: estSeconds, segments: 1000 + ((r.seq * 977) % 80000) }
+      ? {
+          totalSeconds: estSeconds,
+          segments: 1000 + ((r.seq * 977) % 80000),
+          penSwitchSeconds: Number((estSeconds * 0.016).toFixed(2)),
+          glueSeconds: Number((estSeconds * 0.037).toFixed(2)),
+          waitSeconds: Number((estSeconds * 0.005).toFixed(2)),
+          modelSeconds: Number((estSeconds * 0.68).toFixed(2)),
+          supportSeconds: Number((estSeconds * 0.12).toFixed(2)),
+          towerMkpSeconds: Number((estSeconds * 0.05).toFixed(2)),
+          towerSlicerSeconds: Number((estSeconds * 0.09).toFixed(2)),
+          waitGlueSeconds: Number((estSeconds * 0.002).toFixed(2)),
+          waitFilamentSeconds: Number((estSeconds * 0.0025).toFixed(2)),
+          waitOtherSeconds: Number((estSeconds * 0.0005).toFixed(2)),
+        }
       : null,
     printTimeStatus: r.ok ? 'ready' : null,
     estimatedPrintSeconds: r.ok ? estSeconds : null,

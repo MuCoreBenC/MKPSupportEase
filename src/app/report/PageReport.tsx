@@ -569,6 +569,13 @@ const GROUP_SHAPES: Record<string, ReactNode> = {
       <rect x="11.5" y="11.5" width="6" height="5" rx="1" />
     </>
   ),
+  /* 涂胶 Z 下限保护：一条下限横线 + 笔尖在上，低于线就被钳住 */
+  zClamp: (
+    <>
+      <path d="M4 17h16" />
+      <path d="M12 4v9M9.5 10.5L12 13l2.5-2.5" />
+    </>
+  ),
 }
 
 /**
@@ -731,6 +738,65 @@ function printTimeStatusText(tr: Tr, status: string | null | undefined): string 
   if (status === 'computing') return tr('report.pt.computing')
   if (status === 'failed') return tr('report.pt.failed')
   return '—'
+}
+
+/**
+ * 打印时间行下那一小段：估算口径说明 + 可展开的三项分项耗时。
+ *
+ * 三项（切换笔 / 涂胶 / 等待）只有新内核归档才有，旧记录整段缺 ⇒ 只留说明、
+ * 不给展开入口（不给空壳按钮）。三项与 `total_seconds` 同口径、彼此不重叠。
+ */
+function PrintTimeDetail({ pt, tr }: { pt: ReportDetail['printTime']; tr: Tr }) {
+  const [open, setOpen] = useState(false)
+  if (pt?.totalSeconds === undefined) return null
+  const defined = (sec: number | undefined): sec is number =>
+    sec !== undefined && Number.isFinite(sec)
+  const rows: { key: StringKey; sec: number | undefined; sub?: boolean }[] = [
+    { key: 'report.pt.model', sec: pt.modelSeconds },
+    { key: 'report.pt.support', sec: pt.supportSeconds },
+    { key: 'report.pt.towerMkp', sec: pt.towerMkpSeconds },
+    { key: 'report.pt.towerSlicer', sec: pt.towerSlicerSeconds },
+    { key: 'report.pt.glue', sec: pt.glueSeconds },
+    { key: 'report.pt.penSwitch', sec: pt.penSwitchSeconds },
+    { key: 'report.pt.wait', sec: pt.waitSeconds },
+    /* 等待的下一级细分（缩进显示）——旧记录没有这三项就不出 */
+    { key: 'report.pt.waitGlue', sec: pt.waitGlueSeconds, sub: true },
+    { key: 'report.pt.waitFilament', sec: pt.waitFilamentSeconds, sub: true },
+    { key: 'report.pt.waitOther', sec: pt.waitOtherSeconds, sub: true },
+    { key: 'report.pt.prep', sec: pt.prepOverheadSeconds },
+    { key: 'report.pt.startup', sec: pt.startupOverheadSeconds },
+  ].filter((r) => defined(r.sec))
+  return (
+    <div className={s.ptDetail}>
+      <p className={s.ptNote}>{tr('report.pt.note')}</p>
+      {rows.length > 0 && (
+        <>
+          <button
+            type="button"
+            className={s.ptToggle}
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {tr('report.pt.breakdown')}
+            <Icon name="chevronDown" size={12} />
+          </button>
+          {open && (
+            <dl className={s.ptList}>
+              {rows.map((r) => (
+                <div
+                  className={r.sub === true ? `${s.ptRow} ${s.ptRowSub}` : s.ptRow}
+                  key={r.key}
+                >
+                  <dt>{tr(r.key)}</dt>
+                  <dd>{elapsedText(tr, defined(r.sec) ? r.sec * 1000 : null)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </>
+      )}
+    </div>
+  )
 }
 
 /**
@@ -1360,6 +1426,8 @@ function zClampGroup(tr: Tr, z: ReportZClampFacts): Group | null {
         ? tr('report.zClamp.sumHit', { n: fmtNum(clamped) })
         : tr('report.zClamp.sumNone'),
     cells,
+    /* 没触发钳制 ⇒ 默认收起，点组头展开 */
+    defaultCollapsed: clamped === 0,
   }
 }
 
@@ -1450,9 +1518,9 @@ function buildGroups(
           : tr('report.calib.verdictAbsent')
     resultCells.push([tr('report.calib.modeLabel'), what])
   }
-  /* 校准档表来源（2026-12-24）：用日期+时间写清这次用的是哪一份校准参数文件；
-     命中历史/出厂旧件时点明，回落时把原因一并说清；旧记录没有这一格 ⇒ 不多这一行。 */
-  if (detail.calibrationTable != null) {
+  /* 校准档表来源（2026-12-24）：只在校准模式里摆 —— 普通打印用不到校准参数文件，
+     摆出来只会让人疑惑；旧记录没有这一格 ⇒ 同样不多这一行。 */
+  if (detail.calibrationTable != null && detail.actions?.isCalibrationMode === true) {
     const t = detail.calibrationTable
     const m = t.matched
     const sourceText =
@@ -1638,7 +1706,7 @@ function buildGroups(
   /* 打印：切片器给的事实 + 本程序算出来的打印时间 */
   const printCells: [string, string][] = [
     [
-      tr('report.cell.printTimeEst'),
+      tr('report.cell.printTime'),
       detail.printTime?.totalSeconds === undefined
         ? printTimeStatusText(tr, detail.printTimeStatus)
         : printTimeText(tr, detail.printTime.totalSeconds),
@@ -3512,11 +3580,11 @@ export default function PageReport({
                                               {sec.title}
                                             </div>,
                                           ]),
-                                      ...sec.cells.map(([k, v], i) => {
+                                      ...sec.cells.flatMap(([k, v], i) => {
                                         /* 行内动作只挂在"这一组自己的行"上（小节里没有） */
                                         const act =
                                           sec.title === '' ? g.rowAction?.(i) : undefined
-                                        return (
+                                        const row = (
                                           <div className={s.kvRow} key={`${si}-${k}-${i}`}>
                                             <dt>{k}</dt>
                                             <dd
@@ -3555,6 +3623,22 @@ export default function PageReport({
                                             </dd>
                                           </div>
                                         )
+                                        /* 口径说明 + 三项展开挂在第一格「预估打印时间」行下，
+                                           跨满两列，不挤进右列读数里 */
+                                        return g.id === 'print' && si === 0 && i === 0
+                                          ? [
+                                              row,
+                                              <div
+                                                className={s.ptCell}
+                                                key={`${si}-pt-detail`}
+                                              >
+                                                <PrintTimeDetail
+                                                  pt={detail.printTime}
+                                                  tr={tr}
+                                                />
+                                              </div>,
+                                            ]
+                                          : [row]
                                       }),
                                     ],
                                   )}

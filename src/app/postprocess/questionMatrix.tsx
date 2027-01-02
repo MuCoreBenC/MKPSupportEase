@@ -24,6 +24,7 @@ export interface QuestionMatrixContext {
   towerStyle: 'cross' | 'slicer'
   towerValues: Record<string, string>
   towerDirty: boolean
+  towerLocked?: boolean
   towerSavingKey: string | null
   towerErrorText: string | null
   towerEditable: boolean
@@ -150,6 +151,7 @@ export const QUESTION_MATRIX: readonly QuestionMatrixEntry[] = [
         values={ctx.towerValues}
         dirty={ctx.towerDirty}
         savingKey={ctx.towerEditable ? ctx.towerSavingKey : null}
+        disabled={ctx.towerLocked === true}
         error={ctx.towerEditable ? ctx.towerErrorText : null}
         onChange={ctx.towerEditable ? ctx.onTowerChange : undefined}
       />

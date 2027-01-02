@@ -340,28 +340,36 @@ id = "item_wiping_glue_group_wait_enabled"
 paramKey = "wiping.glue_group_wait_enabled"
 
 [[tabs.sections.items]]
+id = "item_wiping_glue_group_wait_style"
+paramKey = "wiping.glue_group_wait_style"
+
+[[tabs.sections.items]]
 id = "item_wiping_glue_group_wait_seconds"
 paramKey = "wiping.glue_group_wait_seconds"
-
-[[tabs.sections.items]]
-id = "item_wiping_glue_group_wait_by_length_enabled"
-paramKey = "wiping.glue_group_wait_by_length_enabled"
-
-[[tabs.sections.items]]
-id = "item_wiping_glue_group_wait_by_length_mode"
-paramKey = "wiping.glue_group_wait_by_length_mode"
 
 [[tabs.sections.items]]
 id = "item_wiping_glue_group_wait_threshold"
 paramKey = "wiping.glue_group_wait_threshold"
 
 [[tabs.sections.items]]
-id = "item_wiping_glue_group_wait_linear_end"
-paramKey = "wiping.glue_group_wait_linear_end"
+id = "item_wiping_glue_group_wait_short_seconds"
+paramKey = "wiping.glue_group_wait_short_seconds"
 
 [[tabs.sections.items]]
 id = "item_wiping_glue_group_wait_long_seconds"
 paramKey = "wiping.glue_group_wait_long_seconds"
+
+[[tabs.sections.items]]
+id = "item_wiping_glue_group_wait_min_seconds"
+paramKey = "wiping.glue_group_wait_min_seconds"
+
+[[tabs.sections.items]]
+id = "item_wiping_glue_group_wait_max_seconds"
+paramKey = "wiping.glue_group_wait_max_seconds"
+
+[[tabs.sections.items]]
+id = "item_wiping_glue_group_wait_linear_end"
+paramKey = "wiping.glue_group_wait_linear_end"
 
 [[tabs.sections]]
 id = "glue_height"

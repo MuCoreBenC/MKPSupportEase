@@ -369,6 +369,30 @@ fn clamp_safe_feedrate_by_jerk(
 
 // ---- 解析器（parse.go） ----
 
+/// 运动段所属的 MKP 动作区间（按 `;MKP_BEGIN/END swap|paint` 标记划）。
+/// 用来把切换笔 / 涂胶的运动耗时从最终 G-code 里单独拆出来；`None` = 切片器原有运动。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MkpZone {
+    #[default]
+    None,
+    Swap,
+    Paint,
+}
+
+/// 运动段所属的**区域**（按 `; FEATURE:` 标签与塔/斜肋标记划）。
+///
+/// 只回答「这一段在打什么」，不含 MKP 动作区间（后者见 [`MkpZone`]，优先级更高）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Area {
+    #[default]
+    Model,
+    Support,
+    /// MKP 擦料塔（塔层 / 塔底 / 护套 / 斜肋四个成对区间）。
+    TowerMkp,
+    /// 切片软件擦料塔（`; FEATURE: Prime tower`）。
+    TowerSlicer,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Block {
     pub distance: f64,
@@ -388,12 +412,18 @@ pub struct Block {
     /// trim + lowercase + 匹配 + 每段一次字符串分配。**判定面一个字没变**：
     /// classify 原本就是「先按 type 查表、不中再按 kind 分类」，这里只是把前半段提前。
     pub type_class: Option<&'static str>,
+    /// 该段落在哪个 MKP 动作区间（见 [`MkpZone`]）。
+    pub zone: MkpZone,
+    /// 该段所在区域（见 [`Area`]）。
+    pub area: Area,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Overhead {
     pub g4_dwell: f64,
     pub m400_wait: f64,
+    /// `G4` 停留且位于 `;MKP_BEGIN paint`..`;MKP_END paint` 区间内（MKP 涂胶组静置）。
+    pub glue_wait: f64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -410,6 +440,12 @@ struct Parser {
     e_absolute: bool,
     /// 当前 `type:` 行对应的类名（`None` = 没命中 type 表）。见 [`Block::type_class`]。
     cur_type_class: Option<&'static str>,
+    /// 当前所在 MKP 动作区间（`;MKP_BEGIN/END swap|paint` 之间），见 [`MkpZone`]。
+    cur_zone: MkpZone,
+    /// 当前 `; FEATURE:` 对应的区域（没命中按模型）。
+    cur_feature: Area,
+    /// 是否处于 MKP 擦料塔区段（塔层 / 塔底 / 护套 / 斜肋成对标记之间）。
+    in_mkp_tower: bool,
     cur_feedrate: f64,
     cur_accel: f64,
     cur_travel_accel: f64,
@@ -431,11 +467,23 @@ impl Parser {
             absolute: true,
             e_absolute: true,
             cur_type_class: None,
+            cur_zone: MkpZone::None,
+            cur_feature: Area::Model,
+            in_mkp_tower: false,
             cur_feedrate: 0.0,
             blocks: Vec::new(),
             overhead: Overhead::default(),
             prev_dir: None,
             disable_arc,
+        }
+    }
+
+    /// 当前生效的区域：MKP 塔区段优先（塔块嵌在层内、`; FEATURE:` 仍是上一段的标签）。
+    fn current_area(&self) -> Area {
+        if self.in_mkp_tower {
+            Area::TowerMkp
+        } else {
+            self.cur_feature
         }
     }
 
@@ -586,6 +634,8 @@ impl Parser {
             max_entry_speed: vmax_junction,
             kind,
             type_class: self.cur_type_class,
+            zone: self.cur_zone,
+            area: self.current_area(),
         });
         self.prev_dir = Some(PrevDirState {
             cruise,
@@ -739,6 +789,8 @@ impl Parser {
             max_entry_speed: vmax_junction,
             kind,
             type_class: self.cur_type_class,
+            zone: self.cur_zone,
+            area: self.current_area(),
         });
         self.prev_dir = Some(PrevDirState {
             cruise,
@@ -925,6 +977,34 @@ pub fn parse_gcode(content: &str, limits: &Limits, disable_arc: bool) -> (Vec<Bl
             if let Some(rest) = strip_prefix_ascii_ci(body, "type:") {
                 p.cur_type_class = classify_type(rest.trim());
             }
+            /* `; FEATURE:` 区域标签（Orca/Bambu 写法）：支撑与切片器擦料塔各归各的区域 */
+            if let Some(rest) = strip_prefix_ascii_ci(body, "FEATURE:") {
+                p.cur_feature = classify_feature(rest.trim());
+            }
+            /* MKP 擦料塔四个成对区间（与 `filament_usage` 同一组标记；必须整行精确相等：
+               `;Tower_Layer_Gcode` 是结束行的前缀，不能 starts_with） */
+            match body {
+                "Tower_Layer_Gcode" | "Tower_Base_Layer_Gcode" => p.in_mkp_tower = true,
+                "Tower_Layer_Gcode Finished" | "Tower Base Layer Finished" => {
+                    p.in_mkp_tower = false
+                }
+                "=== Trapezoidal Sheath Start ===" | "=== Diagonal Rib Start ===" => {
+                    p.in_mkp_tower = true
+                }
+                "=== Trapezoidal Sheath End ===" | "=== Diagonal Rib End ===" => {
+                    p.in_mkp_tower = false
+                }
+                _ => {}
+            }
+            /* MKP 动作区间标记（零分配前缀比较）：给区间内的运动段打归属，
+               供结果按「切换笔 / 涂胶」拆耗时。`;MKP_END` 不带类型，用当前区间收尾。 */
+            if body.starts_with("MKP_BEGIN swap") {
+                p.cur_zone = MkpZone::Swap;
+            } else if body.starts_with("MKP_BEGIN paint") {
+                p.cur_zone = MkpZone::Paint;
+            } else if body.starts_with("MKP_END swap") || body.starts_with("MKP_END paint") {
+                p.cur_zone = MkpZone::None;
+            }
             continue;
         }
 
@@ -974,6 +1054,10 @@ pub fn parse_gcode(content: &str, limits: &Limits, disable_arc: bool) -> (Vec<Bl
                 let seconds = if used_s { unit_s } else { unit_s / 1000.0 };
                 if m == b'G' {
                     p.overhead.g4_dwell += seconds;
+                    /* 涂胶组静置的 G4 落在 `;MKP_BEGIN paint`..`;MKP_END paint` 区间内 */
+                    if p.cur_zone == MkpZone::Paint {
+                        p.overhead.glue_wait += seconds;
+                    }
                 } else {
                     p.overhead.m400_wait += seconds;
                 }
@@ -1293,6 +1377,19 @@ fn classify_kind(kind: &str) -> &'static str {
     }
 }
 
+/// `; FEATURE: <name>`（Bambu/Orca 的写法）→ 区域。
+/// 支撑类全名（Support / Support interface / Support transition…）以 `Support` 开头；
+/// 切片软件擦料塔是 `Prime tower`；其余（Outer wall / Internal solid infill …）算模型。
+fn classify_feature(name: &str) -> Area {
+    if name.starts_with("Support") {
+        Area::Support
+    } else if name == "Prime tower" {
+        Area::TowerSlicer
+    } else {
+        Area::Model
+    }
+}
+
 // ---- 头部元数据（meta.go，内容版） ----
 
 const PREP_OVERHEAD_KEYS: &[&str] = &[
@@ -1415,6 +1512,29 @@ pub struct Result {
     /// 键是 [`classify_type`] / [`classify_kind`] 给的中文类别名（两者都返回 `&'static str`，
     /// 集合有限 —— 用字面量做键，逐段求和里不再为每一段分配一个 String）。
     pub by_type: BTreeMap<&'static str, CategoryStat>,
+    /// MKP 切换笔运动耗时（`;MKP_BEGIN swap`..`;MKP_END swap` 里的运动段梯形时间之和）。
+    pub pen_switch_seconds: f64,
+    /// MKP 涂胶运动耗时（`;MKP_BEGIN paint`..`;MKP_END paint` 里的运动段梯形时间之和）。
+    pub glue_seconds: f64,
+    /// 等待总耗时（全部 `G4`/`M400` 停留，与 `byType["non-motion-wait"]` 同源）。
+    ///
+    /// 这三项与 `total_seconds` 同口径、彼此不重叠：运动段与 `G4/M400` 在解析期分开，
+    /// 所以 `pen_switch_seconds + glue_seconds + wait_seconds <= total_seconds`。
+    pub wait_seconds: f64,
+    /// 模型运动耗时（不在塔、支撑、切换笔、涂胶区间里的所有运动段，含空驶与回抽）。
+    pub model_seconds: f64,
+    /// 支撑运动耗时（`; FEATURE: Support*` 区间）。
+    pub support_seconds: f64,
+    /// MKP 擦料塔运动耗时（塔层 / 塔底 / 护套 / 斜肋成对标记区间）。
+    pub tower_mkp_seconds: f64,
+    /// 切片软件擦料塔运动耗时（`; FEATURE: Prime tower` 区间）。
+    pub tower_slicer_seconds: f64,
+    /// 等待细分：涂胶组静置（`;MKP_BEGIN paint` 区间内的 `G4`）。
+    pub wait_glue_seconds: f64,
+    /// 等待细分：换料擦嘴（`M400` 等待，来自切片器 `change_filament` / 校准流程）。
+    pub wait_filament_seconds: f64,
+    /// 等待细分：其它等待（`wait_seconds` 减去上面两项）。
+    pub wait_other_seconds: f64,
 }
 
 /// `Estimate`（内容版）：options.startup_overhead_seconds 即 CLI 的 240。
@@ -1428,9 +1548,26 @@ pub fn estimate(content: &str, opts: &Options) -> Result {
 
     let mut total = 0.0;
     let mut by_type: BTreeMap<&'static str, CategoryStat> = BTreeMap::new();
+    let mut pen_switch_seconds = 0.0;
+    let mut glue_seconds = 0.0;
+    let mut model_seconds = 0.0;
+    let mut support_seconds = 0.0;
+    let mut tower_mkp_seconds = 0.0;
+    let mut tower_slicer_seconds = 0.0;
     for b in &blocks {
         let t = trapezoid_time(b.entry, b.cruise, b.exit, b.distance, b.accel);
         total += t;
+        /* 运动段互斥分类：MKP 动作区间（切笔 / 涂胶）优先于区域（塔 / 支撑 / 模型） */
+        match b.zone {
+            MkpZone::Swap => pen_switch_seconds += t,
+            MkpZone::Paint => glue_seconds += t,
+            MkpZone::None => match b.area {
+                Area::Model => model_seconds += t,
+                Area::Support => support_seconds += t,
+                Area::TowerMkp => tower_mkp_seconds += t,
+                Area::TowerSlicer => tower_slicer_seconds += t,
+            },
+        }
         // 命中 type 表就用 parse 阶段算好的类名，不中才按 kind 分类（逐段零分配）
         let cat = b.type_class.unwrap_or_else(|| classify_kind(b.kind));
         let d = by_type.entry(cat).or_default();
@@ -1445,6 +1582,14 @@ pub fn estimate(content: &str, opts: &Options) -> Result {
         d.seconds = non_motion;
         d.count = (overhead.g4_dwell > 0.0) as i64 + (overhead.m400_wait > 0.0) as i64;
     }
+
+    /* 等待细分三项与 wait_seconds 同一口径、互不重叠：
+       - 涂胶组静置：涂胶区间内的 G4；
+       - 换料擦嘴：M400 等待（切片器换料 / 校准流程里的 S/P 秒数）；
+       - 其它：剩余的 G4。 */
+    let wait_glue = overhead.glue_wait.min(non_motion);
+    let wait_filament = overhead.m400_wait.min(non_motion - wait_glue);
+    let wait_other = (non_motion - wait_glue - wait_filament).max(0.0);
 
     let base = total;
     for d in by_type.values_mut() {
@@ -1467,6 +1612,16 @@ pub fn estimate(content: &str, opts: &Options) -> Result {
         post_process_delta_seconds: delta,
         segments: blocks.len() as i64,
         by_type,
+        pen_switch_seconds,
+        glue_seconds,
+        wait_seconds: non_motion,
+        model_seconds,
+        support_seconds,
+        tower_mkp_seconds,
+        tower_slicer_seconds,
+        wait_glue_seconds: wait_glue,
+        wait_filament_seconds: wait_filament,
+        wait_other_seconds: wait_other,
     }
 }
 
@@ -1474,13 +1629,13 @@ pub fn estimate(content: &str, opts: &Options) -> Result {
 mod serialize_tests {
     use super::*;
 
-    /// 档案（`gcode_history/*_meta.json` 的 `detail.printTime`）咬着这 8 个键。
+    /// 档案（`gcode_history/*_meta.json` 的 `detail.printTime`）咬着这 18 个键。
     ///
     /// 为什么要专门钉：`None` 在 serde 默认行为下落成 `null`（**不是缺键**），
     /// 而「缺键」与「值为 null」对读侧是两件事 —— 缺键会让人以为版本不对，
     /// null 才表达「这一项本来就算不出来」（`postProcessDeltaSeconds` 恒 null，见 [`Options`]）。
     #[test]
-    fn the_archive_gets_all_eight_keys_in_camel_case() {
+    fn the_archive_gets_all_eighteen_keys_in_camel_case() {
         let mut by_type = BTreeMap::new();
         by_type.insert(
             "outer-wall",
@@ -1499,6 +1654,16 @@ mod serialize_tests {
             post_process_delta_seconds: None,
             segments: 12345,
             by_type,
+            pen_switch_seconds: 3.2,
+            glue_seconds: 41.5,
+            wait_seconds: 6.0,
+            model_seconds: 900.0,
+            support_seconds: 100.0,
+            tower_mkp_seconds: 80.0,
+            tower_slicer_seconds: 50.0,
+            wait_glue_seconds: 4.0,
+            wait_filament_seconds: 1.5,
+            wait_other_seconds: 0.5,
         };
         let v: serde_json::Value = serde_json::to_value(&r).expect("序列化");
         let obj = v.as_object().expect("必须是对象");
@@ -1509,14 +1674,24 @@ mod serialize_tests {
             vec![
                 "bambuAnchorSeconds",
                 "byType",
+                "glueSeconds",
+                "modelSeconds",
+                "penSwitchSeconds",
                 "postProcessDeltaSeconds",
                 "prepOverheadSeconds",
                 "segments",
                 "startupOverheadSeconds",
+                "supportSeconds",
                 "toolMovementSeconds",
                 "totalSeconds",
+                "towerMkpSeconds",
+                "towerSlicerSeconds",
+                "waitFilamentSeconds",
+                "waitGlueSeconds",
+                "waitOtherSeconds",
+                "waitSeconds",
             ],
-            "档案里的键集变了 —— 读侧与前端都咬着这 8 个"
+            "档案里的键集变了 —— 读侧与前端都咬着这 18 个"
         );
         assert!(
             obj["bambuAnchorSeconds"].is_null(),
@@ -1527,6 +1702,115 @@ mod serialize_tests {
         assert_eq!(
             v["byType"]["outer-wall"]["percent"],
             serde_json::json!(25.0)
+        );
+    }
+
+    /// MKP 三项耗时按 `;MKP_BEGIN/END swap|paint` 与 `G4` 拆，彼此不重叠、之和不超总时长。
+    #[test]
+    fn mkp_breakdown_is_disjoint_and_within_total() {
+        let gcode = "\
+G90
+;MKP_BEGIN swap ev=1 to=pen z=0.7
+G1 X10 Y0 F6000
+;MKP_END swap
+;MKP_BEGIN paint ev=1 z=0.7
+G1 X20 Y0 F6000
+;MKP_END paint
+G4 P2000
+G1 X30 Y0 F6000
+";
+        let got = estimate(
+            gcode,
+            &Options {
+                compute_delta: false,
+                startup_overhead_seconds: 0.0,
+            },
+        );
+        assert!(got.pen_switch_seconds > 0.0, "切换笔区间应有运动耗时");
+        assert!(got.glue_seconds > 0.0, "涂胶区间应有运动耗时");
+        assert!((got.wait_seconds - 2.0).abs() < 1e-9, "G4 P2000 = 2 秒");
+        assert!(
+            got.pen_switch_seconds + got.glue_seconds + got.wait_seconds <= got.total_seconds + 1e-9,
+            "三项之和不得超过总时长"
+        );
+        assert_eq!(
+            got.by_type["non-motion-wait"].seconds, got.wait_seconds,
+            "等待耗时与 byType 的 non-motion-wait 同源"
+        );
+    }
+
+    /// 没有 MKP 标记的普通 G-code（旧记录 / 未后处理文件）三项为 0，不影响总时长。
+    #[test]
+    fn mkp_breakdown_zero_without_markers() {
+        let got = estimate(
+            "G90\nG1 X10 Y0 F6000\nG4 P500\n",
+            &Options {
+                compute_delta: false,
+                startup_overhead_seconds: 0.0,
+            },
+        );
+        assert_eq!(got.pen_switch_seconds, 0.0);
+        assert_eq!(got.glue_seconds, 0.0);
+        assert!((got.wait_seconds - 0.5).abs() < 1e-9);
+        assert!(got.total_seconds > 0.0);
+    }
+
+    /// 区域分类：模型 / 支撑 / 双塔互斥且并集 = 全部运动时间；等待三项相加 = waitSeconds。
+    #[test]
+    fn area_breakdown_is_a_partition_and_waits_sum() {
+        let gcode = "\
+G90
+; FEATURE: Outer wall
+G1 X10 Y0 F6000
+; FEATURE: Support
+G1 X20 Y0 F6000
+; FEATURE: Prime tower
+G1 X30 Y0 F6000
+;Tower_Layer_Gcode
+G1 X40 Y0 F6000
+;Tower_Layer_Gcode Finished
+;MKP_BEGIN swap ev=1 to=pen z=0.7
+G1 X50 Y0 F6000
+;MKP_END swap
+;MKP_BEGIN paint ev=1 z=0.7
+G1 X60 Y0 F6000
+G4 P2000
+;MKP_END paint
+G4 P1000
+M400 S3
+";
+        let got = estimate(
+            gcode,
+            &Options {
+                compute_delta: false,
+                startup_overhead_seconds: 0.0,
+            },
+        );
+        assert!(got.model_seconds > 0.0, "模型段");
+        assert!(got.support_seconds > 0.0, "支撑段");
+        assert!(got.tower_slicer_seconds > 0.0, "切片器塔段");
+        assert!(got.tower_mkp_seconds > 0.0, "MKP 塔段");
+        assert!(got.pen_switch_seconds > 0.0, "切笔段");
+        assert!(got.glue_seconds > 0.0, "涂胶段");
+        let motion = got.model_seconds
+            + got.support_seconds
+            + got.tower_mkp_seconds
+            + got.tower_slicer_seconds
+            + got.pen_switch_seconds
+            + got.glue_seconds;
+        assert!(
+            (motion - (got.tool_movement_seconds - got.wait_seconds)).abs() < 1e-6,
+            "分类之和必须等于运动总时长（toolMovement - wait）"
+        );
+        assert!((got.wait_glue_seconds - 2.0).abs() < 1e-9, "涂胶区间 G4 归涂胶静置");
+        assert!((got.wait_filament_seconds - 3.0).abs() < 1e-9, "M400 S3 归换料擦嘴");
+        assert!((got.wait_other_seconds - 1.0).abs() < 1e-9, "涂胶区间外的 G4 归其它");
+        assert!(
+            (got.wait_glue_seconds + got.wait_filament_seconds + got.wait_other_seconds
+                - got.wait_seconds)
+                .abs()
+                < 1e-9,
+            "等待三项之和必须等于 waitSeconds"
         );
     }
 }

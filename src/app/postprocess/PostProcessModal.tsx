@@ -95,6 +95,8 @@ import TowerStyleNoticeNote from './TowerStyleNoticeNote'
 import { saveTowerParamsInPreset } from './presetTowerStyle'
 import { answerLabelOf, questionMatrixEntry, toneOf } from './questionMatrix'
 import type { QuestionMatrixContext } from './questionMatrix'
+import ResultPageToggle from './ResultPageToggle'
+import { buildPageFanItems } from './pageFanLayout'
 import NoteGuideButton from './NoteGuideButton'
 import SupportSettingsNote from './SupportSettingsNote'
 import s from './PostProcessModal.module.css'
@@ -712,7 +714,7 @@ function doneGroup(tr: Tr, finished: PostProcessFinished, facts: PostProcessFact
    */
   const dbg = res?.debug ?? null
   if (dbg !== null) {
-    rows.push({ label: tr('postproc.facts.printTime'), value: '—' })
+    rows.push({ label: tr('postproc.facts.printTimeWeight'), value: '—' })
     rows.push({ label: tr('report.glue.total'), value: '—' })
   } else {
     /*
@@ -732,7 +734,7 @@ function doneGroup(tr: Tr, finished: PostProcessFinished, facts: PostProcessFact
        耗材是归档那份 `filament.totalGrams`，老记录 / 调试 / 校准没有就不接斜杠。 */
     const filamentG = res?.filamentTotalGrams
     rows.push({
-      label: tr('postproc.facts.printTime'),
+      label: tr('postproc.facts.printTimeWeight'),
       value:
         printSec === undefined
           ? '—'
@@ -1693,7 +1695,9 @@ export default function PostProcessModal({
    * 跑着那一趟没有 `park` 语义，退回 `dismiss`。
    */
   const backgroundRun: PostProcessCollapse = () => {
-    if (!canCollapsePostProcess(run)) return
+    /* 用户已点过选项、钩子还没来得及清 question 的这段进度屏也能收起后台；
+       否则 canCollapsePostProcess 会把“有问句”判成还在等待，点击毫无反应 */
+    if (!canCollapsePostProcess(run) && view.questionAnswered !== true) return
     const target: CollapseTarget = run !== null && run.finished !== null ? 'parked' : 'background'
     const fallback = run !== null && run.finished !== null ? (view.park ?? dismiss) : dismiss
     closeWithMorph(target, fallback)
@@ -2257,6 +2261,18 @@ export default function PostProcessModal({
   const [towerOriginal, setTowerOriginal] = useState<Record<string, string> | null>(null)
   const [towerLabels, setTowerLabels] = useState<Record<string, string>>({})
   const [towerSavingKey, setTowerSavingKey] = useState<string | null>(null)
+  /**
+   * 塔样式那一问里用户已经点过选项 / 强制继续，钩子还没清 question：控件必须立即
+   * 变虚线禁用，不许继续改（作者：「点了强制继续，选择切换器还可以点击，需要立马
+   * 变成那种虚线不让点击」）。
+   */
+  const answeringTowerStyle =
+    answering !== null &&
+    run?.question != null &&
+    run.question.questionKind === 'tower-style-notice' &&
+    answering.kind === run.question.questionKind &&
+    answering.deadline === run.question.deadlineUnixMs
+  const towerNoteLocked = answeringTowerStyle || towerSavingKey !== null
   const [towerError, setTowerError] = useState<
     { kind: 'unavailable' } | { kind: 'failed'; err: string } | null
   >(null)
@@ -2387,7 +2403,7 @@ export default function PostProcessModal({
     return key
   }
   const handleTowerParamChange = (key: string, next: string, label: string) => {
-    if (towerSavingKey !== null) return
+    if (towerNoteLocked) return
     const prevValues = towerValues ?? DEFAULT_TOWER_VALUES
     const from = prevValues[key] ?? ''
     if (next === from) return
@@ -2413,6 +2429,7 @@ export default function PostProcessModal({
     towerStyle: effectiveTowerStyle,
     towerValues: towerValues ?? DEFAULT_TOWER_VALUES,
     towerDirty: isTowerStyleAsking && towerDirty,
+    towerLocked: towerNoteLocked,
     towerSavingKey,
     towerErrorText,
     towerEditable: stoppedByTowerStyle && !replay,
@@ -2625,13 +2642,6 @@ export default function PostProcessModal({
         : pageTab
   const activeTab: PageTab = pages.includes(wantTab) ? wantTab : (pages[0] ?? 'facts')
 
-  /** 下一颗钮转到哪一页（按 `pages` 轮转） */
-  /** 左下角钮按 `pages` 顺序轮转，几页都接得住 */
-  const nextTab: PageTab | null =
-    pages.length < 2
-      ? null
-      : pages[(pages.indexOf(activeTab) + 1) % pages.length] ?? null
-
   /** 调试那两屏的左下角钮：钮面写**当前这一页**，点击才翻到另一页 */
   const debugToggle: { label: StringKey } = debugFactsOpen
     ? { label: 'postproc.relocate.facts' }
@@ -2639,7 +2649,7 @@ export default function PostProcessModal({
 
   /**
    * 钮上的词：写**当前这一页**的名字，点击翻到下一页。
-   * 说明页只有一个时不带序号（“说明”）；同时有多页说明可切换时才编号“说明 1 / 说明 2”。
+   * 说明页只有一个时不带序号（"说明"）；同时有多页说明可切换时才编号"说明 1 / 说明 2"。
    */
   const noteTabs = pages.filter(
     (p) => p === 'note' || p === 'materialNote' || p === 'supportNote' || p === 'towerStyleNote',
@@ -2680,8 +2690,8 @@ export default function PostProcessModal({
   /**
    * 「信息」那一页摆什么 —— 跑着 / 问着走前两组，结完账走"基础 + 结果"。
    *
-   * ★ 挪过塔的成功趟（`auto` 档）四格读数**仍在 hero 位**（两幅图在它上面一格，
-   *   用的是同一块 `lead` 槽，见上面那段），所以这里不用另加 `MetricsStrip`。
+   * ★ 挪过塔的成功趟（`auto` 档）信息页仍由四格 HERO 占上面那张 hero 位
+   *   （可长按改参数）；两幅俯视图归「说明」页，按页切换同一块 `lead` 槽。
    */
   /**
    * 层高范围：**只有跑完才有**（pass1 数完 `; Z_HEIGHT:` 才知道），跑着 / 问句那两屏
@@ -2756,6 +2766,7 @@ export default function PostProcessModal({
       return [...prev, { question: q, answerId: choiceId, answerLabel: label }]
     })
     setAnswering({ kind: q.questionKind, deadline: q.deadlineUnixMs, from: percent })
+    view.markQuestionAnswered?.()
     void act(() => api.answerPostProcess(q.questionKind, choiceId))
   }
 
@@ -2987,31 +2998,37 @@ export default function PostProcessModal({
     } else if (finished.ok) {
       /*
        * **挪过塔的成功趟**（2026-11-04 作者：「如果我开了自动的话，它也得把那个塔的移动的
-       * 显示出来呀」）—— 上摆放两幅俯视图，四格读数挪到下面那块（可翻页回来看）。
+       * 显示出来呀」）—— 两幅俯视图住「说明」页；「信息」页仍摆四格 HERO，
+       * 这样默认结果页和普通成功完全一样，长按 HERO 打开预设参数也一直可用。
        *
        * ★ 与「每次提问」那一屏**同一套高地、同一套画法**：那一屏答完也走这里
        *   （它的 `relocation` 同样由结算消息带回），所以两种档位看到的图一模一样。
+       * ★ 老回执没有四格读数时，信息页退回显示地图，别让上面那张 hero 空着。
        */
-      lead = txnCompactMoved ? (
-        compactRelocatePair !== null ? (
-          <div ref={leadBoxRef} className={s.leadSlot} key="compactLead">
-            <div className={s.compactMapsLead}>
-              <CompactRelocateMaps
-                before={compactRelocatePair.before}
-                after={compactRelocatePair.after}
-                machineType={run.facts?.presetMachine ?? null}
-              />
+      const showRelocateMapsInHero =
+        showsRelocateMaps && (activeTab === 'note' || !metricsReady(finished.result))
+      lead = showRelocateMapsInHero ? (
+        txnCompactMoved ? (
+          compactRelocatePair !== null ? (
+            <div ref={leadBoxRef} className={s.leadSlot} key="compactLead">
+              <div className={s.compactMapsLead}>
+                <CompactRelocateMaps
+                  before={compactRelocatePair.before}
+                  after={compactRelocatePair.after}
+                  machineType={run.facts?.presetMachine ?? null}
+                />
+              </div>
             </div>
+          ) : null
+        ) : (
+          <div ref={leadBoxRef} className={s.leadSlot} key="relocateLead">
+            <RelocateMaps
+              record={movedRelocation}
+              question={run.question}
+              machineType={run.facts?.presetMachine ?? null}
+            />
           </div>
-        ) : null
-      ) : showsRelocateMaps ? (
-        <div ref={leadBoxRef} className={s.leadSlot} key="relocateLead">
-          <RelocateMaps
-            record={movedRelocation}
-            question={run.question}
-            machineType={run.facts?.presetMachine ?? null}
-          />
-        </div>
+        )
       ) : metricsReady(finished.result) ? (
         /* 双击四格 ⇒ 翻回 100% 的 hero（作者：「双击之后显示 100% 那个 hero」）。
            出场（淡入 / 弹上来）由主件那个 effect 用 WAAPI 驱动 —— 同上；
@@ -3178,6 +3195,7 @@ export default function PostProcessModal({
         values={towerValues ?? DEFAULT_TOWER_VALUES}
         dirty={isTowerStyleAsking && towerDirty}
         savingKey={towerSavingKey}
+        disabled={towerNoteLocked}
         error={towerErrorText}
         onChange={!replay ? handleTowerParamChange : undefined}
       />
@@ -3278,16 +3296,17 @@ export default function PostProcessModal({
                 tip={tr('postproc.page.current', { page: tr(debugToggle.label) })}
                 onClick={() => setDebugFactsOpen((open) => !open)}
               />
-            ) : pages.length > 1 && nextTab !== null && !isAskingRelocate && !isAskingCompact ? (
-              <PageToggle
-                label={pageLabel(activeTab)}
-                ariaLabel={tr('postproc.page.current', { page: pageLabel(activeTab) })}
-                tip={tr('postproc.page.current', { page: pageLabel(activeTab) })}
-                onClick={() => {
+            ) : pages.length > 1 && !isAskingRelocate && !isAskingCompact ? (
+              <ResultPageToggle
+                items={buildPageFanItems(pages, (tab) => pageLabel(tab))}
+                activeId={activeTab}
+                onSelect={(id) => {
+                  const tab = pages.find((p) => p === id)
+                  if (tab === undefined) return
                   /* 翻页 = 看这一页的 hero：先把"双击翻回 100%"那一态收掉，
                      否则进度 hero 会压着新页的 hero 不放 */
                   setPeek(false)
-                  setPageTab(nextTab)
+                  setPageTab(tab)
                 }}
               />
             ) : null}
@@ -3380,7 +3399,7 @@ export default function PostProcessModal({
                           : c.accent ? 'accent' : 'default'
                       }
                       className={s.choiceBtn}
-                      disabled={busy}
+                      disabled={busy || towerNoteLocked}
                       title={c.hint}
                       onClick={() => answer(c.id)}
                     >

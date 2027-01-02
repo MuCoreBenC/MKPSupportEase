@@ -1980,10 +1980,10 @@ label = "涂胶后等待：开关"
 labelEn = "Post-glue pause"
 labelJa = "塗布後の待機"
 labelTw = "塗膠後等待"
-desc = "每组涂完、抬笔后停一下等胶粘住。关闭时不等；打开后可以设置固定秒数，并按组长范围延长。"
-descEn = "Pause after each glue group so the glue can set. Off means no pause; on uses the fixed seconds and can scale by group length."
-descJa = "各グループを塗り終えてから接着剤が落ち着くまで待ちます。オフは待機なし、オンでは固定秒数とグループ長による調整が使えます。"
-descTw = "每組塗完抬筆後停一下讓膠黏住。關閉不等；開啟後可設定固定秒數，並按組長範圍延長。"
+desc = "每组涂完、抬笔后停一下等胶粘住。关闭时不等；打开后按下面的方式等。"
+descEn = "Pause after each glue group so the glue can set. Off means no pause; when on, the pause follows the selected mode."
+descJa = "各グループを塗り終えてから接着剤が落ち着くまで待ちます。オフは待機なし、オンでは選んだ方式に従って待ちます。"
+descTw = "每組塗完抬筆後停一下讓膠黏住。關閉不等；開啟後按以下方式等待。"
 tomlComment = "涂胶后等待(开关)"
 valueType = "bool"
 uiComponent = "switch"
@@ -1999,6 +1999,35 @@ pinned = false
 zeroSemantics = "NotApplicable"
 
 [[params]]
+key = "wiping.glue_group_wait_style"
+configKey = "GlueGroupWaitStyle"
+tomlKey = "glue_group_wait_style"
+jsonKey = "glue_group_wait_style"
+label = "涂胶后等待：方式"
+labelEn = "Pause mode"
+labelJa = "待機方式"
+labelTw = "等待方式"
+desc = "固定 = 每组都等固定秒数；两档 = 组总长不超过起点长度等短组秒数，超过等长组秒数；线性 = 组总长从起点长度到满等长度，等待从最小秒数线性升到最大秒数。"
+descEn = "Fixed = every group waits the fixed seconds; Two steps = groups up to the start length wait the short-group seconds, longer groups wait the long-group seconds; Linear = from the start length to the full length the pause rises linearly from the minimum to the maximum seconds."
+descJa = "固定は全グループ同じ秒数、2段階は起点長まで短い組の秒数・超えると長い組の秒数、リニアは起点長から満等長まで最小秒数から最大秒数へ直線的に増えます。"
+descTw = "固定＝每組都等固定秒數；兩檔＝組總長不超過起點長度等短組秒數，超過等長組秒數；線性＝組總長從起點長度到滿等長度，等待從最小秒數線性升到最大秒數。"
+tomlComment = "涂胶后等待方式(fixed/threshold/linear)"
+valueType = "string"
+uiComponent = "select"
+defaultValue = "fixed"
+scope = "universal"
+section = "wiping"
+layout = { order = 1.0, sectionId = "glue_wait" }
+choices = [ { "label" = "固定", "labelEn" = "Fixed", "labelJa" = "固定", "labelTw" = "固定", "value" = "fixed", "deprecated" = false }, { "label" = "两档", "labelEn" = "Two steps", "labelJa" = "2段階", "labelTw" = "兩檔", "value" = "threshold", "deprecated" = false }, { "label" = "线性", "labelEn" = "Linear", "labelJa" = "リニア", "labelTw" = "線性", "value" = "linear", "deprecated" = false } ]
+parentKey = "wiping.glue_group_wait_enabled"
+showWhen = { "key" = "wiping.glue_group_wait_enabled", "op" = "eq", "value" = true }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "NotApplicable"
+
+[[params]]
 key = "wiping.glue_group_wait_seconds"
 configKey = "GlueGroupWaitSeconds"
 tomlKey = "glue_group_wait_seconds"
@@ -2007,24 +2036,24 @@ label = "涂胶后等待：固定秒数"
 labelEn = "Fixed pause"
 labelJa = "固定待機秒数"
 labelTw = "固定等待秒數"
-desc = "打开后每组固定停多少秒；开启『按组长范围』时作为短组的基础等待。"
-descEn = "Fixed pause after each group when enabled; also the base pause for short groups when scaling by length."
-descJa = "有効時、各グループの基本待機秒数。グループ長調整オン時は短い組の基準値にもなります。"
-descTw = "開啟後每組固定停的秒數；開啟「按組長範圍」時作為短組的基礎等待。"
+desc = "固定方式下每组都等多少秒。"
+descEn = "Seconds every group waits in Fixed mode."
+descJa = "固定方式で各グループが待つ秒数。"
+descTw = "固定方式下每組都等多少秒。"
 tomlComment = "涂胶后等待固定秒数(s) 范围:0~300"
 valueType = "float"
 uiComponent = "number"
 defaultValue = 2
 scope = "universal"
 section = "wiping"
-layout = { order = 1.0, sectionId = "glue_wait" }
+layout = { order = 2.0, sectionId = "glue_wait" }
 min = 0
 max = 300
 step = 0.5
 unit = "s"
 choices = []
-parentKey = "wiping.glue_group_wait_enabled"
-showWhen = { "key" = "wiping.glue_group_wait_enabled", "op" = "eq", "value" = true }
+parentKey = "wiping.glue_group_wait_style"
+showWhen = { "key" = "wiping.glue_group_wait_style", "op" = "eq", "value" = "fixed" }
 deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
@@ -2032,90 +2061,164 @@ pinned = false
 zeroSemantics = "LiteralZero"
 
 [[params]]
-key = "wiping.glue_group_wait_by_length_enabled"
-configKey = "GlueGroupWaitByLengthEnabled"
-tomlKey = "glue_group_wait_by_length_enabled"
-jsonKey = "glue_group_wait_by_length_enabled"
-label = "按组长范围：开关"
-labelEn = "Scale by group length"
-labelJa = "グループ長で調整"
-labelTw = "按組長範圍"
-desc = "打开后按组的总长度在固定秒数与最长秒数之间调整；关闭时每个组都统一等固定秒数。"
-descEn = "When on, adjusts the pause by total group length between the fixed and longest seconds; when off every group waits the fixed seconds."
-descJa = "オンにするとグループ総長に応じて固定秒数から最長秒数まで調整します。オフは全グループ固定秒数です。"
-descTw = "開啟後按組總長在固定秒數與最長秒數間調整；關閉時每組統一等待固定秒數。"
-tomlComment = "按组长范围(开关)"
-valueType = "bool"
-uiComponent = "switch"
-defaultValue = false
-scope = "universal"
-section = "wiping"
-layout = { order = 2.0, sectionId = "glue_wait" }
-choices = []
-parentKey = "wiping.glue_group_wait_enabled"
-showWhen = { "key" = "wiping.glue_group_wait_enabled", "op" = "eq", "value" = true }
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "NotApplicable"
-
-[[params]]
-key = "wiping.glue_group_wait_by_length_mode"
-configKey = "GlueGroupWaitByLengthMode"
-tomlKey = "glue_group_wait_by_length_mode"
-jsonKey = "glue_group_wait_by_length_mode"
-label = "按组长范围：计算方式"
-labelEn = "Length rule"
-labelJa = "グループ長の計算方式"
-labelTw = "按組長範圍：計算方式"
-desc = "按组长范围时怎么算等待时间：两档 = 超过起点长度就等最长秒数；线性 = 从起点长度到满等长度逐步变长；短组都按固定秒数。"
-descEn = "How the length-scaled pause is chosen: short groups use the fixed pause; two steps jumps to the longest pause past the start length; linear grows from there to the full length."
-descJa = "短い組は固定秒数、起点長を超えると最長秒数（2段階）、または満等長まで徐々に増やします（リニア）。"
-descTw = "按組長範圍時怎麼算等待時間：短組用固定秒數；兩檔＝超過起點長度就等最長秒數；線性＝從起點長度到滿等長度逐步變長。"
-tomlComment = "等待算法(threshold/linear)"
-valueType = "string"
-uiComponent = "select"
-defaultValue = "threshold"
-scope = "universal"
-section = "wiping"
-layout = { order = 3.0, sectionId = "glue_wait" }
-choices = [ { "label" = "两档", "labelEn" = "Two steps", "labelJa" = "2段階", "labelTw" = "兩檔", "value" = "threshold", "deprecated" = false }, { "label" = "线性", "labelEn" = "Linear", "labelJa" = "リニア", "labelTw" = "線性", "value" = "linear", "deprecated" = false } ]
-parentKey = "wiping.glue_group_wait_by_length_enabled"
-showWhen = { "key" = "wiping.glue_group_wait_by_length_enabled", "op" = "eq", "value" = true }
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "NotApplicable"
-
-[[params]]
 key = "wiping.glue_group_wait_threshold"
 configKey = "GlueGroupWaitThreshold"
 tomlKey = "glue_group_wait_threshold"
 jsonKey = "glue_group_wait_threshold"
-label = "按组长范围：起点长度"
+label = "涂胶后等待：起点长度"
 labelEn = "Start length"
 labelJa = "起点の長さ"
 labelTw = "起點長度"
-desc = "组总长超过这个值（毫米）后，两档直接跳到最长秒数，线性从这里开始变长。"
-descEn = "Groups longer than this (mm) jump to the longest pause in two-step mode, or start growing in linear mode."
-descJa = "グループ総長がこの値（mm）を超えると、2段階では最長秒数に切り替わり、リニアではここから伸び始めます。"
-descTw = "組總長超過這個值（mm）後，兩檔直接跳到最長秒數，線性從這裡開始變長。"
+desc = "组总长超过这个值（毫米）后，两档改用长组秒数；线性从这里开始从最小秒数往上增。"
+descEn = "Groups longer than this (mm) use the long-group seconds in Two-step mode; in Linear mode the pause starts rising from the minimum seconds here."
+descJa = "グループ総長がこの値（mm）を超えると、2段階では長い組の秒数になり、リニアではここから最小秒数が伸び始めます。"
+descTw = "組總長超過這個值（mm）後，兩檔改用長組秒數；線性從這裡開始從最小秒數往上增。"
 tomlComment = "等待长度(mm) 范围:5~2000"
 valueType = "float"
 uiComponent = "number"
 defaultValue = 100
 scope = "universal"
 section = "wiping"
-layout = { order = 4.0, sectionId = "glue_wait" }
+layout = { order = 3.0, sectionId = "glue_wait" }
 min = 5
 max = 2000
 step = 5
 unit = "mm"
 choices = []
-parentKey = "wiping.glue_group_wait_by_length_enabled"
-showWhen = { "key" = "wiping.glue_group_wait_by_length_enabled", "op" = "eq", "value" = true }
+parentKey = "wiping.glue_group_wait_style"
+showWhen = { "key" = "wiping.glue_group_wait_style", "op" = "neq", "value" = "fixed" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
+key = "wiping.glue_group_wait_short_seconds"
+configKey = "GlueGroupWaitShortSeconds"
+tomlKey = "glue_group_wait_short_seconds"
+jsonKey = "glue_group_wait_short_seconds"
+label = "涂胶后等待：短组秒数"
+labelEn = "Short-group pause"
+labelJa = "短い組の待機秒数"
+labelTw = "短組等待秒數"
+desc = "两档方式下，组总长不超过起点长度时等多少秒；填 0 表示不等。"
+descEn = "Two-step mode: seconds to wait when the group length is at or below the start length; 0 means no wait."
+descJa = "2段階方式で、グループ総長が起点長以下のときの待機秒数。0 なら待ちません。"
+descTw = "兩檔方式下，組總長不超過起點長度時等多少秒；填 0 表示不等。"
+tomlComment = "短组等待(s) 范围:0~300"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 0
+scope = "universal"
+section = "wiping"
+layout = { order = 4.0, sectionId = "glue_wait" }
+min = 0
+max = 300
+step = 0.5
+unit = "s"
+choices = []
+parentKey = "wiping.glue_group_wait_style"
+showWhen = { "key" = "wiping.glue_group_wait_style", "op" = "eq", "value" = "threshold" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "LiteralZero"
+
+[[params]]
+key = "wiping.glue_group_wait_long_seconds"
+configKey = "GlueGroupWaitLongSeconds"
+tomlKey = "glue_group_wait_long_seconds"
+jsonKey = "glue_group_wait_long_seconds"
+label = "涂胶后等待：长组秒数"
+labelEn = "Long-group pause"
+labelJa = "長い組の待機秒数"
+labelTw = "長組等待秒數"
+desc = "两档方式下，组总长超过起点长度时等多少秒。"
+descEn = "Two-step mode: seconds to wait when the group length exceeds the start length."
+descJa = "2段階方式で、グループ総長が起点長を超えるときの待機秒数。"
+descTw = "兩檔方式下，組總長超過起點長度時等多少秒。"
+tomlComment = "长组等待(s) 范围:0~300"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 5
+scope = "universal"
+section = "wiping"
+layout = { order = 5.0, sectionId = "glue_wait" }
+min = 0
+max = 300
+step = 0.5
+unit = "s"
+choices = []
+parentKey = "wiping.glue_group_wait_style"
+showWhen = { "key" = "wiping.glue_group_wait_style", "op" = "eq", "value" = "threshold" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "Unknown"
+
+[[params]]
+key = "wiping.glue_group_wait_min_seconds"
+configKey = "GlueGroupWaitMinSeconds"
+tomlKey = "glue_group_wait_min_seconds"
+jsonKey = "glue_group_wait_min_seconds"
+label = "涂胶后等待：最小秒数"
+labelEn = "Minimum pause"
+labelJa = "最小待機秒数"
+labelTw = "最小等待秒數"
+desc = "线性方式下的最小等待秒数：组总长不超过起点长度时等这么多，填 0 表示短组不等；起点长度之后从这里线性升到最大秒数。"
+descEn = "Linear mode: seconds to wait at or below the start length; 0 means short groups wait none; past the start length the pause rises linearly from here to the maximum seconds."
+descJa = "リニア方式で起点長以下の待機秒数。0 なら短い組は待ちません。起点長を超えるとここから最大秒数へ直線的に増えます。"
+descTw = "線性方式下的最小等待秒數：組總長不超過起點長度時等這麼多，填 0 表示短組不等；起點長度之後從這裡線性升到最大秒數。"
+tomlComment = "最小等待(s) 范围:0~300"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 0
+scope = "universal"
+section = "wiping"
+layout = { order = 6.0, sectionId = "glue_wait" }
+min = 0
+max = 300
+step = 0.5
+unit = "s"
+choices = []
+parentKey = "wiping.glue_group_wait_style"
+showWhen = { "key" = "wiping.glue_group_wait_style", "op" = "eq", "value" = "linear" }
+deprecated = false
+machineMinVariants = {  }
+machineMaxVariants = {  }
+pinned = false
+zeroSemantics = "LiteralZero"
+
+[[params]]
+key = "wiping.glue_group_wait_max_seconds"
+configKey = "GlueGroupWaitMaxSeconds"
+tomlKey = "glue_group_wait_max_seconds"
+jsonKey = "glue_group_wait_max_seconds"
+label = "涂胶后等待：最大秒数"
+labelEn = "Maximum pause"
+labelJa = "最大待機秒数"
+labelTw = "最大等待秒數"
+desc = "线性方式下的最大等待秒数：组总长达到满等长度时等这么多，中间按长度线性递增。"
+descEn = "Linear mode: seconds to wait at the full length; the pause rises linearly to this value between the start and full lengths."
+descJa = "リニア方式で最大の待機秒数。満等長に達するとこの値になり、その間は長さに比例して増えます。"
+descTw = "線性方式下的最大等待秒數：組總長達到滿等長度時等這麼多，中間依長度線性遞增。"
+tomlComment = "最大等待(s) 范围:0~300"
+valueType = "float"
+uiComponent = "number"
+defaultValue = 5
+scope = "universal"
+section = "wiping"
+layout = { order = 7.0, sectionId = "glue_wait" }
+min = 0
+max = 300
+step = 0.5
+unit = "s"
+choices = []
+parentKey = "wiping.glue_group_wait_style"
+showWhen = { "key" = "wiping.glue_group_wait_style", "op" = "eq", "value" = "linear" }
 deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }
@@ -2127,61 +2230,28 @@ key = "wiping.glue_group_wait_linear_end"
 configKey = "GlueGroupWaitLinearEnd"
 tomlKey = "glue_group_wait_linear_end"
 jsonKey = "glue_group_wait_linear_end"
-label = "按组长范围：满等长度"
+label = "涂胶后等待：满等长度"
 labelEn = "Full length"
 labelJa = "最大待機長さ"
 labelTw = "滿等長度"
-desc = "组的总长度达到这个值（毫米）时等到最长秒数。只用于线性方式。"
-descEn = "Groups this long (mm) reach the longest pause. Used in linear mode only."
-descJa = "グループ総長がこの値（mm）に達すると最長秒数になります。リニアモード専用です。"
-descTw = "組總長達到這個值（mm）時等到最長秒數，只用於線性方式。"
+desc = "组总长达到这个值（毫米）时等最大秒数。只用于线性方式。"
+descEn = "Groups reaching this length (mm) wait the maximum seconds. Linear mode only."
+descJa = "グループ総長がこの値（mm）に達すると最大秒数になります。リニアモード専用です。"
+descTw = "組總長達到這個值（mm）時等最大秒數，只用於線性方式。"
 tomlComment = "满等长度(mm) 范围:5~3000"
 valueType = "float"
 uiComponent = "number"
 defaultValue = 250
 scope = "universal"
 section = "wiping"
-layout = { order = 5.0, sectionId = "glue_wait" }
+layout = { order = 8.0, sectionId = "glue_wait" }
 min = 5
 max = 3000
 step = 10
 unit = "mm"
 choices = []
-parentKey = "wiping.glue_group_wait_by_length_mode"
-showWhen = { "key" = "wiping.glue_group_wait_by_length_mode", "op" = "eq", "value" = "linear" }
-deprecated = false
-machineMinVariants = {  }
-machineMaxVariants = {  }
-pinned = false
-zeroSemantics = "Unknown"
-
-[[params]]
-key = "wiping.glue_group_wait_long_seconds"
-configKey = "GlueGroupWaitLongSeconds"
-tomlKey = "glue_group_wait_long_seconds"
-jsonKey = "glue_group_wait_long_seconds"
-label = "按组长范围：最长秒数"
-labelEn = "Longest pause"
-labelJa = "最長待機秒数"
-labelTw = "最長等待秒數"
-desc = "按组长范围时最长等多久（秒）；两档超过起点直接用这个值，线性到满等长度也用它。"
-descEn = "Longest pause in seconds when scaling by group length; jumps here past the start length in two-step mode and reaches it at full length in linear mode."
-descJa = "グループ長で調整するときの最長待機秒数。2段階では起点長を超えるとこの値になり、リニアでは満等長でこの値に達します。"
-descTw = "按組長範圍時最長等多久（秒）；兩檔超過起點直接用這個值，線性到滿等長度也用它。"
-tomlComment = "长组等待(s) 范围:0~300"
-valueType = "float"
-uiComponent = "number"
-defaultValue = 5
-scope = "universal"
-section = "wiping"
-layout = { order = 6.0, sectionId = "glue_wait" }
-min = 0
-max = 300
-step = 0.5
-unit = "s"
-choices = []
-parentKey = "wiping.glue_group_wait_by_length_enabled"
-showWhen = { "key" = "wiping.glue_group_wait_by_length_enabled", "op" = "eq", "value" = true }
+parentKey = "wiping.glue_group_wait_style"
+showWhen = { "key" = "wiping.glue_group_wait_style", "op" = "eq", "value" = "linear" }
 deprecated = false
 machineMinVariants = {  }
 machineMaxVariants = {  }

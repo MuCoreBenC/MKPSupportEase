@@ -1206,6 +1206,91 @@
   overflow-wrap: anywhere;
 }
 
+/* 预估打印时间行下那一块：口径说明 + 可展开的三项分项，跨满两列 */
+.ptCell {
+  grid-column: 1 / -1;
+  margin-top: -2px;
+}
+
+.ptDetail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-left: calc(var(--kv-lb) + 22px);
+}
+
+.ptNote {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+
+.ptToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
+.ptToggle:hover,
+.ptToggle:focus-visible {
+  outline: none;
+  color: var(--accent);
+}
+
+.ptToggle svg {
+  transform: rotate(-90deg);
+}
+
+.ptToggle[aria-expanded='true'] svg {
+  transform: rotate(0);
+}
+
+.ptList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 2px solid var(--line-strong);
+}
+
+.ptRow {
+  display: flex;
+  gap: 16px;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+
+.ptRow dt {
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.ptRow dd {
+  margin: 0;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 等待下面的三项细分：缩进一级，标签再淡一点 */
+.ptRowSub {
+  padding-left: 14px;
+}
+
+.ptRowSub dt {
+  color: var(--text-3);
+  font-size: calc(var(--fs-label) * 0.95);
+}
+
 /* 耗材一行一个槽，保留内核给的那份换行 */
 /* 笔偏移相较上一次后处理变了：新值绿色、括号里的旧值保持白色（2026-12-24） */
 .offsetChanged {

@@ -22,3 +22,9 @@
   color: var(--text-1);
   border-color: var(--text-3);
 }
+
+.toggle[data-open='true'] {
+  color: var(--text-1);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}

@@ -798,6 +798,11 @@
   text-align: center;
 }
 
+/* 已点强制继续 / 正在保存：页脚选项也立即变虚线不可点，别只灰一下看不出锁住 */
+.footChoices .choiceBtn:disabled {
+  border-style: dashed;
+}
+
 /* ---- ③ 成功：四格指标条（笔偏移 X/Y/Z + 涂胶速度） ---- */
 
 /*

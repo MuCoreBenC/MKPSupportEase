@@ -1,0 +1,168 @@
+/*
+ * 左下角页面扇形菜单：被模态框裁切的无描边磨砂扇面 + 悬浮气泡。
+ *
+ * - `.fanRoot`：全屏透明遮罩，用来接住“点外面关闭”；
+ * - `.fanClip`：与模态框同矩形同圆角，overflow:hidden —— 扇面和气泡超出框体的部分
+ *   全部被模态框截断；
+ * - `.fanStage`：以触发钮为原点做展开（0.18 → 1）与收起（1 → 0.18）动画；
+ * - `.fanBackdrop`：以原点为圆心的磨砂圆盘，只靠单段径向 mask 柔和渐隐，
+ *   不再叠色阶，避免一圈圈的色带与硬边；background 保持较实的磨砂底。
+ */
+
+.fanRoot {
+  position: fixed;
+  inset: 0;
+  /* 局部浮层：盖住模态框内容，但仍在后处理层内、低于全局提示/标题栏 */
+  z-index: 3;
+  pointer-events: auto;
+}
+
+.fanRoot[data-closing='true'] {
+  pointer-events: none;
+}
+
+.fanClip {
+  position: fixed;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fanStage {
+  position: absolute;
+  inset: 0;
+  transform-origin: var(--fan-x) var(--fan-y);
+  animation: fan-stage-in 340ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.fanRoot[data-closing='true'] .fanStage {
+  animation: fan-stage-out 220ms cubic-bezier(0.4, 0, 0.75, 0.2) forwards;
+}
+
+/* 磨砂圆盘：单段 mask 从中心实到外沿完全透明；只裁模态框轮廓内的部分，不画描边 */
+.fanBackdrop {
+  position: absolute;
+  left: calc(var(--fan-x) - var(--fan-r));
+  top: calc(var(--fan-y) - var(--fan-r));
+  width: calc(var(--fan-r) * 2);
+  height: calc(var(--fan-r) * 2);
+  border: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: color-mix(
+    in srgb,
+    var(--accent) 14%,
+    color-mix(in srgb, var(--surface-solid) 66%, transparent)
+  );
+  -webkit-backdrop-filter: blur(30px) saturate(1.18);
+  backdrop-filter: blur(30px) saturate(1.18);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0%, #000 18%, transparent 100%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 0%, #000 18%, transparent 100%);
+}
+
+.fanMenu {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.fanItem {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 112px;
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-solid) 86%, var(--text-1));
+  box-shadow: 0 2px 8px rgb(0 0 0 / 14%);
+  color: var(--text-1);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  animation: fan-bubble-in 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.fanItem:hover {
+  transform: translate(-50%, -50%) scale(1.04);
+}
+
+.fanItem:focus-visible {
+  outline: none;
+  box-shadow:
+    0 2px 8px rgb(0 0 0 / 14%),
+    inset 0 0 0 2px var(--accent-deep);
+}
+
+.fanItemActive {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.fanItemLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-theme='dark'] .fanItem {
+  background: color-mix(in srgb, var(--surface-solid) 84%, var(--text-1));
+  box-shadow: 0 2px 10px rgb(0 0 0 / 26%);
+}
+
+[data-theme='dark'] .fanItemActive {
+  background: var(--accent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+@keyframes fan-stage-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.18);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes fan-stage-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.18);
+  }
+}
+
+@keyframes fan-bubble-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.55);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fanStage,
+  .fanRoot[data-closing='true'] .fanStage,
+  .fanItem {
+    animation: none;
+  }
+}

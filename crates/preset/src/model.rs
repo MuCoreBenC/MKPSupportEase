@@ -231,13 +231,14 @@ pub struct WipingConfig {
     /// 涂胶后等待总开关。缺字段（None）时按旧 `glue_group_wait_mode` 推导。
     #[serde(default)]
     pub glue_group_wait_enabled: Option<bool>,
-    /// 固定秒数，也是按组长范围时短组的基础等待。
+    /// 固定秒数；旧预设按组长范围时也作为短组 / 最小秒数的回落值。
     #[serde(default)]
     pub glue_group_wait_seconds: f64,
-    /// 按组长范围：开关。缺字段（None）时按旧 `glue_group_wait_mode == "auto"` 推导。
+    /// 按组长范围：开关（旧预设兼容；新预设用 `glue_group_wait_style`）。
+    /// 缺字段（None）时按旧 `glue_group_wait_mode == "auto"` 推导。
     #[serde(default)]
     pub glue_group_wait_by_length_enabled: Option<bool>,
-    /// 按组长范围时的算法：`threshold` / `linear`；空串按 `threshold`。
+    /// 按组长范围时的算法：`threshold` / `linear`（旧预设兼容）；空串按 `threshold`。
     #[serde(default)]
     pub glue_group_wait_by_length_mode: String,
     /// 等待阈值与线性起点（mm）；`0` 取注册表默认。
@@ -246,9 +247,21 @@ pub struct WipingConfig {
     /// 线性满等待长度（mm）；`0` 取注册表默认。
     #[serde(default)]
     pub glue_group_wait_linear_end: f64,
-    /// 长组等待与线性最大值（s）。
+    /// 两档方式的长组秒数；旧预设在两档 / 线性方式下也作为长 / 最大秒数的回落值。
     #[serde(default)]
     pub glue_group_wait_long_seconds: f64,
+    /// 涂胶后等待方式：`fixed` / `threshold` / `linear`；空串 = 旧预设，按旧开关组合推导。
+    #[serde(default)]
+    pub glue_group_wait_style: String,
+    /// 两档方式的短组秒数（s）。缺字段（None）时回落 `glue_group_wait_seconds`。
+    #[serde(default)]
+    pub glue_group_wait_short_seconds: Option<f64>,
+    /// 线性方式的最小秒数（s）。缺字段（None）时回落 `glue_group_wait_seconds`。
+    #[serde(default)]
+    pub glue_group_wait_min_seconds: Option<f64>,
+    /// 线性方式的最大秒数（s）。缺字段（None）时回落 `glue_group_wait_long_seconds`。
+    #[serde(default)]
+    pub glue_group_wait_max_seconds: Option<f64>,
     /// 小面积涂胶段低位停留秒数（0 = 关）。
     #[serde(default)]
     pub glue_small_area_dwell_seconds: f64,

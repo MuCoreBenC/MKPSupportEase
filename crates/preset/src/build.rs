@@ -364,8 +364,8 @@ pub fn build(
         ir.glue.group_speed_long = reg_float(&defaults, "GlueGroupSpeedLong", 90.0);
     }
     /*
-     * 组等待：新预设走显式开关（总开关 + 按组长范围开关）；
-     * 旧预设没有这两格时按旧 `glue_group_wait_mode` 推导，行为不变。
+     * 组等待：新预设走显式 `glue_group_wait_style`（fixed / threshold / linear）；
+     * 旧预设没有这一格时按旧的「总开关 + 按组长范围开关 + 计算方式」推导，行为不变。
      */
     let wait_enabled = cfg.wiping.glue_group_wait_enabled.unwrap_or(matches!(
         cfg.wiping.glue_group_wait_mode.as_str(),
@@ -375,19 +375,66 @@ pub fn build(
         .wiping
         .glue_group_wait_by_length_enabled
         .unwrap_or(cfg.wiping.glue_group_wait_mode == "auto");
+    let legacy_style = if !wait_by_length {
+        "fixed"
+    } else if cfg.wiping.glue_group_wait_by_length_mode == "linear" {
+        "linear"
+    } else {
+        "threshold"
+    };
+    let wait_style = if cfg.wiping.glue_group_wait_style.is_empty() {
+        legacy_style
+    } else {
+        match cfg.wiping.glue_group_wait_style.as_str() {
+            "threshold" => "threshold",
+            "linear" => "linear",
+            _ => "fixed",
+        }
+    };
     ir.glue.group_wait_mode = if !wait_enabled {
         "off".to_string()
-    } else if wait_by_length {
-        "auto".to_string()
-    } else {
+    } else if wait_style == "fixed" {
         "on".to_string()
-    };
-    ir.glue.group_wait_seconds = cfg.wiping.glue_group_wait_seconds.max(0.0);
-    ir.glue.group_wait_by_length_mode = if cfg.wiping.glue_group_wait_by_length_mode.is_empty() {
-        "threshold".to_string()
     } else {
-        cfg.wiping.glue_group_wait_by_length_mode.clone()
+        "auto".to_string()
     };
+    ir.glue.group_wait_by_length_mode = if wait_style == "linear" {
+        "linear".to_string()
+    } else {
+        "threshold".to_string()
+    };
+    /*
+     * 秒数按方式取：固定用 `glue_group_wait_seconds`；两档用短组/长组秒数；
+     * 线性用最小/最大秒数。新字段缺省（旧预设）时回落到旧的固定/最长两格。
+     */
+    let wait_fixed_seconds = cfg.wiping.glue_group_wait_seconds.max(0.0);
+    let wait_long_seconds = cfg.wiping.glue_group_wait_long_seconds.max(0.0);
+    match wait_style {
+        "threshold" => {
+            ir.glue.group_wait_seconds = cfg
+                .wiping
+                .glue_group_wait_short_seconds
+                .map(|s| s.max(0.0))
+                .unwrap_or(wait_fixed_seconds);
+            ir.glue.group_wait_long_seconds = wait_long_seconds;
+        }
+        "linear" => {
+            ir.glue.group_wait_seconds = cfg
+                .wiping
+                .glue_group_wait_min_seconds
+                .map(|s| s.max(0.0))
+                .unwrap_or(wait_fixed_seconds);
+            ir.glue.group_wait_long_seconds = cfg
+                .wiping
+                .glue_group_wait_max_seconds
+                .map(|s| s.max(0.0))
+                .unwrap_or(wait_long_seconds);
+        }
+        _ => {
+            ir.glue.group_wait_seconds = wait_fixed_seconds;
+            ir.glue.group_wait_long_seconds = wait_long_seconds;
+        }
+    }
     ir.glue.group_wait_threshold = cfg.wiping.glue_group_wait_threshold;
     if ir.glue.group_wait_threshold <= 0.0 {
         ir.glue.group_wait_threshold = reg_float(&defaults, "GlueGroupWaitThreshold", 100.0);
@@ -396,7 +443,6 @@ pub fn build(
     if ir.glue.group_wait_linear_end <= 0.0 {
         ir.glue.group_wait_linear_end = reg_float(&defaults, "GlueGroupWaitLinearEnd", 250.0);
     }
-    ir.glue.group_wait_long_seconds = cfg.wiping.glue_group_wait_long_seconds.max(0.0);
     /* 小面积低位停留：秒数 0 = 关；长度上限 0 回落注册表默认 2.0 */
     ir.glue.small_area_dwell_seconds = cfg.wiping.glue_small_area_dwell_seconds.max(0.0);
     ir.glue.small_area_dwell_max_length = cfg.wiping.glue_small_area_dwell_max_length;
@@ -1445,6 +1491,52 @@ mod tests {
             ),
             "auto"
         );
+    }
+
+    /// 涂胶后等待方式：`glue_group_wait_style` 三选一 + 各方式自己的秒数字段；旧键仍按旧口径推导。
+    #[test]
+    fn group_wait_style_drives_fields_and_legacy_still_maps() {
+        let glue_of = |text: &str| {
+            let cfg: TomlConfig = toml::from_str(text).unwrap();
+            build(&cfg, None, CalibrationExecMode::Fallback)
+                .unwrap()
+                .glue
+        };
+
+        // 固定：只用固定秒数
+        let fixed = glue_of(
+            "[wiping]\nglue_group_wait_enabled = true\nglue_group_wait_style = \"fixed\"\nglue_group_wait_seconds = 2.5\n",
+        );
+        assert_eq!(fixed.group_wait_mode, "on");
+        assert!((fixed.group_wait_seconds - 2.5).abs() < f64::EPSILON);
+
+        // 两档：短组 / 长组秒数分别进门
+        let two = glue_of(
+            "[wiping]\nglue_group_wait_enabled = true\nglue_group_wait_style = \"threshold\"\nglue_group_wait_seconds = 2\nglue_group_wait_short_seconds = 0\nglue_group_wait_long_seconds = 5\nglue_group_wait_threshold = 120\n",
+        );
+        assert_eq!(two.group_wait_mode, "auto");
+        assert_eq!(two.group_wait_by_length_mode, "threshold");
+        assert!((two.group_wait_seconds - 0.0).abs() < f64::EPSILON);
+        assert!((two.group_wait_long_seconds - 5.0).abs() < f64::EPSILON);
+        assert!((two.group_wait_threshold - 120.0).abs() < f64::EPSILON);
+
+        // 线性：最小 / 最大秒数分别进门
+        let linear = glue_of(
+            "[wiping]\nglue_group_wait_enabled = true\nglue_group_wait_style = \"linear\"\nglue_group_wait_seconds = 2\nglue_group_wait_long_seconds = 5\nglue_group_wait_min_seconds = 0\nglue_group_wait_max_seconds = 6\nglue_group_wait_linear_end = 250\n",
+        );
+        assert_eq!(linear.group_wait_mode, "auto");
+        assert_eq!(linear.group_wait_by_length_mode, "linear");
+        assert!((linear.group_wait_seconds - 0.0).abs() < f64::EPSILON);
+        assert!((linear.group_wait_long_seconds - 6.0).abs() < f64::EPSILON);
+
+        // 旧预设没有方式与新数值字段：按旧开关组合推导；短 / 最小回落旧固定秒数，长 / 最大回落旧最长秒数
+        let legacy = glue_of(
+            "[wiping]\nglue_group_wait_enabled = true\nglue_group_wait_by_length_enabled = true\nglue_group_wait_by_length_mode = \"linear\"\nglue_group_wait_seconds = 2\nglue_group_wait_long_seconds = 5\n",
+        );
+        assert_eq!(legacy.group_wait_mode, "auto");
+        assert_eq!(legacy.group_wait_by_length_mode, "linear");
+        assert!((legacy.group_wait_seconds - 2.0).abs() < f64::EPSILON);
+        assert!((legacy.group_wait_long_seconds - 5.0).abs() < f64::EPSILON);
     }
 
     /// 旧口径开着（10%）而新键没写：按默认条数接过来，不许把人家正开着的功能悄悄关掉。

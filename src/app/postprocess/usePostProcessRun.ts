@@ -60,6 +60,10 @@ export interface PostProcessRunView {
   dismissed: boolean
   /** 标题栏胶囊现在该不该在（collapsing 起手就有，进度不用等 morph 结束） */
   chipVisible?: boolean
+  /** 当前问句已经被用户点过选项（钩子还没来得及把 question 清掉） */
+  questionAnswered?: boolean
+  /** 用户提交了当前问句的答复：先记下“已作答”，允许在钩子清理前收起后台 */
+  markQuestionAnswered?: () => void
   sinceMs: number | null
   /** 立即收起（不播 morph；回放 / 预览那份手写 view 也用这一支） */
   dismiss: () => void
@@ -79,6 +83,27 @@ export interface PostProcessRunView {
   parked?: boolean
 }
 
+/** 同一问在事件重放里用「种类 + 截止时刻 + 正文」认身份（与弹窗内部的 questionKeyOf 同构）。 */
+export function postProcessQuestionKey(q: PostProcessQuestion): string {
+  return `${q.questionKind}|${q.deadlineUnixMs ?? 0}|${q.text}`
+}
+
+/** 当前问句是否还需要界面露面（已作答、等钩子清理的那段不算“待答”）。 */
+export function questionOpenFor(
+  run: PostProcessRun | null,
+  answeredQuestionKey: string | null,
+): boolean {
+  return run?.question != null && postProcessQuestionKey(run.question) !== answeredQuestionKey
+}
+
+/** 当前问句是否刚被用户答过、钩子还没把 question 清掉。 */
+export function questionAnsweredFor(
+  run: PostProcessRun | null,
+  answeredQuestionKey: string | null,
+): boolean {
+  return run?.question != null && postProcessQuestionKey(run.question) === answeredQuestionKey
+}
+
 export function usePostProcessRun(silent = false): PostProcessRunView {
   const [run, setRun] = useState<PostProcessRun | null>(null)
   /*
@@ -90,13 +115,19 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
     phase: silent ? 'background' : 'foreground',
   })
   const [sinceMs, setSinceMs] = useState<number | null>(null)
+  /**
+   * 用户已经提交过当前问句的答复。钩子在收到答复后还会把 question 挂在 run 上直到下一问 /
+   * 结算才清；没有这一格时，后台运行会被 canCollapsePostProcess 里的“有问句”挡住。
+   */
+  const [answeredQuestionKey, setAnsweredQuestionKey] = useState<string | null>(null)
 
   /* 事件回调只装一次，不能闭包旧值 */
   const silentRef = useRef(silent)
   silentRef.current = silent
   const runRef = useRef(run)
   runRef.current = run
-  const questionOpen = run?.question != null
+  const questionOpen = questionOpenFor(run, answeredQuestionKey)
+  const questionAnswered = questionAnsweredFor(run, answeredQuestionKey)
 
   const prevSilent = useRef(silent)
   useEffect(() => {
@@ -176,6 +207,7 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
         questionEmitted: false,
       })
       setSinceMs(Date.now())
+      setAnsweredQuestionKey(null)
       dispatch({ type: 'start', silent: silentRef.current })
     })).then((off) => {
       if (alive) offs.push(off)
@@ -188,6 +220,7 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
     track(listen<PostProcessQuestion>(QUESTION_EVENT, (question) => {
       if (!alive) return
       setRun((prev) => (prev === null ? prev : { ...prev, question }))
+      setAnsweredQuestionKey((prev) => (prev === postProcessQuestionKey(question) ? prev : null))
       dispatch({ type: 'question' })
     })).then((off) => {
       if (alive) offs.push(off)
@@ -201,6 +234,7 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
     }))
     track(listen<PostProcessFinished>(FINISHED_EVENT, (finished) => {
       if (!alive) return
+      setAnsweredQuestionKey(null)
       dispatch({
         type: 'finish',
         now: Date.now(),
@@ -267,10 +301,17 @@ export function usePostProcessRun(silent = false): PostProcessRunView {
     dispatch({ type: 'reopen' })
   }, [])
 
+  const markQuestionAnswered = useCallback(() => {
+    const q = runRef.current?.question
+    if (q != null) setAnsweredQuestionKey(postProcessQuestionKey(q))
+  }, [])
+
   return {
     run,
     dismissed: screenHidden(display, questionOpen),
     chipVisible: chipVisible(display, questionOpen),
+    questionAnswered,
+    markQuestionAnswered,
     sinceMs,
     dismiss,
     beginCollapse,
