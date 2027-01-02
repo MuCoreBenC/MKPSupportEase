@@ -299,6 +299,10 @@ pub struct PipelineStep {
     /// 步内子阶段耗时（新增可选键；旧记录没有 ⇒ 空数组不进 JSON）。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub phases: Vec<StepPhaseFact>,
+    /// 这一步里**等用户作答**的时长（如避让检查时的挪塔提问）；
+    /// 处理时间 = elapsed_ms − wait_ms。旧记录缺键 ⇒ 前端只显示原总时长。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u64>,
     /// 这一步自报的多行事实（照旧版 `pipeline[].detail` 的形状：`\n` 分行，
     /// 报告页在步骤名下铺小字）。没有素材的步不写这个键。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -349,6 +353,7 @@ impl PipelineStep {
                     elapsed_ms: p.elapsed_ms,
                 })
                 .collect(),
+            wait_ms: t.wait_ms,
             detail,
             detail_lines,
         }
@@ -382,6 +387,10 @@ pub struct GlueFacts {
     pub glue_z_offset: f64,
     pub prime_trigger_layers: i64,
     pub prime_total_length: f64,
+    /// 仅涂模型接触区域（`wiping.glue_contact_region_only`）。旧记录没有此键 ⇒ 前端按未知不编。
+    pub contact_region_only: bool,
+    /// 涂胶面优先走熨烫路径（`wiping.use_ironing_path`）。旧记录没有此键 ⇒ 前端按未知不编。
+    pub use_ironing_path: bool,
 }
 
 /// 熨烫组（`detail.ironing`）—— **判据的事后事实**，不参与任何判定（2026-11-15）。
@@ -424,6 +433,18 @@ pub struct TowerFacts {
     pub tower_safe_z_offset: f64,
     pub tower_travel_speed: f64,
     pub fast_tower_mode: String,
+    /// 塔片样式：`cross` = 十字，`slicer` = 切片器式（老记录缺键 ⇒ undefined）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tower_style: Option<String>,
+    /// 十字塔每层随机起点（`wiping.tower_cross_random_start`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tower_cross_random_start: Option<bool>,
+    /// 回塔后塔上擦嘴（`wiping.tower_wipe_enabled` 取反后的可读值）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tower_wipe_enabled: Option<bool>,
+    /// 切片器式擦料塔换笔密打块提速（`wiping.tower_speed_ramp`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tower_speed_ramp: Option<bool>,
     /// **切片器自己的擦料塔**（2026-11-04）。
     ///
     /// 报告页「擦料塔」这一组原来只讲 MKP 那份；用户开了 Bambu 的 prime tower 之后
@@ -477,6 +498,21 @@ pub struct SlicerFacts {
     pub ironing_threshold: f64,
     pub tree_support: bool,
     pub use_disk_wipe: bool,
+}
+
+/// 耗材用量（`detail.filament`）—— 报告「结论」里「总耗材」那一行。
+///
+/// 总耗材 = 输入 G-code 头部切片器给的总耗材（多槽求和）+ 本次 MKP 擦料塔挤出。
+/// 只加不改：旧记录没有这一格 ⇒ 页面整行不摆。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilamentFacts {
+    /// 切片器头部写的总耗材（g，多槽求和）。
+    pub slicer_grams: f64,
+    /// 本次 MKP 擦料塔挤出耗材（g）。
+    pub tower_grams: f64,
+    /// 两者之和（g）。
+    pub total_grams: f64,
 }
 
 /// **这一趟的参数快照**（2026-10-21，作者：「做那种快照机制 —— 我当时切片的时候的 TOML
@@ -544,6 +580,9 @@ pub struct Detail {
     /// 切片工艺组（`detail.slicer`）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slicer: Option<SlicerFacts>,
+    /// 耗材用量（`detail.filament`，2027-01-02）：总耗材含 MKP 擦料塔。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filament: Option<FilamentFacts>,
     /// 校准件身份证据链（`detail.calibration`，2026-10-18）。
     ///
     /// **只加不改**：旧记录读到 `null` ⇒ 前端整块不摆（与 `slicer` / `tower` / `relocation`
@@ -1109,6 +1148,8 @@ impl ReportFacts<'_> {
             glue_z_offset: ir.glue.z_offset,
             prime_trigger_layers: ir.prime.trigger_layers,
             prime_total_length: stats.prime_total_length,
+            contact_region_only: ir.glue.contact_region_only,
+            use_ironing_path: ir.ironing.use_path,
         }
     }
 
@@ -1142,6 +1183,17 @@ impl ReportFacts<'_> {
             tower_safe_z_offset: ir.tower.safe_z_offset,
             tower_travel_speed: ir.tower.travel_speed,
             fast_tower_mode: ir.tower.fast_mode.clone(),
+            tower_style: Some(
+                if ir.tower.tower_style.trim().eq_ignore_ascii_case("slicer") {
+                    "slicer"
+                } else {
+                    "cross"
+                }
+                .to_string(),
+            ),
+            tower_cross_random_start: Some(ir.tower.cross_random_start),
+            tower_wipe_enabled: Some(!ir.tower.tower_wipe_disabled),
+            tower_speed_ramp: Some(ir.tower.tower_speed_ramp),
             slicer_tower: Some(SlicerTowerFacts {
                 enabled: self.header.slicer_tower.enabled,
                 layers: self.header.slicer_tower.layers,
@@ -2199,6 +2251,7 @@ mod tests {
                 elapsed_ms: 96,
                 status: PipelineStatus::Complete,
                 phases: Vec::new(),
+                wait_ms: None,
                 detail: Some("读取 909465 行".into()),
                 detail_lines: Some(vec![StepLine {
                     key: "report.line.readLines",
@@ -2249,6 +2302,11 @@ mod tests {
                 ironing: Some(facts.ironing(&s.stats)),
                 tower: Some(facts.tower()),
                 slicer: Some(facts.slicer()),
+                filament: Some(FilamentFacts {
+                    slicer_grams: 2.25,
+                    tower_grams: 1.21,
+                    total_grams: 3.46,
+                }),
                 calibration: None,
                 snapshot: None,
                 z_clamp: None,
@@ -2303,6 +2361,8 @@ mod tests {
         );
         assert!(v["detail"]["tower"]["towerLayers"].is_number());
         assert!(v["detail"]["slicer"]["nozzleDiameter"].is_number());
+        assert_eq!(v["detail"]["filament"]["totalGrams"], 3.46);
+        assert_eq!(v["detail"]["filament"]["towerGrams"], 1.21);
     }
 
     #[test]
@@ -2322,19 +2382,23 @@ mod tests {
                     elapsed_ms: 119,
                 },
             ],
+            wait_ms: Some(1200),
             detail: None,
             detail_lines: None,
         };
         let v = serde_json::to_value(&step).unwrap();
         assert_eq!(v["phases"][0]["id"], "contact-index");
         assert_eq!(v["phases"][0]["elapsedMs"], 646);
-        /* 没有子阶段的步骤不写空数组（旧记录形态不变） */
+        assert_eq!(v["waitMs"], 1200);
+        /* 没有子阶段 / 等待的步骤不写空数组与空键（旧记录形态不变） */
         let old = PipelineStep {
             phases: Vec::new(),
+            wait_ms: None,
             ..step
         };
         let ov = serde_json::to_value(&old).unwrap();
         assert!(ov.get("phases").is_none());
+        assert!(ov.get("waitMs").is_none());
 
         let timing = ProgressTimingRecord {
             events: 3,
@@ -2508,6 +2572,7 @@ mod tests {
                 ironing: None,
                 tower: None,
                 slicer: None,
+                filament: None,
                 calibration: None,
                 snapshot: None,
                 z_clamp: None,

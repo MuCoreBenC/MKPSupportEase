@@ -47,6 +47,7 @@ import type {
   PostProcessFacts,
   SupportSettingsFacts,
   PostProcessFinished,
+  PostProcessQuestion,
   PostProcessResult,
   RelocationRecord,
   ReportBoundary,
@@ -90,6 +91,10 @@ import CompactTowerBoards from '../report/CompactTowerBoards'
 import { compactRelocatePairOf, towerTxnViewOf } from '../report/towerTxn'
 import CompactTowerNote, { CompactClearance, CompactTowerZ } from './CompactTowerPanel'
 import MaterialMismatchNote from './MaterialMismatchNote'
+import TowerStyleNoticeNote from './TowerStyleNoticeNote'
+import { saveTowerParamsInPreset } from './presetTowerStyle'
+import { answerLabelOf, questionMatrixEntry, toneOf } from './questionMatrix'
+import type { QuestionMatrixContext } from './questionMatrix'
 import NoteGuideButton from './NoteGuideButton'
 import SupportSettingsNote from './SupportSettingsNote'
 import s from './PostProcessModal.module.css'
@@ -723,9 +728,20 @@ function doneGroup(tr: Tr, finished: PostProcessFinished, facts: PostProcessFact
       resultSeconds: res?.printTimeSeconds,
       slicerSeconds: facts?.slicerPrintTimeSeconds,
     })
+    /* 时间后面斜杠接总耗材克数（同一行给出「多久 / 耗多少料」）：
+       耗材是归档那份 `filament.totalGrams`，老记录 / 调试 / 校准没有就不接斜杠。 */
+    const filamentG = res?.filamentTotalGrams
     rows.push({
       label: tr('postproc.facts.printTime'),
-      value: printSec === undefined ? '—' : printTimeText(printSec),
+      value:
+        printSec === undefined
+          ? '—'
+          : filamentG !== undefined && Number.isFinite(filamentG)
+            ? tr('postproc.facts.printTimeFilament', {
+                time: printTimeText(printSec),
+                g: Number(filamentG.toFixed(2)),
+              })
+            : printTimeText(printSec),
     })
     rows.push({
       label: tr('report.glue.total'),
@@ -1021,7 +1037,33 @@ function SquareMark() {
  *   下面仍是那两栏事实 —— 作者 2026-11-08：「出错的就显示在 HERO 里面……
  *   下面的那些内容不用变，变的是上面的 hero 那一个卡片」
  */
-type PageTab = 'note' | 'materialNote' | 'supportNote' | 'calibOld' | 'fail' | 'facts' | 'warn'
+type FixedPageTab =
+  | 'note'
+  | 'materialNote'
+  | 'supportNote'
+  | 'towerStyleNote'
+  | 'calibOld'
+  | 'fail'
+  | 'facts'
+  | 'warn'
+type PageTab = FixedPageTab | `question-${number}`
+
+/** 结果页里回看某一次提问：`question-0` / `question-1` … 对应本次运行第几问 */
+function questionIndexFromTab(tab: PageTab): number | null {
+  const m = /^question-(\d+)$/.exec(tab)
+  return m === null ? null : Number(m[1])
+}
+
+/** 同一问在事件重放 / 快照补推里可能来两次 —— 用「种类 + 截止时刻 + 正文」认同一问 */
+function questionKeyOf(q: PostProcessQuestion): string {
+  return `${q.questionKind}|${q.deadlineUnixMs ?? 0}|${q.text}`
+}
+
+interface AskedQuestionRecord {
+  question: PostProcessQuestion
+  answerId?: string
+  answerLabel?: string
+}
 
 /**
  * 每一页在**左下角那颗钮**上怎么写（钮上写的是**点它会去哪一页**）。
@@ -1029,8 +1071,15 @@ type PageTab = 'note' | 'materialNote' | 'supportNote' | 'calibOld' | 'fail' | '
  * ★ `aria` / `data-tip` 说全"切到哪儿"—— 钮面只有一个词，光念那个词听不出会发生什么。
  *   四档共用一张表，才不会一屏一个说法。
  */
+const DEFAULT_TOWER_VALUES: Record<string, string> = {
+  'wiping.tower_style': 'cross',
+  'wiping.tower_cross_random_start': 'false',
+  'wiping.tower_wipe_enabled': 'true',
+  'wiping.tower_speed_ramp': 'true',
+}
+
 const TAB_META: Record<
-  PageTab,
+  FixedPageTab,
   { label: StringKey; toAria: StringKey; toTip: StringKey }
 > = {
   /* 挪塔那一屏叫「信息」（那两栏是"数据"）；失败那一屏叫「返回」（那一页是"结论"） */
@@ -1054,6 +1103,11 @@ const TAB_META: Record<
     toAria: 'postproc.support.tab1Aria',
     toTip: 'postproc.support.tab1Aria',
   },
+  towerStyleNote: {
+    label: 'postproc.tower.tabLabel',
+    toAria: 'postproc.tower.tabAria',
+    toTip: 'postproc.tower.tabAria',
+  },
   /* 校准件较旧那一屏：默认信息，点这颗钮翻到「说明」看纯文字 */
   calibOld: {
     label: 'postproc.relocate.note',
@@ -1071,16 +1125,6 @@ const TAB_META: Record<
     label: 'postproc.warn.tab',
     toAria: 'postproc.warn.toTab',
     toTip: 'postproc.warn.toTabTitle',
-  },
-}
-
-/** 两张说明同时在场时，原失败说明叫「说明 2」，与耗材说明成对 */
-const TAB_META_TWO_NOTES: Record<PageTab, (typeof TAB_META)[PageTab]> = {
-  ...TAB_META,
-  note: {
-    label: 'postproc.material.tab2',
-    toAria: 'postproc.material.tab2Aria',
-    toTip: 'postproc.material.tab2Aria',
   },
 }
 
@@ -2129,13 +2173,7 @@ export default function PostProcessModal({
   useEffect(() => {
     /* 换一问（或这一问结束）就翻回"说明"那页（问句正文住那儿），
        点位测试那两屏同时回到"信息"页 —— 别把上一轮的翻页状态带过来 */
-    setPageTab(
-      questionKind === 'material-notice'
-        ? 'materialNote'
-        : questionKind === 'support-notice'
-          ? 'supportNote'
-          : 'note',
-    )
+    setPageTab(questionKind === undefined ? 'note' : questionMatrixEntry(questionKind).livePage)
     setDebugFactsOpen(true)
   }, [questionKind])
   /*
@@ -2197,6 +2235,99 @@ export default function PostProcessModal({
     }
   }, [tabFinished, tabMaterialNotice, tabSupportNotice])
 
+  const earlyFacts = run?.facts
+  const earlyMaterialFacts = earlyFacts?.materialFacts ?? null
+  const materialTypes = earlyMaterialFacts === null
+    ? []
+    : Array.from(
+        new Set(
+          earlyMaterialFacts.slots
+            .map((slot) => slot.materialType.trim().toUpperCase())
+            .filter((type) => type !== ''),
+        ),
+      )
+  const multiMaterialTypes = materialTypes.length > 1
+  const earlyQuestionKind = run?.question?.questionKind
+  const towerStyleQuestionActive = earlyQuestionKind === 'tower-style-notice'
+  const earlyTowerStyleStopped = run?.finished?.code === 'W_TOWER_STYLE_STOPPED_001'
+  const needsTowerStyleState = multiMaterialTypes || towerStyleQuestionActive || earlyTowerStyleStopped
+  const presetPath = (earlyFacts?.presetPath ?? '').trim()
+  const canEditPresetTower = presetPath.startsWith('presets-local/')
+  const [towerValues, setTowerValues] = useState<Record<string, string> | null>(null)
+  const [towerOriginal, setTowerOriginal] = useState<Record<string, string> | null>(null)
+  const [towerLabels, setTowerLabels] = useState<Record<string, string>>({})
+  const [towerSavingKey, setTowerSavingKey] = useState<string | null>(null)
+  const [towerError, setTowerError] = useState<
+    { kind: 'unavailable' } | { kind: 'failed'; err: string } | null
+  >(null)
+  useEffect(() => {
+    setTowerValues(null)
+    setTowerOriginal(null)
+    setTowerLabels({})
+    setTowerError(null)
+    if (!needsTowerStyleState || !canEditPresetTower) return
+    let cancelled = false
+    const boolValue = (raw: string | undefined, fallback: string): string => {
+      const v = (raw ?? '').trim().toLowerCase()
+      if (v === 'true' || v === 'on') return 'true'
+      if (v === 'false' || v === 'off') return 'false'
+      return fallback
+    }
+    void api
+      .readPresetParams(presetPath)
+      .then((res) => {
+        if (cancelled) return
+        const v = res.values ?? {}
+        const style = (v['wiping.tower_style'] ?? '').trim().toLowerCase()
+        const loaded: Record<string, string> = {
+          'wiping.tower_style': style === 'slicer' ? 'slicer' : 'cross',
+          'wiping.tower_cross_random_start': boolValue(
+            v['wiping.tower_cross_random_start'],
+            'false',
+          ),
+          'wiping.tower_wipe_enabled': boolValue(v['wiping.tower_wipe_enabled'], 'true'),
+          'wiping.tower_speed_ramp': boolValue(v['wiping.tower_speed_ramp'], 'true'),
+        }
+        setTowerOriginal({ ...loaded })
+        setTowerValues({ ...loaded })
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTowerOriginal({ ...DEFAULT_TOWER_VALUES })
+          setTowerValues({ ...DEFAULT_TOWER_VALUES })
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [needsTowerStyleState, canEditPresetTower, presetPath, run?.question?.questionKind, run?.question?.text])
+
+  /*
+   * 这一趟出现过的**所有中间提问**（成功 / 失败 / 停止结果页左下角「提问 1 / 2 / 3」翻看）。
+   * 钩子每次只保留当前一问（答完即清），结果页要回看就必须在界面侧按出现顺序留档；
+   * `view.sinceMs` 在新一趟开场时变化，顺手清空上一趟的提问账。
+   */
+  const [askedQuestions, setAskedQuestions] = useState<AskedQuestionRecord[]>([])
+  const lastSeenQuestionRef = useRef<PostProcessQuestion | null>(null)
+  useEffect(() => {
+    setAskedQuestions([])
+    lastSeenQuestionRef.current = null
+  }, [view.sinceMs])
+  const currentQuestion = run?.question ?? null
+  useEffect(() => {
+    if (currentQuestion === null) {
+      lastSeenQuestionRef.current = null
+      return
+    }
+    if (lastSeenQuestionRef.current === currentQuestion) return
+    lastSeenQuestionRef.current = currentQuestion
+    setAskedQuestions((prev) => {
+      const key = questionKeyOf(currentQuestion)
+      if (prev.some((r) => questionKeyOf(r.question) === key)) return prev
+      return [...prev, { question: currentQuestion }]
+    })
+  }, [currentQuestion])
+
   if (run === null || view.dismissed) return null
 
   const percent = progressPercent
@@ -2224,13 +2355,71 @@ export default function PostProcessModal({
   /** 耗材情形那一问 / 那份归档（显示层只消费内核事实） */
   const materialFacts: MaterialFacts | null = facts?.materialFacts ?? null
   const isMaterialAsking = run.question?.questionKind === 'material-notice'
+  const isTowerStyleAsking = run.question?.questionKind === 'tower-style-notice'
+  const stoppedByTowerStyle = finished?.code === 'W_TOWER_STYLE_STOPPED_001'
+  const hasTowerStyleNote = isTowerStyleAsking || stoppedByTowerStyle
   const hasMaterialNotice =
     isMaterialAsking || (materialFacts !== null && materialFacts.notice !== 'None')
+  const effectiveTowerStyle: 'cross' | 'slicer' =
+    towerValues?.['wiping.tower_style'] === 'slicer' ? 'slicer' : 'cross'
+  const towerDirty = Object.keys(DEFAULT_TOWER_VALUES).some((key) => {
+    const cur = (towerValues ?? DEFAULT_TOWER_VALUES)[key] ?? ''
+    const orig = (towerOriginal ?? DEFAULT_TOWER_VALUES)[key] ?? ''
+    return cur !== orig
+  })
+  const towerErrorText =
+    towerError === null
+      ? null
+      : towerError.kind === 'unavailable'
+        ? tr('postproc.tower.toggleUnavailable')
+        : tr('postproc.tower.toggleFailed', { err: towerError.err })
+  const towerValueName = (key: string, value: string): string => {
+    if (key === 'wiping.tower_style') {
+      return value === 'slicer'
+        ? tr('postproc.tower.styleSlicer')
+        : tr('postproc.tower.styleCross')
+    }
+    return value === 'true' ? tr('field.switch.on') : tr('field.switch.off')
+  }
+  const towerLabelOf = (key: string): string => {
+    if (towerLabels[key] !== undefined) return towerLabels[key]
+    if (key === 'wiping.tower_style') return tr('postproc.tower.styleParamLabel')
+    return key
+  }
+  const handleTowerParamChange = (key: string, next: string, label: string) => {
+    if (towerSavingKey !== null) return
+    const prevValues = towerValues ?? DEFAULT_TOWER_VALUES
+    const from = prevValues[key] ?? ''
+    if (next === from) return
+    if (!canEditPresetTower) {
+      setTowerError({ kind: 'unavailable' })
+      return
+    }
+    setTowerError(null)
+    setTowerLabels((prev) => ({ ...prev, [key]: label }))
+    setTowerValues({ ...prevValues, [key]: next })
+  }
   /** 支撑设置预检那一问 / 那份归档（显示层只消费内核事实） */
   const supportSettings: SupportSettingsFacts | null = facts?.supportSettings ?? null
   const isSupportAsking = run.question?.questionKind === 'support-notice'
   const hasSupportNotice =
     isSupportAsking || (supportSettings !== null && supportSettings.notice !== 'None')
+
+  /** 提问矩阵的运行时上下文：标题/色调/文案/回看正文都从表中读，不在这里按种类分支 */
+  const questionMatrixContext: QuestionMatrixContext = {
+    tr,
+    materialFacts,
+    supportSettings,
+    towerStyle: effectiveTowerStyle,
+    towerValues: towerValues ?? DEFAULT_TOWER_VALUES,
+    towerDirty: isTowerStyleAsking && towerDirty,
+    towerSavingKey,
+    towerErrorText,
+    towerEditable: stoppedByTowerStyle && !replay,
+    onTowerChange: handleTowerParamChange,
+    txnRecord,
+    txnCompactRecord,
+  }
 
   /**
    * **调试那一屏**（`debug-plan`）：这一趟只走路、不打印模型。
@@ -2368,9 +2557,20 @@ export default function PostProcessModal({
    *   红卡仍钉在上面那张 hero，默认落到说明页 = 板子 + 箭头；信息退到第二页由钮翻。
    *   碰撞失败那一屏的顺序不动（作者 2026-11-04 定过：默认就是信息）。
    */
+  /*
+   * 这一趟中间问过的每一问都在结果页留一页（提问 1 / 提问 2 …），
+   * 由左下角那颗共用 PageToggle 轮转；正在问的那一屏仍走原来的即时说明页。
+   */
+  const historyQuestionPages: PageTab[] =
+    finished !== null ? askedQuestions.map((_, i) => `question-${i}` as PageTab) : []
+  const historyHasKind = (kind: string): boolean =>
+    historyQuestionPages.length > 0 &&
+    askedQuestions.some((record) => record.question.questionKind === kind)
   /* 耗材说明插在原有说明**前面**：说明 1 = 耗材，说明 2 = 这一趟原本的失败说明 */
-  const materialPages: PageTab[] = hasMaterialNotice ? ['materialNote'] : []
-  const supportPages: PageTab[] = hasSupportNotice ? ['supportNote'] : []
+  const materialPages: PageTab[] =
+    hasMaterialNotice && !historyHasKind('material-notice') ? ['materialNote'] : []
+  const supportPages: PageTab[] =
+    hasSupportNotice && !historyHasKind('support-notice') ? ['supportNote'] : []
   const noticePages: PageTab[] = [...materialPages, ...supportPages]
   const warnPages: PageTab[] = hasNotice ? ['warn'] : []
   /* 成功但命中历史 / 出厂旧档表：默认信息页，多挂一页「说明」放纯文字提示，
@@ -2382,25 +2582,33 @@ export default function PostProcessModal({
     !finished.calibTableNotice.isLatest
   const hasCalibAdjustNote = calibAdjustNote !== null
   const calibOldPages: PageTab[] = hasCalibOldNotice || hasCalibAdjustNote ? ['calibOld'] : []
-  const pages: PageTab[] = isAskingPrecision
+  const pages: PageTab[] = isTowerStyleAsking
+    ? ['facts', 'towerStyleNote']
+    : stoppedByTowerStyle
+      ? historyQuestionPages.length > 0
+        ? [...historyQuestionPages, 'facts', ...warnPages]
+        : ['facts', 'towerStyleNote', ...warnPages]
+      : isAskingPrecision
     ? ['note']
     : isBoundaryFail
-    ? [...noticePages, 'note', 'fail', ...warnPages]
+    ? [...noticePages, 'note', 'fail', ...warnPages, ...historyQuestionPages]
     : isCompactFail
-      ? [...noticePages, 'note', 'fail', ...warnPages]
+      ? [...noticePages, 'note', 'fail', ...warnPages, ...historyQuestionPages]
       : isCollisionFail
-        ? [...noticePages, 'fail', 'note', ...warnPages]
+        ? [...noticePages, 'fail', 'note', ...warnPages, ...historyQuestionPages]
         : isDebugResult
-          ? [...noticePages, 'note', 'facts', ...warnPages]
+          ? [...noticePages, 'note', 'facts', ...warnPages, ...historyQuestionPages]
           : showsRelocateMaps || isAskingCompact
-            ? [...noticePages, 'facts', 'note', ...warnPages]
+            ? [...noticePages, 'facts', 'note', ...warnPages, ...historyQuestionPages]
             : hasMaterialNotice || hasSupportNotice
-              ? ['facts', ...noticePages, ...warnPages]
+              ? ['facts', ...noticePages, ...warnPages, ...historyQuestionPages]
               : finished !== null && !finished.ok
-                ? warnPages.length > 0 ? ['facts', ...warnPages] : []
+                ? warnPages.length > 0 || historyQuestionPages.length > 0
+                  ? ['facts', ...warnPages, ...historyQuestionPages]
+                  : []
                 : warnPages.length > 0
-                  ? ['warn', 'facts', ...calibOldPages]
-                  : ['facts', ...calibOldPages]
+                  ? ['warn', 'facts', ...calibOldPages, ...historyQuestionPages]
+                  : ['facts', ...calibOldPages, ...historyQuestionPages]
 
   /** 当前这一页不在这一屏的页表里（换了屏）⇒ 落回第一页，别停在空白页上 */
   /*
@@ -2409,11 +2617,12 @@ export default function PostProcessModal({
    *   那一屏因此**不摆翻页钮**（摆了也翻不动，见页脚那段）。
    *   别的屏一律按 `pageTab`（默认 `facts` = 信息）。
    */
-  const wantTab: PageTab = isAskingPrecision || isAskingRelocate || isAskingCompact
-    ? 'note'
-    : isDebug
-      ? debugFactsOpen ? 'facts' : 'note'
-      : pageTab
+  const wantTab: PageTab =
+    isAskingPrecision || isAskingRelocate || isAskingCompact
+      ? 'note'
+      : isDebug
+        ? debugFactsOpen ? 'facts' : 'note'
+        : pageTab
   const activeTab: PageTab = pages.includes(wantTab) ? wantTab : (pages[0] ?? 'facts')
 
   /** 下一颗钮转到哪一页（按 `pages` 轮转） */
@@ -2429,11 +2638,21 @@ export default function PostProcessModal({
     : { label: 'postproc.relocate.note' }
 
   /**
-   * 钮上的词（`TAB_META` 一张表）：写**当前这一页**的名字，点击翻到下一页。
+   * 钮上的词：写**当前这一页**的名字，点击翻到下一页。
+   * 说明页只有一个时不带序号（“说明”）；同时有多页说明可切换时才编号“说明 1 / 说明 2”。
    */
-  const tabMeta = (pages.includes('materialNote') || pages.includes('supportNote')) && pages.includes('note')
-    ? TAB_META_TWO_NOTES
-    : TAB_META
+  const noteTabs = pages.filter(
+    (p) => p === 'note' || p === 'materialNote' || p === 'supportNote' || p === 'towerStyleNote',
+  )
+  const pageLabel = (tab: PageTab): string => {
+    const qIdx = questionIndexFromTab(tab)
+    if (qIdx !== null) return tr('postproc.page.questionN', { n: String(qIdx + 1) })
+    if (tab === 'note' || tab === 'materialNote' || tab === 'supportNote' || tab === 'towerStyleNote') {
+      if (noteTabs.length <= 1) return tr('postproc.relocate.note')
+      return tr('postproc.page.noteN', { n: String(noteTabs.indexOf(tab) + 1) })
+    }
+    return tr(TAB_META[tab as FixedPageTab].label)
+  }
 
   /**
    * 红卡那两行（原因 + 码/退出码）—— 失败那几页共用一份。
@@ -2514,11 +2733,88 @@ export default function PostProcessModal({
    * `from` 记下点下去那一刻的百分比：答复之后主线是从 0% 起跑的，条子不许倒车
    * （见下面 `shownPercent`）。
    */
+  const answerLabelFor = (q: PostProcessQuestion, choiceId: string): string =>
+    answerLabelOf(
+      questionMatrixEntry(q.questionKind),
+      questionMatrixContext,
+      q,
+      choiceId,
+    )
+
+  /** 唯一发答句出口：先把用户这次选择记进提问账，再投递给钩子 */
+  const submitAnswer = (q: PostProcessQuestion, choiceId: string) => {
+    const label = answerLabelFor(q, choiceId)
+    setAskedQuestions((prev) => {
+      const key = questionKeyOf(q)
+      if (prev.some((r) => questionKeyOf(r.question) === key)) {
+        return prev.map((r) =>
+          questionKeyOf(r.question) === key
+            ? { ...r, answerId: choiceId, answerLabel: label }
+            : r,
+        )
+      }
+      return [...prev, { question: q, answerId: choiceId, answerLabel: label }]
+    })
+    setAnswering({ kind: q.questionKind, deadline: q.deadlineUnixMs, from: percent })
+    void act(() => api.answerPostProcess(q.questionKind, choiceId))
+  }
+
   const answer = (choiceId: string) => {
     const q = run?.question ?? null
     if (q === null) return
-    setAnswering({ kind: q.questionKind, deadline: q.deadlineUnixMs, from: percent })
-    void act(() => api.answerPostProcess(q.questionKind, choiceId))
+    if (q.questionKind === 'tower-style-notice') {
+      if (towerSavingKey !== null) return
+      if (choiceId === 'force-print') {
+        const current = towerValues ?? DEFAULT_TOWER_VALUES
+        const original = towerOriginal ?? DEFAULT_TOWER_VALUES
+        const edits = Object.keys(DEFAULT_TOWER_VALUES)
+          .filter((key) => (current[key] ?? '') !== (original[key] ?? ''))
+          .map((key) => ({
+            key,
+            from: original[key] ?? '',
+            to: current[key] ?? '',
+            label: towerLabelOf(key),
+          }))
+        if (edits.length > 0) {
+          if (!canEditPresetTower) {
+            setTowerError({ kind: 'unavailable' })
+            return
+          }
+          setTowerSavingKey('*')
+          setTowerError(null)
+          const action =
+            edits.length === 1
+              ? tr('postproc.tower.setAction', {
+                  label: edits[0].label,
+                  value: towerValueName(edits[0].key, edits[0].to),
+                })
+              : tr('postproc.tower.batchAction', { count: String(edits.length) })
+          void saveTowerParamsInPreset({
+            presetPath,
+            edits,
+            action,
+            tab: tr('postproc.tower.styleTab'),
+            section: tr('postproc.tower.styleSection'),
+          })
+            .then(() => {
+              setTowerSavingKey(null)
+              submitAnswer(q, choiceId)
+            })
+            .catch((err: unknown) => {
+              setTowerSavingKey(null)
+              setTowerError({ kind: 'failed', err: errorText(err) })
+            })
+          return
+        }
+      } else {
+        /* 停止 / 其它不继续的答复：丢弃本次暂存改动，预设保持原样 */
+        const original = towerOriginal ?? DEFAULT_TOWER_VALUES
+        setTowerValues({ ...original })
+        setTowerLabels({})
+        setTowerError(null)
+      }
+    }
+    submitAnswer(q, choiceId)
   }
 
   /**
@@ -2565,8 +2861,32 @@ export default function PostProcessModal({
    * 顶部那一块（跑着 hero / 问句提示卡 / 结果 hero / 警告卡）——几种长相收成一个变量，
    * 下面那一格（两栏事实 / 说明页）是它们**共用**的尾巴。
    */
+  const activeQuestionIndex = questionIndexFromTab(activeTab)
+  const activeHistoryQuestion =
+    activeQuestionIndex !== null ? askedQuestions[activeQuestionIndex] ?? null : null
+  const liveQuestionEntry =
+    run.question !== null ? questionMatrixEntry(run.question.questionKind) : null
   let lead: ReactNode = null
-  if (showAsk && run.question !== null) {
+  if (activeHistoryQuestion !== null) {
+    const q = activeHistoryQuestion.question
+    const entry = questionMatrixEntry(q.questionKind)
+    const tone = toneOf(entry, questionMatrixContext)
+    lead = (
+      <div
+        ref={leadBoxRef}
+        className={s.leadSlot}
+        key={`leadQuestion-${String(activeQuestionIndex)}`}
+      >
+        <NoticeHero
+          tone={tone}
+          role={tone === 'danger' ? 'alert' : 'status'}
+          title={tr(entry.titleKey)}
+          lines={q.text.split('\n')}
+          glyph={entry.glyph === 'spark' ? <SparkMark /> : undefined}
+        />
+      </div>
+    )
+  } else if (showAsk && run.question !== null && liveQuestionEntry !== null) {
     /*
      * **挪塔那一问**（2026-10-18）：撞了要看图才敢决定 ⇒ 上摆放两幅俯视图（不套外圈
      * 容器、高度跟 hero 那一带对齐），文案挪到下面"原本两栏事实"的位置（可翻页，
@@ -2603,48 +2923,15 @@ export default function PostProcessModal({
        * ★ 正文就是后端那一句问话（`question.text`），不另编文案；末行是倒计时。
        */
       <NoticeHero
-        /* 只有校准那问用中性绿；调试那一趟是真动笔，绿卡会被读成"正常后处理" */
-        tone={
-          run.question.questionKind === 'calibration-mode' ||
-          run.question.questionKind === 'v6-z-calibration'
-            ? 'ask'
-            : run.question.questionKind === 'material-notice'
-              ? materialFacts?.notice === 'RaftMismatch' ? 'danger' : 'warn'
-              : run.question.questionKind === 'support-notice'
-                ? supportSettings?.notice === 'Danger' ? 'danger' : 'warn'
-                : 'warn'
-        }
+        /* 标题/色调/图标全部由提问矩阵给，新增提问不用在这里加分支 */
+        tone={toneOf(liveQuestionEntry, questionMatrixContext)}
         role={
-          (run.question.questionKind === 'material-notice' && materialFacts?.notice === 'RaftMismatch') ||
-          (run.question.questionKind === 'support-notice' && supportSettings?.notice === 'Danger')
-            ? 'alert'
-            : 'status'
+          toneOf(liveQuestionEntry, questionMatrixContext) === 'danger' ? 'alert' : 'status'
         }
-        title={tr(
-          run.question.questionKind === 'debug-plan'
-            ? 'postproc.ask.debugTitle'
-            : run.question.questionKind === 'calibration-not-a-model'
-              ? 'postproc.ask.calibNotModelTitle'
-              : run.question.questionKind === 'v6-z-calibration'
-                ? 'postproc.ask.v6ZCalibTitle'
-                : run.question.questionKind === 'calibration-mode'
-                  ? 'postproc.ask.calibTitle'
-                  : run.question.questionKind === 'material-notice'
-                    ? 'postproc.ask.materialTitle'
-                    : run.question.questionKind === 'support-notice'
-                      ? 'postproc.ask.supportTitle'
-                      : 'postproc.ask.machineTitle',
-        )}
+        title={tr(liveQuestionEntry.titleKey)}
         lines={run.question.text.split('\n')}
         hint={countdownText(run.question.deadlineUnixMs) ?? undefined}
-        /* 圈里那枚 `✦` 是**画出来的 SVG**：字体符号自带基线偏移，几何坐标不会 */
-        glyph={
-          run.question.questionKind === 'machine-mismatch' ||
-          run.question.questionKind === 'material-notice' ||
-          run.question.questionKind === 'support-notice'
-            ? undefined
-            : <SparkMark />
-        }
+        glyph={liveQuestionEntry.glyph === 'spark' ? <SparkMark /> : undefined}
       />
     )
   } else if (showProgress) {
@@ -2886,6 +3173,15 @@ export default function PostProcessModal({
     warn: factsBody,
     note: failureNote,
     materialNote: materialFacts !== null ? <MaterialMismatchNote facts={materialFacts} /> : null,
+    towerStyleNote: hasTowerStyleNote ? (
+      <TowerStyleNoticeNote
+        values={towerValues ?? DEFAULT_TOWER_VALUES}
+        dirty={isTowerStyleAsking && towerDirty}
+        savingKey={towerSavingKey}
+        error={towerErrorText}
+        onChange={!replay ? handleTowerParamChange : undefined}
+      />
+    ) : null,
     supportNote: supportSettings !== null ? <SupportSettingsNote facts={supportSettings} /> : null,
     calibOld:
       hasCalibOldNotice || hasCalibAdjustNote ? (
@@ -2900,6 +3196,22 @@ export default function PostProcessModal({
         </div>
       ) : null,
   }
+  /* 历史提问页（结果 / 停止页左下角「提问 1 / 2 / 3」翻看）：问题 hero 在上，正文下
+     这块放「当时选了什么」+ 该问对应的说明/参数；不影响正在提问时的即时说明页。 */
+  askedQuestions.forEach((record, index) => {
+    const entry = questionMatrixEntry(record.question.questionKind)
+    const detail = entry.historyBody?.(questionMatrixContext, record.question) ?? null
+    pageBodies[`question-${index}` as PageTab] = (
+      <div className={s.questionHistory}>
+        <p className={s.questionAnswer}>
+          {tr('postproc.question.answer', {
+            answer: record.answerLabel ?? tr('postproc.question.unanswered'),
+          })}
+        </p>
+        {detail}
+      </div>
+    )
+  })
   const shownPage: PageTab = activeTab === 'fail' || activeTab === 'warn' ? 'facts' : activeTab
 
   const screen = (
@@ -2968,9 +3280,9 @@ export default function PostProcessModal({
               />
             ) : pages.length > 1 && nextTab !== null && !isAskingRelocate && !isAskingCompact ? (
               <PageToggle
-                label={tr(tabMeta[activeTab].label)}
-                ariaLabel={tr('postproc.page.current', { page: tr(tabMeta[activeTab].label) })}
-                tip={tr('postproc.page.current', { page: tr(tabMeta[activeTab].label) })}
+                label={pageLabel(activeTab)}
+                ariaLabel={tr('postproc.page.current', { page: pageLabel(activeTab) })}
+                tip={tr('postproc.page.current', { page: pageLabel(activeTab) })}
                 onClick={() => {
                   /* 翻页 = 看这一页的 hero：先把"双击翻回 100%"那一态收掉，
                      否则进度 hero 会压着新页的 hero 不放 */
@@ -3060,13 +3372,23 @@ export default function PostProcessModal({
                        `hint` 挂 `title`：后果说明不该挤在按钮上（按钮越长越排不下）。 */
                     <Btn
                       key={c.id}
-                      variant={c.accent ? 'accent' : 'default'}
+                      variant={
+                        c.id === 'force-print'
+                          ? isTowerStyleAsking && effectiveTowerStyle === 'slicer'
+                            ? 'accent'
+                            : 'danger'
+                          : c.accent ? 'accent' : 'default'
+                      }
                       className={s.choiceBtn}
                       disabled={busy}
                       title={c.hint}
                       onClick={() => answer(c.id)}
                     >
-                      {c.label}
+                      {c.id === 'force-print' &&
+                      isTowerStyleAsking &&
+                      effectiveTowerStyle === 'slicer'
+                        ? tr('postproc.choice.continue')
+                        : c.label}
                     </Btn>
                   ))}
               </span>
@@ -3090,7 +3412,7 @@ export default function PostProcessModal({
                * （第 9~11 轮定的：不匹配还硬跑会出事，强调位留给人先看清再决定）。
                */
               <>
-                <Btn disabled={busy} onClick={() => answer('keep')}>
+                <Btn variant="danger" disabled={busy} onClick={() => answer('keep')}>
                   {tr('postproc.choice.keep')}
                 </Btn>
                 <Btn variant="accent" disabled={busy} onClick={() => answer('stop')}>

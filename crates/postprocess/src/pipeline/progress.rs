@@ -103,6 +103,8 @@ pub struct StepTiming {
     pub message: String,
     /// 这一步内部的子阶段耗时（至少 pass1 会填：接触区索引 / 主扫描 / 胶线裁剪 / 胶线发射）。
     pub phases: Vec<StepPhaseTiming>,
+    /// 这一步内等待用户作答的时长（毫秒）；没有等待记录的步骤为 `None`。
+    pub wait_ms: Option<u64>,
 }
 
 /// 一步内部某个子阶段的耗时（例如 pass1 的 `contact-index` / `main-scan`）。

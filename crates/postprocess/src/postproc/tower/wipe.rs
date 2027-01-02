@@ -46,13 +46,26 @@ pub(crate) fn tower_wipe_moves(
     ir: &Ir,
     x_off: f64,
     y_off: f64,
+    rotation: u8,
 ) -> Result<Vec<String>, PostprocError> {
-    let variable_wipe_code = format!("G1 X15 Y2{}", get_pseudo_random());
-    let center_code = format!(
-        "G1 X{} Y{}",
-        format_float(tower::WIPE_CENTER_X),
-        format_float(tower::WIPE_CENTER_Y)
+    fn rotated_code(x: f64, y: f64, rotation: u8) -> String {
+        let (rx, ry) = tower::rotate_local_point(x, y, rotation);
+        format!("G1 X{} Y{}", format_float(rx), format_float(ry))
+    }
+    let var_y = format!("2{}", get_pseudo_random())
+        .parse::<f64>()
+        .unwrap_or(20.0);
+    let variable_wipe_code = rotated_code(tower::WIPE_VAR_X, var_y, rotation);
+    let center_code = rotated_code(
+        tower::WIPE_CENTER_X,
+        tower::WIPE_CENTER_Y,
+        rotation,
     );
+    let alt_code = rotated_code(tower::WIPE_ALT_X, tower::WIPE_ALT_Y, rotation);
+    let final_y = format!("1{}", get_pseudo_random())
+        .parse::<f64>()
+        .unwrap_or(10.0);
+    let final_code = rotated_code(tower::WIPE_FINAL_X, final_y, rotation);
     let mut moves: Vec<String> = Vec::new();
     if ir.filament.filament_type == "PLA" {
         moves.push(move_line(ir, &variable_wipe_code, x_off, y_off)?);
@@ -63,22 +76,8 @@ pub(crate) fn tower_wipe_moves(
     moves.push(move_line(ir, &variable_wipe_code, x_off, y_off)?);
     moves.push(move_line(ir, &center_code, x_off, y_off)?);
     moves.push(move_line(ir, &variable_wipe_code, x_off, y_off)?);
-    moves.push(move_line(
-        ir,
-        &format!(
-            "G1 X{} Y{}",
-            format_float(tower::WIPE_ALT_X),
-            format_float(tower::WIPE_ALT_Y)
-        ),
-        x_off,
-        y_off,
-    )?);
-    moves.push(move_line(
-        ir,
-        &format!("G1 X20 Y1{}", get_pseudo_random()),
-        x_off,
-        y_off,
-    )?);
+    moves.push(move_line(ir, &alt_code, x_off, y_off)?);
+    moves.push(move_line(ir, &final_code, x_off, y_off)?);
     Ok(moves)
 }
 
@@ -130,6 +129,16 @@ impl TowerWipe {
         nominal_tower_height: f64,
         pen_change: bool,
     ) -> Result<Self, PostprocError> {
+        Self::build_rotated(ir, tower_bbox, nominal_tower_height, pen_change, 0)
+    }
+
+    pub(crate) fn build_rotated(
+        ir: &Ir,
+        tower_bbox: &TowerBBox,
+        nominal_tower_height: f64,
+        pen_change: bool,
+        rotation: u8,
+    ) -> Result<Self, PostprocError> {
         let x_off = ir.wiping.wiper_x - tower_bbox.min_x;
         let y_off = ir.wiping.wiper_y - tower_bbox.min_y;
         let entry = vec![
@@ -139,7 +148,7 @@ impl TowerWipe {
             ),
             format!("G1 Z{}", format_z(nominal_tower_height)),
         ];
-        let mut moves = tower_wipe_moves(ir, x_off, y_off)?;
+        let mut moves = tower_wipe_moves(ir, x_off, y_off, rotation)?;
         /* 回填分摊：把这一笔摊到上面几条擦料移动里，边上边走料，不在原地挤成一团。
          * 模板自带 E、或量不是正数、或没有移动可挂时，退回单行那一档。 */
         let spread = pen_change

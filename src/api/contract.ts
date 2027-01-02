@@ -153,6 +153,8 @@ export interface ReportPipelineStep {
   detailLines?: { key: string; args?: Record<string, string> }[]
   /** 步内子阶段耗时（2026-12-20 可选新增；当前 pass1 提供） */
   phases?: ReportPipelinePhase[]
+  /** 步内等待用户作答的时长（ms，如避让检查的挪塔提问）；旧记录缺键 */
+  waitMs?: number
 }
 
 /** 管线某一步内部的子阶段耗时（如 pass1 的 contact-index / main-scan / glue-emit） */
@@ -573,6 +575,10 @@ export interface ReportGlueFacts {
   glueZOffset?: number
   primeTriggerLayers?: number
   primeTotalLength?: number
+  /** 仅涂模型接触区域（`wiping.glue_contact_region_only`） */
+  contactRegionOnly?: boolean
+  /** 涂胶面优先走熨烫路径（`wiping.use_ironing_path`） */
+  useIroningPath?: boolean
 }
 
 /**
@@ -628,6 +634,14 @@ export interface ReportTowerFacts {
   towerSafeZOffset?: number
   towerTravelSpeed?: number
   fastTowerMode?: string
+  /** 塔片样式：`cross` = 十字，`slicer` = 切片器式（旧记录缺键） */
+  towerStyle?: string
+  /** 十字塔每层随机起点 */
+  towerCrossRandomStart?: boolean
+  /** 回塔后塔上擦嘴（已把 `tower_wipe_disabled` 翻成可读开关） */
+  towerWipeEnabled?: boolean
+  /** 切片器式塔换笔密打块提速 */
+  towerSpeedRamp?: boolean
   /**
    * **切片器自己的擦料塔**（2026-11-04）。
    *
@@ -635,6 +649,20 @@ export interface ReportTowerFacts {
    * 老记录没有这一格 ⇒ `undefined`，界面按「未知」降级（不假装它是「关」）。
    */
   slicerTower?: ReportSlicerTowerFacts | null
+}
+
+/**
+ * 耗材用量（`detail.filament`）—— 结论里「总耗材」那一行。
+ *
+ * 只加不改：旧记录 / 失败记录 / 头部没有耗材行 ⇒ `null`，整行不摆。
+ */
+export interface ReportFilamentFacts {
+  /** 输入 G-code 头部切片器给出的总耗材（多槽求和），单位 g */
+  slicerGrams?: number
+  /** 本次 MKP 擦料塔挤出耗材，单位 g */
+  towerGrams?: number
+  /** slicerGrams + towerGrams，单位 g */
+  totalGrams?: number
 }
 
 /** 切片器擦料塔（`detail.tower.slicerTower`） */
@@ -994,6 +1022,8 @@ export interface ReportDetail {
   tower?: ReportTowerFacts | null
   /** 切片工艺组 */
   slicer?: ReportSlicerFacts | null
+  /** 耗材用量（切片器头部总耗材 + 本次 MKP 擦料塔挤出）；旧记录 / 失败记录缺键 */
+  filament?: ReportFilamentFacts | null
   /**
    * **校准件身份证据链**（2026-10-18，`_meta.json` 的 `detail.calibration`）。
    *
@@ -4556,6 +4586,8 @@ export interface PostProcessResult {
    * （见 `usePostProcessRun`）。所以成功那一刻它常常先是 `undefined`。
    */
   printTimeSeconds?: number
+  /** 总耗材（g）—— 结果屏「预估打印时间 / 耗材」斜杠后面的克数，与报告「总耗材」同一个数 */
+  filamentTotalGrams?: number
   /** 涂胶总长（mm）—— 报告页「涂胶」那一组的头一格（同一口径，不换算成体积） */
   glueLengthMm?: number
   /** 切片软件（`"BambuStudio 02.08.02.60"` —— pass1 从输入头行刮到的完整串） */

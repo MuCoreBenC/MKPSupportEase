@@ -343,13 +343,34 @@ export default function CollisionMap({
   const rasterRect = raster == null ? null : rasterScreenRect(raster, bedPt)
 
   /* 真实外形优先；旧记录没有这一格 ⇒ 退回凸包（与从前一致） */
+  const modelBoxesRaw = (collision.modelBoxes ?? []).filter(
+    (b) =>
+      b.xMin !== undefined &&
+      b.xMax !== undefined &&
+      b.yMin !== undefined &&
+      b.yMax !== undefined,
+  )
+  /* 旧归档缺陷防线：轮廓若被极远坐标拉出尖刺（如 y=534 连回床顶），
+     只保留落在本盘模型框附近（±2mm）的顶点；正常轮廓一点不会丢 */
+  const nearModel = ([x, y]: [number, number]): boolean =>
+    modelBoxesRaw.length === 0 ||
+    modelBoxesRaw.some(
+      (b) =>
+        x >= (b.xMin as number) - 2 &&
+        x <= (b.xMax as number) + 2 &&
+        y >= (b.yMin as number) - 2 &&
+        y <= (b.yMax as number) + 2,
+    )
   const modelPolys =
     boundaryPolys.length > 0
       ? boundaryPolys
       : (collision.modelOutlines?.length ? collision.modelOutlines : (collision.modelPolygons ?? []))
           .map((poly) =>
             poly
-              .filter((p): p is [number, number] => Array.isArray(p) && p.length === 2)
+              .filter(
+                (p): p is [number, number] =>
+                  Array.isArray(p) && p.length === 2 && nearModel([p[0], p[1]]),
+              )
               .map(([x, y]) => bedPt(x, y)),
           )
           .filter((poly) => poly.length >= 3)

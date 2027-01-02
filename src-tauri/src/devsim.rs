@@ -534,6 +534,8 @@ fn finish(
             cancelled: false,
             message: crate::hook::success_line(std::path::Path::new(OUT), elapsed_ms as u128),
             code: None,
+            reason_key: None,
+            reason_params: Vec::new(),
             stage: Some("printtime".to_owned()),
             exit_code: 0,
             elapsed_ms,
@@ -566,6 +568,7 @@ fn finish(
                 pen_z: 4.0,
                 glue_speed: 70.0,
                 print_time_seconds: Some(13140.0),
+                filament_total_grams: Some(12.61),
                 glue_length_mm: 9350.85,
                 slicer: "BambuStudio 02.08.02.60".to_owned(),
                 /* 层高范围：这一屏演的是"固定 0.2"（可变层高那一档见前端 `?pp=vh` 那一屏） */
@@ -611,6 +614,13 @@ fn finished_payload(err: &HookError, stage: &str, elapsed_ms: u64) -> FinishedPa
         cancelled: err.cancelled(),
         message,
         code,
+        reason_key: Some(err.reason().key().to_owned()),
+        reason_params: err
+            .reason()
+            .params()
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect(),
         stage: Some(stage.to_owned()),
         exit_code: err.exit_code(),
         elapsed_ms,

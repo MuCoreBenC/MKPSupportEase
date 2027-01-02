@@ -1217,7 +1217,7 @@
   color: var(--text-1);
 }
 
-.materialCell {
+.prelineCell {
   white-space: pre-line;
 }
 
@@ -1836,43 +1836,41 @@
   }
 }
 
-/* ============ 参数快照（2026-12-06） ============ */
+/* ============ 当时用的参数（并入「切片工艺」组末尾的一行） ============ */
 
-/*
- * 那一段现在只留三件东西：缺项红字（有才摆）、一颗「查看参数」、原始 JSON 折叠。
- * 卡片那一套搬进了只读弹框（`SnapshotParamsModal`）—— 这里不再铺折叠列表。
- */
-.snap {
+.snapTail {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 
-/* 「查看参数」：与全站次要动作同一张皮（1px 边、悬停只换色） */
-.snapOpen {
+/* 「这次用的参数」：一行文字点开只读参数页，不做按钮皮（作者 2026-12-27） */
+.snapLine {
   align-self: flex-start;
-  height: 30px;
-  padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: 0;
   background: transparent;
-  color: var(--text-1);
+  color: var(--text-2);
   font: inherit;
   font-size: var(--fs-label);
   cursor: pointer;
 }
 
-.snapOpen:hover {
-  border-color: var(--accent);
+.snapLine:hover {
   color: var(--accent);
 }
 
-.snapOpen:focus-visible {
+.snapLine:focus-visible {
   outline: none;
-  border-color: var(--accent);
+  color: var(--accent);
 }
 
-/* 这一盘有设置没读到（用了默认值）：红字，摆在参数快照最上面 */
+/* 这一盘有设置没读到（用了默认值）：红字，摆在参数入口上面 */
 .snapBad {
   margin: 0;
   padding: 8px 10px;
@@ -1882,26 +1880,6 @@
   color: var(--text-1);
   font-size: var(--fs-label);
   line-height: 1.65;
-}
-
-.snapIr summary {
-  font-size: var(--fs-label);
-  color: var(--text-2);
-  cursor: pointer;
-}
-
-.snapJson {
-  max-height: 280px;
-  margin: 8px 0 0;
-  padding: 10px 12px;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  color: var(--text-2);
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: calc(var(--fs-label) * 0.92);
-  line-height: 1.5;
-  white-space: pre;
 }
 
 /* ---- 擦料塔俯视图（擦料塔那一组下面那张图） ----

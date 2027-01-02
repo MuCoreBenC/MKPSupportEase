@@ -2162,12 +2162,22 @@ fn is_extrusion_move(line: &str) -> Option<(f64, f64)> {
     motion_xy(line)
 }
 
-/// ir.NumStrip 的本模块内联（与 ir::build 的实现同一语义，独立副本避免跨层引用）。
+/// ir.NumStrip 的本模块内联（独立副本避免跨层引用）。
+///
+/// 与 ir::defaults::num_strip 的唯一差别：这里要解析运动坐标，**前导小数点必须
+/// 当小数**（圆弧/短移常写 `Y.534`、`X-.5`）。旧写法把 `.` 当分隔符丢掉，
+/// `.534` 会读成 `534`，坐标被抛出热床后下一段轮廓就会跨床拉出长白线。
 fn num_strip(line: &str) -> Vec<f64> {
     let mut result = Vec::with_capacity(8);
     let mut buf = String::with_capacity(64);
     let mut has_dot = false;
-    fn flush(buf: &mut String, has_dot: &mut bool, out: &mut Vec<f64>) {
+    let mut leading_dot = false;
+    fn flush(
+        buf: &mut String,
+        has_dot: &mut bool,
+        leading_dot: &mut bool,
+        out: &mut Vec<f64>,
+    ) {
         if !buf.is_empty()
             && buf.as_str() != "-"
             && buf.as_str() != "."
@@ -2177,20 +2187,34 @@ fn num_strip(line: &str) -> Vec<f64> {
         }
         buf.clear();
         *has_dot = false;
+        *leading_dot = false;
     }
     for c in line.bytes() {
         if c == b'-' && buf.is_empty() {
             buf.push('-');
         } else if c.is_ascii_digit() {
+            if leading_dot {
+                if buf.is_empty() {
+                    buf.push('0');
+                } else if buf.as_str() == "-" {
+                    buf.push('0');
+                }
+                buf.push('.');
+                leading_dot = false;
+            }
             buf.push(c as char);
-        } else if c == b'.' && !has_dot && !buf.is_empty() {
-            buf.push('.');
+        } else if c == b'.' && !has_dot {
+            if buf.is_empty() || buf.as_str() == "-" {
+                leading_dot = true;
+            } else {
+                buf.push('.');
+            }
             has_dot = true;
         } else {
-            flush(&mut buf, &mut has_dot, &mut result);
+            flush(&mut buf, &mut has_dot, &mut leading_dot, &mut result);
         }
     }
-    flush(&mut buf, &mut has_dot, &mut result);
+    flush(&mut buf, &mut has_dot, &mut leading_dot, &mut result);
     result
 }
 
@@ -3642,6 +3666,47 @@ mod tests {
             facts.model_outlines.iter().all(|poly| poly.len() >= 3),
             "真实外形至少三个点：{:?}",
             facts.model_outlines
+        );
+    }
+
+    /// **前导小数点坐标必须按小数解析**：`Y.534` 不是 `Y=534`。
+    /// 旧解析把 `.` 丢掉后坐标落到板外，下一段轮廓从板外跨床拉出长白线。
+    #[test]
+    fn leading_dot_coordinates_stay_on_the_bed_and_do_not_create_an_outline_spike() {
+        assert_eq!(
+            motion_xy("G3 X23.057 Y.534 I-1.256 J5.96 E.1082"),
+            Some((23.057, 0.534)),
+            "前导小数点的 Y 必须读成 0.534"
+        );
+        assert_eq!(
+            motion_xy("G1 X-.5 Y-.25 E0.1"),
+            Some((-0.5, -0.25)),
+            "负号+前导小数点也要读对"
+        );
+        assert_eq!(num_strip("G1 E-.5 F1.2"), vec![1.0, -0.5, 1.2]);
+
+        let ir = tower_ir();
+        let content = lines(&[
+            "; printable_area = 0x0,180x0,180x180,0x180",
+            "G1 X20 Y31 E0.5",
+            "G1 X25 Y31 E0.6",
+            "G3 X26 Y.534 I0.5 J0 E0.7",
+            "G1 X30 Y10 E0.8",
+            "G1 X20 Y10 E0.9",
+        ]);
+        let facts = model_map_facts(&content, &ir).expect("板上挤出应得到模型几何");
+        assert!(
+            facts
+                .model_outlines
+                .iter()
+                .flatten()
+                .all(|[_, y]| *y < 100.0),
+            "轮廓被异常坐标拉到板顶：{:?}",
+            facts.model_outlines
+        );
+        assert!(
+            facts.model_outlines.iter().all(|poly| poly.len() >= 3),
+            "正常模型仍是闭合轮廓"
         );
     }
 

@@ -145,6 +145,8 @@ pub(crate) mod keys {
     pub const CHOICE_CALIB_FORCE_PRINT_HINT: &str = "hook.choice_calib_force_print_hint";
     pub const CHOICE_CALIB_NOT_MODEL_STOP: &str = "hook.choice_calib_not_model_stop";
     /* 耗材情形提醒（2026-12-09）：问句两档 + 两颗按钮，全是用户可见文案 */
+    pub const TOWER_STYLE_QUESTION: &str = "hook.tower_style_question";
+    pub const TOWER_STYLE_STOPPED: &str = "hook.tower_style_stopped";
     pub const MATERIAL_QUESTION_MIXED: &str = "hook.material_question_mixed";
     pub const MATERIAL_STOPPED: &str = "hook.material_stopped";
     pub const CHOICE_MATERIAL_STOP: &str = "hook.choice_material_stop";
@@ -705,6 +707,12 @@ pub trait Asker {
         true
     }
 
+    /// 多耗材塔样式提醒（十字塔 → 建议切片器式）：返回 `false` = 用户停下 / 超时。
+    /// 没有界面的路径默认按继续处理。
+    fn ask_tower_style(&mut self, _question: &str) -> bool {
+        true
+    }
+
     /// 支撑设置预检那一问：返回 `false` = 用户停下 / 超时。
     ///
     /// 默认实现给没有界面的路径：不替用户决定，按继续处理（那一路本来就没有问句）。
@@ -966,6 +974,7 @@ fn result_facts(done: &postprocess::pipeline::ProcessResult) -> crate::hook_ipc:
         pen_z: ir.toolhead.z_offset,
         glue_speed: crate::archive::glue_speed_of(ir),
         print_time_seconds: done.print_time.as_ref().map(|pt| pt.total_seconds),
+        filament_total_grams: done.filament.as_ref().map(|f| f.total_grams),
         glue_length_mm: done.stats.pass1.glue_total_length,
         slicer: done.stats.pass1.slicer_version.clone(),
         /* 层高范围：`0` 是"量不出来"的哨兵（层数太少），到这一层换成 `None` —— 界面据此
@@ -1313,6 +1322,41 @@ pub fn run(
         );
         err
     };
+
+    /*
+     * 多耗材擦料塔样式提醒（2027-01-02）：真正用到的耗材里有多种不同材料，且当前预设
+     * 还是十字塔时，单独弹一问建议切换为切片器式塔（与耗材提醒解耦，不受「仅涂模型
+     * 接触区域」清零耗材提醒影响）。界面里的开关直接改当前本地预设，答 force-print
+     * 继续；没有界面时按继续处理。
+     */
+    let mut used_material_types: Vec<String> = opening_material
+        .slots
+        .iter()
+        .map(|s| s.material_type.trim().to_ascii_uppercase())
+        .filter(|t| !t.is_empty())
+        .collect();
+    used_material_types.sort();
+    used_material_types.dedup();
+    let tower_style_is_slicer = ir
+        .tower
+        .tower_style
+        .trim()
+        .eq_ignore_ascii_case("slicer");
+    if used_material_types.len() > 1 && !tower_style_is_slicer {
+        let materials_text = used_material_types.join(" / ");
+        let question = Reason::new(keys::TOWER_STYLE_QUESTION)
+            .with("materials", materials_text)
+            .text();
+        let keep = match &mut mismatch {
+            MismatchPolicy::Ask(asker) => asker.ask_tower_style(&question),
+            MismatchPolicy::Refuse => true,
+        };
+        if !keep {
+            return Err(stop_on_precheck(HookError::stopped(Reason::new(
+                keys::TOWER_STYLE_STOPPED,
+            ))));
+        }
+    }
 
     /*
      * 耗材情形那一问（2026-12-09）：多槽就提醒，筏层界面槽与主体不同升红。
@@ -1888,6 +1932,17 @@ pub fn run(
      * 失败 / 取消那几条出口用 —— 那时手里只剩下"进管线之前"的这一份。
      */
     let model_map = model_map_from(&content, Some(&ir));
+    /* 界面上的「切换塔样式」会直接改当前预设文件；在预检问答之后、IR 被搬进管线之前
+     * 只重读 tower_style 这一格，让这一趟就用新样式（其余仍用启动时载入的 IR）。 */
+    if let Ok(fresh) = preset::load_ir(&job.toml, None) {
+        let style = fresh.tower.tower_style.trim();
+        if !style.is_empty() {
+            ir.tower.tower_style = style.to_string();
+        }
+        ir.tower.cross_random_start = fresh.tower.cross_random_start;
+        ir.tower.tower_wipe_disabled = fresh.tower.tower_wipe_disabled;
+        ir.tower.tower_speed_ramp = fresh.tower.tower_speed_ramp;
+    }
     /*
      * **同一份"进管线之前"的 IR 再抄一遍**（2026-11-04）：失败 / 取消那一条记录也要
      * 每一步的小字与切片那一组（见 [`FailureFacts`]）—— 而 `ir` 下一行就被按值搬走了。
@@ -2406,6 +2461,11 @@ fn archive_success(
         ironing: Some(facts.ironing(&done.stats.pass1)),
         tower: Some(facts.tower()),
         slicer: Some(facts.slicer()),
+        filament: done.filament.map(|u| crate::archive::FilamentFacts {
+            slicer_grams: u.slicer_grams,
+            tower_grams: u.tower_grams,
+            total_grams: u.total_grams,
+        }),
         // 证据链：**成功那一趟也写**（原来这些值在 `resolve_profile` 之后就被消费掉了，
         // 成功时一个字都不留 —— "为什么这次用了加长版的基准"永远无法解释）。
         calibration: calibration_facts(identity, done),
@@ -2809,6 +2869,7 @@ fn archive_failure(
              * （作者：「像这些信息，就算是失败的，也能显示出来呀」）。
              */
             slicer: report.as_ref().map(|r| r.slicer()),
+            filament: None,
             calibration: calibration_facts_failed(identity),
             /* 失败 / 取消没有 IR 终态 ⇒ 快照整组不摆（不编） */
             snapshot: None,
@@ -3087,6 +3148,13 @@ pub fn run_with_channel(_boot: &crate::boot::Runtime, job: &HookJob) -> ExitCode
     /* 内部根（钩子这侧没有 AppHandle，靠标识符自己算）：两处要用 —— 端点文件与日志目录。
     算不出来 ⇒ 一条"没有界面、也没有日志"的线：照旧干活（见 `obs::hook_log` 模块头） */
     let root = crate::fsx::paths::internal_root_headless();
+    /* 钩子语言再按盘上界面语言落一次（main.rs 已经落过一次；这里与连接/日志用同一
+     * 个根再确认，避免外部切片器拉起时早期步骤已按默认中文渲染文案）。 */
+    if let Some(root) = &root {
+        crate::runtime::app_state::apply_lang(
+            crate::runtime::app_state::locale(root).ok().flatten(),
+        );
+    }
     let log = root
         .as_ref()
         .and_then(|root| crate::obs::hook_log::init(&root.join("logs")));
@@ -3269,6 +3337,7 @@ impl StepRecorder<'_> {
                 elapsed_ms: started_at.elapsed().as_millis() as u64,
                 status,
                 phases: Vec::new(),
+                wait_ms: None,
                 /* 失败路径没有 `DetailFacts`（那要等整链成功），小字整组不写
                 —— 页面口径「没给就不摆」 */
                 detail: None,
@@ -3496,6 +3565,19 @@ impl Asker for ChannelAsker<'_> {
         matches!(
             self.client.ask(
                 QKIND_MATERIAL_NOTICE,
+                question,
+                stop_or_force_choices(),
+                CHOICE_STOP
+            ),
+            Some(id) if id == CHOICE_FORCE_PRINT
+        )
+    }
+
+    fn ask_tower_style(&mut self, question: &str) -> bool {
+        use crate::hook_ipc::{CHOICE_FORCE_PRINT, CHOICE_STOP, QKIND_TOWER_STYLE_NOTICE};
+        matches!(
+            self.client.ask(
+                QKIND_TOWER_STYLE_NOTICE,
                 question,
                 stop_or_force_choices(),
                 CHOICE_STOP
@@ -3943,6 +4025,8 @@ fn finished_payload(
                 },
             },
             code: None,
+            reason_key: None,
+            reason_params: Vec::new(),
             stage,
             exit_code: EXIT_OK,
             elapsed_ms: out.elapsed_ms as u64,
@@ -3984,6 +4068,12 @@ fn finished_payload(
                 cancelled: err.cancelled(),
                 message: reason.text(),
                 code: reason.code(),
+                reason_key: Some(reason.key().to_owned()),
+                reason_params: reason
+                    .params()
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                    .collect(),
                 stage,
                 exit_code: err.exit_code(),
                 elapsed_ms: elapsed_ms as u64,
@@ -5270,6 +5360,7 @@ mod tests {
             elapsed_ms: 1,
             status,
             phases: Vec::new(),
+            wait_ms: None,
             detail: None,
             detail_lines: None,
         })

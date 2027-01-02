@@ -232,7 +232,8 @@ pub fn get_wiping_gcode_lines_for_nozzle(nozzle_diameter: f64) -> Vec<String> {
     scaled_template(nozzle_diameter)
 }
 
-fn rotate_point(x: f64, y: f64, rotation: u8) -> (f64, f64) {
+/// 绕过 `(20, 20)` 旋转局部坐标（0/90/180/270°）。
+pub(crate) fn rotate_local_point(x: f64, y: f64, rotation: u8) -> (f64, f64) {
     let dx = x - TEMPLATE_CENTER;
     let dy = y - TEMPLATE_CENTER;
     match rotation % 4 {
@@ -241,6 +242,19 @@ fn rotate_point(x: f64, y: f64, rotation: u8) -> (f64, f64) {
         3 => (TEMPLATE_CENTER + dy, TEMPLATE_CENTER - dx),
         _ => (x, y),
     }
+}
+
+/// 十字塔按旋转档的落笔/起笔点（模板第一条入口 `G1 X20 Y10.19` 旋转后）。
+pub fn cross_entry_point(rotation: u8) -> (f64, f64) {
+    rotate_local_point(
+        super::constants::TOWER_LAYER_ENTRY_X,
+        super::constants::TOWER_LAYER_ENTRY_Y,
+        rotation,
+    )
+}
+
+fn rotate_point(x: f64, y: f64, rotation: u8) -> (f64, f64) {
+    rotate_local_point(x, y, rotation)
 }
 
 /// 把一行带 X/Y 的 G1 坐标绕 (20, 20) 旋转 90°×rotation，其余 token 与注释原样保留。
@@ -328,10 +342,44 @@ pub fn slicer_layer_lines(
     slicer_layer::generate(nozzle_diameter, dense, block_index, block_count, rotation)
 }
 
+/// 新接口：一次生成该层所有材料块的闭合矩形 + 填充。
+pub fn slicer_layer_plan(
+    nozzle_diameter: f64,
+    block_count: usize,
+    rotation: u8,
+    block_styles: &[slicer_layer::BlockFillStyle],
+) -> Vec<LayerLine> {
+    slicer_layer::generate_plan(nozzle_diameter, block_count, rotation, block_styles)
+}
+
+/// 按块子集生成：只输出 `enabled[i] == true` 的块，分带坐标仍按 `block_count`。
+pub fn slicer_layer_plan_subset(
+    nozzle_diameter: f64,
+    block_count: usize,
+    rotation: u8,
+    block_styles: &[slicer_layer::BlockFillStyle],
+    enabled: &[bool],
+) -> Vec<LayerLine> {
+    slicer_layer::generate_plan_subset(
+        nozzle_diameter,
+        block_count,
+        rotation,
+        block_styles,
+        enabled,
+    )
+}
+
+/// 新接口：整塔外墙 4 边（给墙/斜肋固定耗材段单独发射）。
+pub fn slicer_wall_lines(nozzle_diameter: f64, rotation: u8) -> Vec<LayerLine> {
+    slicer_layer::generate_wall(nozzle_diameter, rotation)
+}
+
 /// 切片器式塔片起笔角（模板局部坐标）：给收笔后落点与进出塔使用。
 pub fn slicer_entry_point(rotation: u8) -> (f64, f64) {
     slicer_layer::entry_point(rotation)
 }
+
+pub use slicer_layer::BlockFillStyle;
 
 #[cfg(test)]
 mod tests {
@@ -492,9 +540,11 @@ mod tests {
                     .unwrap()
             })
             .collect();
-        assert_eq!(xs, vec!["X11.21", "X20", "X28.79"]);
-        assert!(sparse.iter().any(|l| l.text == "G1 X20 Y29.79"));
-        assert!(sparse.iter().any(|l| l.text == "G1 X20 Y10.21 E.35222" || l.text.starts_with("G1 X20 Y10.21 E")));
+        assert_eq!(xs, vec!["X11.71", "X20", "X28.29"]);
+        assert!(sparse.iter().any(|l| l.text == "G1 X20 Y29.29"));
+        assert!(sparse
+            .iter()
+            .any(|l| l.text == "G1 X20 Y10.71 E.59746"));
         assert!(!sparse.iter().any(|l| l.text.contains("TOWER_ZP_ST")));
     }
 

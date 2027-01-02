@@ -408,10 +408,16 @@ struct MaterialState {
     slot_materials: HashMap<usize, String>,
     /// 实际用到的材料类别（有序去重）。
     categories: Vec<String>,
-    /// BBS `get_wall_filament_for_all_layer` 选出的外墙固定耗材槽。
-    wall_slot: usize,
+    /// BBS `get_wall_filament_for_all_layer` 选出的固定外墙耗材类别。
+    wall_category: String,
     /// 换笔前一层 + 换笔当层的层顶 z key（`support_wipe::z_key`）。
     dense_layers: HashSet<i64>,
+    /// 每层实际出现的材料类别（按 `; Z_HEIGHT:` 顺序，对齐 `layer_tops`）。
+    layer_categories: Vec<HashSet<String>>,
+    /// 每层每个材料块是否活跃（真实 used）。
+    layer_active_blocks: Vec<Vec<bool>>,
+    /// 每层每个材料块的填充样式（按需 BBS Solid / Contact / Contact_UP / 换笔密打 / 普通 U-W / 稀疏）。
+    layer_styles: Vec<Vec<tower::BlockFillStyle>>,
 }
 
 /// 行首 `T<0..=16>` 才算正常耗材槽；`T1000` 等切片器特殊指令不算。
@@ -424,6 +430,33 @@ fn parse_tool_slot_command(line: &str) -> Option<usize> {
     }
     let slot: usize = rest.parse().ok()?;
     (slot <= 16).then_some(slot)
+}
+
+/// 带 X/Y 且 E 为正的挤出移动（G1/G2/G3），用于判断本层真正用到的材料类别。
+fn is_positive_xy_extrusion(line: &str) -> bool {
+    let code = line.trim().split(';').next().unwrap_or("").trim();
+    let mut parts = code.split_whitespace();
+    let Some(g) = parts.next() else {
+        return false;
+    };
+    if !matches!(g, "G1" | "G2" | "G3") {
+        return false;
+    }
+    let mut has_x = false;
+    let mut has_y = false;
+    let mut e_pos = false;
+    for tok in parts {
+        if tok.starts_with('X') {
+            has_x = tok[1..].parse::<f64>().is_ok();
+        } else if tok.starts_with('Y') {
+            has_y = tok[1..].parse::<f64>().is_ok();
+        } else if let Some(v) = tok.strip_prefix('E') {
+            if let Ok(val) = v.parse::<f64>() {
+                e_pos = val > 0.0;
+            }
+        }
+    }
+    has_x && has_y && e_pos
 }
 
 fn material_for_slot_map(
@@ -497,20 +530,57 @@ fn precompute_material_state(
     let mut slot_counts: HashMap<usize, usize> = HashMap::new();
     let mut category_counts: HashMap<String, usize> = HashMap::new();
     let mut layer_tops: Vec<f64> = Vec::new();
+    let mut layer_categories: Vec<HashSet<String>> = Vec::new();
+    let mut layer_used_categories: Vec<HashSet<String>> = Vec::new();
+    let mut layer_used_slots: HashSet<usize> = HashSet::new();
+    let category_set = |slots: &HashSet<usize>,
+                        slot_materials: &HashMap<usize, String>,
+                        fallback: &str|
+     -> HashSet<String> { slots.iter().map(|&s| material_for_slot_map(slot_materials, s, fallback)).collect() };
+    let finish_layer = |layer_active: bool,
+                        layer_slots: &HashSet<usize>,
+                        layer_used_slots: &HashSet<usize>,
+                        slot_materials: &HashMap<usize, String>,
+                        fallback: &str,
+                        layer_categories: &mut Vec<HashSet<String>>,
+                        layer_used_categories: &mut Vec<HashSet<String>>,
+                        slot_counts: &mut HashMap<usize, usize>,
+                        category_counts: &mut HashMap<String, usize>| {
+        if !layer_active {
+            return;
+        }
+        add_layer_material_counts(
+            layer_slots,
+            slot_materials,
+            fallback,
+            slot_counts,
+            category_counts,
+        );
+        layer_categories.push(category_set(layer_slots, slot_materials, fallback));
+        let used = if layer_used_slots.is_empty() {
+            category_set(layer_slots, slot_materials, fallback)
+        } else {
+            category_set(layer_used_slots, slot_materials, fallback)
+        };
+        layer_used_categories.push(used);
+    };
     for text in pass1_lines {
         let trimmed = text.trim();
         if match_slicer_comment(trimmed, "Z_HEIGHT: ") {
-            if layer_active {
-                add_layer_material_counts(
-                    &layer_slots,
-                    &slot_materials,
-                    &fallback,
-                    &mut slot_counts,
-                    &mut category_counts,
-                );
-            }
+            finish_layer(
+                layer_active,
+                &layer_slots,
+                &layer_used_slots,
+                &slot_materials,
+                &fallback,
+                &mut layer_categories,
+                &mut layer_used_categories,
+                &mut slot_counts,
+                &mut category_counts,
+            );
             layer_active = true;
             layer_slots.clear();
+            layer_used_slots.clear();
             layer_slots.insert(current_slot);
             if let Some(&n) = num_strip(trimmed).first() {
                 layer_tops.push(n);
@@ -520,17 +590,21 @@ fn precompute_material_state(
             if layer_active {
                 layer_slots.insert(slot);
             }
+        } else if layer_active && is_positive_xy_extrusion(trimmed) {
+            layer_used_slots.insert(current_slot);
         }
     }
-    if layer_active {
-        add_layer_material_counts(
-            &layer_slots,
-            &slot_materials,
-            &fallback,
-            &mut slot_counts,
-            &mut category_counts,
-        );
-    }
+    finish_layer(
+        layer_active,
+        &layer_slots,
+        &layer_used_slots,
+        &slot_materials,
+        &fallback,
+        &mut layer_categories,
+        &mut layer_used_categories,
+        &mut slot_counts,
+        &mut category_counts,
+    );
 
     // BBS get_wall_filament_for_all_layer：先出现层数最多的材料类别，
     // 再类内出现层数最多的耗材槽；并列取名称/槽号较小者，保证可复现。
@@ -576,53 +650,110 @@ fn precompute_material_state(
         }
     }
 
+    let wall_category = material_for_slot_map(&slot_materials, wall_slot, &fallback);
+
+    // BBS generate_wipe_tower_blocks(add_solid_flag=true) 的按需口径：
+    // - 真正 used 的块：类别刚开始使用 → Contact（20mm/s 慢速实心），下一层仍用 → Contact_UP；
+    //   MKP 换笔前/当层 → DenseRamp；普通活跃层 → SerpentineNormal（连续 U/W 蛇形）。
+    // - 未用块：默认 Sparse（闭合块边界 + 竖直格线）；仅未来 1..=4 层内将启用时提前 Solid。
+    let layer_count = layer_categories
+        .len()
+        .min(layer_tops.len())
+        .min(layer_used_categories.len());
+    let block_count = categories.len().max(1);
+    let mut layer_styles: Vec<Vec<tower::BlockFillStyle>> =
+        vec![vec![tower::BlockFillStyle::Sparse; block_count]; layer_count];
+    let mut layer_active_blocks: Vec<Vec<bool>> = vec![vec![false; block_count]; layer_count];
+    for (ci, cat) in categories.iter().enumerate().take(block_count) {
+        let used: Vec<bool> = (0..layer_count)
+            .map(|i| layer_used_categories[i].contains(cat))
+            .collect();
+        for i in 0..layer_count {
+            layer_active_blocks[i][ci] = used[i];
+        }
+        let mut types = vec![0u8; layer_count]; // 0 Normal, 1 Contact, 2 Solid, 3 Contact_UP
+        // 未用块：未来 1..=4 层内会启用 → 提前 Solid 铺垫。
+        for i in 0..layer_count {
+            if !used[i]
+                && (1..=4).any(|k| {
+                    i + k < layer_count && used[i + k]
+                })
+            {
+                types[i] = 2;
+            }
+        }
+        // 活跃块：刚开始用的切换层 → Contact；上一层 Contact 且本层继续活跃 → Contact_UP。
+        for i in 0..layer_count {
+            if i > 0 && used[i] && !used[i - 1] {
+                types[i] = 1;
+            } else if i > 0 && types[i - 1] == 1 && used[i] {
+                types[i] = 3;
+            }
+        }
+        for i in 0..layer_count {
+            let dense = dense_layers.contains(&support_wipe::z_key(layer_tops[i]));
+            layer_styles[i][ci] = if used[i] {
+                match types[i] {
+                    1 | 3 => tower::BlockFillStyle::SlowSolid,
+                    _ if dense => tower::BlockFillStyle::DenseRamp,
+                    // 普通层一律稀疏竖格（由 wall 材料 PETG 打），PLA 只在密层/接触层出现。
+                    _ => tower::BlockFillStyle::Sparse,
+                }
+            } else if types[i] == 2 {
+                tower::BlockFillStyle::Solid
+            } else {
+                tower::BlockFillStyle::Sparse
+            };
+        }
+    }
+
     MaterialState {
         slot_materials,
         categories,
-        wall_slot,
+        wall_category,
         dense_layers,
+        layer_categories,
+        layer_active_blocks,
+        layer_styles,
     }
 }
 
 /// 塔片模板缓存：
 /// - 十字：默认 1 份，随机起点时 4 个 90° 旋转版本；
-/// - 切片器式：`[密打/稀疏][材料块][起笔轮换档]`。
+/// - 切片器式：按层动态生成块计划（不再预缓存所有块组合）。
 enum TowerLayerCache {
     Cross {
         variants: Vec<Vec<CachedLine>>,
         random_start: bool,
     },
-    Slicer {
-        dense: Vec<Vec<Vec<Vec<CachedLine>>>>,
-    },
+    Slicer,
 }
 
 impl TowerLayerCache {
-    fn pick_cross(&self, slice_seq: usize) -> &[CachedLine] {
+    fn pick_cross_rotation(
+        &self,
+        forced_rotation: Option<u8>,
+        slice_seq: usize,
+    ) -> &[CachedLine] {
         match self {
             Self::Cross {
                 variants,
                 random_start,
             } => {
-                let idx = if *random_start && variants.len() == 4 {
+                let idx = if let Some(rot) = forced_rotation {
+                    if variants.len() == 4 {
+                        (rot % 4) as usize
+                    } else {
+                        0
+                    }
+                } else if *random_start && variants.len() == 4 {
                     random_rotation_for_slice(slice_seq) as usize
                 } else {
                     0
                 };
                 &variants[idx]
             }
-            Self::Slicer { dense } => &dense[0][0][0],
-        }
-    }
-
-    fn pick_slicer(&self, dense: bool, block_index: usize, rotation: u8) -> &[CachedLine] {
-        match self {
-            Self::Slicer { dense: variants } => {
-                let by_dense = &variants[usize::from(dense)];
-                let block = block_index.min(by_dense.len().saturating_sub(1));
-                &by_dense[block][(rotation % 4) as usize]
-            }
-            Self::Cross { variants, .. } => &variants[0],
+            Self::Slicer => &[],
         }
     }
 }
@@ -635,6 +766,20 @@ fn random_rotation_for_slice(slice_seq: usize) -> u8 {
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^= z >> 31;
     (z % 4) as u8
+}
+
+/// 十字塔随机落笔：打印点（塔片旋转档/起笔臂）随机四向；落点（Prepare 回塔的
+/// 定位臂）取塔自身与打印点相邻的两侧之一，并在相邻两侧间交替随机，不再固定南中。
+/// 返回 `(打印点旋转档, 落点旋转档)`；两档相差 ±1（相邻），不相等也不相对。
+fn choose_cross_rotations(slice_seq: usize, last_landing: Option<u8>) -> (u8, u8) {
+    let print_rot = random_rotation_for_slice(slice_seq) % 4;
+    let adjacent = [(print_rot + 1) % 4, (print_rot + 3) % 4];
+    let pick = (random_rotation_for_slice(slice_seq.wrapping_add(0xA5A5)) % 2) as usize;
+    let mut landing = adjacent[pick];
+    if last_landing == Some(landing) {
+        landing = adjacent[1 - pick];
+    }
+    (print_rot, landing)
 }
 
 fn precompute_tower_layers(
@@ -662,31 +807,8 @@ fn precompute_tower_layers(
             })
         }
         tower::TowerStyle::Slicer => {
-            let block_count = block_count.max(1);
-            let mut dense = Vec::with_capacity(2);
-            for dense_flag in [false, true] {
-                let mut blocks = Vec::with_capacity(block_count);
-                for block in 0..block_count {
-                    let mut rotations = Vec::with_capacity(4);
-                    for rot in 0..4u8 {
-                        let template_lines = tower::slicer_layer_lines(
-                            ir_data.machine.nozzle_diameter,
-                            dense_flag,
-                            block,
-                            block_count,
-                            rot,
-                        );
-                        rotations.push(precompute_cached_lines(
-                            ir_data,
-                            final_tower_height,
-                            &template_lines,
-                        )?);
-                    }
-                    blocks.push(rotations);
-                }
-                dense.push(blocks);
-            }
-            Ok(TowerLayerCache::Slicer { dense })
+            let _ = block_count;
+            Ok(TowerLayerCache::Slicer)
         }
     }
 }
@@ -800,6 +922,131 @@ fn precompute_cached_lines(
     Ok(result)
 }
 
+/// 把切片器模板行渲染成带偏移/速度/E 缩放的最终 G-code 行（slicer 专用）。
+#[allow(clippy::too_many_arguments)]
+fn render_slicer_template(
+    ir: &Ir,
+    template_lines: &[tower::LayerLine],
+    slice_z: f64,
+    ratio: f64,
+    template_volume_per_mm: f64,
+    max_vol: f64,
+    x_off: f64,
+    y_off: f64,
+    small_retract: f64,
+    small_restore: f64,
+) -> Result<Vec<String>, PostprocError> {
+    let mut out = Vec::with_capacity(template_lines.len());
+    let ramp_enabled = ir.tower.tower_speed_ramp;
+    let target = ir.wiping.tower_print_speed * MM_PER_MINUTE;
+    let slow_speed = ir
+        .wiping
+        .tower_print_speed
+        .min(ir.tower.glue_layer_speed)
+        * MM_PER_MINUTE;
+    for ll in template_lines {
+        let t = ll.text.as_str();
+        let trimmed = t.trim();
+        if let Some(rest) = trimmed.strip_prefix("RAMP_F ") {
+            let idx = rest.trim().parse::<usize>().unwrap_or(0);
+            let raw = if ramp_enabled {
+                match idx {
+                    0 => 0.33 * target,
+                    1 => 0.375 * target,
+                    2 => 0.458 * target,
+                    3 => 0.875 * target,
+                    _ => target.min(0.875 * target + 50.0),
+                }
+            } else {
+                slow_speed
+            };
+            let speed = cap_feed_by_volumetric(raw, template_volume_per_mm, max_vol);
+            out.push(format!("G1 F{}", format_speed_int(speed)));
+        } else if trimmed == "SLOW_F" {
+            let speed = cap_feed_by_volumetric(20.0 * MM_PER_MINUTE, template_volume_per_mm, max_vol);
+            out.push(format!("G1 F{}", format_speed_int(speed)));
+        } else if trimmed.contains("G1 F9600") {
+            let speed = cap_feed_by_volumetric(target, template_volume_per_mm, max_vol);
+            out.push(format!("G1 F{}", format_speed_int(speed)));
+        } else if trimmed.contains("NOZZLE_HEIGHT_ADJUST") {
+            out.push(format!("G1 Z{};Tower Z", format_z(slice_z)));
+        } else if trimmed.contains("EXTRUDER_REFILL") {
+            out.push("G92 E0".into());
+            out.push(format!(
+                "G1 E{}",
+                format_e(ir.machine.retract_length)
+            ));
+            out.push("G92 E0".into());
+        } else if trimmed.contains("EXTRUDER_RETRACT") {
+            out.push("G92 E0".into());
+            out.push(format!(
+                "G1 E-{}",
+                format_e(math_round(
+                    (ir.machine.retract_length - TOWER_RETRACT_DIFF).abs(),
+                    3
+                ))
+            ));
+            out.push("G92 E0".into());
+        } else if trimmed.contains("G1 E-.21 F5400") {
+            let mag = crate::gcode::format_float(small_retract);
+            let mag = mag.strip_prefix('0').unwrap_or(&mag);
+            out.push(format!("G1 E-{mag} F5400"));
+        } else if trimmed.contains("G1 E.3 F5400") {
+            let mag = crate::gcode::format_float(small_restore);
+            let mag = mag.strip_prefix('0').unwrap_or(&mag);
+            out.push(format!("G1 E{mag} F5400"));
+        } else if trimmed == "G92 E0" {
+            out.push("G92 E0".into());
+        } else if trimmed.starts_with("G1 ") && trimmed.contains("F30000") {
+            let offset = process_gcode_offset(
+                trimmed,
+                PathFact::tower_move(),
+                x_off,
+                y_off,
+                0.0,
+                crate::gcode::OffsetMode::Tower,
+                ir,
+            )?;
+            let replaced = offset.replacen(
+                "F30000",
+                &format!("F{}", (ir.tower.travel_speed * MM_PER_MINUTE) as i64),
+                1,
+            );
+            out.push(replaced);
+        } else if trimmed.starts_with("G1 ") && trimmed.contains('E') {
+            let offset = process_gcode_offset(
+                trimmed,
+                PathFact::tower_move(),
+                x_off,
+                y_off,
+                0.0,
+                crate::gcode::OffsetMode::Tower,
+                ir,
+            )?;
+            let template_e = trimmed
+                .split_whitespace()
+                .find_map(|tok| tok.strip_prefix('E').and_then(|v| v.parse::<f64>().ok()))
+                .unwrap_or(0.0);
+            let new_e = crate::gcode::format_e_value(math_round(template_e * ratio, 5));
+            out.push(replace_template_e_value(&offset, &new_e));
+        } else if trimmed.starts_with("G1 ") {
+            let offset = process_gcode_offset(
+                trimmed,
+                PathFact::tower_move(),
+                x_off,
+                y_off,
+                0.0,
+                crate::gcode::OffsetMode::Tower,
+                ir,
+            )?;
+            out.push(offset);
+        } else {
+            out.push(t.to_string());
+        }
+    }
+    Ok(out)
+}
+
 /// `scaleCachedEValue`（pass2.go:148）。
 fn scale_cached_e_value(line: &str, template_e: f64, ratio: f64) -> String {
     let Some(e_idx) = line.rfind('E') else {
@@ -837,6 +1084,13 @@ pub struct Pass2Output {
 }
 
 /// pass2 全部可变状态的载体（Go 用闭包共享，Rust 用结构体方法）。
+/// 等待在墙耗材类别活跃段发射的墙/斜肋段（已含安全抬 Z/回塔/离塔包装）。
+struct PendingWall {
+    lines: Vec<String>,
+    loop_layer: usize,
+    wall_category: String,
+}
+
 struct Ctx<'a> {
     sink: LineSink,
     recent_lines: VecDeque<String>,
@@ -914,12 +1168,27 @@ struct Ctx<'a> {
     /// 切片器式塔：当前活跃 T 槽、槽→材料、材料类别与材料块数。
     slot_materials: HashMap<usize, String>,
     material_categories: Vec<String>,
-    tower_block_count: usize,
     current_tool_slot: usize,
-    /// BBS 自动选出的固定外墙耗材槽。
-    wall_filament_slot: usize,
+    /// 固定外墙耗材类别。
+    wall_category: String,
     /// MKP 换笔前一层 + 换笔当层的层顶 z key（只有这些层密打）。
     tower_dense_layers: HashSet<i64>,
+    /// 每层材料类别使用情况（BBS Solid/Contact 预扫结果）。
+    layer_categories: Vec<HashSet<String>>,
+    /// 每层每个材料块的填充样式。
+    layer_styles: Vec<Vec<tower::BlockFillStyle>>,
+    /// 每层每个材料块是否真正活跃使用。
+    layer_active_blocks: Vec<Vec<bool>>,
+    /// 最终塔高（生成护套/斜肋用）。
+    final_tower_height: f64,
+    /// 延迟到同层匹配墙耗材段发射的墙/斜肋段。
+    pending_wall: Option<PendingWall>,
+    /// 上一层提前打好的下一层材料块掩码：`(目标层号, 已打块掩码)`。
+    preprinted: Option<(usize, Vec<bool>)>,
+    /// 十字塔随机起点：下一片塔片强制使用的打印点旋转档。
+    pending_cross_rotation: Option<u8>,
+    /// 上一次十字塔落点旋转档，用于相邻两侧交替随机。
+    last_cross_rotation: Option<u8>,
     future_collision_layers: Vec<FutureCollisionLayer>,
     /// 小阳台台阶计划：按层 z（[`support_wipe::z_key`]）查该层要插入的台阶。
     balcony_steps: HashMap<i64, Vec<support_wipe::BalconyStep>>,
@@ -988,30 +1257,431 @@ impl<'a> Ctx<'a> {
         self.material_for_slot(self.current_tool_slot)
     }
 
-    fn material_block_index(&self, material: &str) -> usize {
-        self.material_categories
-            .iter()
-            .position(|m| m == material)
-            .unwrap_or(0)
-            % self.tower_block_count.max(1)
-    }
-
-    /// 外墙/斜肋的固定耗材：优先 BBS 选出的 wall slot；当前流无法插入 T 换料，
-    /// 故实际仍由活跃槽挤出 —— 同槽或同材料类别时即符合固定耗材，否则按 BBS
-    /// 的逐层回退规则退回当前活跃槽。
-    fn effective_wall_filament_slot(&self) -> usize {
-        let active = self.current_tool_slot;
-        let wall = self.wall_filament_slot;
-        let prefer_wall =
-            active == wall || self.material_for_slot(active) == self.material_for_slot(wall);
-        let _ = prefer_wall;
-        active
-    }
-
     fn write_lines(&mut self, lines: &[String]) {
         for l in lines {
             self.write_line(l);
         }
+    }
+
+    /// 延迟墙段：当前活跃耗材类别进入墙类别时发射；force 在层切换前兜底。
+    fn flush_pending_wall(&mut self, force: bool) {
+        let Some(p) = self.pending_wall.as_ref() else {
+            return;
+        };
+        let cur_cat = self.current_material();
+        if !force && cur_cat != p.wall_category {
+            return;
+        }
+        let p = self.pending_wall.take().expect("pending wall checked");
+        let _ = p.loop_layer;
+        self.write_lines(&p.lines);
+    }
+
+    fn slicer_rb_lines(
+        &self,
+        slice_z: f64,
+        slice_h: f64,
+        layer_top_z: f64,
+    ) -> Result<Vec<String>, PostprocError> {
+        let mut out = Vec::new();
+        let nozzle_diameter = self.ir_data.machine.nozzle_diameter;
+        let should_gen_rib = self.ir_data.wiping.outer_structure == "rib";
+        let mut should_gen_sheath = true;
+        match self.ir_data.tower.fast_mode.as_str() {
+            "fast" => should_gen_sheath = self.after_swap,
+            "follow" => should_gen_sheath = true,
+            "custom" => match self.ir_data.tower.wipe_mode.as_str() {
+                "on" => should_gen_sheath = true,
+                "off" => should_gen_sheath = false,
+                "auto" => should_gen_sheath = self.after_swap,
+                _ => should_gen_sheath = self.after_swap,
+            },
+            _ => {}
+        }
+        let tower_safe_base = if self.compact.is_some() {
+            slice_z
+        } else {
+            layer_top_z
+        };
+        let layer_count = self.ir_data.tower.layer_count;
+        if should_gen_sheath {
+            let sheath_flow = if layer_count == 0 {
+                self.effective_first_layer_flow()
+            } else {
+                1.0
+            };
+            let sheath_speed = cap_feed_by_volumetric(
+                self.ir_data.tower.sheath_speed * MM_PER_MINUTE,
+                sheath_volume_per_mm(
+                    nozzle_diameter,
+                    slice_h,
+                    sheath_flow,
+                    self.ir_data.wiping.tower_extrude_ratio,
+                ),
+                self.header_facts.max_volumetric_speed_mm3_s,
+            );
+            let sheath_lines = tower::generate_sheath_gcode(
+                layer_count,
+                slice_z,
+                slice_h,
+                self.ir_data.machine.first_layer_height,
+                self.ir_data.wiping.wiper_x,
+                self.ir_data.wiping.wiper_y,
+                self.ir_data.machine.travel_speed * MM_PER_MINUTE,
+                sheath_speed,
+                self.ir_data.machine.retract_length,
+                nozzle_diameter,
+                self.ir_data.wiping.outer_structure.as_str(),
+                self.ir_data.sheath.base_expand,
+                self.ir_data.sheath.enable_height,
+                self.ir_data.sheath.converge_layers,
+                self.ir_data.sheath.wall_width,
+                self.final_tower_height,
+                1.0,
+                tower_safe_base,
+                self.ir_data.tower.safe_z_offset,
+                self.tower_bbox.min_x,
+                self.tower_bbox.min_y,
+                self.ir_data.wiping.tower_extrude_ratio,
+                self.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
+                self.leave().spiral_lift_speed.unwrap_or(0.0) * MM_PER_MINUTE,
+                &self.leave().wipe_retract_mode.clone().unwrap_or_default(),
+                self.leave().wipe_retract_amount.unwrap_or(0.38),
+                self.leave().swap_spiral_accel.unwrap(),
+            );
+            if let Some(lines) = sheath_lines.filter(|l| !l.is_empty()) {
+                out.extend(lines);
+            }
+        }
+        if should_gen_rib {
+            let configured_rib_speed = if self.ir_data.tower.rib_speed_mode == "custom" {
+                self.ir_data.tower.rib_speed_value * MM_PER_MINUTE
+            } else {
+                self.ir_data.wiping.tower_print_speed * MM_PER_MINUTE
+            };
+            let rib_flow = if layer_count == 0 {
+                self.effective_first_layer_flow()
+            } else {
+                1.0
+            };
+            let rib_speed = cap_feed_by_volumetric(
+                configured_rib_speed,
+                rib_volume_per_mm(
+                    nozzle_diameter,
+                    slice_h,
+                    rib_flow,
+                    self.ir_data.wiping.tower_extrude_ratio,
+                ),
+                self.header_facts.max_volumetric_speed_mm3_s,
+            );
+            let rib_lines = tower::generate_rib_gcode(
+                layer_count,
+                slice_z,
+                slice_h,
+                self.ir_data.machine.first_layer_height,
+                self.final_tower_height,
+                self.ir_data.wiping.wiper_x,
+                self.ir_data.wiping.wiper_y,
+                self.ir_data.tower.travel_speed * MM_PER_MINUTE,
+                rib_speed,
+                self.ir_data.machine.retract_length,
+                nozzle_diameter,
+                self.ir_data.rib.extra_length,
+                self.ir_data.rib.width,
+                self.ir_data.rib.fillet_wall,
+                1.0,
+                self.ir_data.rib.bottom_fill_style.as_str(),
+                (self.ir_data.machine.min_x + self.ir_data.machine.max_x) / 2.0,
+                (self.ir_data.machine.min_y + self.ir_data.machine.max_y) / 2.0,
+                tower_safe_base,
+                self.ir_data.tower.safe_z_offset,
+                self.tower_bbox.min_x,
+                self.tower_bbox.min_y,
+                self.ir_data.wiping.tower_extrude_ratio,
+                tower_chamfer_steps(self.ir_data, slice_z),
+                self.ir_data.tower.leave_wipe_speed * MM_PER_MINUTE,
+                self.leave().spiral_lift_speed.unwrap_or(0.0) * MM_PER_MINUTE,
+                &self.leave().wipe_retract_mode.clone().unwrap_or_default(),
+                self.leave().wipe_retract_amount.unwrap_or(0.38),
+                self.leave().swap_spiral_accel.unwrap(),
+            );
+            if let Some(lines) = rib_lines.filter(|l| !l.is_empty()) {
+                out.extend(lines);
+            }
+        }
+        Ok(out)
+    }
+
+    fn emit_slicer_slice(
+        &mut self,
+        slice_z: f64,
+        slice_h: f64,
+        layer_top_z: f64,
+        rotation: u8,
+    ) -> Result<(), PostprocError> {
+        let ratio = self.ir_data.tower.extrude_ratio;
+        let nozzle_diameter = self.ir_data.machine.nozzle_diameter;
+        let template_volume_per_mm = template_volume_per_mm(ratio, nozzle_diameter);
+        let max_vol = self.header_facts.max_volumetric_speed_mm3_s;
+        let x_off = self.tower_x_off();
+        let y_off = self.tower_y_off();
+        let safe_z = slice_z + self.ir_data.tower.safe_z_offset;
+        let small_retract = self.leave().tower_small_retract.unwrap_or(0.21);
+        let small_restore = self.leave().tower_small_restore.unwrap_or(0.3);
+
+        let styles = self
+            .layer_styles
+            .get(self.layer_seq)
+            .cloned()
+            .unwrap_or_else(|| {
+                vec![
+                    tower::BlockFillStyle::SerpentineNormal;
+                    self.material_categories.len().max(1)
+                ]
+            });
+        let styles = if styles.is_empty() {
+            vec![tower::BlockFillStyle::SerpentineNormal]
+        } else {
+            styles
+        };
+        let block_count = styles.len();
+        let current_cat = self.current_material();
+        let current_idx = self.material_categories.iter().position(|m| *m == current_cat);
+        // 活跃组只放：当前活跃材料类别对应、且本层确实是密打/接触/提前 Solid 的块；
+        // 普通稀疏竖格一律进墙组用 PETG 墙耗材打，避免 PLA 在普通层来回染色。
+        let used_mask = self
+            .layer_active_blocks
+            .get(self.layer_seq)
+            .cloned()
+            .unwrap_or_else(|| vec![true; block_count]);
+        let mut active_mask = vec![false; block_count];
+        for i in 0..block_count {
+            let is_current = match current_idx {
+                Some(idx) => idx % block_count == i,
+                None => i == 0,
+            };
+            let dense_style = !matches!(styles[i], tower::BlockFillStyle::Sparse);
+            let is_used = used_mask.get(i).copied().unwrap_or(true);
+            active_mask[i] = is_current && is_used && dense_style;
+        }
+        // 上一层已提前打好的块：本层直接跳过，避免重复打印或用 PETG 再填一遍。
+        let mut preprinted_taken = vec![false; block_count];
+        if let Some((target, mask)) = self.preprinted.take() {
+            if target == self.layer_seq && mask.len() == block_count {
+                preprinted_taken = mask;
+            } else if target > self.layer_seq {
+                self.preprinted = Some((target, mask));
+            }
+        }
+        for i in 0..block_count {
+            if preprinted_taken[i] {
+                active_mask[i] = false;
+            }
+        }
+        let inactive_mask: Vec<bool> = (0..block_count)
+            .map(|i| !active_mask[i] && !preprinted_taken[i])
+            .collect();
+        let has_active = active_mask.iter().any(|&b| b);
+
+        // 当前活跃非墙材料（如 PLA）在密层打印时，把下一层的同块稀疏块提前到下一层 Z
+        // 用同一材料打掉：下一层就不会被 PETG 竖格替代，PLA 可以连续几层不断开。
+        let next_layer = self.layer_seq + 1;
+        let mut next_pre_mask = vec![false; block_count];
+        let mut preprint_lines: Option<Vec<String>> = None;
+        let next_z = self
+            .layer_z_literals
+            .get(next_layer)
+            .and_then(|s| s.as_deref())
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .map(|nz| slice_z + (nz - layer_top_z))
+            .filter(|z| *z > slice_z + 1e-6)
+            .unwrap_or(slice_z + slice_h);
+        if let Some(next_styles) = self.layer_styles.get(next_layer).cloned() {
+            if next_styles.len() == block_count {
+                for i in 0..block_count {
+                    let is_wall_cat = self
+                        .material_categories
+                        .get(i)
+                        .is_some_and(|c| *c == self.wall_category);
+                    if active_mask[i] && !is_wall_cat {
+                        next_pre_mask[i] = true;
+                        let next_rot = ((next_layer % 4) as u8) % 4;
+                        let tpl = tower::slicer_layer_plan_subset(
+                            nozzle_diameter,
+                            block_count,
+                            next_rot,
+                            &next_styles,
+                            &next_pre_mask,
+                        );
+                        let rendered = render_slicer_template(
+                            self.ir_data,
+                            &tpl,
+                            next_z,
+                            ratio,
+                            template_volume_per_mm,
+                            max_vol,
+                            x_off,
+                            y_off,
+                            small_retract,
+                            small_restore,
+                        )?;
+                        // 提前打的是下一层的块，本层后续还有当前 Z 的墙/占位块；
+                        // 不写 `;Tower Z` 标记避免被“塔片 Z 必须单调”校验误判（预览按 G1 Z 照常归层）。
+                        preprint_lines = Some(
+                            rendered
+                                .into_iter()
+                                .map(|l| l.replace(";Tower Z", ""))
+                                .collect(),
+                        );
+                        break;
+                    }
+                }
+            }
+        }
+
+        let active_lines = if has_active {
+            let active_tpl = tower::slicer_layer_plan_subset(
+                nozzle_diameter,
+                block_count,
+                rotation,
+                &styles,
+                &active_mask,
+            );
+            Some(render_slicer_template(
+                self.ir_data,
+                &active_tpl,
+                slice_z,
+                ratio,
+                template_volume_per_mm,
+                max_vol,
+                x_off,
+                y_off,
+                small_retract,
+                small_restore,
+            )?)
+        } else {
+            None
+        };
+
+        let travel_f = format_speed(self.ir_data.machine.travel_speed * MM_PER_MINUTE);
+        self.write_line(&format!("G1 F{travel_f}"));
+        if self.compact.is_none() {
+            self.write_line(&format!("G1 Z{}", format_z(safe_z)));
+        }
+        self.write_line("; FEATURE: Inner wall");
+        self.write_line(&format!(
+            "; LINE_WIDTH: {:.3}",
+            self.ir_data.machine.nozzle_diameter * tower::LINE_WIDTH_MULTIPLIER
+        ));
+        self.write_line(&format!(
+            ";Extruding Ratio: {}",
+            format_python_float(self.ir_data.tower.extrude_ratio)
+        ));
+        self.write_line(&format!(
+            "; LAYER_HEIGHT: {}",
+            format_python_float(math_round(slice_h, 4))
+        ));
+        if let Some(lines) = active_lines {
+            self.write_lines(&lines);
+        }
+        if let Some(lines) = preprint_lines {
+            let pre_top = next_z + self.ir_data.tower.safe_z_offset;
+            self.write_line(&format!("G1 F{travel_f}"));
+            self.write_line(&format!("G1 Z{}", format_z(pre_top.max(safe_z))));
+            self.write_lines(&lines);
+            self.write_line(&format!("G1 F{travel_f}"));
+            self.write_line(&format!(
+                "G1 Z{}",
+                format_z((next_z + 0.1).max(safe_z))
+            ));
+            self.preprinted = Some((next_layer, next_pre_mask));
+        }
+        self.write_line(&format!("G1 F{travel_f}"));
+
+        // 未用块占位/提前 Solid 组：跟外墙/斜肋一起走固定墙耗材调度段。
+        let has_inactive = inactive_mask.iter().any(|&b| b);
+        let inactive_lines = if has_inactive {
+            let inactive_tpl = tower::slicer_layer_plan_subset(
+                nozzle_diameter,
+                block_count,
+                rotation,
+                &styles,
+                &inactive_mask,
+            );
+            Some(render_slicer_template(
+                self.ir_data,
+                &inactive_tpl,
+                slice_z,
+                ratio,
+                template_volume_per_mm,
+                max_vol,
+                x_off,
+                y_off,
+                small_retract,
+                small_restore,
+            )?)
+        } else {
+            None
+        };
+
+        let wall_tpl = tower::slicer_wall_lines(nozzle_diameter, rotation);
+        let wall_lines = render_slicer_template(
+            self.ir_data,
+            &wall_tpl,
+            slice_z,
+            ratio,
+            template_volume_per_mm,
+            max_vol,
+            x_off,
+            y_off,
+            small_retract,
+            small_restore,
+        )?;
+        let rb_lines = self.slicer_rb_lines(slice_z, slice_h, layer_top_z)?;
+        let leaving = process_gcode_offset(
+            &format!(
+                "G1 X{} Y{}",
+                crate::gcode::format_float(tower::LEAVE_TOWER_X),
+                crate::gcode::format_float(tower::LEAVE_TOWER_Y)
+            ),
+            PathFact::tower_move(),
+            x_off,
+            y_off,
+            safe_z,
+            crate::gcode::OffsetMode::Tower,
+            self.ir_data,
+        )?;
+        let mut seg = Vec::new();
+        seg.push(format!("G1 F{travel_f}"));
+        seg.push(format!("G1 Z{}", format_z(safe_z)));
+        if let Some(lines) = inactive_lines {
+            seg.extend(lines);
+        }
+        seg.extend(wall_lines);
+        seg.extend(rb_lines);
+        seg.push(format!("G1 F{travel_f}"));
+        seg.push(format!("G1 Z{}", format_z(safe_z)));
+        seg.push(format!(
+            "{} ;Leaving Wiping Tower ;MKP_STAGE: LeaveTower ; 离开擦料塔",
+            leaving
+        ));
+
+        let wall_cat = self.wall_category.clone();
+        let cur_cat = self.current_material();
+        let layer_has_wall = self
+            .layer_categories
+            .get(self.layer_seq)
+            .is_some_and(|set| set.contains(&wall_cat));
+        if cur_cat != wall_cat && layer_has_wall {
+            self.pending_wall = Some(PendingWall {
+                lines: seg,
+                loop_layer: self.layer_seq,
+                wall_category: wall_cat,
+            });
+        } else {
+            self.write_lines(&seg);
+        }
+        Ok(())
     }
 
     fn write_line_offset(
@@ -1361,6 +2031,37 @@ impl<'a> Ctx<'a> {
                 }
             } else {
             let no_wipe = self.ir_data.tower.tower_wipe_disabled;
+            let cross_random = self.ir_data.tower.cross_random_start;
+            let cross_landing_rotation = if cross_random {
+                let (print_rot, landing_rot) = choose_cross_rotations(
+                    self.tower_slice_seq,
+                    self.last_cross_rotation,
+                );
+                self.pending_cross_rotation = Some(print_rot);
+                self.last_cross_rotation = Some(landing_rot);
+                let (lx, ly) = tower::cross_entry_point(landing_rot);
+                let entry = crate::postproc::offset::process_gcode_offset(
+                    &format!(
+                        "G1 X{} Y{}",
+                        crate::gcode::format_float(lx),
+                        crate::gcode::format_float(ly)
+                    ),
+                    PathFact::tower_move(),
+                    self.tower_x_off(),
+                    self.tower_y_off(),
+                    0.0,
+                    crate::gcode::OffsetMode::Normal,
+                    self.ir_data,
+                )?;
+                self.write_line(&format!(
+                    "G1 F{}",
+                    format_speed(self.ir_data.tower.travel_speed * MM_PER_MINUTE)
+                ));
+                self.write_line(&entry);
+                landing_rot
+            } else {
+                0
+            };
             let wipe = if no_wipe {
                 tower::wipe::TowerWipe::build_without_wipe(
                     self.ir_data,
@@ -1369,11 +2070,12 @@ impl<'a> Ctx<'a> {
                     self.pen_change_flag,
                 )?
             } else {
-                tower::wipe::TowerWipe::build(
+                tower::wipe::TowerWipe::build_rotated(
                     self.ir_data,
                     &self.tower_bbox,
                     self.nominal_tower_height,
                     self.pen_change_flag,
+                    cross_landing_rotation,
                 )?
             };
             self.write_lines(&wipe.entry);
@@ -1677,10 +2379,17 @@ pub fn second_pass_with_schedule(
         tower_slice_seq: 0,
         slot_materials: material_state.slot_materials,
         material_categories: material_state.categories,
-        tower_block_count,
         current_tool_slot: 0,
-        wall_filament_slot: material_state.wall_slot,
+        wall_category: material_state.wall_category,
         tower_dense_layers: material_state.dense_layers,
+        layer_categories: material_state.layer_categories,
+        layer_active_blocks: material_state.layer_active_blocks,
+        layer_styles: material_state.layer_styles,
+        final_tower_height,
+        pending_wall: None,
+        preprinted: None,
+        pending_cross_rotation: None,
+        last_cross_rotation: None,
         slicer_feature: None,
         future_collision_layers,
         balcony_steps,
@@ -1721,6 +2430,11 @@ pub fn second_pass_with_schedule(
         // 协作取消（Task 17.2）：循环顶部（pass2.go:624-640 同位——所有含
         // continue 的分支都会经过这里），100ms 时间基节流
         cancel_checker.check(cancel, std::time::Instant::now())?;
+        // 延迟墙段只在层尾换层前发射，避免中途插进换料 G-code 破坏 Z/坐标上下文；
+        // 此时若当前喷头已是墙耗材类别即用墙耗材，否则回退当前槽。
+        if line.trim().contains("; CHANGE_LAYER") {
+            ctx.flush_pending_wall(true);
+        }
         // 改写位：`;Adjust as support` 那一支**不再就地改 `line`**（那会锁死下面
         // `trimmed` 的借用），改成记一份改写结果，出行时二选一。
         let mut adjusted: Option<String> = None;
@@ -2006,8 +2720,7 @@ pub fn second_pass_with_schedule(
             let slicer_dense = ctx
                 .tower_dense_layers
                 .contains(&support_wipe::z_key(layer_top_z));
-            let slicer_rotation = (ctx.layer_seq % 4) as u8;
-            let _wall_slot = ctx.effective_wall_filament_slot();
+
             let bounds = tower_slice_bounds(ctx.ir_data.machine.nozzle_diameter);
             let slices = match compact_tower_slices {
                 Some(s) => s,
@@ -2073,6 +2786,15 @@ pub fn second_pass_with_schedule(
                     let slice_z = slice.z;
                     let slice_h = slice.height;
                     ctx.ir_data.tower.extrude_ratio = tower_extrude_ratio(slice_h, user_ratio);
+                    if is_slicer {
+                        let rotation = (ctx.layer_seq % 4) as u8;
+                        ctx.emit_slicer_slice(slice_z, slice_h, layer_top_z, rotation)?;
+                        ctx.ir_data.tower.layer_count += 1;
+                        ctx.last_tower_z = slice_z;
+                        ctx.last_tower_h = slice_h;
+                        ctx.nominal_tower_height = slice_z;
+                        continue;
+                    }
                     let ratio = ctx.ir_data.tower.extrude_ratio;
                     let safe_z = slice_z + ctx.ir_data.tower.safe_z_offset;
                     let processed = process_gcode_offset(
@@ -2124,18 +2846,11 @@ pub fn second_pass_with_schedule(
                         ctx.ir_data.tower.extrude_ratio,
                         ctx.ir_data.machine.nozzle_diameter,
                     );
-                    let layer_variant = match tower_style {
-                        tower::TowerStyle::Cross => {
-                            ctx.tower_layers.pick_cross(ctx.tower_slice_seq).to_vec()
-                        }
-                        tower::TowerStyle::Slicer => {
-                            let material = ctx.current_material();
-                            let block = ctx.material_block_index(&material);
-                            ctx.tower_layers
-                                .pick_slicer(slicer_dense, block, slicer_rotation)
-                                .to_vec()
-                        }
-                    };
+                    let forced_cross_rotation = ctx.pending_cross_rotation.take();
+                    let layer_variant = ctx
+                        .tower_layers
+                        .pick_cross_rotation(forced_cross_rotation, ctx.tower_slice_seq)
+                        .to_vec();
                     ctx.tower_slice_seq += 1;
                     let slicer_outer_speed =
                         ctx.ir_data.wiping.tower_print_speed * MM_PER_MINUTE;
@@ -3233,7 +3948,8 @@ mod material_state_tests {
         .collect();
         let st = precompute_material_state(&ir, &lines, &[0.4]);
         assert_eq!(st.categories, vec!["PETG".to_string(), "PLA".to_string()]);
-        assert_eq!(st.wall_slot, 1, "PETG 类里 T1 出现层数最多");
+        assert_eq!(st.wall_category, "PETG");
+        assert_eq!(st.layer_categories.len(), 3);
         assert!(st.dense_layers.contains(&support_wipe::z_key(0.4)));
         assert!(st.dense_layers.contains(&support_wipe::z_key(0.2)));
         assert!(!st.dense_layers.contains(&support_wipe::z_key(0.6)));

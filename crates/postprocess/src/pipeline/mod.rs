@@ -197,6 +197,9 @@ pub struct ProcessResult {
     pub input_sha256: String,
     /// 调试那一趟的参数；普通那趟是 `None`。归档要写它，所以随结果带出来。
     pub debug: Option<crate::ir::types::DebugIr>,
+    /// 耗材用量（切片器头部总耗材 + MKP 擦料塔挤出）；普通成功趟才有值，
+    /// 头部没有总耗材行 / 调试 / 校准 ⇒ `None`。
+    pub filament: Option<crate::postproc::filament_usage::FilamentUsage>,
     pub detail_facts: DetailFacts,
     /// 本次后处理的 10 条动作事实（报告「本次后处理」分组专用）。
     pub actions: PostprocActions,
@@ -903,6 +906,7 @@ fn run(
     let (compact_schedule, tower_txn, model_footprint) = if ir.debug.is_none() {
         let txn =
             crate::postproc::tower_txn::execute(&content, &mut p1.lines, &mut ir, txn_ask, cancel)?;
+        timer.set_wait(Step::Collision, txn.wait_ms);
         (txn.schedule, txn.record, txn.model_footprint)
     } else {
         (None, None, None)
@@ -1155,6 +1159,13 @@ fn run(
         Some(p) if p != &gcode_path => p.clone(),
         _ => gcode_path.clone(),
     };
+    /* 耗材用量要在落盘行上统计（塔区段是新写进去的）：调试 / 校准那一趟不记，
+       普通成功趟头部没有总耗材行时也是 `None`。 */
+    let filament = if ir.debug.is_none() && !ir.safety.is_calibration_mode {
+        crate::postproc::filament_usage::compute(&content, out_lines.lines())
+    } else {
+        None
+    };
     // **一次 join，两处共用**（写盘 + printtime）：旧实现写盘 join 一次、
     // printtime 又 `out_lines.join("\n")` 一次 —— 26MB 的拼接做了两遍。
     // 先 join 再放掉行序列，峰值内存也低一档。
@@ -1226,6 +1237,7 @@ fn run(
         print_time,
         warnings: ir.warnings.clone(),
         debug: ir.debug.clone(),
+        filament,
         executed_steps: executed,
         step_timings,
         input_sha256,
@@ -1300,6 +1312,8 @@ struct StepTimer<'a> {
     current: Option<(Step, std::time::Instant, String)>,
     /// 各步由内核上报的子阶段耗时（如 pass1 的接触区索引/主扫描）。
     phases: std::collections::HashMap<Step, Vec<StepPhaseTiming>>,
+    /// 各步等待用户作答的耗时（避让检查的挪塔提问等）。
+    waits: std::collections::HashMap<Step, u64>,
 }
 
 impl<'a> StepTimer<'a> {
@@ -1310,6 +1324,7 @@ impl<'a> StepTimer<'a> {
             timings: Vec::with_capacity(STEPS.len()),
             current: None,
             phases: std::collections::HashMap::new(),
+            waits: std::collections::HashMap::new(),
         }
     }
 
@@ -1331,6 +1346,11 @@ impl<'a> StepTimer<'a> {
         }
     }
 
+    /// 记录当前步里等用户作答的时长（毫秒）；0 也记，表示这一步问过但没等。
+    fn set_wait(&mut self, step: Step, wait_ms: u64) {
+        self.waits.insert(step, wait_ms);
+    }
+
     /// 结算当前步。幂等：`current` 取走之后再调不会重复记账。
     fn settle(&mut self) {
         if let Some((step, started, message)) = self.current.take() {
@@ -1339,6 +1359,7 @@ impl<'a> StepTimer<'a> {
                 elapsed_ms: started.elapsed().as_millis() as u64,
                 message,
                 phases: self.phases.remove(&step).unwrap_or_default(),
+                wait_ms: self.waits.remove(&step),
             });
         }
     }

@@ -20,7 +20,9 @@ describe('X 校准精度说明（说明页，不进信息页）', () => {
   it('V6 粗略校准 Z 偏移二选一问句有标题与按钮选项（通用 choices 路径）', () => {
     const modal = read('src/app/postprocess/PostProcessModal.tsx')
     expect(modal).toContain("run.question.questionKind === 'v6-z-calibration'")
-    expect(modal).toContain('postproc.ask.v6ZCalibTitle')
+    const matrix = read('src/app/postprocess/questionMatrix.tsx')
+    expect(matrix).toContain("kind: 'v6-z-calibration'")
+    expect(matrix).toContain('postproc.ask.v6ZCalibTitle')
   })
 
   it('说明页标题与中位锚点两行紧贴、不画中间分隔线（少占高度避免滚动）', () => {

@@ -1906,7 +1906,8 @@ pub(crate) fn emit_glue_block(
             .tower_style
             .trim()
             .eq_ignore_ascii_case("slicer");
-        if !slicer_style {
+        let cross_random = ir_data.tower.cross_random_start && !slicer_style;
+        if !slicer_style && !cross_random {
             let tower_bbox = crate::postproc::tower::calculate_tower_bbox(
                 &ir_data.wiping.outer_structure,
                 ir_data.sheath.base_expand,

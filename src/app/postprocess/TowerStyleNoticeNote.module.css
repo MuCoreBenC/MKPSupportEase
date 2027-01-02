@@ -1,0 +1,93 @@
+.note {
+  /* 与参数页 PageParams.module.css 同一套分段控件尺寸：高度/圆角/内衬完全一致 */
+  --seg-r: 4px;
+  --seg-in: 2px;
+  --seg-pad: 2px;
+  --seg-y: 3px;
+  --seg-x: 11px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-1);
+  font-size: var(--fs-body);
+}
+
+.paramList {
+  display: flex;
+  flex-direction: column;
+  /* 首行 60px 高、文字垂直居中会天然比信息页首行标题低约 23px：整体上移对齐信息页文字 */
+  margin-top: -16px;
+}
+
+/* 与修改参数面板的行保持同一套排版：左名称 + ?，右侧控件靠右 */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 60px;
+  padding: 10px 0;
+  font-size: var(--fs-body);
+}
+
+/* 子参数：压缩上下间距，并用虚线分隔体现层级 */
+.rowChild {
+  min-height: 44px;
+  padding: 6px 0 6px 14px;
+}
+
+.rowChild + .rowChild,
+.row + .rowChild {
+  border-top: 1px dashed var(--line);
+}
+
+.left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.label {
+  color: var(--text-1);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.right {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.saving {
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.hint {
+  margin: 0;
+  min-height: 18px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.error {
+  margin: 0;
+  color: var(--danger);
+  line-height: 1.45;
+}

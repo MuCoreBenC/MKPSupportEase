@@ -26,10 +26,12 @@ pub use rib::generate_rib_gcode;
 pub use sheath::{calculate_sheath_expansion, generate_sheath_gcode};
 pub use spiral::generate_mini_spiral_gcode;
 pub use template::{
-    LayerLine, TemplateAnchor, TowerStyle, get_wiping_gcode_lines,
-    get_wiping_gcode_lines_for_nozzle, layer_lines, slicer_entry_point,
-    slicer_layer_lines,
+    BlockFillStyle, LayerLine, TemplateAnchor, TowerStyle, cross_entry_point,
+    get_wiping_gcode_lines, get_wiping_gcode_lines_for_nozzle, layer_lines,
+    slicer_entry_point, slicer_layer_lines, slicer_layer_plan,
+    slicer_layer_plan_subset, slicer_wall_lines,
 };
+pub(crate) use template::rotate_local_point;
 
 #[cfg(test)]
 mod tests {

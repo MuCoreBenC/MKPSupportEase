@@ -218,6 +218,8 @@ pub const QKIND_NO_SPARSE_TOWER: &str = "no-sparse-tower";
 pub const QKIND_MATERIAL_NOTICE: &str = "material-notice";
 /// 支撑设置提醒（2027-01-02）：切片头里的支撑设置和当前涂胶模式对不上，停下 / 强制继续。
 pub const QKIND_SUPPORT_NOTICE: &str = "support-notice";
+/// 多耗材塔样式提醒（2027-01-02）：用了多种不同耗材且当前是十字塔，建议改切片器式塔。
+pub const QKIND_TOWER_STYLE_NOTICE: &str = "tower-style-notice";
 /// 调试那一问（2026-11-11）：开跑前选「这一趟测哪些动作」。
 pub const QKIND_DEBUG_PLAN: &str = "debug-plan";
 /// V6 粗略校准板：是否顺便做一次 Z 偏移校准（二选一）。
@@ -332,6 +334,12 @@ pub struct FinishedPayload {
     pub message: String,
     /// 稳定错误码（`E_*_NNN`，报问题时带上它）；取消与没有码的几句是 `None`
     pub code: Option<String>,
+    /// 失败/停止原因的文案键与参数 —— 让界面进程按自己当前语言重说这一句
+    /// （钩子进程可能是切片器拉起来的，语言/进程状态可能与常驻界面不同）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reason_params: Vec<(String, String)>,
     /// 停在哪一阶段（内核的阶段 id）；还没出过进度时是 `None`
     pub stage: Option<String>,
     /// 给切片器的退出码
@@ -425,6 +433,10 @@ pub struct ResultFacts {
     /// （`hook_ui::PRINT_TIME_EVENT`）再补回来，钩子不等它（切片器在等退出码）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub print_time_seconds: Option<f64>,
+    /// 总耗材（g，切片器头部总耗材 + 本次 MKP 擦料塔挤出）—— 结果屏「预估打印时间 / 耗材」
+    /// 那一格斜杠后面的克数，与报告「结论」的「总耗材」同一个数。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filament_total_grams: Option<f64>,
     /// 涂胶总长（mm）—— 报告页「涂胶」那一组的头一格（同一口径，不换算成体积）
     pub glue_length_mm: f64,
     /// 切片软件（`"BambuStudio 02.06.01.55"` —— pass1 从输入头行刮到的完整串）
@@ -1455,6 +1467,8 @@ mod tests {
                 cancelled: false,
                 message: "处理完成".to_owned(),
                 code: None,
+                reason_key: None,
+                reason_params: Vec::new(),
                 stage: Some("printtime".to_owned()),
                 exit_code: 0,
                 elapsed_ms: 123,
@@ -1475,6 +1489,8 @@ mod tests {
                 cancelled: false,
                 message: "处理失败".to_owned(),
                 code: Some("E_GCODE_BOUNDARY_001".to_owned()),
+                reason_key: None,
+                reason_params: Vec::new(),
                 stage: Some("pass1".to_owned()),
                 exit_code: 1,
                 elapsed_ms: 12,
@@ -1579,6 +1595,8 @@ mod tests {
             cancelled: false,
             message: "处理完成".to_owned(),
             code: None,
+            reason_key: None,
+            reason_params: Vec::new(),
             stage: Some("printtime".to_owned()),
             exit_code: 0,
             elapsed_ms: 123,

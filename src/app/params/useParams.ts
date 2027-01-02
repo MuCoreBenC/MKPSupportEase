@@ -1635,18 +1635,22 @@ export function useParams(opts: UseParamsOptions = {}): Params {
                * 选项级弃用映射到共用件的 `FieldOption.deprecated`（划线）。**不新造第二个信号**
                * （FieldOption.deprecated 早就在，SegmentedField / SelectField 已经在画）。
                */
-              choices: (p?.choices ?? rd.choices)?.map((c) => ({
-                value: c.value,
-                label: c.label,
-                labelEn: c.labelEn,
-                labelJa: c.labelJa,
-                labelTw: c.labelTw,
-                /* 全局弃用 ∪ 点名这台机型 —— 与后端 `Choice::deprecated_for` 同一条 */
-                deprecated:
-                  c.deprecated === true || c.deprecatedMachines?.includes(machineId) === true
-                    ? true
-                    : undefined,
-              })),
+              choices: (p?.choices ?? rd.choices)?.map((c) => {
+                /* 旧配方通道可能缺多语言字段：按 value 从注册表定义补齐，避免日文/繁中回落中文 */
+                const reg = rd.choices?.find((r) => r.value === c.value)
+                return {
+                  value: c.value,
+                  label: c.label,
+                  labelEn: c.labelEn || reg?.labelEn,
+                  labelJa: c.labelJa || reg?.labelJa,
+                  labelTw: c.labelTw || reg?.labelTw,
+                  /* 全局弃用 ∪ 点名这台机型 —— 与后端 `Choice::deprecated_for` 同一条 */
+                  deprecated:
+                    c.deprecated === true || c.deprecatedMachines?.includes(machineId) === true
+                      ? true
+                      : undefined,
+                }
+              }),
             },
           }
           defs.push(def)

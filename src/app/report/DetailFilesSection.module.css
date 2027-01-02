@@ -41,7 +41,6 @@
   );
   padding: 10px 2px;
   border-bottom: 1px solid var(--line);
-  border-radius: var(--r-sm);
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;

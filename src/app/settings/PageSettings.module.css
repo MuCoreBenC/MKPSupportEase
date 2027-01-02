@@ -814,7 +814,6 @@
   gap: 16px;
   min-height: 44px;
   padding: 8px 0;
-  border-radius: 8px;
 }
 
 /* 卡片里相邻两行之间一条极淡的分隔线（参考稿也是如此）：组内"一行一项"靠它

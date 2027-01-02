@@ -32,6 +32,9 @@
   /* 例外：从后处理（含其嵌套教程）内部点开的放大层，必须盖过后处理那一整屏。
      档位由 `components/zoom/zoomTier.ts` 按触发来源判定，不靠调用点写死。 */
   --z-zoom-postprocess: 99;
+  /* 提示气泡挂在 App 根，必须盖过所有内容层（含后处理 97 / 嵌套 98 / 放大层 99），
+     但仍低于标题栏 99999；否则后处理弹窗里的 ? 气泡会被弹窗自身层级压住看不见。 */
+  --z-tooltip: 99998;
   --z-titlebar: 99999;
   /* morph 飞行期间压过标题栏；落位后由 data-morph-phase 降回 --z-postprocess */
   --z-morph-frame: 100000;

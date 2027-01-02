@@ -188,6 +188,21 @@ fn prepare_windows(lines: &[String]) -> Vec<Vec<String>> {
     out
 }
 
+fn layer_window(lines: &[String], layer_num: usize) -> Vec<String> {
+    let needle = format!("layer num/total_layer_count: {layer_num}/");
+    let Some(start) = lines.iter().position(|l| l.contains(&needle)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for l in &lines[start + 1..] {
+        if l.contains("; CHANGE_LAYER") {
+            break;
+        }
+        out.push(l.clone());
+    }
+    out
+}
+
 fn tower_blocks(lines: &[String]) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     let mut cur: Option<Vec<String>> = None;
@@ -270,12 +285,13 @@ fn cross_tower_wipe_switch_off_skips_moves_but_keeps_refill() {
     }
 }
 
-fn extrude_count(block: &[String]) -> usize {
+/// 带 XY 的正挤出条数（排除单独的 `G1 E...` 补料行）。
+fn xy_extrude_count(block: &[String]) -> usize {
     block
         .iter()
         .filter(|l| {
             let t = l.trim();
-            t.starts_with("G1 ") && t.contains('E') && !t.contains("E-")
+            t.starts_with("G1 ") && t.contains('X') && t.contains('Y') && t.contains('E') && !t.contains("E-")
         })
         .count()
 }
@@ -350,7 +366,11 @@ fn slicer_tower_is_sparse_off_swap_and_dense_on_swap() {
         let joined = b.join("\n");
         assert!(!joined.contains(";WIPE_START"), "塔片内不应有擦嘴标记");
         assert!(!joined.contains(";END_HERE"));
-        let extrudes = extrude_count(b);
+        let extrudes = xy_extrude_count(b);
+        if extrudes == 4 {
+            // 单独的整塔外墙段（固定墙耗材组）：只含 4 条外圈边。
+            continue;
+        }
         let pts = fill_points(b);
         let xs: std::collections::BTreeSet<i64> = pts
             .iter()
@@ -358,18 +378,31 @@ fn slicer_tower_is_sparse_off_swap_and_dense_on_swap() {
             .collect();
         if extrudes <= 12 {
             sparse_blocks += 1;
-            assert_eq!(pts.len(), 3, "稀疏层应是外圈 + 3 条竖直稀疏线");
+            assert_eq!(pts.len(), 3, "普通稀疏块应是矩形边界 + 3 条竖直稀疏线");
             assert_eq!(xs.len(), 3, "稀疏线应是 3 列竖直方向");
-        } else if extrudes > 20 {
+        } else {
             dense_blocks += 1;
-            assert!(pts.len() > 20, "换笔层应密打足够恢复压力");
+            assert!(extrudes > 20 && pts.len() > 20, "换笔层应 U/W 密打");
+            let fs: Vec<i64> = b
+                .iter()
+                .filter_map(|l| {
+                    l.trim()
+                        .strip_prefix("G1 F")
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .map(|v| v.round() as i64)
+                })
+                .collect();
+            assert!(
+                fs.windows(5).any(|w| w == [3960, 4500, 5496, 10500, 10550]),
+                "换笔密打层应按 BBS 曲线提速：{fs:?}"
+            );
         }
         if let Some(entry) = entry_line(b) {
             entries.insert(entry);
         }
     }
-    assert!(sparse_blocks >= 2, "普通层应为稀疏：{sparse_blocks}");
-    assert!(dense_blocks >= 2, "换笔前/当层应密打：{dense_blocks}");
+    assert!(sparse_blocks >= 2, "普通层应为稀疏竖格：{sparse_blocks}");
+    assert!(dense_blocks >= 2, "换笔前/当层应 U/W 密打：{dense_blocks}");
     assert_eq!(
         entries.len(),
         4,
@@ -429,6 +462,13 @@ fn slicer_bbs_u_shape_z_lift_landing_and_speed_ramp() {
     for (i, l) in lines.iter().enumerate() {
         if l.trim() == ";Tower_Layer_Gcode" {
             starts.push(i);
+            if lines[i.saturating_sub(3)..i]
+                .iter()
+                .any(|p| p.trim() == ";Tower_Layer_Gcode Finished")
+            {
+                // 同一连续塔段内（未用块后紧跟外墙）不要求再次抬 Z。
+                continue;
+            }
             let mut found_lift = false;
             let mut found_combined = false;
             for p in lines[i.saturating_sub(10)..i].iter() {
@@ -461,12 +501,16 @@ fn slicer_bbs_u_shape_z_lift_landing_and_speed_ramp() {
         }
     }
 
-    // 稀疏层几何：竖线贴外圈上下边，横移连接贴外圈上下边走；外圈仍闭合。
+    // 普通层是稀疏竖格（同一 PETG 墙耗材打），密打层是连续 U/W 蛇形。
     let blocks = tower_blocks(&lines);
     let mut sparse_seen = 0;
     let mut dense_seen = 0;
     for b in &blocks {
-        let ex = extrude_count(b);
+        let ex = xy_extrude_count(b);
+        if ex == 4 {
+            // 单独的整塔外墙段（4 条外圈边）。
+            continue;
+        }
         let pts = fill_points(b);
         assert!(!pts.is_empty());
         let mut outer = Vec::new();
@@ -498,55 +542,37 @@ fn slicer_bbs_u_shape_z_lift_landing_and_speed_ramp() {
         let max_y = outer.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
         if ex <= 12 {
             sparse_seen += 1;
+            assert_eq!(pts.len(), 3, "普通稀疏块应是边框 + 3 条竖直竖格");
+            let xs: std::collections::BTreeSet<i64> = pts
+                .iter()
+                .map(|(px, _)| (px * 1000.0).round() as i64)
+                .collect();
+            assert_eq!(xs.len(), 3, "稀疏竖格应是 3 列");
             let ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
             assert!(
                 ys.iter().any(|v| (v - min_y).abs() < 1e-3)
                     && ys.iter().any(|v| (v - max_y).abs() < 1e-3),
-                "稀疏竖线必须贴到外圈上下边：y={ys:?} outer=[{min_y},{max_y}]"
+                "稀疏竖格应贴块上下边"
             );
-            // 竖线之间的横移连接必须沿外圈上下边走（y=min_y 或 max_y）。
-            let mut started = false;
-            for l in b {
-                let t = l.trim();
-                if t.contains("F30000") {
-                    started = true;
-                    continue;
-                }
-                if !started || !t.starts_with("G1 ") {
-                    continue;
-                }
-                let (nx, ny, _, ne) = parse_tokens(t);
-                if let (Some(px), Some(py)) = (nx, ny) {
-                    if ne.is_none() {
-                        assert!(
-                            (py - min_y).abs() < 1e-3 || (py - max_y).abs() < 1e-3,
-                            "稀疏层横移连接应贴外圈上下边：{t}"
-                        );
-                        assert!(px >= min_x - 1e-3 && px <= max_x + 1e-3);
-                    }
-                }
-            }
         } else {
             dense_seen += 1;
-            // 密打水平线必须贴到外圈左右边，行覆盖到上下边。
-            let xs: Vec<f64> = pts.iter().map(|p| p.0).collect();
-            let ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
+            assert!(ex > 20 && pts.len() > 20, "密打层应 U/W 蛇形");
             assert!(
-                xs.iter().any(|v| (v - min_x).abs() < 1e-3)
-                    && xs.iter().any(|v| (v - max_x).abs() < 1e-3),
-                "密打线必须贴左右外圈"
+                pts.iter()
+                    .all(|(px, _)| (px - min_x).abs() < 1e-3 || (px - max_x).abs() < 1e-3),
+                "U/W 蛇形每行/连接应贴块左右边"
             );
+            let ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
             assert!(
                 ys.iter().any(|v| (v - min_y).abs() < 1e-3)
                     && ys.iter().any(|v| (v - max_y).abs() < 1e-3),
-                "密打行覆盖上下外圈"
+                "U/W 行应覆盖块上下边"
             );
-            // BBS WipeSpeedMap：前 5 档 3960/4500/5496/10500/10550，之后保持。
             let fs: Vec<i64> = b
                 .iter()
                 .filter_map(|l| {
-                    let t = l.trim();
-                    t.strip_prefix("G1 F")
+                    l.trim()
+                        .strip_prefix("G1 F")
                         .and_then(|v| v.parse::<f64>().ok())
                         .map(|v| v.round() as i64)
                 })
@@ -560,20 +586,6 @@ fn slicer_bbs_u_shape_z_lift_landing_and_speed_ramp() {
         }
     }
     assert!(sparse_seen >= 2 && dense_seen >= 2);
-
-    // 稀疏层维持塔体速度（不是 35mm/s 慢速）。
-    let sparse_speed = blocks
-        .iter()
-        .find(|b| extrude_count(b) <= 12)
-        .and_then(|b| {
-            b.iter().find_map(|l| {
-                let t = l.trim();
-                t.strip_prefix("G1 F")
-                    .and_then(|v| v.parse::<f64>().ok())
-            })
-        })
-        .unwrap();
-    assert!(sparse_speed > 2100.0, "稀疏层应保持塔体速度：{sparse_speed}");
 
     // 收笔后落点 = 下一片塔片真实起笔点。
     let mut prep_count = 0;
@@ -625,7 +637,7 @@ fn slicer_bbs_u_shape_z_lift_landing_and_speed_ramp() {
     let lines_off = run("slicer-bbs-noramp", ir_off);
     let dense_off = tower_blocks(&lines_off)
         .into_iter()
-        .find(|b| extrude_count(b) > 20)
+        .find(|b| xy_extrude_count(b) > 20)
         .expect("应有密打块");
     let fs_off: Vec<i64> = dense_off
         .iter()
@@ -652,12 +664,17 @@ fn slicer_tower_multi_material_blocks_do_not_touch() {
             .any(|w| w.key == "postproc.tower_material_overflow")
     );
     let blocks = tower_blocks(&lines);
-    let fills: Vec<Vec<(f64, f64)>> = blocks
+    let block_groups: Vec<&Vec<String>> = blocks
+        .iter()
+        .filter(|b| xy_extrude_count(b) > 4)
+        .collect();
+    assert!(!block_groups.is_empty(), "应有块组塔片");
+    let fills: Vec<Vec<(f64, f64)>> = block_groups
         .iter()
         .map(|b| fill_points(b))
         .filter(|p| !p.is_empty())
         .collect();
-    assert!(fills.len() >= 2, "两种材料应各自产出填充");
+    assert!(fills.len() >= 2, "每层应完整产出块填充");
     let mut ys: Vec<f64> = fills
         .iter()
         .flatten()
@@ -675,22 +692,26 @@ fn slicer_tower_multi_material_blocks_do_not_touch() {
         }
     }
     assert!(gap > 0.8, "两种材料块之间应有不粘连间隔：gap={gap}");
-    let mut lower = 0;
-    let mut upper = 0;
+    let mut lower_seen = 0;
+    let mut upper_seen = 0;
     for block in &fills {
         let all_lower = block.iter().all(|(_, y)| *y < boundary);
         let all_upper = block.iter().all(|(_, y)| *y > boundary);
         assert!(
             all_lower || all_upper,
-            "同一片塔片不应跨两种材料块：{block:?}"
+            "活跃块与未用块应各自保持在自己的矩形分带内，不跨分隔区：{block:?}"
+        );
+        assert!(
+            !block.iter().any(|(_, y)| (*y - boundary).abs() < 0.1),
+            "分隔区间不应有填充点：{block:?}"
         );
         if all_lower {
-            lower += 1;
+            lower_seen += 1;
         } else {
-            upper += 1;
+            upper_seen += 1;
         }
     }
-    assert!(lower > 0 && upper > 0, "两种材料应各自落在自己的块内");
+    assert!(lower_seen > 0 && upper_seen > 0, "南北两个块都应存在");
 }
 
 #[test]
@@ -707,6 +728,215 @@ fn slicer_tower_three_materials_warns_needs_enlarging() {
         res.warnings
     );
     assert!(!tower_blocks(&lines).is_empty(), "警告后仍应正常产出塔片");
+}
+
+#[test]
+fn slicer_solid_contact_prep_and_wall_schedule() {
+    // 两层材料：前 4 层只有 PETG，第 5 层才开始出现 PLA；
+    // 按 BBS 规则，PLA 块应从第 1 层就提前 Solid 实心铺垫，第 5 层 Contact 慢速 20mm/s。
+    let mut ir = config_ir();
+    ir.tower.tower_style = "slicer".to_string();
+    let gcode = synth_multimaterial_gcode(&["PETG", "PLA"], &[2, 4, 6], &[0, 0, 0, 0, 1, 1]);
+    let (lines, _) = run_with_gcode("slicer-prep", ir, &gcode);
+    // L2：活跃 PETG 块 + 未用 PLA 块（距首次启用 L5 3 层，提前 Solid 铺垫）。
+    let l2_win = layer_window(&lines, 2);
+    let l2_groups: Vec<Vec<String>> = tower_blocks(&l2_win)
+        .into_iter()
+        .filter(|b| xy_extrude_count(b) > 4)
+        .collect();
+    assert!(l2_groups.len() >= 2, "L2 应有活跃块与未用块两组：{}", l2_groups.len());
+    let mut l2_fill_groups = 0;
+    for g in &l2_groups {
+        let pts = fill_points(g);
+        if pts.is_empty() {
+            continue;
+        }
+        l2_fill_groups += 1;
+        assert!(xy_extrude_count(g) > 20, "提前 Solid/活跃 U-W 都不应是稀疏直线");
+    }
+    assert!(l2_fill_groups >= 2, "L2 活跃块与 4 层内将启用的未用块都应填充");
+    // L5 首次切换 PLA：活跃 PLA 接触层 20mm/s；PETG 停止使用后只留稀疏竖格（3 条）。
+    let l5_win = layer_window(&lines, 5);
+    let l5_groups: Vec<Vec<String>> = tower_blocks(&l5_win)
+        .into_iter()
+        .filter(|b| xy_extrude_count(b) > 4)
+        .collect();
+    let has_slow = l5_groups.iter().any(|g| {
+        g.iter().any(|l| l.trim() == "G1 F1200")
+    });
+    assert!(has_slow, "L5 类别切换层应走 20mm/s 接触层慢速");
+    let has_sparse_placeholder = l5_groups.iter().any(|g| {
+        let pts = fill_points(g);
+        let ex = xy_extrude_count(g);
+        ex <= 8 && pts.len() == 3
+    });
+    assert!(
+        has_sparse_placeholder,
+        "不再使用的 PETG 块应只保留矩形边界+3 条竖直稀疏格线"
+    );
+    // 活跃 PLA 密层会提前把下一层的 PLA 块也打了（无 ;Tower Z 标记，仍是上半块），
+    // 这样下一层不会退回用 PETG 去填 PLA 块。
+    let preprinted_next_layer = l5_groups
+        .iter()
+        .filter(|g| {
+            let joined = g.join("\n");
+            xy_extrude_count(g) > 20
+                && !joined.contains(";Tower Z")
+                && fill_points(g).iter().all(|(_, y)| *y > 37.0)
+        })
+        .count();
+    assert!(
+        preprinted_next_layer >= 1,
+        "PLA 密层应提前打印下一层 PLA 块，避免逐层交替 PLA/PETG"
+    );
+
+    // 长间隔：PLA 到 L9 才首次启用。L2 距启用 7 层 → Sparse 竖格；L5 距启用 4 层 → Solid 提前铺。
+    let mut ir2 = config_ir();
+    ir2.tower.tower_style = "slicer".to_string();
+    let long_gcode = synth_multimaterial_gcode(
+        &["PETG", "PLA"],
+        &[2, 4, 6, 8, 10],
+        &[0, 0, 0, 0, 0, 0, 0, 0, 1, 1],
+    );
+    let (long_lines, _) = run_with_gcode("slicer-long-prep", ir2, &long_gcode);
+    let l2_win = layer_window(&long_lines, 2);
+    let l2_inactive_sparse = tower_blocks(&l2_win)
+        .into_iter()
+        .filter(|b| xy_extrude_count(b) > 4)
+        .any(|g| {
+            let pts = fill_points(&g);
+            let ex = xy_extrude_count(&g);
+            ex <= 8 && pts.len() == 3
+        });
+    assert!(
+        l2_inactive_sparse,
+        "距启用超过 4 层的未用块必须只打矩形边界+竖直格线，不能提前填充"
+    );
+    let l5_win = layer_window(&long_lines, 5);
+    let l5_prep_solid = tower_blocks(&l5_win)
+        .into_iter()
+        .filter(|b| xy_extrude_count(b) > 4)
+        .filter(|g| {
+            let pts = fill_points(g);
+            !pts.is_empty()
+        })
+        .count();
+    assert!(
+        l5_prep_solid >= 2,
+        "距启用 4 层内应开始提前 Solid 填充（L5 应有活跃块+PLA 预铺块）"
+    );
+
+    // 多工具同层：层开始是 PLA(T1)，层内后段才有 PETG(T0 墙耗材)；
+    // 外墙/斜肋必须延迟到 T0 段之后、下一层 CHANGE_LAYER 之前发射。
+    let mut ir = config_ir();
+    ir.tower.tower_style = "slicer".to_string();
+    let wall_gcode = synth_wall_schedule_gcode();
+    let (wall_lines, _) = run_with_gcode("slicer-wall-sched", ir, &wall_gcode);
+    let layer2_start = wall_lines
+        .iter()
+        .position(|l| l.contains("layer num/total_layer_count: 2/"))
+        .expect("层 2");
+    let layer3_start = wall_lines
+        .iter()
+        .position(|l| l.contains("layer num/total_layer_count: 3/"))
+        .expect("层 3");
+    let late_t0 = wall_lines[layer2_start..layer3_start]
+        .iter()
+        .rposition(|l| l.trim() == "T0")
+        .map(|i| layer2_start + i)
+        .expect("层 2 内应有后段 T0");
+    let wall_after = wall_lines[late_t0..layer3_start]
+        .iter()
+        .position(|l| {
+            let t = l.trim();
+            t == ";Tower_Layer_Gcode"
+        })
+        .map(|i| late_t0 + i);
+    assert!(
+        wall_after.is_some(),
+        "墙段应等到层内 T0(PETG 墙耗材) 活跃之后再发射：{:#?}",
+        &wall_lines[layer2_start..layer3_start]
+    );
+    let change_layer = wall_lines[layer2_start..layer3_start]
+        .iter()
+        .position(|l| l.contains("; CHANGE_LAYER"))
+        .map(|i| layer2_start + i)
+        .unwrap_or(layer3_start);
+    // 层 2 的墙块（只含 4 边外圈）应在 T0 之后、换层之前。
+    let has_wall_block_between = {
+        let mut cur: Vec<String> = Vec::new();
+        let mut found = false;
+        for l in &wall_lines[late_t0..change_layer] {
+            let t = l.trim();
+            if t == ";Tower_Layer_Gcode" {
+                cur.clear();
+            } else if t == ";Tower_Layer_Gcode Finished" {
+                if xy_extrude_count(&cur) == 4 {
+                    found = true;
+                }
+                cur.clear();
+            } else if !cur.is_empty() || t.starts_with("G1 ") {
+                if t == ";Tower_Layer_Gcode" {
+                    cur.clear();
+                } else {
+                    cur.push(l.clone());
+                }
+            }
+        }
+        found
+    };
+    assert!(
+        has_wall_block_between,
+        "墙段应延迟到层内墙耗材 T0 段后发射"
+    );
+}
+
+/// 层 1 T0；层 2 先 T1(PLA) 再后段 T0(PETG 墙耗材)；层 3/4 交替。
+fn synth_wall_schedule_gcode() -> String {
+    let mut lines: Vec<String> = vec![
+        "; filament: 1,2".into(),
+        "; filament_type = PETG;PLA".into(),
+        "; enable_wrapping_detection = 0".into(),
+        "; extruder_clearance_dist_to_rod = 56.5".into(),
+        "; extruder_clearance_height_to_lid = 256".into(),
+        "; extruder_clearance_height_to_rod = 25".into(),
+        "; extruder_clearance_max_radius = 73".into(),
+        "; nozzle_height = 4.76".into(),
+        "; z_hop = 0.4".into(),
+        "; printable_area = 0x0,256x0,256x256,0x256".into(),
+        "; max_z_height: 2.0".into(),
+        "; config_block_end".into(),
+    ];
+    let seq = [0usize, 1, 0, 1];
+    for (idx, slot) in seq.iter().enumerate() {
+        let i = idx + 1;
+        let z = i as f64 * 0.2;
+        lines.push("; CHANGE_LAYER".into());
+        lines.push(format!("; Z_HEIGHT: {z}"));
+        lines.push("; LAYER_HEIGHT: 0.2".into());
+        lines.push(format!("; layer num/total_layer_count: {i}/{}", seq.len()));
+        lines.push(format!("T{slot}"));
+        lines.push("; update layer progress".into());
+        if i == 2 {
+            lines.push("; FEATURE: Support interface".into());
+            lines.push(format!("G1 Z{z:.3}"));
+            lines.push("G1 X90 Y90".into());
+            lines.push("G1 X90 Y90 E0.5".into());
+            lines.push("G1 X110 Y90 E0.5".into());
+            lines.push("G1 X110 Y110 E0.5".into());
+            lines.push("G1 X90 Y110 E0.5".into());
+        }
+        lines.push("; FEATURE: Outer wall".into());
+        lines.push(format!("G1 Z{z:.3}"));
+        lines.push("G1 X100 Y50".into());
+        lines.push("G1 X100 Y50 E0.5".into());
+        lines.push("G1 X110 Y50 E0.5".into());
+        if i == 2 {
+            // 同层后段切到墙耗材 PETG（白色）。
+            lines.push("T0".into());
+        }
+    }
+    lines.join("\n") + "\n"
 }
 
 #[test]
@@ -727,6 +957,95 @@ fn cross_random_start_is_deterministic_and_varies_sides() {
         entries.len() >= 2,
         "随机起点应在四向间变化，而不是固定南侧：{entries:?}"
     );
+    // 回塔落点不再固定南中：按塔自身四向，落点取下一片打印点（塔片起笔臂）的
+    // 相邻两侧之一并交替随机，既不相等于打印点也不在正对面。
+    let mut pts = Vec::new();
+    for b in &blocks_a {
+        for l in b {
+            let t = l.trim();
+            if t.starts_with("G1 ") {
+                let (x, y, _, _) = parse_tokens(t);
+                if let (Some(x), Some(y)) = (x, y) {
+                    pts.push((x, y));
+                }
+            }
+        }
+    }
+    let center_x = (pts.iter().map(|p| p.0).fold(f64::INFINITY, f64::min)
+        + pts.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max))
+        / 2.0;
+    let center_y = (pts.iter().map(|p| p.1).fold(f64::INFINITY, f64::min)
+        + pts.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max))
+        / 2.0;
+    let arm_rotation = |x: f64, y: f64| -> Option<u8> {
+        let dx = x - center_x;
+        let dy = y - center_y;
+        if dx.abs() < 1.0 && dy.abs() < 1.0 {
+            return None;
+        }
+        if dx.abs() > dy.abs() {
+            Some(if dx > 0.0 { 1 } else { 3 })
+        } else {
+            Some(if dy > 0.0 { 2 } else { 0 })
+        }
+    };
+    let mut landings: Vec<(f64, f64)> = Vec::new();
+    let mut pairs = 0usize;
+    for (i, l) in first.iter().enumerate() {
+        if !l.contains(";Prepare for next tower") {
+            continue;
+        }
+        let landing = first[i + 1..]
+            .iter()
+            .take_while(|w| w.trim() != ";Tower_Layer_Gcode")
+            .find_map(|w| {
+                let t = w.trim();
+                if t.starts_with("G1 ") && t.contains('X') && t.contains('Y')
+                    && !t.contains('E') && !t.contains('Z')
+                {
+                    let (x, y, _, _) = parse_tokens(t);
+                    Some((x.unwrap(), y.unwrap()))
+                } else {
+                    None
+                }
+            });
+        let entry = first[i + 1..]
+            .iter()
+            .skip_while(|w| w.trim() != ";Tower_Layer_Gcode")
+            .skip(1)
+            .find_map(|w| {
+                let t = w.trim();
+                if t.starts_with("G1 ") && t.contains('X') && t.contains('Y')
+                    && !t.contains('E') && !t.contains('Z')
+                {
+                    let (x, y, _, _) = parse_tokens(t);
+                    Some((x.unwrap(), y.unwrap()))
+                } else {
+                    None
+                }
+            });
+        let (lx, ly) = landing.expect("Prepare 后应有落笔定位");
+        let (ex, ey) = entry.expect("下一片塔片应有起笔定位");
+        let lrot = arm_rotation(lx, ly).expect("落点应位于塔的一条臂上");
+        let erot = arm_rotation(ex, ey).expect("打印点应位于塔的一条臂上");
+        let delta = (lrot + 4 - erot) % 4;
+        assert!(
+            delta == 1 || delta == 3,
+            "落点应位于打印点相邻侧（不相等于/不相对）：landing_rot={lrot} print_rot={erot} landing=({lx},{ly}) entry=({ex},{ey})"
+        );
+        assert!(
+            (lx - ex).abs() > 1.0 || (ly - ey).abs() > 1.0,
+            "落点不应与打印点重合：landing=({lx},{ly}) entry=({ex},{ey})"
+        );
+        landings.push((lx, ly));
+        pairs += 1;
+    }
+    assert!(pairs >= 2, "应有多次回塔落笔配对");
+    let unique: std::collections::BTreeSet<(i64, i64)> = landings
+        .iter()
+        .map(|(x, y)| ((x * 1000.0).round() as i64, (y * 1000.0).round() as i64))
+        .collect();
+    assert!(unique.len() >= 2, "相邻两侧应交替随机落笔：{landings:?}");
 }
 
 #[test]

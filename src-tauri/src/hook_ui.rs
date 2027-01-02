@@ -78,6 +78,19 @@ pub type QuestionDto = QuestionPayload;
 /// 结论长什么样。
 pub type FinishedDto = FinishedPayload;
 
+/// 失败/停止原因在界面进程按当前语言重渲（钩子进程与界面进程可能语言状态不同）。
+fn localize_finished(mut finished: FinishedPayload) -> FinishedPayload {
+    if let Some(key) = finished.reason_key.clone() {
+        let params = finished.reason_params.clone();
+        let refs: Vec<(&str, &str)> = params
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        finished.message = ::postprocess::diag::messages::text(&key, &refs);
+    }
+    finished
+}
+
 /// **这一趟的整份状态**（开场 / 事实 / 进度 / 那一问 / 结论）——
 /// [`HookView::replay_run`] 照这一份重推；给它一个名字，免得那一串
 /// `Option<…>` 到处长出来（clippy 也不会再说类型太绕）。
@@ -453,13 +466,13 @@ impl HookView {
             .and_then(|root| hook_ipc::load_finished_receipt(root));
         if let Some(finished) = from_disk {
             tracing::info!("钩子断连但盘上有终态凭据：补发这一趟的结论");
-            return Some(finished);
+            return Some(localize_finished(finished));
         }
         tracing::warn!("钩子断连且没有终态凭据：合成一条诚实终态，不让界面卡在进度屏");
         Some(FinishedPayload {
             ok: false,
             cancelled: true,
-            message: "这一趟已结束，未收到结论（详见报告页）".to_owned(),
+            message: ::postprocess::diag::messages::text("ui.hook_ui.ended_no_result", &[]),
             stage,
             exit_code: 1,
             ..FinishedPayload::default()
@@ -573,6 +586,9 @@ impl HookView {
                 });
             }
             FromHook::Finished(finished) => {
+                /* 钩子是切片器拉起的另一进程；界面语言以常驻界面这一侧为准，
+                 * 带原因键的结论在这里按当前语言重说一遍。 */
+                let finished = Box::new(localize_finished(*finished));
                 tracing::info!(
                     exit_code = finished.exit_code,
                     ok = finished.ok,
@@ -1079,6 +1095,8 @@ impl HookView {
                 ★ 码仍然给：排查时照着它能在日志里认出"是重置收的场"。 */
                 message: ::postprocess::diag::messages::text("ui.hook_ui.notify.reset", &[]),
                 code: Some("W_SYS_RESET_001".to_owned()),
+                reason_key: None,
+                reason_params: Vec::new(),
                 stage: None,
                 exit_code: 0,
                 elapsed_ms: 0,
@@ -1514,6 +1532,8 @@ mod tests {
             cancelled: false,
             message: "模型超出打印边界".to_owned(),
             code: Some("E_GCODE_BOUNDARY_001".to_owned()),
+            reason_key: None,
+            reason_params: Vec::new(),
             stage: Some("parse".to_owned()),
             exit_code: 1,
             elapsed_ms: 42,

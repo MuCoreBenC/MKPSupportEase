@@ -33,6 +33,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import s from './TipLayer.module.css'
 
@@ -357,7 +358,8 @@ export default function TipLayer() {
 
   if (shown === null) return null
 
-  return (
+  /* portal 到 body：后处理弹窗等层会创建自己的层叠上下文，气泡挂在壳内可能被压在下面 */
+  return createPortal(
     <div
       ref={boxRef}
       className={s.tip}
@@ -365,6 +367,7 @@ export default function TipLayer() {
       role="tooltip"
     >
       {shown.text}
-    </div>
+    </div>,
+    document.body,
   )
 }

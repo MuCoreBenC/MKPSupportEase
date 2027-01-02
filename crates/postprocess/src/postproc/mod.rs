@@ -19,6 +19,7 @@ pub mod calibration;
 pub mod cancel;
 pub mod compact_tower;
 pub mod disk;
+pub mod filament_usage;
 pub mod geom;
 pub mod head_facts;
 pub mod machine_dims;

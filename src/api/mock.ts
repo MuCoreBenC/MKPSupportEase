@@ -648,7 +648,7 @@ function devPostProcessRun(raw?: string): PostProcessRun | null {
         elapsedMs: 11_840,
         output: null,
         warnings: [],
-        result: { penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70 },
+        result: { penX: -1, penY: 18.6, penZ: 3.8, glueSpeed: 70, filamentTotalGrams: 12.61 },
       },
     }
   }

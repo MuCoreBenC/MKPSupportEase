@@ -20,16 +20,10 @@
 
 use crate::gcode::coord::parse_xyze;
 use crate::gcode::parser::is_feature_line;
+use crate::postproc::filament_usage::e_mm_to_grams;
 
 /// 切片器给擦料塔块写的 feature 名（逐字，别改）。
 const PRIME_TOWER_FEATURE: &str = "Prime tower";
-
-/// 线材截面积（mm²）：π × (1.75/2)²。
-const FILAMENT_AREA_MM2: f64 = 2.4053;
-
-/// 线材密度（g/cm³）。与切片器面板的口径一致：PETG/PLA 都按 1.24 估，
-/// 实测 214017 的 E 总量反算 40.5g、切片器面板 40.82g。
-const FILAMENT_DENSITY_G_PER_CM3: f64 = 1.24;
 
 /// 官方擦料塔的包围盒（俯视矩形，单位 mm）。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -164,7 +158,7 @@ pub fn scan(content: &[String]) -> SlicerTowerFacts {
     if z_max.is_finite() && z_min.is_finite() {
         facts.height = z_max - z_min;
     }
-    facts.filament_grams = e_total * FILAMENT_AREA_MM2 * FILAMENT_DENSITY_G_PER_CM3 / 1000.0;
+    facts.filament_grams = e_mm_to_grams(e_total);
     facts
 }
 
@@ -216,7 +210,7 @@ mod tests {
         );
         // 只有四条塔身线进账，吐料那两条不计
         let expect_e = 4.0;
-        assert!((f.filament_grams - expect_e * FILAMENT_AREA_MM2 * 1.24 / 1000.0).abs() < 1e-9);
+        assert!((f.filament_grams - e_mm_to_grams(expect_e)).abs() < 1e-9);
         assert_eq!(f.height, 0.0, "单层塔没有高度");
     }
 

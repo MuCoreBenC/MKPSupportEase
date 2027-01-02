@@ -149,6 +149,9 @@ pub struct ReportDetail {
     pub actions: Option<serde_json::Value>,
     /// 切片工艺组（`detail.slicer`）。
     pub slicer: Option<serde_json::Value>,
+    /// 耗材用量（`detail.filament`）：切片器头部总耗材 + 本次 MKP 擦料塔挤出。
+    /// 旧记录 / 失败记录 / 头部没有耗材行 ⇒ `null` ⇒ 结论里不摆「总耗材」那一行。
+    pub filament: Option<serde_json::Value>,
     /// 管线各步计时（`pipeline`：id / elapsedMs / message / status / phases）
     pub pipeline: Vec<serde_json::Value>,
     /// 进度事件间隔 / 长等待摘要（`progressTiming`；旧记录没有 ⇒ `None`）
@@ -734,6 +737,7 @@ fn detail_of(
         calibration: detail.and_then(|d| d.get("calibration")).cloned(),
         actions: detail.and_then(|d| d.get("actions")).cloned(),
         slicer: detail.and_then(|d| d.get("slicer")).cloned(),
+        filament: detail.and_then(|d| d.get("filament")).cloned(),
         snapshot: detail.and_then(|d| d.get("snapshot")).cloned(),
         debug: detail.and_then(|d| d.get("debug")).cloned(),
         z_clamp: detail.and_then(|d| d.get("zClamp")).cloned(),
@@ -1792,7 +1796,8 @@ mod tests {
                     "profileId": "zoffset-ext",
                     "mode": "ZOffset"
                 },
-                "slicer": {"machinePresetName": "Bambu Lab A1 mini 0.4 nozzle"}
+                "slicer": {"machinePresetName": "Bambu Lab A1 mini 0.4 nozzle"},
+                "filament": {"slicerGrams": 2.25, "towerGrams": 1.21, "totalGrams": 3.46}
             }
         });
         let d = detail_of(summary.clone(), &meta, None);
@@ -1803,6 +1808,9 @@ mod tests {
             d.slicer.unwrap()["machinePresetName"],
             "Bambu Lab A1 mini 0.4 nozzle"
         );
+        let filament = d.filament.expect("耗材用量要透传");
+        assert_eq!(filament["totalGrams"], 3.46);
+        assert_eq!(filament["towerGrams"], 1.21);
         let diag = d.diagnostics.expect("涂胶诊断摘要要透传");
         assert_eq!(diag["status"], "ok");
         assert_eq!(diag["blocks"], 3);
@@ -1820,6 +1828,7 @@ mod tests {
         let old = serde_json::json!({"detail": {"stats": {}}});
         let d = detail_of(summary, &old, None);
         assert!(d.glue.is_none() && d.tower.is_none() && d.slicer.is_none());
+        assert!(d.filament.is_none(), "旧记录没有 detail.filament");
         assert!(d.diagnostics.is_none(), "旧记录没有 diagnostics 摘要");
         assert!(d.calibration.is_none(), "普通模型 / 旧记录没有这一格");
         assert!(d.estimated_print_seconds.is_none());

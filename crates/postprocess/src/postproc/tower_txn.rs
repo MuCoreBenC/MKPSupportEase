@@ -123,6 +123,34 @@ pub struct TowerTxnOutcome {
     pub record: Option<TowerTxnRecord>,
     /// 压缩事务这一趟算好的模型俯视几何；报告页直接复用，不再二次扫描。
     pub model_footprint: Option<ModelFootprint>,
+    /// 这一阶段里等用户作答（挪塔/压缩询问）的毫秒数；没问过就是 0。
+    pub wait_ms: u64,
+}
+
+/// 包装真实问答回调并计下等待墙钟时间（报告「避让检查」要拆处理/等待）。
+struct TimedAsk<'a> {
+    inner: &'a mut dyn TowerTxnAsk,
+    wait_ms: std::rc::Rc<std::cell::Cell<u64>>,
+}
+
+impl TowerTxnAsk for TimedAsk<'_> {
+    fn ask(
+        &mut self,
+        record: &TowerTxnRecord,
+        candidate: Option<[f64; 2]>,
+        current: [f64; 2],
+        tower_height: f64,
+    ) -> TowerTxnAskOutcome {
+        let started = std::time::Instant::now();
+        let outcome = self.inner.ask(record, candidate, current, tower_height);
+        let spent = started.elapsed().as_millis() as u64;
+        self.wait_ms.set(self.wait_ms.get().saturating_add(spent));
+        outcome
+    }
+
+    fn verified(&mut self, after: Option<&TowerTxnRecord>) {
+        self.inner.verified(after);
+    }
 }
 
 /// 把同一份真实模型几何灌进事实（与报告 `modelMap` 同源）。
@@ -323,6 +351,27 @@ pub fn execute(
     ask: Option<&mut dyn TowerTxnAsk>,
     cancel: &CancelToken,
 ) -> Result<TowerTxnOutcome, PostprocError> {
+    let wait_ms = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    let mut timed = ask.map(|inner| TimedAsk {
+        inner,
+        wait_ms: std::rc::Rc::clone(&wait_ms),
+    });
+    let ask = timed
+        .as_mut()
+        .map(|t| t as &mut dyn TowerTxnAsk);
+    execute_impl(content, pass1_lines, ir, ask, cancel).map(|mut out| {
+        out.wait_ms = wait_ms.get();
+        out
+    })
+}
+
+fn execute_impl(
+    content: &[String],
+    pass1_lines: &mut Vec<String>,
+    ir: &mut Ir,
+    ask: Option<&mut dyn TowerTxnAsk>,
+    cancel: &CancelToken,
+) -> Result<TowerTxnOutcome, PostprocError> {
     if ir.tower.no_sparse_layers {
         match compact_gate(pass1_lines.as_slice(), ir) {
             CompactGate::Skip(reason) => {
@@ -336,6 +385,7 @@ pub fn execute(
                     schedule: None,
                     record: Some(rec),
                     model_footprint: None,
+                    wait_ms: 0,
                 });
             }
             CompactGate::Ok => {}
@@ -347,6 +397,7 @@ pub fn execute(
                 schedule: None,
                 record: Some(rec),
                 model_footprint: None,
+                wait_ms: 0,
             });
         }
         return execute_compact(content, pass1_lines, ir, schedule, ask, cancel);
@@ -356,6 +407,7 @@ pub fn execute(
         schedule: None,
         record: legacy.record,
         model_footprint: None,
+        wait_ms: 0,
     })
 }
 
@@ -391,6 +443,7 @@ fn execute_compact(
             schedule: Some(schedule),
             record: Some(record),
             model_footprint: Some(foot),
+            wait_ms: 0,
         });
     }
 
@@ -561,6 +614,7 @@ fn execute_compact(
                     schedule: Some(schedule),
                     record: Some(record),
                     model_footprint: Some(foot),
+                    wait_ms: 0,
                 });
             }
 
@@ -893,6 +947,37 @@ mod tests {
         assert_eq!(
             back.relocation.and_then(|r| r.candidate),
             Some([25.5, 48.6])
+        );
+    }
+
+    #[test]
+    fn timed_ask_accumulates_wait_ms_for_collision_question() {
+        struct SlowAsk;
+        impl TowerTxnAsk for SlowAsk {
+            fn ask(
+                &mut self,
+                _record: &TowerTxnRecord,
+                _candidate: Option<[f64; 2]>,
+                _current: [f64; 2],
+                _tower_height: f64,
+            ) -> TowerTxnAskOutcome {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                TowerTxnAskOutcome::Declined
+            }
+        }
+        let wait = std::rc::Rc::new(std::cell::Cell::new(0u64));
+        let mut inner = SlowAsk;
+        let mut timed = TimedAsk {
+            inner: &mut inner,
+            wait_ms: std::rc::Rc::clone(&wait),
+        };
+        let record = TowerTxnRecord::default();
+        let _ = timed.ask(&record, None, [0.0, 0.0], 10.0);
+        let _ = timed.ask(&record, None, [0.0, 0.0], 10.0);
+        assert!(
+            wait.get() >= 40,
+            "两次等待要累计，实际 {} ms",
+            wait.get()
         );
     }
 }

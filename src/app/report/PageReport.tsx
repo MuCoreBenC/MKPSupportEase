@@ -111,6 +111,7 @@ import type {
   ReportPipelineStep,
   ReportExportPlan,
   ReportGlueFacts,
+  ReportFilamentFacts,
   ReportDiagnosticsFacts,
   ReportIroningFacts,
   ReportCalibrationFacts,
@@ -552,13 +553,6 @@ const GROUP_SHAPES: Record<string, ReactNode> = {
       <path d="M11.5 8.5l4 3.5-4 3.5" />
     </>
   ),
-  /* 参数快照（2026-10-21）：一摞横线（一份清单）—— "当时那一份的全部参数" */
-  snapshot: (
-    <>
-      <path d="M5 5h14M5 10h14M5 15h10" />
-      <circle cx="18" cy="18" r="3" />
-    </>
-  ),
   /* 切片文件（底部那份可拖进 BBS 的清单）：两张叠起来的文件纸 */
   deliverables: (
     <>
@@ -670,6 +664,11 @@ interface Group {
    * 「涂胶与熨烫」）默认收起，点组头展开；换记录时自动恢复默认。
    */
   defaultCollapsed?: boolean
+  /**
+   * 组正文末尾补的一行（2026-12-27）：并入现有组的次级入口（如「查看这次的参数」）
+   * 挂在这里，不另起一整个组 / 页签。
+   */
+  tail?: ReactNode
 }
 
 /**
@@ -877,6 +876,18 @@ function glueGroup(
           }`,
     ],
   ]
+  if (glue.contactRegionOnly !== undefined) {
+    cells.push([
+      tr('report.glue.contactOnly'),
+      tr(glue.contactRegionOnly ? 'report.actions.yes' : 'report.actions.no'),
+    ])
+  }
+  if (glue.useIroningPath !== undefined) {
+    cells.push([
+      tr('report.glue.ironingPath'),
+      tr(glue.useIroningPath ? 'report.actions.yes' : 'report.actions.no'),
+    ])
+  }
   if (!hasAnyValue(cells)) return null
   const sum = [
     glue.primeTriggerLayers === undefined
@@ -909,6 +920,7 @@ function ironingGroup(
   threshold: number | undefined,
   diag: ReportDiagnosticsFacts | null | undefined,
   slicer: ReportSlicerFacts | null | undefined,
+  glue?: ReportGlueFacts | null,
 ): Group | null {
   const hasIroningData =
     f.blocks !== undefined ||
@@ -925,9 +937,23 @@ function ironingGroup(
     (slicer.slicerIroningEnabled !== undefined || slicer.ironingMode !== undefined)
   const slicerOff =
     slicer?.slicerIroningEnabled === false || slicer?.ironingMode === 'off'
-  if (!hasDiag && !slicerKnown && !hasIroningData) return null
+  const hasGlueToggles =
+    glue?.contactRegionOnly !== undefined || glue?.useIroningPath !== undefined
+  if (!hasDiag && !slicerKnown && !hasIroningData && !hasGlueToggles) return null
   const cells: [string, string][] = []
   const sumParts: string[] = []
+  if (glue?.contactRegionOnly !== undefined) {
+    cells.push([
+      tr('report.ironing.contactOnly'),
+      tr(glue.contactRegionOnly ? 'report.actions.yes' : 'report.actions.no'),
+    ])
+  }
+  if (glue?.useIroningPath !== undefined) {
+    cells.push([
+      tr('report.ironing.useIroningPath'),
+      tr(glue.useIroningPath ? 'report.actions.yes' : 'report.actions.no'),
+    ])
+  }
   /* 涂胶高度判定诊断摘要（`_meta.json` diagnostics）：只摆状态与总数，完整过程在 `_diag.json` */
   if (hasDiag) {
     const statusText =
@@ -1021,7 +1047,11 @@ function ironingGroup(
  * ★ 校准件那一趟不摆这一组 —— 判据在 `showsTowerGroup`，那一趟的板子图让给结论里的
  *   校准件位置图。
  */
-function towerGroup(tr: Tr, tower: ReportTowerFacts): Group | null {
+function towerGroup(
+  tr: Tr,
+  tower: ReportTowerFacts,
+  filament?: ReportFilamentFacts | null,
+): Group | null {
   const cells: [string, string][] = [
     [
       tr('report.tower.layersHeight'),
@@ -1051,7 +1081,39 @@ function towerGroup(tr: Tr, tower: ReportTowerFacts): Group | null {
         ? '—'
         : `${numCell(tower.towerTravelSpeed, ' mm/s')} · ${tower.fastTowerMode ?? '—'}`,
     ],
+    [
+      tr('report.tower.mkpFilament'),
+      filament?.towerGrams === undefined || !Number.isFinite(filament.towerGrams)
+        ? '—'
+        : `${fmtNum(filament.towerGrams)} g`,
+    ],
   ]
+  if (tower.towerStyle !== undefined) {
+    cells.push([
+      tr('report.tower.style'),
+      tower.towerStyle === 'slicer'
+        ? tr('postproc.tower.styleSlicer')
+        : tr('postproc.tower.styleCross'),
+    ])
+  }
+  if (tower.towerCrossRandomStart !== undefined) {
+    cells.push([
+      tr('report.tower.crossRandomStart'),
+      tr(tower.towerCrossRandomStart ? 'report.actions.yes' : 'report.actions.no'),
+    ])
+  }
+  if (tower.towerWipeEnabled !== undefined) {
+    cells.push([
+      tr('report.tower.wipeEnabled'),
+      tr(tower.towerWipeEnabled ? 'report.actions.yes' : 'report.actions.no'),
+    ])
+  }
+  if (tower.towerSpeedRamp !== undefined) {
+    cells.push([
+      tr('report.tower.speedRamp'),
+      tr(tower.towerSpeedRamp ? 'report.actions.yes' : 'report.actions.no'),
+    ])
+  }
   /*
    * 切片软件自己的擦料塔：开关 / 层数 / 高度 / 耗材 / 位置。
    * `slicerTower` 缺（老记录）⇒ 只留 MKP 那一节；`enabled=false` 时也只显示「关」，
@@ -1319,12 +1381,38 @@ function buildGroups(
   onWriteDebug?: (d: ReportDebugFacts) => void,
   onRevealPath?: (role: ReportFilePathRole) => void,
   filesPlan?: ReportExportPlan | null,
+  onOpenSnapshot?: () => void,
 ): Group[] {
   detail = adaptReportDetail(detail)
   const st = detail.summary
   const stats = detail.stats ?? {}
   const groups: Group[] = []
   const okText = () => tr(st.ok ? 'report.row.ok' : 'report.row.bad')
+  /* 旧记录没有新加的事实字段，但参数快照已经存了当时预设值：结论/擦料塔就用它兜底 */
+  const snapshotParams = detail.snapshot?.params ?? {}
+  const snapshotBool = (key: string): boolean | undefined => {
+    const v = (snapshotParams[key] ?? '').trim().toLowerCase()
+    if (v === 'true' || v === 'on') return true
+    if (v === 'false' || v === 'off') return false
+    return undefined
+  }
+  const snapshotStyle = (): string | undefined => {
+    const v = (snapshotParams['wiping.tower_style'] ?? '').trim().toLowerCase()
+    if (v === 'slicer') return 'slicer'
+    if (v === 'cross') return 'cross'
+    return undefined
+  }
+  const glueDerived: ReportGlueFacts | null | undefined =
+    detail.glue != null
+      ? {
+          ...detail.glue,
+          contactRegionOnly:
+            detail.glue.contactRegionOnly ??
+            snapshotBool('wiping.glue_contact_region_only'),
+          useIroningPath:
+            detail.glue.useIroningPath ?? snapshotBool('wiping.use_ironing_path'),
+        }
+      : detail.glue
 
   /* 结论：一眼的答案 */
   const resultCells: [string, string][] = [
@@ -1406,6 +1494,67 @@ function buildGroups(
       `${tr('postproc.material.filament')} ${slot.slot} ${slot.profileName || slot.materialType}`,
     )].join('\n')
     resultCells.push([tr('report.cell.material'), text])
+  }
+  /* 总耗材：切片器头部总耗材 + 本次 MKP 擦料塔挤出。旧记录 / 头部没有耗材行 ⇒ 不摆 */
+  const filamentTotal = detail.filament?.totalGrams
+  if (filamentTotal !== undefined && Number.isFinite(filamentTotal)) {
+    const mkpTowerGrams = detail.filament?.towerGrams
+    const slicerTower = detail.tower?.slicerTower
+    const slicerTowerGrams = slicerTower?.filamentGrams
+    const lines = [`${fmtNum(filamentTotal)} g`]
+    if (mkpTowerGrams !== undefined && Number.isFinite(mkpTowerGrams)) {
+      lines.push(tr('report.cell.filamentTower', { g: fmtNum(mkpTowerGrams) }))
+    }
+    if (
+      slicerTowerGrams !== undefined &&
+      Number.isFinite(slicerTowerGrams) &&
+      (slicerTower?.enabled === true || slicerTowerGrams > 0)
+    ) {
+      lines.push(tr('report.cell.filamentSlicerTower', { g: fmtNum(slicerTowerGrams) }))
+    }
+    resultCells.push([tr('report.cell.filamentTotal'), lines.join('\n')])
+  }
+  /* 最近新增的关键工艺开关，在结论里一眼看到（旧记录缺字段用参数快照兜底，都没有就不多摆） */
+  const towerStyle = detail.tower?.towerStyle ?? snapshotStyle()
+  if (towerStyle !== undefined && towerStyle !== '') {
+    resultCells.push([
+      tr('report.cell.towerStyle'),
+      towerStyle === 'slicer'
+        ? tr('postproc.tower.styleSlicer')
+        : tr('postproc.tower.styleCross'),
+    ])
+  }
+  const contactRegionOnly = glueDerived?.contactRegionOnly
+  if (contactRegionOnly !== undefined) {
+    resultCells.push([
+      tr('report.cell.glueContactOnly'),
+      tr(contactRegionOnly ? 'report.actions.yes' : 'report.actions.no'),
+    ])
+  }
+  const useIroningPath = glueDerived?.useIroningPath
+  if (useIroningPath !== undefined) {
+    resultCells.push([
+      tr('report.cell.glueIroningPath'),
+      tr(useIroningPath ? 'report.actions.yes' : 'report.actions.no'),
+    ])
+  }
+  const ironingMode =
+    detail.slicer?.ironingMode ?? (snapshotParams['wiping.ironing_mode'] ?? '')
+  if (ironingMode !== undefined && ironingMode !== '') {
+    const modeText =
+      ironingMode === 'off'
+        ? tr('field.switch.off')
+        : ironingMode === 'on'
+          ? tr('field.switch.on')
+          : ironingMode === 'auto'
+            ? tr('report.value.auto')
+            : ironingMode
+    const threshold = detail.slicer?.ironingThreshold
+    const withThreshold =
+      threshold !== undefined && Number.isFinite(threshold)
+        ? `${modeText} · ${tr('report.slicer.threshold', { v: fmtNum(threshold) })}`
+        : modeText
+    resultCells.push([tr('report.cell.ironingMode'), withThreshold])
   }
   if (st.error !== null) resultCells.push([tr('report.cell.reason'), st.error])
   groups.push({
@@ -1521,8 +1670,8 @@ function buildGroups(
   }
 
   /* 涂胶 / 擦料塔 / 切片工艺：旧记录没有这些分包 ⇒ 整组不摆（不编占位值） */
-  if (detail.glue !== undefined && detail.glue !== null) {
-    const g = glueGroup(tr, detail.glue, detail.previousOffsets ?? null)
+  if (glueDerived !== undefined && glueDerived !== null) {
+    const g = glueGroup(tr, glueDerived, detail.previousOffsets ?? null)
     if (g !== null) groups.push(g)
   }
   /* 支撑面熨烫：判据的事后事实（块 / 剔除 / 最大一块 / 路径层数）；涂胶诊断摘要也并在这组里。
@@ -1538,6 +1687,7 @@ function buildGroups(
       detail.slicer?.ironingThreshold,
       detail.diagnostics,
       detail.slicer,
+      glueDerived ?? null,
     )
     if (g !== null) groups.push(g)
   }
@@ -1546,7 +1696,18 @@ function buildGroups(
    * 那一趟没有塔，板子图让给「结论」里的校准件位置图。
    */
   if (showsTowerGroup(detail) && detail.tower != null) {
-    const g = towerGroup(tr, detail.tower)
+    const towerForGroup: ReportTowerFacts = {
+      ...detail.tower,
+      towerStyle: detail.tower.towerStyle ?? snapshotStyle(),
+      towerCrossRandomStart:
+        detail.tower.towerCrossRandomStart ??
+        snapshotBool('wiping.tower_cross_random_start'),
+      towerWipeEnabled:
+        detail.tower.towerWipeEnabled ?? snapshotBool('wiping.tower_wipe_enabled'),
+      towerSpeedRamp:
+        detail.tower.towerSpeedRamp ?? snapshotBool('wiping.tower_speed_ramp'),
+    }
+    const g = towerGroup(tr, towerForGroup, detail.filament ?? null)
     if (g !== null) groups.push(g)
   }
   if (detail.slicer !== undefined && detail.slicer !== null) {
@@ -1940,21 +2101,6 @@ function buildGroups(
   groups.push(filesGroup)
 
   /*
-   * **参数快照**（2026-10-21）：切片那一刻的两份原文 —— 预设 TOML 读到的全量参数
-   * 与 IR 终态。放在最后、默认收起（面板里一级分区点开才铺）：它回答的是
-   * "当时那一盘到底用的是哪些值、程序认成了什么"，不是一眼要看的结论。
-   */
-  if (detail.snapshot != null) {
-    const n = Object.keys(detail.snapshot.params).length
-    groups.push({
-      id: 'snapshot',
-      title: tr('report.g.snapshot'),
-      sum: n === 0 ? tr('report.snapshot.sumEmpty') : tr('report.snapshot.sum', { n }),
-      cells: [],
-    })
-  }
-
-  /*
    * **切片文件**（报告详情最后一个分组）：原始与处理后两份 gcode，按住能拖进 BBS，
    * 也带复制路径 / 定位 —— 不用再点开导出框。
    * 摘要数的是这两份里**真在盘上**的份数；计划还没读到就空着（不编数字）。
@@ -1972,10 +2118,22 @@ function buildGroups(
     cells: [],
   })
 
+  /*
+   * 当时用的参数不再单列一组 / 一个页签，并进本来就摆预设参数的那一组末尾，
+   * 只留一行点开只读参数页的文字（作者 2026-12-27：不要按钮、不要原始 JSON）。
+   * 优先挂「切片工艺」（机器预设 / 工艺预设那一组），没有就退回「本次后处理」。
+   */
+  if (detail.snapshot != null && onOpenSnapshot !== undefined) {
+    const host = groups.find((g) => g.id === 'slicer') ?? groups.find((g) => g.id === 'actions')
+    if (host !== undefined) {
+      host.tail = <SnapshotTail snap={detail.snapshot} onOpen={onOpenSnapshot} />
+    }
+  }
+
   return groups
 }
 
-/* ---------- 参数快照（2026-10-21） ---------- */
+/* ---------- 参数快照（并入「切片工艺」组末尾的一行） ---------- */
 
 /** IR 的 JSON 里取一个对象（不是对象就给空表，绝不抛） */
 function objOf(v: unknown): Record<string, unknown> {
@@ -1988,17 +2146,15 @@ function numOf(v: unknown): number | null {
 }
 
 /**
- * **参数快照**那一段（2026-12-06 改版）：只留一个「查看参数」入口 + 原始 JSON。
- *
- * 作者：「复用修改参数的模态框显示，只是不能切换编辑模式，只能看」——
- * 卡片那一套搬进 `SnapshotParamsModal`，这里不再铺内联列表。缺项红字照旧摆在
- * 外面：它是"这一盘有几项退回了默认值"的警告，一眼就要看到，不能藏进框里。
+ * 当时用的参数：并进「切片工艺」组末尾的一行文字，点开 `SnapshotParamsModal`
+ * 看那一盘预设 TOML 的全量参数（只读）。缺项红字照旧摆在外面：它是"这一盘有几项
+ * 退回了默认值"的警告，一眼就要看到，不能藏进框里。
  */
-function SnapshotSection({ snap, onOpen }: { snap: ReportSnapshot; onOpen: () => void }) {
+function SnapshotTail({ snap, onOpen }: { snap: ReportSnapshot; onOpen: () => void }) {
   const tr = useT()
   const hasParams = Object.keys(snap.params).length > 0
   return (
-    <div className={s.snap}>
+    <div className={s.snapTail}>
       {snap.missing !== undefined && snap.missing.length > 0 && (
         <p className={s.snapBad} role="alert">
           {tr('report.snapshot.missing', { n: snap.missing.length })}
@@ -2006,14 +2162,11 @@ function SnapshotSection({ snap, onOpen }: { snap: ReportSnapshot; onOpen: () =>
         </p>
       )}
       {hasParams && (
-        <button type="button" className={s.snapOpen} onClick={onOpen}>
+        <button type="button" className={s.snapLine} onClick={onOpen}>
           {tr('report.snapshot.open')}
+          <Icon name="chevronDown" size={12} />
         </button>
       )}
-      <details className={s.snapIr}>
-        <summary>{tr('report.snapshot.irTitle')}</summary>
-        <pre className={s.snapJson}>{JSON.stringify(snap.ir, null, 2)}</pre>
-      </details>
     </div>
   )
 }
@@ -2757,6 +2910,7 @@ export default function PageReport({
         (d) => setWriteBack({ machine: detail.summary.machineType, facts: d }),
         onRevealPath,
         deliverablesPlan,
+        () => setSnapshotOpen(true),
       )
   /* 内核那一行（标题下）：写记录那一刻定格，缺格就少说一格，全缺不摆 */
   const kernelText = detail === null ? null : kernelTextOf(tr, detail.kernel)
@@ -3241,7 +3395,18 @@ export default function PageReport({
                                     <span className={s.stepHead}>
                                       <b>{stepName(tr, step.id, i)}</b>
                                       <span className={s.stepMs}>
-                                        {elapsedText(tr, step.elapsedMs ?? null)}
+                                        {step.waitMs !== undefined
+                                          ? tr('report.step.processWait', {
+                                              process: elapsedText(
+                                                tr,
+                                                Math.max(
+                                                  0,
+                                                  (step.elapsedMs ?? 0) - step.waitMs,
+                                                ),
+                                              ),
+                                              wait: elapsedText(tr, step.waitMs),
+                                            })
+                                          : elapsedText(tr, step.elapsedMs ?? null)}
                                       </span>
                                       {/* 失败 / 取消的记录：最后停在的那一步给个记号
                                           （status 由钩子写侧给；旧记录没有就不摆） */}
@@ -3295,14 +3460,6 @@ export default function PageReport({
                                   from={reportDetail!.relocation!.from}
                                   to={reportDetail!.relocation!.to ?? null}
                                   machineType={detail.summary.machineType}
-                                />
-                              ) : null
-                            ) : g.id === 'snapshot' ? (
-                              /* 参数快照（2026-12-06）：只留「查看参数」入口，卡片那套在只读弹框里 */
-                              detail.snapshot != null ? (
-                                <SnapshotSection
-                                  snap={detail.snapshot}
-                                  onOpen={() => setSnapshotOpen(true)}
                                 />
                               ) : null
                             ) : g.id === 'deliverables' ? (
@@ -3364,8 +3521,9 @@ export default function PageReport({
                                             <dt>{k}</dt>
                                             <dd
                                               className={
-                                                k === tr('report.cell.material')
-                                                  ? s.materialCell
+                                                k === tr('report.cell.material') ||
+                                                k === tr('report.cell.filamentTotal')
+                                                  ? s.prelineCell
                                                   : k === tr('report.cell.invoke') ||
                                                       k === tr('report.cell.code')
                                                     ? s.mono
@@ -3499,6 +3657,7 @@ export default function PageReport({
                                       />
                                     </div>
                                   )}
+                                {g.tail}
                               </>
                             )}
                           </div>

@@ -400,6 +400,21 @@ text_zh_tw = "這次切片用了 {count} 盤耗材：{materials}。支撐/筏層
 text_ja = "今回の印刷では {count} 本の耗材を使用します：{materials}。サポート/ラフト界面はモデル本体と同じ耗材を使用してください。続けますか、停止しますか？"
 params = ["count", "materials"]
 
+["hook.tower_style_question"]
+code = "Q_TOWER_STYLE_001"
+text = "检测到这次切片使用了多种不同耗材：{materials}。当前擦料塔是十字式，建议改成切片器式塔，避免不同耗材在塔上粘接不牢。继续还是停下？"
+text_en = "This print uses multiple different filaments: {materials}. The wipe tower is set to Cross style; switching to Slicer style is recommended so different filaments bond reliably. Continue or stop?"
+text_zh_tw = "偵測到這次切片使用了多種不同耗材：{materials}。目前擦料塔是十字式，建議改成切片器式塔，避免不同耗材在塔上黏接不牢。繼續還是停下？"
+text_ja = "この印刷では複数の異なる耗材（{materials}）が使われています。ワイプタワーが十字方式になっているため、異材同士の接着不良を避けるにはスライサー方式への変更をおすすめします。続けますか、停止しますか？"
+params = ["materials"]
+
+["hook.tower_style_stopped"]
+code = "W_TOWER_STYLE_STOPPED_001"
+text = "已停下（多耗材擦料塔样式提醒）—— 原文件没有被改动，详情见这一屏的说明"
+text_en = "Stopped (multi-filament tower style notice) — the original file was not changed; see the note on this screen"
+text_zh_tw = "已停下（多耗材擦料塔樣式提醒）—— 原檔案沒有被改動，詳情見這一螢幕的說明"
+text_ja = "停止しました（多材料タワー方式の確認）— 元ファイルは変更されていません。詳細はこの画面の説明を参照してください"
+
 ["hook.material_stopped"]
 code = "W_MATERIAL_STOPPED_001"
 text = "已停下（耗材情形需要确认）—— 原文件没有被改动，详情见这一屏的说明"
@@ -5068,6 +5083,28 @@ text_zh_tw = "塗膠起點比上一盤晚 0.4 mm，末尾可能少一小段"
 text_ja = "接着剤の開始位置が前回より 0.4 mm 後ろのため、末尾が少し短くなる可能性があります"
 
 # ── 后处理收场时那条系统通知（`src-tauri/src/hook_ui.rs`）─────────────────────
+
+["ui.download.verify_failed"]
+text = "下载校验失败"
+text_en = "Download verification failed"
+text_zh_tw = "下載校驗失敗"
+text_ja = "ダウンロードの検証に失敗しました"
+params = []
+
+["ui.download.failed"]
+text = "下载失败"
+text_en = "Download failed"
+text_zh_tw = "下載失敗"
+text_ja = "ダウンロードに失敗しました"
+params = []
+
+["ui.hook_ui.ended_no_result"]
+code = "W_HOOK_UI_ENDED_001"
+text = "这一趟已结束，未收到结论（详见报告页）"
+text_en = "This run ended without a conclusion (see the report page)"
+text_zh_tw = "這一趟已結束，未收到結論（詳見報告頁）"
+text_ja = "この処理は結論を受け取れずに終了しました（詳細はレポートページを参照）"
+params = []
 
 ["ui.hook_ui.notify.title_ok"]
 text = "后处理完成"

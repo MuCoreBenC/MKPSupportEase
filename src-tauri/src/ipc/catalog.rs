@@ -1540,7 +1540,7 @@ pub async fn download_runtime_files(
                             report(&runtime::delivery::FileOutcome {
                                 file_name: f.file_name.clone(),
                                 ok: false,
-                                message: "下载校验失败".to_owned(),
+                                message: messages::text("ui.download.verify_failed", &[]),
                             });
                             continue;
                         }
@@ -1558,7 +1558,7 @@ pub async fn download_runtime_files(
                         report(&runtime::delivery::FileOutcome {
                             file_name: f.file_name.clone(),
                             ok: false,
-                            message: "下载失败".to_owned(),
+                            message: messages::text("ui.download.failed", &[]),
                         });
                     }
                 }

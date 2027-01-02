@@ -964,6 +964,12 @@ pub struct ChoiceDto {
     /// 英文显示名（2026-10-26 双语注册表）。空 = 界面回落 `label`。
     #[serde(skip_serializing_if = "String::is_empty")]
     pub label_en: String,
+    /// 日文显示名。空 = 回落 `label`。
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label_ja: String,
+    /// 繁體显示名。空 = 回落 `label`。
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label_tw: String,
     /// **选项级弃用**（`Choice.deprecated`）：参数没废、某个选项废了。
     ///
     /// 真上游里就有这一档（`wiping.outer_structure` 的 `sheath` = 护套），不是为界面硬造的。
@@ -994,10 +1000,22 @@ pub struct RecipeParamDto {
     /// 英文显示名（空 = 界面回落 `label`）。语言由界面挑，后端两份都给 —— 切语言不必重拉。
     #[serde(skip_serializing_if = "String::is_empty")]
     pub label_en: String,
+    /// 日文显示名（空 = 界面回落 `label`）。
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label_ja: String,
+    /// 繁體显示名（空 = 界面回落 `label`）。
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label_tw: String,
     pub desc: String,
     /// 英文说明（空 = 回落 `desc`）。
     #[serde(skip_serializing_if = "String::is_empty")]
     pub desc_en: String,
+    /// 日文说明（空 = 回落 `desc`）。
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub desc_ja: String,
+    /// 繁體说明（空 = 回落 `desc`）。
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub desc_tw: String,
     pub group: String,
     /// 英文分组名（空 = 回落 `group`）。
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -1098,8 +1116,12 @@ fn machine_params_dto(
             toml_key: p.toml_key.clone(),
             label: p.label.clone(),
             label_en: p.label_en.clone(),
+            label_ja: p.label_ja.clone(),
+            label_tw: p.label_tw.clone(),
             desc: p.desc.clone(),
             desc_en: p.desc_en.clone(),
+            desc_ja: p.desc_ja.clone(),
+            desc_tw: p.desc_tw.clone(),
             group: catalog
                 .section_meta(&p.layout.section_id)
                 .map(|s| s.label.clone())
@@ -1117,6 +1139,8 @@ fn machine_params_dto(
                         value: to_text(&c.value),
                         label: c.label.clone(),
                         label_en: c.label_en.clone(),
+                        label_ja: c.label_ja.clone(),
+                        label_tw: c.label_tw.clone(),
                         deprecated: c.deprecated,
                         deprecated_machines: (!c.deprecated_machines.is_empty())
                             .then(|| c.deprecated_machines.clone()),
